@@ -1,0 +1,108 @@
+import React from 'react';
+import { motion } from 'motion/react';
+import { KeyRound, Building2, UserCog, Check } from 'lucide-react';
+
+interface OnboardStepperProps {
+  currentStep: 1 | 2 | 3;
+}
+
+export const OnboardStepper: React.FC<OnboardStepperProps> = ({ currentStep }) => {
+  const steps = [
+    {
+      id: 1,
+      name: 'Authentication',
+      icon: KeyRound,
+      description: 'Account session verified',
+    },
+    {
+      id: 2,
+      name: 'Workspace Selection',
+      icon: Building2,
+      description: 'Bind municipal workspace',
+    },
+    {
+      id: 3,
+      name: 'Profile Finalization',
+      icon: UserCog,
+      description: 'Synchronize analyst preferences',
+    },
+  ];
+
+  return (
+    <div className="w-full bg-slate-950/40 border-b border-white/5 py-4.5 px-6 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs select-none" id="onboard-stepper-container">
+      {steps.map((step, idx) => {
+        const StepIcon = step.icon;
+        const isCompleted = currentStep > step.id;
+        const isActive = currentStep === step.id;
+        const isUpcoming = currentStep < step.id;
+
+        return (
+          <React.Fragment key={step.id}>
+            {/* Step Item */}
+            <div className="flex items-center gap-3 flex-1">
+              <div className="relative">
+                {/* Visual Circle Indicator */}
+                <motion.div
+                  initial={false}
+                  animate={{
+                    backgroundColor: isCompleted 
+                      ? 'rgba(16, 185, 129, 0.1)' 
+                      : isActive 
+                      ? 'rgba(16, 185, 129, 0.2)' 
+                      : 'rgba(255, 255, 255, 0.03)',
+                    borderColor: isCompleted 
+                      ? '#10b981' 
+                      : isActive 
+                      ? '#10b981' 
+                      : 'rgba(255, 255, 255, 0.08)',
+                  }}
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-all ${
+                    isActive ? 'shadow-[0_0_15px_rgba(16,185,129,0.25)]' : ''
+                  }`}
+                >
+                  {isCompleted ? (
+                    <motion.div
+                      initial={{ scale: 0.5, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ type: 'spring', stiffness: 200, damping: 15 }}
+                    >
+                      <Check className="w-4 h-4 text-emerald-400 font-bold" />
+                    </motion.div>
+                  ) : (
+                    <StepIcon className={`w-4 h-4 ${
+                      isActive ? 'text-emerald-400' : 'text-slate-500'
+                    }`} />
+                  )}
+                </motion.div>
+
+                {/* Pulsing indicator for active step */}
+                {isActive && (
+                  <span className="absolute -inset-0.5 rounded-xl bg-emerald-500/10 animate-ping -z-10" />
+                )}
+              </div>
+
+              {/* Step Labels */}
+              <div className="space-y-0.5">
+                <span className={`text-[9.5px] uppercase font-black tracking-widest block ${
+                  isActive ? 'text-emerald-400' : isCompleted ? 'text-slate-300' : 'text-slate-500'
+                }`}>
+                  {step.id}. {step.name}
+                </span>
+                <span className={`text-[8px] font-medium block leading-none ${
+                  isActive ? 'text-slate-300' : 'text-slate-500'
+                }`}>
+                  {step.description}
+                </span>
+              </div>
+            </div>
+
+            {/* Step Connector Line */}
+            {idx < steps.length - 1 && (
+              <div className="hidden md:block h-[1px] w-8 xl:w-12 bg-gradient-to-r from-white/5 via-slate-800 to-white/5 shrink-0" />
+            )}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};

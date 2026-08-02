@@ -1,0 +1,99 @@
+import { doc, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { setDoc } from '@/lib/safeFirestore';
+
+/**
+ * Interface representing the onboarding payload.
+ */
+export interface UserOnboardingPayload {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  tenantId?: string;
+  tenantName?: string;
+  role: 'tenant_admin' | 'standard_user' | 'analyst' | 'super_admin';
+}
+
+/**
+ * Provision user documents in a multi-tenant environment.
+ * Writes to both 'users/{uid}' and 'user_profiles/{uid}' containing the tenantId
+ * using a batch write with merge: true to avoid initial permission block failures.
+ */
+export async function provisionUserTenant(payload: UserOnboardingPayload): Promise<void> {
+  const { uid, email, displayName, photoURL, tenantId, tenantName, role } = payload;
+  
+  if (!uid) {
+    throw new Error('Onboarding Error: Missing UID.');
+  }
+
+  // Superadmin doesn't require tenantId
+  if (role !== 'super_admin' && !tenantId) {
+    throw new Error('Onboarding Error: Missing Tenant ID.');
+  }
+
+  console.log(`[Onboarding] Initializing write pipeline for UID: ${uid} ${tenantId ? `linking to Tenant: ${tenantId}` : 'as SuperAdmin'}`);
+
+  // Create document references
+  const userRef = doc(db, 'users', uid);
+  const profileRef = doc(db, 'user_profiles', uid);
+  const layerPrefsRef = doc(db, 'layer_preferences', uid);
+
+  // Define data schemas conforming to CapeWise conventions
+  const userMirrorData = {
+    uid,
+    email: email || '',
+    displayName: displayName || '',
+    photoURL: photoURL || null,
+    roles: [role],
+    status: 'active' as const,
+    tenantId: tenantId || null,
+    lastLoginAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const profileData = {
+    uid,
+    fullName: displayName || '',
+    role,
+    tenantId: tenantId || null,
+    tenantName: tenantName || null,
+    defaultMapCenter: { lat: -33.9249, lng: 18.4241 }, // Default to City of Cape Town
+    defaultZoom: 12,
+    defaultBasemap: 'hybrid',
+    theme: 'analyst-neutral',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const layerPrefsData = {
+    ownerUid: uid,
+    tenantId: tenantId || null,
+    lastBasemap: 'hybrid',
+    opacityOverrides: {},
+    layerOrder: ['osm', 'parcels', 'zoning'],
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    // Implement Batch write for atomic provisioning parity
+    const batch = writeBatch(db);
+
+    batch.set(userRef, userMirrorData, { merge: true });
+    batch.set(profileRef, profileData, { merge: true });
+    batch.set(layerPrefsRef, layerPrefsData, { merge: true });
+
+    // Deploy write transaction
+    await batch.commit();
+    console.log('[Onboarding] Profile and User Mirror documents batch provisioned successfully with merge: true');
+  } catch (error: any) {
+    console.error('[Onboarding] Atomic batch transaction failed. Falling back to sequential safeDoc pipeline.', error);
+    
+    // Graceful sequential fallback using sanitization-safe wrapper
+    await setDoc(userRef, userMirrorData, { merge: true });
+    await setDoc(profileRef, profileData, { merge: true });
+    await setDoc(layerPrefsRef, layerPrefsData, { merge: true });
+    
+    console.log('[Onboarding] Sequential write pipeline completed successfully.');
+  }
+}

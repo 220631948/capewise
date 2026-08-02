@@ -1,0 +1,508 @@
+import React, { useState, useEffect } from 'react';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { useAuth } from '@/contexts/AuthContext';
+import { Badge } from '@/components/ui/Badge';
+import { updateProfile } from 'firebase/auth';
+import { useProfile } from '@/contexts/useProfile';
+import { useLayerPreferences } from '@/contexts/useLayerPreferences';
+import { doc, serverTimestamp } from 'firebase/firestore';
+import { updateDoc } from '@/lib/safeFirestore';
+import { storage, db } from '@/lib/firebase';
+import { Edit2, Map, Layers, Bell, LogOut, Moon, Sun, Monitor } from 'lucide-react';
+import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { useTheme } from '@/contexts/ThemeContext';
+
+export const ProfilePage = () => {
+  const { user, logout } = useAuth();
+  const { profile, updateProfile: updateFirestoreProfile } = useProfile();
+  const { preferences: layerPrefs, updatePreferences: updateLayerPrefs } = useLayerPreferences();
+  const { theme, setTheme } = useTheme();
+  
+  const [isEditing, setIsEditing] = useState(false);
+  const [displayName, setDisplayName] = useState(user?.displayName || '');
+  
+  const [isEditingPrefs, setIsEditingPrefs] = useState(false);
+  const [defaultLat, setDefaultLat] = useState(profile?.defaultMapCenter?.lat.toString() || '-33.9249');
+  const [defaultLng, setDefaultLng] = useState(profile?.defaultMapCenter?.lng.toString() || '18.4241');
+  const [defaultZoom, setDefaultZoom] = useState(profile?.defaultZoom?.toString() || '12');
+  const [preferredLayers, setPreferredLayers] = useState<string[]>(layerPrefs?.defaultViews || profile?.preferredLayers || []);
+
+  const [isEditingNotif, setIsEditingNotif] = useState(false);
+  const [emailAlerts, setEmailAlerts] = useState(profile?.notificationPreferences?.emailAlerts ?? true);
+  const [productUpdates, setProductUpdates] = useState(profile?.notificationPreferences?.productUpdates ?? false);
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    if (user && !isEditing) {
+      setDisplayName(user.displayName || '');
+    }
+  }, [user, isEditing]);
+
+  useEffect(() => {
+    if (profile && !isEditingPrefs && !isEditingNotif) {
+      setDefaultLat(profile.defaultMapCenter?.lat.toString() || '-33.9249');
+      setDefaultLng(profile.defaultMapCenter?.lng.toString() || '18.4241');
+      setDefaultZoom(profile.defaultZoom?.toString() || '12');
+      
+      setEmailAlerts(profile.notificationPreferences?.emailAlerts ?? true);
+      setProductUpdates(profile.notificationPreferences?.productUpdates ?? false);
+    }
+  }, [profile, isEditingPrefs, isEditingNotif]);
+
+  useEffect(() => {
+    if ((layerPrefs || profile) && !isEditingPrefs) {
+      setPreferredLayers(layerPrefs?.defaultViews || profile?.preferredLayers || []);
+    }
+  }, [layerPrefs, profile, isEditingPrefs]);
+
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleAvatarSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    
+    // Quick validation
+    if (!file.type.startsWith('image/')) {
+       setError('Please select a valid image file');
+       return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+       setError('Image must be less than 2MB');
+       return;
+    }
+
+    setIsSaving(true);
+    setError('');
+    
+    try {
+       const fileRef = ref(storage, `avatars/${user.uid}/${Date.now()}_${file.name}`);
+       await uploadBytes(fileRef, file);
+       const url = await getDownloadURL(fileRef);
+       
+       await updateProfile(user, { photoURL: url });
+       
+       // Update profile doc
+       await updateFirestoreProfile({ photoURL: url } as any);
+       
+       setSuccess('Avatar updated successfully');
+    } catch (err: any) {
+       console.error(err);
+       setError('Failed to upload avatar: ' + err.message);
+    } finally {
+       setIsSaving(false);
+       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveIdentity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    
+    setIsSaving(true);
+    setError('');
+    setSuccess('');
+    
+    try {
+      // 1. Update Firebase Auth Profile
+      await updateProfile(user, { displayName });
+      
+      // 2. Update users collection
+      const userRef = doc(db, 'users', user.uid);
+      await updateDoc(userRef, { 
+        displayName,
+        updatedAt: serverTimestamp()
+      });
+      
+      // 3. Update user_profiles collection
+      await updateFirestoreProfile({ fullName: displayName });
+      
+      setSuccess('Profile updated successfully.');
+      setIsEditing(false);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Failed to update profile.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSavePrefs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    
+    setIsSaving(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      await updateFirestoreProfile({
+        defaultMapCenter: {
+          lat: parseFloat(defaultLat) || -33.9249,
+          lng: parseFloat(defaultLng) || 18.4241
+        },
+        defaultZoom: parseInt(defaultZoom, 10) || 12,
+        preferredLayers // legacy
+      });
+      
+      await updateLayerPrefs({
+        defaultViews: preferredLayers
+      });
+      
+      setSuccess('Map preferences updated successfully.');
+      setIsEditingPrefs(false);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Failed to update map preferences.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveNotifs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    
+    setIsSaving(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      await updateFirestoreProfile({
+        notificationPreferences: {
+           emailAlerts,
+           productUpdates
+        }
+      });
+      
+      setSuccess('Notification preferences updated successfully.');
+      setIsEditingNotif(false);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Failed to update notification preferences.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const toggleLayerPreference = (layerId: string) => {
+    setPreferredLayers(prev => 
+      prev.includes(layerId) 
+        ? prev.filter(l => l !== layerId)
+        : [...prev, layerId]
+    );
+  };
+
+  return (
+    <div className="p-6 md:p-8 max-w-3xl mx-auto w-full space-y-8">
+      <div className="mb-4">
+        <h1 className="text-2xl font-bold tracking-tight text-surface-900">Profile & Settings</h1>
+        <p className="text-surface-500">Manage your personal information and map workspace defaults.</p>
+      </div>
+
+      {error && <div className="p-3 bg-red-50 text-red-600 text-sm rounded-md border border-red-100">{error}</div>}
+      {success && <div className="p-3 bg-emerald-50 text-emerald-700 text-sm rounded-md border border-emerald-100">{success}</div>}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Account Details</CardTitle>
+          <CardDescription>Your identity is securely managed by Firebase.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="p-6 bg-surface-50 border border-surface-200 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
+            <div className="relative group cursor-pointer shrink-0" onClick={() => !isSaving && fileInputRef.current?.click()}>
+              {user?.photoURL ? (
+                <img src={user.photoURL} alt={user.displayName || 'Avatar'} className="h-20 w-20 rounded-full object-cover border-4 border-white shadow-sm transition-opacity group-hover:opacity-80" />
+              ) : (
+                <div className="h-20 w-20 rounded-full bg-surface-700 text-white flex items-center justify-center text-2xl font-bold shadow-sm transition-opacity group-hover:opacity-80">
+                  {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+                </div>
+              )}
+              <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
+                <Edit2 className="h-5 w-5 text-white" />
+              </div>
+              <input 
+                 type="file" 
+                 ref={fileInputRef} 
+                 onChange={handleAvatarSelect} 
+                 accept="image/*" 
+                 className="hidden" 
+              />
+            </div>
+            
+            <div className="flex-1 space-y-3 w-full">
+              {!isEditing ? (
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                     <h3 className="font-semibold text-xl text-surface-900">{user?.displayName || 'Unknown User'}</h3>
+                     <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900" onClick={() => setIsEditing(true)}>
+                        <Edit2 className="h-3 w-3" />
+                     </Button>
+                  </div>
+                  <p className="text-surface-500">{user?.email}</p>
+                </div>
+              ) : (
+                <form onSubmit={handleSaveIdentity} className="space-y-3 w-full max-w-sm">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-surface-700">Display Name</label>
+                    <Input 
+                      value={displayName} 
+                      onChange={(e) => setDisplayName(e.target.value)} 
+                      placeholder="Jane Doe" 
+                      maxLength={128}
+                      disabled={isSaving}
+                      required
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm" disabled={isSaving}>
+                      {isSaving ? 'Saving...' : 'Save'}
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" disabled={isSaving} onClick={() => {
+                      setIsEditing(false);
+                      setDisplayName(user?.displayName || '');
+                    }}>
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              )}
+              
+              <div className="flex items-center gap-2 pt-2 border-t border-surface-200 flex-wrap">
+                <Badge variant={user?.emailVerified ? 'success' : 'secondary'}>
+                   {user?.emailVerified ? 'Email Verified' : 'Unverified'}
+                </Badge>
+                {profile?.role && (
+                  <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 uppercase text-[10px] font-bold">
+                    Role: {profile.role}
+                  </Badge>
+                )}
+                {profile?.tenantId && (
+                  <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 uppercase text-[10px] font-bold">
+                    Tenant ID: {profile.tenantId}
+                  </Badge>
+                )}
+                <div className="text-xs text-surface-400 font-mono bg-white px-2 py-1 rounded border border-surface-200">
+                   UID: {user?.uid.substring(0, 8)}...
+                </div>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
+          <div>
+            <CardTitle>Map Preferences</CardTitle>
+            <CardDescription className="mt-1">Configure your default workspace initialization.</CardDescription>
+          </div>
+          {!isEditingPrefs && (
+             <Button variant="outline" size="sm" onClick={() => setIsEditingPrefs(true)}>
+                <Edit2 className="h-3 w-3 mr-2" /> Edit
+             </Button>
+          )}
+        </CardHeader>
+        <CardContent className="pt-6">
+          {!isEditingPrefs ? (
+             <div className="space-y-8">
+               <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-1 flex items-center gap-2">
+                       <Map className="h-3.5 w-3.5" /> Default Focus
+                    </h4>
+                    <p className="text-surface-900 font-medium">
+                       {profile?.defaultMapCenter?.lat.toFixed(4) || '-33.9249'}, {profile?.defaultMapCenter?.lng.toFixed(4) || '18.4241'}
+                    </p>
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-1">Zoom Level</h4>
+                    <p className="text-surface-900 font-medium">{profile?.defaultZoom || 12}</p>
+                  </div>
+               </div>
+
+               <div>
+                 <h4 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2 flex items-center gap-2">
+                    <Layers className="h-3.5 w-3.5" /> Preferred Layers On Startup
+                 </h4>
+                 {profile?.preferredLayers && profile.preferredLayers.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                       {profile.preferredLayers.map(layer => (
+                          <span key={layer} className="px-2.5 py-1 bg-surface-100 text-surface-700 text-xs rounded-md font-medium border border-surface-200">
+                             {layer}
+                          </span>
+                       ))}
+                    </div>
+                 ) : (
+                    <p className="text-sm text-surface-500 italic">No preferred layers selected. Map will load empty context.</p>
+                 )}
+               </div>
+             </div>
+          ) : (
+             <form onSubmit={handleSavePrefs} className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                   <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-surface-700">Latitude</label>
+                      <Input type="number" step="0.0001" value={defaultLat} onChange={e => setDefaultLat(e.target.value)} disabled={isSaving} required />
+                   </div>
+                   <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-surface-700">Longitude</label>
+                      <Input type="number" step="0.0001" value={defaultLng} onChange={e => setDefaultLng(e.target.value)} disabled={isSaving} required />
+                   </div>
+                   <div className="space-y-1.5">
+                      <label className="text-xs font-medium text-surface-700">Zoom Level (1-20)</label>
+                      <Input type="number" min="1" max="20" value={defaultZoom} onChange={e => setDefaultZoom(e.target.value)} disabled={isSaving} required />
+                   </div>
+                </div>
+
+                <div className="space-y-3">
+                   <label className="text-xs font-medium text-surface-700">Preferred Layers On Startup</label>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-surface-50 rounded-xl border border-surface-200">
+                      {VERIFIED_SOURCES.map(source => (
+                         <label key={source.sourceId} className="flex items-center gap-3 cursor-pointer">
+                            <input 
+                               type="checkbox" 
+                               checked={preferredLayers.includes(source.sourceId)} 
+                               onChange={() => toggleLayerPreference(source.sourceId)}
+                               className="rounded border-surface-300 text-rose-600 focus:ring-rose-500"
+                               disabled={isSaving}
+                            />
+                            <span className="text-sm font-medium text-surface-900">{source.name}</span>
+                         </label>
+                      ))}
+                   </div>
+                </div>
+
+                <div className="flex gap-2 justify-end pt-4 border-t border-surface-100">
+                   <Button type="button" variant="outline" onClick={() => setIsEditingPrefs(false)} disabled={isSaving}>Cancel</Button>
+                   <Button type="submit" disabled={isSaving} className="bg-surface-900 text-white hover:bg-surface-800">
+                      {isSaving ? 'Saving...' : 'Save Preferences'}
+                   </Button>
+                </div>
+             </form>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
+          <div>
+            <CardTitle>Notifications</CardTitle>
+            <CardDescription className="mt-1">Manage what alerts you receive.</CardDescription>
+          </div>
+          {!isEditingNotif && (
+             <Button variant="outline" size="sm" onClick={() => setIsEditingNotif(true)}>
+                <Edit2 className="h-3 w-3 mr-2" /> Edit
+             </Button>
+          )}
+        </CardHeader>
+        <CardContent className="pt-6">
+           {!isEditingNotif ? (
+              <div className="space-y-4">
+                 <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.emailAlerts ?? true ? 'bg-emerald-100 text-emerald-700' : 'bg-surface-100 text-surface-400'}`}>
+                       <Bell className="h-4 w-4" />
+                    </div>
+                    <div>
+                       <p className="text-sm font-medium text-surface-900">Email Alerts</p>
+                       <p className="text-xs text-surface-500">{(profile?.notificationPreferences?.emailAlerts ?? true) ? 'Enabled' : 'Disabled'}</p>
+                    </div>
+                 </div>
+                 <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-full ${profile?.notificationPreferences?.productUpdates ?? false ? 'bg-primary-100 text-primary-700' : 'bg-surface-100 text-surface-400'}`}>
+                       <Bell className="h-4 w-4" />
+                    </div>
+                    <div>
+                       <p className="text-sm font-medium text-surface-900">Product Updates</p>
+                       <p className="text-xs text-surface-500">{(profile?.notificationPreferences?.productUpdates ?? false) ? 'Enabled' : 'Disabled'}</p>
+                    </div>
+                 </div>
+              </div>
+           ) : (
+              <form onSubmit={handleSaveNotifs} className="space-y-4">
+                 <label className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
+                    <div>
+                       <p className="text-sm font-medium text-surface-900">Important Email Alerts</p>
+                       <p className="text-xs text-surface-500">Project sharing, mentions, and system alerts.</p>
+                    </div>
+                    <input 
+                      type="checkbox" 
+                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300"
+                      checked={emailAlerts}
+                      onChange={e => setEmailAlerts(e.target.checked)}
+                      disabled={isSaving}
+                    />
+                 </label>
+                 
+                 <label className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
+                    <div>
+                       <p className="text-sm font-medium text-surface-900">Product Updates</p>
+                       <p className="text-xs text-surface-500">News about new data sources and features.</p>
+                    </div>
+                    <input 
+                      type="checkbox" 
+                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300"
+                      checked={productUpdates}
+                      onChange={e => setProductUpdates(e.target.checked)}
+                      disabled={isSaving}
+                    />
+                 </label>
+
+                 <div className="flex gap-2 justify-end pt-4 border-t border-surface-100">
+                    <Button type="button" variant="outline" onClick={() => setIsEditingNotif(false)} disabled={isSaving}>Cancel</Button>
+                    <Button type="submit" disabled={isSaving} className="bg-surface-900 text-white hover:bg-surface-800">
+                       {isSaving ? 'Saving...' : 'Save Preferences'}
+                    </Button>
+                 </div>
+              </form>
+           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+           <CardTitle>Appearance</CardTitle>
+           <CardDescription>Customize the interface theme.</CardDescription>
+        </CardHeader>
+        <CardContent>
+           <div className="flex flex-col sm:flex-row gap-4">
+              <button 
+                onClick={() => setTheme('light')}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'light' ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400 ring-2 ring-emerald-500/20 font-bold' : 'border-zinc-800 bg-zinc-900/40 text-zinc-500 hover:text-zinc-350'}`}
+              >
+                <Sun className="h-6 w-6 mb-2" />
+                <span className="text-sm font-medium">Light</span>
+              </button>
+              <button 
+                onClick={() => setTheme('dark')}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'dark' ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400 ring-2 ring-cyan-500/20 font-bold' : 'border-zinc-800 bg-zinc-900/40 text-zinc-500 hover:text-zinc-350'}`}
+              >
+                <Moon className="h-6 w-6 mb-2" />
+                <span className="text-sm font-medium">Dark</span>
+              </button>
+              <button 
+                onClick={() => setTheme('system')}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'system' ? 'border-indigo-500 bg-indigo-500/10 text-indigo-400 ring-2 ring-indigo-500/20 font-bold' : 'border-zinc-800 bg-zinc-900/40 text-zinc-500 hover:text-zinc-350'}`}
+              >
+                <Monitor className="h-6 w-6 mb-2" />
+                <span className="text-sm font-medium">System</span>
+              </button>
+           </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex justify-end pt-4 pb-12">
+         <Button variant="destructive" onClick={logout} className="flex items-center gap-2">
+            <LogOut className="h-4 w-4" />
+            Sign Out
+         </Button>
+      </div>
+
+    </div>
+  );
+};

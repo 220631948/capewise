@@ -1,0 +1,136 @@
+import { useState, useEffect } from 'react';
+import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
+import { setDoc } from '@/lib/safeFirestore';
+import { db } from '@/lib/firebase';
+import { useAuth } from '@/contexts/AuthContext';
+
+export interface UserProfile {
+  uid: string;
+  fullName: string | null;
+  role?: 'user' | 'analyst' | 'admin' | 'owner' | 'viewer' | string;
+  tenantId?: string;
+  tenantName?: string;
+  defaultMapCenter: { lat: number; lng: number };
+  defaultZoom: number;
+  defaultBasemap: string;
+  preferredLayers?: string[]; // Kept for backwards compatibility but we will use LayerPreferences collection
+  theme: string;
+  notificationPreferences?: {
+    emailAlerts: boolean;
+    productUpdates: boolean;
+  };
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export function useProfile() {
+  const { user } = useAuth();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    const emailIsAdmin = user.email === 'fdavids02147@gmail.com' || user.email === 'fdavids0214@gmail.com' || user.email === 'ferdidavids8@gmail.com' || user.email === 'admin@companya.com';
+    const fallbackProfile: UserProfile = {
+      uid: user.uid,
+      fullName: user.displayName || user.email?.split('@')[0] || 'User Profile',
+      role: emailIsAdmin ? (user.email === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : 'standard_user',
+      tenantId: (user as any).tenantId || 'tenant_companya',
+      tenantName: 'Company A',
+      defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+      defaultZoom: 12,
+      defaultBasemap: 'hybrid',
+      theme: 'dark-intelligence',
+    };
+
+    const profileRef = doc(db, 'user_profiles', user.uid);
+    
+    const unsubscribe = onSnapshot(profileRef, (snap) => {
+      if (snap.exists()) {
+        setProfile({ ...fallbackProfile, ...snap.data() } as UserProfile);
+      } else {
+        setProfile(fallbackProfile);
+      }
+      setLoading(false);
+    }, (err) => {
+      console.warn("Profile onSnapshot notice (falling back to default profile):", err.message);
+      setProfile(fallbackProfile);
+      setError(null);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  const updateProfile = async (updates: Partial<UserProfile>) => {
+    if (!user) throw new Error("Must be logged in to update profile");
+    
+    const profileRef = doc(db, 'user_profiles', user.uid);
+    await setDoc(profileRef, {
+      ...updates,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    
+    setProfile(prev => prev ? { ...prev, ...updates } : {
+      uid: user.uid,
+      fullName: user.displayName || null,
+      defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+      defaultZoom: 12,
+      defaultBasemap: 'hybrid',
+      theme: 'analyst-neutral',
+      ...updates
+    });
+  };
+
+  const emailIsAdmin = user?.email === 'fdavids02147@gmail.com' || user?.email === 'fdavids0214@gmail.com' || user?.email === 'ferdidavids8@gmail.com';
+  const isSuperAdmin = profile?.role === 'super_admin' || emailIsAdmin;
+  const isTenantAdmin = profile?.role === 'tenant_admin';
+  const isAdmin = isSuperAdmin || isTenantAdmin;
+
+  useEffect(() => {
+    if (user && emailIsAdmin && profile && profile.role !== 'super_admin') {
+      updateProfile({ role: 'super_admin' }).catch(err => {
+        console.warn("Could not automatically update role to super_admin in Firestore:", err);
+      });
+    }
+  }, [user, emailIsAdmin, profile]);
+
+  const [browseMode, setBrowseModeState] = useState<'admin' | 'general'>(() => {
+    if (typeof window !== 'undefined') {
+      return (localStorage.getItem('capewise_browse_mode') as 'admin' | 'general') || 'admin';
+    }
+    return 'admin';
+  });
+
+  const toggleBrowseMode = () => {
+    setBrowseModeState(prev => {
+      const next = prev === 'admin' ? 'general' : 'admin';
+      localStorage.setItem('capewise_browse_mode', next);
+      return next;
+    });
+  };
+
+  const resolvedBrowseMode = isAdmin ? browseMode : 'general';
+
+  return { 
+    profile: profile ? { ...profile, role: isSuperAdmin ? 'super_admin' : profile.role } : null, 
+    loading, 
+    error, 
+    updateProfile, 
+    isAdmin, 
+    isSuperAdmin,
+    isTenantAdmin,
+    browseMode: resolvedBrowseMode,
+    toggleBrowseMode,
+    setBrowseMode: setBrowseModeState
+  };
+}

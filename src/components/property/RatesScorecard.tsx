@@ -1,0 +1,238 @@
+'use client';
+
+import React, { useMemo } from 'react';
+import { 
+  CircleDollarSign, 
+  Droplet, 
+  Trash2, 
+  Zap, 
+  Receipt, 
+  ExternalLink,
+  ShieldAlert
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { useSiteReport } from '@/hooks/useSiteReport';
+
+interface RatesScorecardProps {
+  className?: string;
+}
+
+export interface ValuationBand {
+  name: string;
+  minVal: number;
+  maxVal: number;
+  tier: 'Affordable' | 'Medium-Dense' | 'Executive Premium' | 'Corporate Strategic';
+  rebatePercent: number;
+  desc: string;
+}
+
+export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => {
+  const { parcel, isLoading } = useSiteReport();
+
+  // 1. Consume the OFC_VAL / Valuation attributes to map to Cape Town Municipal valuation bands
+  const scorecardReport = useMemo(() => {
+    if (!parcel) return null;
+
+    // Resolve valuation attributes from multiple spatial sources
+    const valuationVal = parcel.properties?.OFC_VAL || parcel.properties?.OFFICIAL_VALUE || parcel.properties?.OFFICIAL_VAL || 3500000;
+    const isCommercial = parcel.zoning?.toLowerCase().includes('business') || parcel.zoning?.toLowerCase().includes('mixed');
+
+    // Valuation Band Matrix
+    const valuationBands: ValuationBand[] = [
+      { name: 'Band A (Subsidized)', minVal: 0, maxVal: 750000, tier: 'Affordable', rebatePercent: 100, desc: 'CoCT indigent support active. Basic services are highly subsidized.' },
+      { name: 'Band B (Mid-Market)', minVal: 750001, maxVal: 2200000, tier: 'Medium-Dense', rebatePercent: 15, desc: 'Standard residential cluster. Primary services subject to standard municipal tariff structures.' },
+      { name: 'Band C (Executive)', minVal: 2200001, maxVal: 7500000, tier: 'Executive Premium', rebatePercent: 0, desc: 'Executive class urban property. Higher threshold service rates apply.' },
+      { name: 'Band D (High-Value)', minVal: 7500001, maxVal: Infinity, tier: 'Corporate Strategic', rebatePercent: 0, desc: 'Premium commercial or luxury residential asset class. Specialized industrial tariffs could apply.' }
+    ];
+
+    const activeBand = valuationBands.find(b => valuationVal >= b.minVal && valuationVal <= b.maxVal) || valuationBands[2];
+
+    // 2. Compute estimated service allocations & rates
+    // CoCT Exemption: first R300,000 of residential property value is exempt from property rates
+    const exemptValue = isCommercial ? 0 : 300000;
+    const taxableValue = Math.max(0, valuationVal - exemptValue);
+    
+    // CoCT Residential rate factor ~0.0063 per ZAR per annum. Commercial rate factor is roughly ~0.0126.
+    const rateFactor = isCommercial ? 0.0126 : 0.0063;
+    const annualRates = taxableValue * rateFactor;
+    const monthlyRates = Math.round(annualRates / 12);
+
+    // Dynamic water grid connection flat maintenance rate card based on valuation bands
+    let monthlyWaterBase = 120;
+    if (activeBand.tier === 'Executive Premium') monthlyWaterBase = 265;
+    else if (activeBand.tier === 'Corporate Strategic') monthlyWaterBase = 440;
+    else if (activeBand.tier === 'Affordable') monthlyWaterBase = 0; // standard indigent subsidy
+
+    // Dynamic electricity service rate based on connection capacity (band proxy)
+    let monthlyElectricityService = 190;
+    if (activeBand.tier === 'Executive Premium') monthlyElectricityService = 290;
+    else if (activeBand.tier === 'Corporate Strategic') monthlyElectricityService = 460;
+    else if (activeBand.tier === 'Affordable') monthlyElectricityService = 85;
+
+    // Dynamic Solid Waste Refuse Charge
+    let monthlyRefuseCharge = 155;
+    if (activeBand.tier === 'Executive Premium') monthlyRefuseCharge = 230;
+    else if (activeBand.tier === 'Corporate Strategic') monthlyRefuseCharge = 380;
+    else if (activeBand.tier === 'Affordable') monthlyRefuseCharge = 0; // Free / highly subsidized
+
+    const totalEstimatedMonthlyBill = monthlyRates + monthlyWaterBase + monthlyElectricityService + monthlyRefuseCharge;
+
+    return {
+      valuation: valuationVal,
+      isCommercial,
+      activeBand,
+      breakdown: [
+        {
+          id: 'prop-rates',
+          name: 'Monthly Property Rates',
+          value: monthlyRates,
+          icon: CircleDollarSign,
+          color: 'text-emerald-400',
+          bgColor: 'bg-emerald-950/25 border-emerald-800/45',
+          formula: isCommercial 
+            ? `Valuation x ${rateFactor} factor` 
+            : `(Valuation - R300,000 exemption) x ${rateFactor} factor`
+        },
+        {
+          id: 'water-base',
+          name: 'Water & Sewer Basic Alloc',
+          value: monthlyWaterBase,
+          icon: Droplet,
+          color: 'text-cyan-400',
+          bgColor: 'bg-cyan-950/25 border-cyan-800/45',
+          formula: 'CoCT Water Infrastructure Tariff'
+        },
+        {
+          id: 'elec-grid',
+          name: 'Electricity Connection Rate',
+          value: monthlyElectricityService,
+          icon: Zap,
+          color: 'text-amber-400',
+          bgColor: 'bg-amber-950/25 border-amber-800/45',
+          formula: 'Fixed Grid Access & Maintenance Fee'
+        },
+        {
+          id: 'solid-waste',
+          name: 'Solid Waste & Refuse',
+          value: monthlyRefuseCharge,
+          icon: Trash2,
+          color: 'text-rose-400',
+          bgColor: 'bg-rose-950/25 border-rose-800/45',
+          formula: 'CoCT Refuse Bin Allocation Charges'
+        }
+      ],
+      totalBill: totalEstimatedMonthlyBill,
+      taxableValue,
+      exemptValue
+    };
+  }, [parcel]);
+
+  const formatZar = (val: number) => {
+    return new Intl.NumberFormat('en-ZA', {
+      style: 'currency',
+      currency: 'ZAR',
+      maximumFractionDigits: 0
+    }).format(val);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 animate-pulse">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 h-32"></div>
+        ))}
+      </div>
+    );
+  }
+
+  if (!scorecardReport) {
+    return (
+      <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 text-center text-zinc-500">
+        Rates calculations require active property Context.
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("space-y-4", className)}>
+      {/* 4-Tile Grid Layout - Desktop-First & Mobile-First Breakpoints */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {scorecardReport.breakdown.map((item) => {
+          const IconComponent = item.icon;
+          return (
+            <div 
+              key={item.id} 
+              className={cn(
+                "p-4 border rounded-xl flex flex-col justify-between transition-all duration-300 bg-zinc-900/60 shadow-lg hover:translate-y-[-2px]",
+                item.bgColor
+              )}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-zinc-400 tracking-tight">{item.name}</span>
+                <IconComponent className={cn("w-4 h-4", item.color)} />
+              </div>
+              
+              <div className="mt-4 space-y-1">
+                <span className="text-xl md:text-2xl font-mono font-bold tracking-tight text-zinc-100">
+                  {formatZar(item.value)}
+                  <span className="text-xs font-normal text-zinc-500 font-sans"> /mo</span>
+                </span>
+                <span className="block text-[8px] font-mono text-zinc-500 truncate" title={item.formula}>
+                  {item.formula}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Aggregate Valuation Band Summary Panel */}
+      <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+        <div className="space-y-1.5 flex-1 select-none">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-zinc-100 flex items-center gap-1.5">
+              <Receipt className="w-4 h-4 text-cyan-400" />
+              {scorecardReport.activeBand.name}
+            </span>
+            <span className="text-[9px] font-bold px-2 py-0.5 rounded-full border border-cyan-800/80 bg-cyan-950/20 text-cyan-400 uppercase tracking-widest font-mono">
+              Tier: {scorecardReport.activeBand.tier}
+            </span>
+          </div>
+          <p className="text-xs text-zinc-400 tracking-normal leading-relaxed text-justify">
+            {scorecardReport.activeBand.desc} Rates are grounded on CoCT Valuation Roll metrics.
+            Exclusion: {formatZar(scorecardReport.exemptValue)} exempt, net taxable: {formatZar(scorecardReport.taxableValue)}.
+          </p>
+        </div>
+
+        {/* Aggregated Bill Card */}
+        <div className="w-full lg:w-auto shrink-0 bg-zinc-950/60 border border-zinc-850 p-3 rounded-lg flex items-center justify-between lg:justify-end gap-6">
+          <div className="text-left lg:text-right">
+            <span className="text-[9px] text-zinc-500 uppercase tracking-widest font-mono select-none">Est Monthly Charges</span>
+            <span className="block text-lg font-mono font-black text-cyan-400 mt-0.5">
+              {formatZar(scorecardReport.totalBill)}
+              <span className="text-xs font-normal text-zinc-500 font-sans">/mo</span>
+            </span>
+          </div>
+
+          <a 
+            href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges" 
+            target="_blank" 
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 bg-zinc-850 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white rounded-md text-[10px] flex items-center gap-1 font-semibold transition-all"
+          >
+            <span>Official Tariffs</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      </div>
+
+      {/* POPIA Privacy Notification Shield */}
+      <div className="p-3 bg-zinc-950/45 border border-zinc-900 rounded-lg flex items-start gap-2 text-[10px] text-zinc-500 leading-normal select-none">
+        <ShieldAlert className="w-4 h-4 text-zinc-600 shrink-0 mt-0.5" />
+        <p className="text-justify leading-relaxed">
+          <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership ledger indicators are fully scrubbed under Section 18 of the South African Protection of Personal Information Act. Estimates are strictly advisory and reflect standardized CoCT spatial planning tariffs. Actual charges depend on functional consumption and sub-metering configurations.
+        </p>
+      </div>
+    </div>
+  );
+};

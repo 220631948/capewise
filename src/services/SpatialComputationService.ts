@@ -1,0 +1,672 @@
+import * as turf from '@turf/turf';
+import { 
+  SpatialValidationResult, 
+  MunicipalValuationBand, 
+  ValuationMatrixResult, 
+  ComparablePropertySale, 
+  LngLatTuple, 
+  ProjectedXY 
+} from '../types/spatial';
+
+/**
+ * Temporal/Dated Municipal Valuation Bands for CoCT representing fiscal years (July 1st cycle).
+ */
+export const COCT_TEMPORAL_VALUATION_BANDS: Record<string, MunicipalValuationBand[]> = {
+  '2024': [
+    {
+      id: '2024-band-indigent',
+      name: 'Band A (Indigent Support / Subsidized) - FY2024',
+      minValZar: 0,
+      maxValZar: 700000,
+      tier: 'Indigent Subsidized',
+      residentialRateFactor: 0.0061,
+      commercialRateFactor: 0.0122,
+      rebatePercent: 100,
+      fixedWaterTariffZar: 0,
+      fixedElectricityServiceZar: 80,
+      fixedRefuseChargeZar: 0,
+      description: 'City of Cape Town indigent spatial support FY2024.'
+    },
+    {
+      id: '2024-band-standard',
+      name: 'Band B (Mid-Market standard) - FY2024',
+      minValZar: 700001,
+      maxValZar: 2000000,
+      tier: 'Standard Residential',
+      residentialRateFactor: 0.0061,
+      commercialRateFactor: 0.0122,
+      rebatePercent: 15,
+      fixedWaterTariffZar: 110,
+      fixedElectricityServiceZar: 180,
+      fixedRefuseChargeZar: 145,
+      description: 'Standard residential cluster FY2024.'
+    },
+    {
+      id: '2024-band-executive',
+      name: 'Band C (Executive Premium) - FY2024',
+      minValZar: 2000001,
+      maxValZar: 7000000,
+      tier: 'Executive Premium',
+      residentialRateFactor: 0.0061,
+      commercialRateFactor: 0.0122,
+      rebatePercent: 0,
+      fixedWaterTariffZar: 250,
+      fixedElectricityServiceZar: 275,
+      fixedRefuseChargeZar: 215,
+      description: 'Executive class property FY2024.'
+    },
+    {
+      id: '2024-band-strategic',
+      name: 'Band D (Corporate Strategic / Luxury) - FY2024',
+      minValZar: 7000001,
+      maxValZar: Infinity,
+      tier: 'Corporate Strategic',
+      residentialRateFactor: 0.0061,
+      commercialRateFactor: 0.0122,
+      rebatePercent: 0,
+      fixedWaterTariffZar: 410,
+      fixedElectricityServiceZar: 430,
+      fixedRefuseChargeZar: 350,
+      description: 'High-value strategic investment zone FY2024.'
+    }
+  ],
+  '2025': [
+    {
+      id: '2025-band-indigent',
+      name: 'Band A (Indigent Support / Subsidized) - FY2025',
+      minValZar: 0,
+      maxValZar: 750000,
+      tier: 'Indigent Subsidized',
+      residentialRateFactor: 0.0063,
+      commercialRateFactor: 0.0126,
+      rebatePercent: 100,
+      fixedWaterTariffZar: 0,
+      fixedElectricityServiceZar: 85,
+      fixedRefuseChargeZar: 0,
+      description: 'City of Cape Town indigent support active (FY2025).'
+    },
+    {
+      id: '2025-band-standard',
+      name: 'Band B (Mid-Market standard) - FY2025',
+      minValZar: 750001,
+      maxValZar: 2200000,
+      tier: 'Standard Residential',
+      residentialRateFactor: 0.0063,
+      commercialRateFactor: 0.0126,
+      rebatePercent: 15,
+      fixedWaterTariffZar: 120,
+      fixedElectricityServiceZar: 190,
+      fixedRefuseChargeZar: 155,
+      description: 'Standard residential cluster (FY2025).'
+    },
+    {
+      id: '2025-band-executive',
+      name: 'Band C (Executive Premium) - FY2025',
+      minValZar: 2200001,
+      maxValZar: 7500000,
+      tier: 'Executive Premium',
+      residentialRateFactor: 0.0063,
+      commercialRateFactor: 0.0126,
+      rebatePercent: 0,
+      fixedWaterTariffZar: 265,
+      fixedElectricityServiceZar: 290,
+      fixedRefuseChargeZar: 230,
+      description: 'Executive class property (FY2025).'
+    },
+    {
+      id: '2025-band-strategic',
+      name: 'Band D (Corporate Strategic / Luxury) - FY2025',
+      minValZar: 7500001,
+      maxValZar: Infinity,
+      tier: 'Corporate Strategic',
+      residentialRateFactor: 0.0063,
+      commercialRateFactor: 0.0126,
+      rebatePercent: 0,
+      fixedWaterTariffZar: 440,
+      fixedElectricityServiceZar: 460,
+      fixedRefuseChargeZar: 380,
+      description: 'High-value strategic investment zone (FY2025).'
+    }
+  ],
+  '2026': [
+    {
+      id: '2026-band-indigent',
+      name: 'Band A (Indigent Support / Subsidized) - FY2026',
+      minValZar: 0,
+      maxValZar: 800000,
+      tier: 'Indigent Subsidized',
+      residentialRateFactor: 0.0065,
+      commercialRateFactor: 0.0130,
+      rebatePercent: 100,
+      fixedWaterTariffZar: 0,
+      fixedElectricityServiceZar: 95,
+      fixedRefuseChargeZar: 0,
+      description: 'City of Cape Town indigent spatial support active (FY2026).'
+    },
+    {
+      id: '2026-band-standard',
+      name: 'Band B (Mid-Market standard) - FY2026',
+      minValZar: 800001,
+      maxValZar: 2400000,
+      tier: 'Standard Residential',
+      residentialRateFactor: 0.0065,
+      commercialRateFactor: 0.0130,
+      rebatePercent: 15,
+      fixedWaterTariffZar: 130,
+      fixedElectricityServiceZar: 210,
+      fixedRefuseChargeZar: 170,
+      description: 'Standard residential cluster (FY2026).'
+    },
+    {
+      id: '2026-band-executive',
+      name: 'Band C (Executive Premium) - FY2026',
+      minValZar: 2400001,
+      maxValZar: 8000000,
+      tier: 'Executive Premium',
+      residentialRateFactor: 0.0065,
+      commercialRateFactor: 0.0130,
+      rebatePercent: 0,
+      fixedWaterTariffZar: 290,
+      fixedElectricityServiceZar: 310,
+      fixedRefuseChargeZar: 250,
+      description: 'Executive class property (FY2026).'
+    },
+    {
+      id: '2026-band-strategic',
+      name: 'Band D (Corporate Strategic / Luxury) - FY2026',
+      minValZar: 8000001,
+      maxValZar: Infinity,
+      tier: 'Corporate Strategic',
+      residentialRateFactor: 0.0065,
+      commercialRateFactor: 0.0130,
+      rebatePercent: 0,
+      fixedWaterTariffZar: 480,
+      fixedElectricityServiceZar: 500,
+      fixedRefuseChargeZar: 420,
+      description: 'High-value strategic investment zone (FY2026).'
+    }
+  ]
+};
+
+/**
+ * Standard Municipal Valuation Bands (backwards-compatible array referencing default 2025 scales)
+ */
+export const COCT_VALUATION_BANDS: MunicipalValuationBand[] = COCT_TEMPORAL_VALUATION_BANDS['2025'];
+
+export class SpatialComputationService {
+  /**
+   * Resolves municipal property valuation logic utilizing the City of Cape Town sliding-tier frameworks
+   */
+  static calculateValuation(propertyData: any, assessmentDate?: Date): ValuationMatrixResult {
+    const valuation = Number(propertyData.valuation || propertyData.official_valuation_zar || propertyData.valuation_amount || 0);
+    const zoning = String(propertyData.zoning || propertyData.primary_zoning || propertyData.zoningCode || 'SR1').toUpperCase().trim();
+    
+    // Determine the fiscal year for the assessment date
+    let fiscalYear = '2025';
+    if (assessmentDate) {
+      const year = assessmentDate.getFullYear();
+      const month = assessmentDate.getMonth(); // 0 is January
+      // CoCT Fiscal Year usually starts July 1st. (Months 6-11 map to year+1 in their documentation typically)
+      if (month < 6) {
+        fiscalYear = String(year);
+      } else {
+        fiscalYear = String(year + 1);
+      }
+    }
+    
+    const bands = COCT_TEMPORAL_VALUATION_BANDS[fiscalYear] || COCT_TEMPORAL_VALUATION_BANDS['2025'];
+
+    let selectedBand = bands[0];
+    for (const b of bands) {
+      if (valuation >= b.minValZar && valuation <= b.maxValZar) {
+        selectedBand = b;
+        break;
+      }
+    }
+
+    const isCommercial = zoning.includes('GB') || zoning.includes('MU') || zoning.includes('CO') || zoning.includes('IN');
+    const rateFactor = isCommercial ? selectedBand.commercialRateFactor : selectedBand.residentialRateFactor;
+
+    // Apply baseline statutory rebate deductions
+    const rebateAmount = valuation * (selectedBand.rebatePercent / 100);
+    const taxableValuation = Math.max(0, valuation - rebateAmount);
+    
+    // Statutory calculation of base rates
+    const monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12;
+
+    const totalMonthlyUtilityEstimateZar = monthlyPropertyRatesZar + selectedBand.fixedWaterTariffZar + selectedBand.fixedElectricityServiceZar + selectedBand.fixedRefuseChargeZar;
+
+    return {
+      valuationZar: valuation,
+      taxableValueZar: taxableValuation,
+      exemptValueZar: rebateAmount,
+      monthlyPropertyRatesZar,
+      monthlyWaterBaseZar: selectedBand.fixedWaterTariffZar,
+      monthlyElectricityBaseZar: selectedBand.fixedElectricityServiceZar,
+      monthlyRefuseBaseZar: selectedBand.fixedRefuseChargeZar,
+      totalMonthlyUtilityEstimateZar,
+      isCommercial,
+      band: selectedBand,
+      freshnessTimestamp: new Date().toISOString()
+    };
+  }
+
+  /**
+   * Transforms a standard latitude & longitude (WGS84 EPSG:4326) coordinate pair
+   * into a projected Spherical Mercator planar (EPSG:3857) XY projection in meters.
+   */
+  static toEPSG3857(lng: number, lat: number): ProjectedXY {
+    if (lng < -180 || lng > 180 || lat < -85.0511 || lat > 85.0511) {
+      throw new Error(`Coordinates [Lng: ${lng}, Lat: ${lat}] fall outside valid projection boundaries.`);
+    }
+    const x = (lng * 20037508.34) / 180;
+    let y = Math.log(Math.tan(((90 + lat) * Math.PI) / 360)) / (Math.PI / 180);
+    y = (y * 20037508.34) / 180;
+    return [x, y];
+  }
+
+  /**
+   * Projects a Spherical Mercator coordinate pair in meters (EPSG:3857 coordinates) 
+   * back to geographic latitude & longitude ellipsoid parameters (WGS84 EPSG:4326).
+   */
+  static toEPSG4326(x: number, y: number): LngLatTuple {
+    const lng = (x * 180) / 20037508.34;
+    let lat = (y * 180) / 20037508.34;
+    lat = (360 / Math.PI) * Math.atan(Math.exp((lat * Math.PI) / 180)) - 90;
+    return [lng, lat];
+  }
+
+  /**
+   * Conducts full spatial geometric validity assertions on input CAD geometries using Turf.js.
+   * Asserts self-intersection errors, null values, bounding dimensions, and ring complexity.
+   */
+  static validateGeometry(geometry: any): SpatialValidationResult {
+    if (!geometry) {
+      return {
+        isValid: false,
+        errorReason: 'Geometry payload is null or undefined.',
+        geometryType: null,
+        coordinateCount: 0,
+        hasSelfIntersection: false,
+        boundingBox: null
+      };
+    }
+
+    try {
+      // Structure checks
+      if (typeof geometry !== 'object' || !geometry.type) {
+        return {
+          isValid: false,
+          errorReason: 'Malformed geometry object structure. Missing type selector.',
+          geometryType: null,
+          coordinateCount: 0,
+          hasSelfIntersection: false,
+          boundingBox: null
+        };
+      }
+
+      const geomType = geometry.type;
+      
+      // Coordinate count checks
+      let coordinateCount = 0;
+      if (geomType === 'Point' && Array.isArray(geometry.coordinates)) {
+        coordinateCount = 1;
+      } else if (geomType === 'Polygon' && Array.isArray(geometry.coordinates)) {
+        coordinateCount = geometry.coordinates.reduce((acc: number, ring: any[]) => acc + (Array.isArray(ring) ? ring.length : 0), 0);
+      } else if (geomType === 'MultiPolygon' && Array.isArray(geometry.coordinates)) {
+        coordinateCount = geometry.coordinates.reduce((acc: number, poly: any[][]) => {
+          return acc + (Array.isArray(poly) ? poly.reduce((accSub, ring) => accSub + (Array.isArray(ring) ? ring.length : 0), 0) : 0);
+        }, 0);
+      }
+
+      if (coordinateCount === 0) {
+        return {
+          isValid: false,
+          errorReason: 'No coordinates found down rendering hierarchy.',
+          geometryType: geomType,
+          coordinateCount: 0,
+          hasSelfIntersection: false,
+          boundingBox: null
+        };
+      }
+
+      // Check self-intersection for complex polygons using turf.kinks
+      let hasSelfIntersection = false;
+      if (geomType === 'Polygon' || geomType === 'MultiPolygon') {
+        try {
+          const kinksResult = turf.kinks(geometry);
+          if (kinksResult && kinksResult.features && kinksResult.features.length > 0) {
+            hasSelfIntersection = true;
+          }
+        } catch (e: any) {
+          // If kinks function crashes due to corrupted loops
+          return {
+            isValid: false,
+            errorReason: `Turbulence in Turf.kinks evaluation: ${e.message}`,
+            geometryType: geomType,
+            coordinateCount,
+            hasSelfIntersection: true,
+            boundingBox: null
+          };
+        }
+      }
+
+      // Compute bounding box
+      let boundingBox: [number, number, number, number] | null = null;
+      try {
+        const bbox = turf.bbox(geometry);
+        if (bbox && bbox.length === 4) {
+          boundingBox = [bbox[0], bbox[1], bbox[2], bbox[3]];
+        }
+      } catch (err: any) {
+        console.warn('Bounding box computation had minor errors:', err);
+      }
+
+      if (hasSelfIntersection) {
+        return {
+          isValid: false,
+          errorReason: 'Cadastral geometry has severe self-intersections (coordinates cross).',
+          geometryType: geomType,
+          coordinateCount,
+          hasSelfIntersection: true,
+          boundingBox
+        };
+      }
+
+      return {
+        isValid: true,
+        errorReason: null,
+        geometryType: geomType,
+        coordinateCount,
+        hasSelfIntersection: false,
+        boundingBox
+      };
+    } catch (err: any) {
+      return {
+        isValid: false,
+        errorReason: `Unexpected error during parsing: ${err.message}`,
+        geometryType: null,
+        coordinateCount: 0,
+        hasSelfIntersection: false,
+        boundingBox: null
+      };
+    }
+  }
+
+  /**
+   * Formulates a standard municipal utility rates matrix from nominal OFC_VAL parameters using versioned schemas.
+   */
+  static computeValuationMatrix(
+    valuation: number,
+    zoning: string = 'Single Residential 1',
+    targetDateOrYear?: string | Date | number
+  ): ValuationMatrixResult {
+    const rawValuation = Number(valuation);
+    const cleanValue = isNaN(rawValuation) ? 0 : Math.max(0, rawValuation);
+    const isCommercial = zoning ? (
+                         zoning.toLowerCase().includes('business') || 
+                         zoning.toLowerCase().includes('mixed') || 
+                         zoning.toLowerCase().includes('commercial') ||
+                         zoning.toLowerCase().includes('industrial')
+                       ) : false;
+
+    // Resolve fiscal year based on CoCT's July 1st fiscal shift cycle
+    let fiscalYear = '2025'; // Standard fallback/default cycle
+    if (targetDateOrYear !== undefined && targetDateOrYear !== null) {
+      if (typeof targetDateOrYear === 'number' || typeof targetDateOrYear === 'string') {
+        const yearStr = String(targetDateOrYear).trim();
+        if (COCT_TEMPORAL_VALUATION_BANDS[yearStr]) {
+          fiscalYear = yearStr;
+        } else {
+          // If a 4-digit year is passed, use it directly if possible
+          const matchedYear = yearStr.match(/\d{4}/);
+          if (matchedYear && COCT_TEMPORAL_VALUATION_BANDS[matchedYear[0]]) {
+            fiscalYear = matchedYear[0];
+          }
+        }
+      } else if (targetDateOrYear instanceof Date && !isNaN(targetDateOrYear.getTime())) {
+        const year = targetDateOrYear.getFullYear();
+        const month = targetDateOrYear.getMonth(); // 0-indexed (June is 5, July is 6)
+        // Municipal tariff cycles drop on July 1st
+        const resolvedYear = month >= 6 ? year : year - 1;
+        const resolvedYearStr = String(resolvedYear);
+        if (COCT_TEMPORAL_VALUATION_BANDS[resolvedYearStr]) {
+          fiscalYear = resolvedYearStr;
+        }
+      }
+    }
+
+    const bands = COCT_TEMPORAL_VALUATION_BANDS[fiscalYear] || COCT_TEMPORAL_VALUATION_BANDS['2025'];
+
+    // Locate matching band
+    const band = bands.find(b => cleanValue >= b.minValZar && cleanValue <= b.maxValZar) || 
+                 bands[bands.length - 1];
+
+    // Compute rates according to CoCT property rates guidelines (first R300k exempt for standard residential)
+    const exemptValue = isCommercial ? 0 : 300000;
+    const taxableValue = Math.max(0, cleanValue - exemptValue);
+    const factor = Number(isCommercial ? band.commercialRateFactor : band.residentialRateFactor) || 0;
+    
+    const annualRates = taxableValue * factor;
+    // Apply dynamic indigent support or standard threshold rebate
+    const baseMonthlyRatesTemp = annualRates / 12;
+    const rebatePercent = Number(band.rebatePercent) || 0;
+    const monthlyPropertyRates = Math.max(0, baseMonthlyRatesTemp * (1 - rebatePercent / 100));
+
+    // Dynamic utilities flat allocations based on calculated municipal tier
+    const monthlyWaterBase = Number(band.fixedWaterTariffZar) || 0;
+    const monthlyElectricityBase = Number(band.fixedElectricityServiceZar) || 0;
+    const monthlyRefuseBase = Number(band.fixedRefuseChargeZar) || 0;
+
+    // Direct sum of utility estimations
+    const totalEstimate = monthlyPropertyRates + monthlyWaterBase + monthlyElectricityBase + monthlyRefuseBase;
+
+    return {
+      valuationZar: cleanValue,
+      taxableValueZar: taxableValue,
+      exemptValueZar: exemptValue,
+      monthlyPropertyRatesZar: Math.round(monthlyPropertyRates),
+      monthlyWaterBaseZar: monthlyWaterBase,
+      monthlyElectricityBaseZar: monthlyElectricityBase,
+      monthlyRefuseBaseZar: monthlyRefuseBase,
+      totalMonthlyUtilityEstimateZar: Math.round(totalEstimate),
+      isCommercial,
+      band,
+      freshnessTimestamp: new Date().toISOString()
+    };
+  }
+
+  /**
+   * Multi-Factor Ranking Logic for property comparables.
+   * Rates potential matches out of 100 on absolute zoning similarity, size, and geographic proximity.
+   */
+  static computeComparableRanking(
+    anchor: { 
+      lng: number; 
+      lat: number; 
+      zoning: string; 
+      areaSqm: number; 
+      valuationZar: number | null;
+    },
+    candidates: Array<{
+      id: string;
+      erfNumber: string;
+      address: string;
+      zoning: string;
+      areaSqm: number;
+      valuationZar: number | null;
+      lng: number;
+      lat: number;
+    }>
+  ): ComparablePropertySale[] {
+    const anchorPoint = turf.point([anchor.lng, anchor.lat]);
+    const cleanAnchorVal = anchor.valuationZar || 3500000; // sensible mean placeholder to calibrate the metric if anchor is empty
+    const anchorZoningPrefix = anchor.zoning.split(' ')[0].toUpperCase();
+
+    return candidates.map(cand => {
+      const candPoint = turf.point([cand.lng, cand.lat]);
+      const distanceMeters = Math.round(turf.distance(anchorPoint, candPoint, { units: 'meters' }));
+      
+      // Geodesic validity assertions
+      if (isNaN(distanceMeters)) {
+        throw new Error(`Turf distance calculation returned NaN for comparable ERF ${cand.erfNumber}.`);
+      }
+
+      // 1. Zoning Similarity (30 max)
+      let zoningScore = 5;
+      const isZoningExactMatch = cand.zoning.toLowerCase() === anchor.zoning.toLowerCase();
+      
+      if (isZoningExactMatch) {
+        zoningScore = 30;
+      } else {
+        const candZoningPrefix = cand.zoning.split(' ')[0].toUpperCase();
+        if (candZoningPrefix === anchorZoningPrefix) {
+          zoningScore = 18; // same zoning family (e.g. SR/Single residential or MU/Mixed Use)
+        }
+      }
+
+      // 2. Area Similarity Delta (25 max)
+      const areaPctDelta = Math.abs(1 - cand.areaSqm / anchor.areaSqm) * 100;
+      let areaScore = 2;
+      if (areaPctDelta <= 10) areaScore = 25;
+      else if (areaPctDelta <= 25) areaScore = 17;
+      else if (areaPctDelta <= 50) areaScore = 10;
+
+      // 3. Valuation Consistency Delta (25 max)
+      let valuationScore: number;
+      let valPctDelta: number | null = null;
+      
+      if (cand.valuationZar !== null && anchor.valuationZar !== null) {
+        valPctDelta = Math.abs(1 - cand.valuationZar / anchor.valuationZar) * 100;
+        if (valPctDelta <= 15) valuationScore = 25;
+        else if (valPctDelta <= 30) valuationScore = 18;
+        else if (valPctDelta <= 50) valuationScore = 9;
+        else valuationScore = 1;
+      } else {
+        // Missing property valuation records are treated gracefully:
+        // Give 12 points (neutral/average) as fallback so they are not rejected outright
+        valuationScore = 12;
+      }
+
+      // 4. Geographic Proximity sub-score (20 max)
+      let proximityScore = 0;
+      if (distanceMeters <= 200) proximityScore = 20;
+      else if (distanceMeters <= 500) proximityScore = 15;
+      else if (distanceMeters <= 800) proximityScore = 8;
+      else if (distanceMeters <= 1000) proximityScore = 4;
+
+      const totalScore = Math.min(100, zoningScore + areaScore + valuationScore + proximityScore);
+
+      return {
+        id: cand.id,
+        erfNumber: cand.erfNumber,
+        address: cand.address,
+        zoning: cand.zoning,
+        zoningCategory: cand.zoning.split(' ')[0],
+        areaSqm: cand.areaSqm,
+        valuationZar: cand.valuationZar,
+        geomEPSG4326: candPoint,
+        distanceMeters,
+        score: totalScore,
+        scoreBreakdown: {
+          zoningSimilarity: zoningScore,
+          areaProximity: areaScore,
+          valuationProximity: valuationScore,
+          geographicProximity: proximityScore
+        },
+        metrics: {
+          areaDeltaPercent: parseFloat(areaPctDelta.toFixed(1)),
+          valuationVariancePercent: valPctDelta !== null ? parseFloat(valPctDelta.toFixed(1)) : null,
+          isZoningExactMatch
+        }
+      };
+    });
+  }
+
+  /**
+   * Calculates a geographic buffer polygon of the specified radius around a target point, in EPSG:4326.
+   * Handles error checks for null-island (0,0) or invalid latitude/longitude inputs.
+   */
+  static calculateBuffer(
+    center: { lat: number; lng: number } | [number, number],
+    radiusKm: number = 1
+  ): any {
+    let lng = 0;
+    let lat = 0;
+
+    if (Array.isArray(center)) {
+      lng = center[0];
+      lat = center[1];
+    } else if (center && typeof center === 'object') {
+      lng = center.lng;
+      lat = center.lat;
+    }
+
+    // Grounding check for null-island or extreme invalid coordinates
+    if (isNaN(lng) || isNaN(lat)) {
+      throw new Error("Invalid coordinate input. Coordinates are not numbers.");
+    }
+    if (lng === 0 && lat === 0) {
+      throw new Error("Target is set on Null Island [0,0]. Spatial calculation rejected.");
+    }
+    if (Math.abs(lng) > 180 || Math.abs(lat) > 90) {
+      throw new Error(`Coordinates [Lng: ${lng}, Lat: ${lat}] violate geographic ranges.`);
+    }
+
+    const point = turf.point([lng, lat]);
+    return turf.buffer(point, radiusKm, { units: 'kilometers' });
+  }
+
+  /**
+   * Ranks an array of comparable properties against a focus parcel using a multi-factor weighting model.
+   */
+  static rankComparables(parcel: any, list: any[]): any[] {
+    if (!parcel || !list || list.length === 0) return [];
+
+    let anchorLng = 18.4241;
+    let anchorLat = -33.9249;
+
+    // Resolve anchor coordinate safely
+    if (parcel.geometry) {
+      try {
+        const centroid = turf.centroid(parcel);
+        anchorLng = centroid.geometry.coordinates[0];
+        anchorLat = centroid.geometry.coordinates[1];
+      } catch (e) {
+        console.warn("Could not compute centroid for anchor parcel, using default properties coordinates.", e);
+      }
+    } else if (parcel.properties?.lng && parcel.properties?.lat) {
+      anchorLng = parcel.properties.lng;
+      anchorLat = parcel.properties.lat;
+    } else if (parcel.properties?.longitude && parcel.properties?.latitude) {
+      anchorLng = parcel.properties.longitude;
+      anchorLat = parcel.properties.latitude;
+    }
+
+    const anchorInput = {
+      lng: anchorLng,
+      lat: anchorLat,
+      zoning: parcel.properties?.ZONING || parcel.properties?.zoning || 'Single Residential 1',
+      areaSqm: parcel.properties?.SHAPE_Area || parcel.properties?.areaSqm || 500,
+      valuationZar: parcel.properties?.OFC_VAL || parcel.properties?.OFFICIAL_VALUE || parcel.properties?.OFFICIAL_VAL || null
+    };
+
+    const formattedCandidates = list.map((item, idx) => {
+      const itemLng = item.lng || item.longitude || (item.geometry?.coordinates ? item.geometry.coordinates[0] : 18.42);
+      const itemLat = item.lat || item.latitude || (item.geometry?.coordinates ? item.geometry.coordinates[1] : -33.92);
+
+      return {
+        id: item.id || `comp-${idx}`,
+        erfNumber: item.erfNumber || item.properties?.ERF_NO || `ERF-${Math.floor(Math.random() * 9000 + 1000)}`,
+        address: item.address || item.properties?.SUBURB || "Cape Town Area",
+        zoning: item.zoning || item.properties?.ZONING || "Single Residential 1",
+        areaSqm: item.areaSqm || item.properties?.SHAPE_Area || 450,
+        valuationZar: item.valuationZar !== undefined ? item.valuationZar : (item.properties?.OFC_VAL || item.properties?.OFFICIAL_VALUE || null),
+        lng: itemLng,
+        lat: itemLat
+      };
+    });
+
+    return this.computeComparableRanking(anchorInput, formattedCandidates);
+  }
+}

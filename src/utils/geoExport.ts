@@ -1,0 +1,149 @@
+/**
+ * Spatial analytical utility for flattening nested GeoJSON features into tabular standards
+ * for industrial CAD/GIS software or general spreadsheet editors like Microsoft Excel.
+ */
+export function convertGeoJsonToCsv(geojson: any): string {
+  if (!geojson || !geojson.features || geojson.features.length === 0) {
+    return 'id,latitude,longitude,properties\n';
+  }
+  
+  const features = geojson.features;
+  
+  // Collect all unique property keys
+  const propKeysSet = new Set<string>();
+  features.forEach((f: any) => {
+    if (f.properties) {
+      Object.keys(f.properties).forEach(k => propKeysSet.add(k));
+    }
+  });
+  const propKeys = Array.from(propKeysSet);
+  
+  // Headers: id, latitude, longitude, and then the property keys
+  const headers = ['id', 'latitude', 'longitude', ...propKeys];
+  
+  const rows = features.map((f: any) => {
+    let lat = '';
+    let lng = '';
+    
+    if (f.geometry) {
+      if (f.geometry.type === 'Point') {
+        lng = String(f.geometry.coordinates[0]);
+        lat = String(f.geometry.coordinates[1]);
+      } else if (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon') {
+        // Compute approximate centroid from first ring coord boundary for CSV plotting
+        try {
+          const coords = f.geometry.type === 'Polygon' 
+            ? f.geometry.coordinates[0][0]
+            : f.geometry.coordinates[0][0][0];
+          if (coords) {
+            lng = String(coords[0]);
+            lat = String(coords[1]);
+          }
+        } catch (e) {
+          // ignore centroid fallback
+        }
+      } else if (f.geometry.type === 'LineString') {
+        try {
+          const coords = f.geometry.coordinates[0];
+          if (coords) {
+            lng = String(coords[0]);
+            lat = String(coords[1]);
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
+    }
+    
+    const rowValues = [
+      f.id || f.properties?.id || f.properties?.OBJECTID || '',
+      lat,
+      lng,
+      ...propKeys.map(k => {
+        const val = f.properties?.[k];
+        if (val === undefined || val === null) return '';
+        if (typeof val === 'object') return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
+        return `"${String(val).replace(/"/g, '""')}"`;
+      })
+    ];
+    
+    return rowValues.join(',');
+  });
+  
+  return [headers.join(','), ...rows].join('\n');
+}
+
+export function convertGeoJsonToKml(geojson: any): string {
+  let kml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
+  kml += `<kml xmlns="http://www.opengis.net/kml/2.2">\n`;
+  kml += `  <Document>\n`;
+  kml += `    <name>CapeWise Exported Property Boundaries</name>\n`;
+  kml += `    <description>Exported boundaries and drawings from CapeWise Urban Property Intelligence GIS</description>\n`;
+
+  const features = geojson?.features || (geojson ? [geojson] : []);
+
+  features.forEach((f: any, idx: number) => {
+    const name = f.properties?.title || f.properties?.erfNumber || f.properties?.name || f.id || `Feature_${idx + 1}`;
+    const desc = Object.entries(f.properties || {})
+      .map(([k, v]) => `<b>${k}:</b> ${typeof v === 'object' ? JSON.stringify(v) : v}`)
+      .join('<br/>');
+
+    kml += `    <Placemark>\n`;
+    kml += `      <name>${name}</name>\n`;
+    kml += `      <description><![CDATA[${desc}]]></description>\n`;
+
+    if (f.geometry) {
+      const type = f.geometry.type;
+      const coords = f.geometry.coordinates;
+
+      if (type === 'Point') {
+        kml += `      <Point>\n`;
+        kml += `        <coordinates>${coords[0]},${coords[1]},0</coordinates>\n`;
+        kml += `      </Point>\n`;
+      } else if (type === 'LineString') {
+        kml += `      <LineString>\n`;
+        kml += `        <tessellate>1</tessellate>\n`;
+        kml += `        <coordinates>\n`;
+        coords.forEach((coord: number[]) => {
+          kml += `          ${coord[0]},${coord[1]},0\n`;
+        });
+        kml += `        </coordinates>\n`;
+        kml += `      </LineString>\n`;
+      } else if (type === 'Polygon') {
+        kml += `      <Polygon>\n`;
+        kml += `        <outerBoundaryIs>\n`;
+        kml += `          <LinearRing>\n`;
+        kml += `            <coordinates>\n`;
+        coords[0].forEach((coord: number[]) => {
+          kml += `              ${coord[0]},${coord[1]},0\n`;
+        });
+        kml += `            </coordinates>\n`;
+        kml += `          </LinearRing>\n`;
+        kml += `        </outerBoundaryIs>\n`;
+        kml += `      </Polygon>\n`;
+      } else if (type === 'MultiPolygon') {
+        kml += `      <MultiGeometry>\n`;
+        coords.forEach((polygonCoords: any) => {
+          kml += `        <Polygon>\n`;
+          kml += `          <outerBoundaryIs>\n`;
+          kml += `            <LinearRing>\n`;
+          kml += `              <coordinates>\n`;
+          polygonCoords[0].forEach((coord: number[]) => {
+            kml += `                ${coord[0]},${coord[1]},0\n`;
+          });
+          kml += `              </coordinates>\n`;
+          kml += `            </LinearRing>\n`;
+          kml += `          </outerBoundaryIs>\n`;
+          kml += `        </Polygon>\n`;
+        });
+        kml += `      </MultiGeometry>\n`;
+      }
+    }
+    kml += `    </Placemark>\n`;
+  });
+
+  kml += `  </Document>\n`;
+  kml += `</kml>\n`;
+  return kml;
+}
+

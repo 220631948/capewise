@@ -1,0 +1,213 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, lazy, Suspense } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
+import { PublicLayout } from './layouts/PublicLayout';
+import { AppLayout } from './layouts/AppLayout';
+import { LandingPage } from '@/pages/Landing';
+import { SignInPage } from '@/pages/SignInPage';
+import { SignUpPage } from '@/pages/SignUpPage';
+import { RegisterTenantPage } from '@/pages/RegisterTenantPage';
+import { SourcesPage } from '@/pages/SourcesPage';
+import { AuthProvider } from '@/contexts/AuthContext';
+import { RequireAuth } from '@/components/RequireAuth';
+import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
+import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
+import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
+import { CompareProvider } from '@/contexts/CompareContext';
+import { SourceDetailPage } from '@/pages/SourceDetailPage';
+import { OnboardPage } from '@/pages/auth/OnboardPage';
+import { TenantAuthGuard } from '@/components/TenantAuthGuard';
+
+// Lazy load app pages for better performance and route-based chunking
+const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
+const ProjectsPage = lazy(() => import('@/pages/app/ProjectsPage').then(m => ({ default: m.ProjectsPage })));
+const SavedMapsPage = lazy(() => import('@/pages/app/SavedMapsPage').then(m => ({ default: m.SavedMapsPage })));
+const BookmarksPage = lazy(() => import('@/pages/app/BookmarksPage').then(m => ({ default: m.BookmarksPage })));
+const WatchlistsPage = lazy(() => import('@/pages/app/WatchlistsPage').then(m => ({ default: m.WatchlistsPage })));
+const DrawingsPage = lazy(() => import('@/pages/app/DrawingsPage').then(m => ({ default: m.DrawingsPage })));
+const AnnotationsPage = lazy(() => import('@/pages/app/AnnotationsPage').then(m => ({ default: m.AnnotationsPage })));
+const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ default: m.default || m.Map3DPage })));
+const ProjectDetailPage = lazy(() => import('@/pages/app/ProjectDetailPage').then(m => ({ default: m.ProjectDetailPage })));
+const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(m => ({ default: m.ParcelDetailPage })));
+const AreaIndexPage = lazy(() => import('@/pages/app/AreaIndexPage').then(m => ({ default: m.AreaIndexPage })));
+const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
+const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
+const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
+const TenantUsersPage = lazy(() => import('@/pages/app/TenantUsersPage').then(m => ({ default: m.TenantUsersPage })));
+const TenantAddUserPage = lazy(() => import('@/pages/app/TenantAddUserPage').then(m => ({ default: m.TenantAddUserPage })));
+const TenantUserRolePage = lazy(() => import('@/pages/app/TenantUserRolePage').then(m => ({ default: m.TenantUserRolePage })));
+const TenantRolesPage = lazy(() => import('@/pages/app/TenantRolesPage').then(m => ({ default: m.TenantRolesPage })));
+const TenantRoleEditPage = lazy(() => import('@/pages/app/TenantRoleEditPage').then(m => ({ default: m.TenantRoleEditPage })));
+const TenantPermissionsPage = lazy(() => import('@/pages/app/TenantPermissionsPage').then(m => ({ default: m.TenantPermissionsPage })));
+const TenantSettingsPage = lazy(() => import('@/pages/app/TenantSettingsPage').then(m => ({ default: m.TenantSettingsPage })));
+const DataStatusDashboard = lazy(() => import('@/pages/app/DataStatusDashboard').then(m => ({ default: m.DataStatusDashboard })));
+const TasksPage = lazy(() => import('@/pages/app/TasksPage').then(m => ({ default: m.TasksPage })));
+const AnalyticsPage = lazy(() => import('@/pages/app/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
+const FeatureVerificationPage = lazy(() => import('@/pages/app/FeatureVerificationPage').then(m => ({ default: m.FeatureVerificationPage })));
+const DealsPage = lazy(() => import('@/pages/app/DealsPage'));
+
+const SuperAdminDashboard = lazy(() => import('@/pages/app/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
+const TenantsPage = lazy(() => import('@/pages/app/TenantsPage').then(m => ({ default: m.TenantsPage })));
+const SuperAdminUsersPage = lazy(() => import('@/pages/app/SuperAdminUsersPage').then(m => ({ default: m.SuperAdminUsersPage })));
+const SuperAdminRolesPage = lazy(() => import('@/pages/app/SuperAdminRolesPage').then(m => ({ default: m.SuperAdminRolesPage })));
+const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPage').then(m => ({ default: m.ImpersonationLogsPage })));
+const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
+
+const LoadingFallback = () => (
+  <div className="flex items-center justify-center h-full w-full bg-surface-50">
+    <div className="flex flex-col items-center">
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
+      <p className="text-xs text-surface-500">Loading module...</p>
+    </div>
+  </div>
+);
+
+import { ThemeProvider } from '@/contexts/ThemeContext';
+import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { initializeMapsDiagnosticMonitor } from '@/utils/mapsDiagnostics';
+import '@/utils/firestoreDiagnostics';
+
+import { useProfile } from '@/contexts/useProfile';
+
+const IndexRedirect = () => {
+  const { isSuperAdmin, isTenantAdmin, browseMode } = useProfile();
+  if (isSuperAdmin && browseMode === 'admin') {
+    return <Navigate to="admin-dashboard" replace />;
+  }
+  if (isTenantAdmin && browseMode === 'admin') {
+    return <Navigate to="tenant-dashboard" replace />;
+  }
+  return <Navigate to="map" replace />;
+};
+
+const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || '';
+
+export default function App() {
+  useEffect(() => {
+    const el = document.getElementById('debug-initial-load');
+    if (el) el.remove();
+
+    // Initialize diagnostic monitor for Google Maps Platform
+    try {
+      initializeMapsDiagnosticMonitor();
+    } catch (e) {
+      console.error("Failed to initialize maps diagnostic monitor:", e);
+    }
+
+    // System Bootstrapping - Seed data if it's a fresh environment
+    // In production, this would be guarded by a more robust check
+    const checkSystemSeeded = async () => {
+      try {
+        const res = await fetch('/api/health'); // Just to see if backend is up
+        if (res.ok) {
+           // We could add a more specific check here, but for now we'll rely on human trigger or auto-run once
+           console.log("System Health: OK. Workspace Ready.");
+        }
+      } catch (e) {
+        console.warn("Backend not ready yet for seeding check.");
+      }
+    };
+    checkSystemSeeded();
+
+    return () => {
+      // Keep it stable to capture asynchronous map loads
+    };
+  }, []);
+  
+  return (
+    <APIProvider apiKey={GOOGLE_MAPS_API_KEY} version="alpha" solutionChannel="GMP_GCC_spatialintel_v1">
+      <AuthProvider>
+        <WorkspaceProvider>
+        <ConnectionHealthProvider>
+        <CompareProvider>
+          <EnvironmentalProvider>
+          <ImpersonationProvider>
+            <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
+                <BrowserRouter>
+                <Suspense fallback={<LoadingFallback />}>
+                  <Routes>
+                    {/* Public Routes */}
+                    <Route element={<PublicLayout />}>
+                      <Route path="/" element={<LandingPage />} />
+                      <Route path="/sign-in" element={<SignInPage />} />
+                      <Route path="/sign-up" element={<SignUpPage />} />
+                      <Route path="/register-tenant" element={<RegisterTenantPage />} />
+                      <Route path="/sources" element={<SourcesPage />} />
+                      <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
+                    </Route>
+
+                    {/* Onboarding interceptor path - secure, renders standalone outside AppLayout */}
+                    <Route path="/auth/onboard" element={<RequireAuth><OnboardPage /></RequireAuth>} />
+
+                    {/* App Routes - Map is public, others are protected, wrapped with TenantAuthGuard */}
+                    <Route path="/app" element={<TenantAuthGuard><AppLayout /></TenantAuthGuard>}>
+                      <Route index element={<IndexRedirect />} />
+                      <Route path="map" element={<MapPage />} />
+                      
+                      {/* SuperAdmin Specific Suites */}
+                      <Route path="admin-dashboard" element={<RequireAuth><SuperAdminDashboard /></RequireAuth>} />
+                      <Route path="admin-tenants" element={<RequireAuth><TenantsPage /></RequireAuth>} />
+                      <Route path="admin-users" element={<RequireAuth><SuperAdminUsersPage /></RequireAuth>} />
+                      <Route path="admin-roles" element={<RequireAuth><SuperAdminRolesPage /></RequireAuth>} />
+                      <Route path="admin-impersonation-logs" element={<RequireAuth><ImpersonationLogsPage /></RequireAuth>} />
+
+                      {/* TenantAdmin Specific Suites */}
+                      <Route path="tenant-dashboard" element={<RequireAuth><TenantDashboard /></RequireAuth>} />
+                      <Route path="map3d" element={
+                        <Suspense fallback={
+                          <div className="flex h-screen w-screen items-center justify-center bg-zinc-950">
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                          </div>
+                        }>
+                          <Map3DPage />
+                        </Suspense>
+                      } />
+                      
+                      <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
+                      <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
+                      <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
+                      <Route path="team" element={<RequireAuth><TenantUsersPage /></RequireAuth>} />
+                      <Route path="team/invite" element={<RequireAuth><TenantAddUserPage /></RequireAuth>} />
+                      <Route path="team/:uid/edit" element={<RequireAuth><TenantUserRolePage /></RequireAuth>} />
+                      <Route path="roles" element={<RequireAuth><TenantRolesPage /></RequireAuth>} />
+                      <Route path="roles/new" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
+                      <Route path="roles/:roleId/edit" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
+                      <Route path="permissions" element={<RequireAuth><TenantPermissionsPage /></RequireAuth>} />
+                      <Route path="settings" element={<RequireAuth><TenantSettingsPage /></RequireAuth>} />
+                      <Route path="drawings" element={<RequireAuth><DrawingsPage /></RequireAuth>} />
+                      <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
+                      <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
+                      <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
+                      <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
+                      <Route path="parcel/:parcelId" element={<ParcelDetailPage />} />
+                      <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
+                      <Route path="areas" element={<AreaIndexPage />} />
+                      <Route path="areas/:areaId" element={<AreaDetailPage />} />
+                      <Route path="analytics" element={<AnalyticsPage />} />
+                      <Route path="compare" element={<ComparePage />} />
+                      <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
+                      <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
+                      <Route path="data-status" element={<DataStatusDashboard />} />
+                    </Route>
+
+                    {/* Fallback */}
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </Suspense>
+              </BrowserRouter>
+            </ThemeProvider>
+          </ImpersonationProvider>
+          </EnvironmentalProvider>
+        </CompareProvider>
+        </ConnectionHealthProvider>
+        </WorkspaceProvider>
+      </AuthProvider>
+    </APIProvider>
+  );
+}
+

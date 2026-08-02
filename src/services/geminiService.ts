@@ -1,0 +1,252 @@
+import { ErfRecord } from "../hooks/useErfSearch";
+
+const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
+
+export interface SpatialQueryFilters {
+  priceMin?: number;
+  priceMax?: number;
+  municipality?: string;
+  zoning?: string[];
+  propertyExtentsMin?: number;
+  propertyExtentsMax?: number;
+  keyword?: string;
+  withinProject?: boolean;
+}
+
+export const geminiService = {
+  /**
+   * PII Scrubber: Strips protected owner data before passing to LLM.
+   */
+  scrubParcelData(parcel: Partial<ErfRecord>): Partial<ErfRecord> {
+    const cleanData = { ...parcel };
+    delete (cleanData as any).ownerName;
+    delete (cleanData as any).ownerType;
+    delete (cleanData as any).ownershipCategory;
+    delete (cleanData as any).idNumber;
+    return cleanData;
+  },
+
+  /**
+   * Parses natural language into strict JSON filters via server proxy.
+   */
+  async parseSpatialQuery(query: string): Promise<SpatialQueryFilters | null> {
+    try {
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'parseQuery',
+          payload: { query }
+        })
+      });
+      
+      const data = await response.json();
+      if (response.status === 429 || data.isQuotaExceeded) {
+        return null; // Silent fail for parser
+      }
+      if (data.text) {
+        return JSON.parse(data.text) as SpatialQueryFilters;
+      }
+      return null;
+    } catch (e) {
+      console.error("Failed to parse spatial query:", e);
+      return null;
+    }
+  },
+
+  /**
+   * Generates a conversational response about market trends via local deterministic heuristic.
+   */
+  async *streamLocalMarketChat(query: string, viewportStats: Record<string, any>) {
+    await new Promise(r => setTimeout(r, 400));
+    const tokenQuery = query.toLowerCase();
+    
+    if (tokenQuery.includes("price") || tokenQuery.includes("value") || tokenQuery.includes("expensive")) {
+       yield `**Local Market Analysis:** Based on the current view bounding box, average parcel estimations suggest standard zoning multipliers are in effect. Highly desirable parcels typically exhibit a 15-20% premium. *(Fallback Local Engine Response)*`;
+    } else if (tokenQuery.includes("risk") || tokenQuery.includes("hazard")) {
+       yield `**Risk Assessment:** The local heuristic engine detects standard urban risk profiles. Without full model connectivity, we estimate generic flood constraints and standard building code hazards. *(Fallback Local Engine Response)*`;
+    } else if (tokenQuery.includes("zone") || tokenQuery.includes("zoning")) {
+       yield `**Zoning Overview:** The dominant zoning categories within the current map extent indicate a mix of General Residential and minor mixed-use commercial nodes. *(Fallback Local Engine Response)*`;
+    } else {
+       yield `**Spatial Overview:** Analyzing the current viewport... \n\nFeatures visible: ${viewportStats.features?.length || 0}.\n\n*Note: This is a local deterministic fallback. For deep semantic answers, switch the engine to Gemini API.*`;
+    }
+  },
+
+  /**
+   * Generates a conversational response about market trends via server proxy.
+   */
+  async *streamMarketChat(query: string, viewportStats: Record<string, unknown>) {
+    try {
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
+            systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
+          }
+        })
+      });
+      
+      const data = await response.json();
+      if (response.status === 429 || data.isQuotaExceeded) {
+        yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
+        return;
+      }
+      if (data.text) {
+        yield data.text;
+      }
+    } catch (e: any) {
+      console.error("Failed to stream market chat:", e);
+      yield "Error analyzing market trends: " + e.message;
+    }
+  },
+
+  /**
+   * Generic text generation utility via server proxy.
+   */
+  async generateText(prompt: string, systemInstruction: string = SYSTEM_INSTRUCTION): Promise<string | null> {
+    try {
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: { prompt, systemInstruction }
+        })
+      });
+      
+      const data = await response.json();
+      if (response.status === 429 || data.isQuotaExceeded) {
+        return data.error;
+      }
+      return data.text || null;
+    } catch (e: any) {
+      console.error("Failed to generate text:", e);
+      return null;
+    }
+  },
+
+  async generateAdvancedReport(prompt: string, enableThinking: boolean = true, enableSearch: boolean = true): Promise<string | null> {
+    try {
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: { 
+             prompt, 
+             systemInstruction: "You are a senior real estate investment strategist and urban planner. Provide highly detailed, well-structured, and data-backed reports suitable for executive review. Use clear headings, bullet points, and actionable conclusions.",
+             enableThinking,
+             enableSearch 
+          }
+        })
+      });
+      
+      const data = await response.json();
+      if (response.status === 429 || data.isQuotaExceeded) {
+        return data.error;
+      }
+      return data.text || null;
+    } catch (e: any) {
+      console.error("Failed to generate advanced report:", e);
+      return null;
+    }
+  },
+
+  /**
+   * Streams a parcel insights summary via local deterministic engine (Offline/Heuristic).
+   */
+  async *streamLocalParcelInsights(parcel: Partial<ErfRecord>, context?: any) {
+    yield "### 🏠 Initial Technical Analysis\n";
+    await new Promise(r => setTimeout(r, 200));
+    
+    yield `**Property:** ERF ${parcel.erfNumber || parcel.id} located in ${parcel.municipality || 'Unknown Region'}.\n`;
+    yield `**Zoning:** ${parcel.zoning || 'Unspecified'} - General Use.\n\n`;
+    await new Promise(r => setTimeout(r, 200));
+
+    yield `### 💰 Valuation & Market Context\n`;
+    if (context?.valuationResult) {
+      yield `The estimated market value is **ZAR ${context.valuationResult.market_value_zar?.toLocaleString() || 'N/A'}**, with a statistical confidence of **${Math.round((context.valuationResult.confidence_score || 0) * 100)}%**. Based on regional indexing, the yield trajectory aligns with local benchmarks.\n\n`;
+    } else {
+      yield `Insufficient valuation data to determine precise market yield.\n\n`;
+    }
+    await new Promise(r => setTimeout(r, 200));
+
+    yield `### 🌍 Topography & Environment\n`;
+    if (context?.solarPotential) {
+       yield `Solar isolation scores indicate solid generation potential. Maximum panels: **${context.solarPotential.maxArrayPanelsCount || 0}**. `;
+    }
+    if (context?.elevation) {
+       yield `Elevation is mapped at **${Math.round(context.elevation)}m** above sea level. `;
+    }
+    yield `\n\n`;
+    await new Promise(r => setTimeout(r, 200));
+
+    yield `### ⚠️ Risk & Constraints\n`;
+    if (context?.riskAssessment) {
+      yield `Overall Risk Score is quantified at **${context.riskAssessment.overall_risk_score || 0}/100**. `;
+      if (context.riskAssessment.risk_factors?.length > 0) {
+        yield `Primary constrained factors: ${context.riskAssessment.risk_factors.map((f:any)=>f.factor).join(', ')}. `;
+      }
+    } else {
+      yield `No severe regulatory or environmental constraints logged locally.\n\n`;
+    }
+    await new Promise(r => setTimeout(r, 200));
+
+    yield `\n\n*Note: This insight was generated using the local deterministic deterministic engine.*`;
+  },
+
+  /**
+   * Streams a parcel insights summary via server proxy.
+   */
+  async *streamParcelInsights(parcel: Partial<ErfRecord>, context?: { valuationResult?: any, riskAssessment?: any, solarPotential?: any, nearbyPlaces?: any, elevation?: number | null }) {
+    const safeData = this.scrubParcelData(parcel);
+    const contextPrompt = context ? `
+Calculated Valuation Context: ${JSON.stringify(context.valuationResult)}
+Risk & Compliance Assessment: ${JSON.stringify(context.riskAssessment)}
+Solar Potential: ${JSON.stringify(context.solarPotential)}
+Nearby Places (500m): ${JSON.stringify(context.nearbyPlaces)}
+Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
+` : '';
+
+    try {
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: {
+            prompt: `
+            Analyze this property for investment potential and market context. 
+            Property Data: ${JSON.stringify(safeData)}
+            ${contextPrompt}
+            
+            Focus on:
+            1. Investment Yield Potential.
+            2. Local Area Trends & Amenities (highlight the nearby places).
+            3. Environmental, Topography & Energy (highlight solar potential and elevation ${context?.elevation ? `at ${context.elevation}m` : ''}).
+            4. Development Constraints or Risks.
+            
+            Use Markdown formatting with bold headers.
+            `,
+            systemInstruction: SYSTEM_INSTRUCTION,
+          }
+        })
+      });
+      
+      const data = await response.json();
+      if (response.status === 429 || data.isQuotaExceeded) {
+        yield "### ⚠️ Quota Limit Reached\nThe urban intelligence engine has exceeded its current request limit (20 RPM for the free tier). Regular analysis will resume in approximately 60 seconds.";
+        return;
+      }
+      if (data.text) {
+        yield data.text;
+      }
+    } catch (e: any) {
+      console.error("Failed to extract parcel insights:", e);
+      yield "Error generating insights: " + e.message;
+    }
+  }
+};

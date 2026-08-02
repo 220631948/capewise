@@ -1,0 +1,351 @@
+import React, { useState, useEffect } from "react";
+import { useSourceCatalog } from "@/hooks/useSourceCatalog";
+import { ProvenanceCard } from "@/components/ui/ProvenanceCard";
+import { Search, Database, ShieldCheck, Server, Layers, HelpCircle } from "lucide-react";
+import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
+import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
+import { useNavigate } from "react-router";
+import { motion, AnimatePresence } from "motion/react";
+import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
+import { WebGLBackground } from "@/components/ui/WebGLBackground";
+
+const EmptyState = () => (
+  <motion.div 
+    initial={{ opacity: 0, y: 10 }}
+    animate={{ opacity: 1, y: 0 }}
+    className="col-span-full py-16 flex flex-col items-center justify-center text-center bg-surface-900/40 border border-surface-850 rounded-2xl relative overflow-hidden backdrop-blur-md"
+  >
+    <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20 pointer-events-none" />
+    <div className="w-16 h-16 bg-surface-850 rounded-full flex items-center justify-center border border-surface-800 mb-6 relative z-10">
+      <Server className="w-8 h-8 text-surface-500 opacity-50" />
+    </div>
+    <h3 className="text-xl font-semibold text-white mb-2 relative z-10 font-display">No spatial datasets found</h3>
+    <p className="text-surface-400 max-w-sm relative z-10 text-sm">We couldn't locate any sources matching your query. Try adjusting your search criteria or explore other categories.</p>
+  </motion.div>
+);
+
+export const SourcesPage = () => {
+  const { sources, isLoading, fetchSources } = useSourceCatalog();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (sources.length === 0) {
+      fetchSources();
+    }
+  }, [fetchSources, sources.length]);
+
+  const filteredSources = sources.filter(
+    (s) =>
+      s.name.toLowerCase().includes(debouncedQuery.toLowerCase()) ||
+      s.category.toLowerCase().includes(debouncedQuery.toLowerCase()),
+  );
+
+  const publicAuthoritative = filteredSources.filter(
+    (s) => s.category === "zoning" || s.category === "cadastre",
+  );
+  const openContextual = filteredSources.filter(
+    (s) => s.category === "contextual",
+  );
+  const analyticalImagery = filteredSources.filter(
+    (s) => s.category === "imagery",
+  );
+  const pendingCommercial = filteredSources.filter(
+    (s) => s.category === "registry" || s.category === "market",
+  );
+
+  const renderSkeletons = () => (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {Array.from({ length: 3 }).map((_, i) => (
+        <div key={i} className="bg-surface-900 border border-surface-850 rounded-xl p-5 h-[220px] flex flex-col justify-between overflow-hidden relative">
+          <div>
+            <div className="flex justify-between items-start mb-4">
+               <SkeletonBlock width="60%" height="24px" rounded="sm" />
+               <SkeletonBlock width="40px" height="20px" rounded="full" />
+            </div>
+            <SkeletonBlock lines={2} className="mt-3" />
+          </div>
+          <div className="flex gap-2">
+             <SkeletonBlock width="70px" height="24px" rounded="full" />
+             <SkeletonBlock width="90px" height="24px" rounded="full" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="bg-slate-950 min-h-full pb-32 relative text-slate-100 selection:bg-rose-500/30">
+      <WebGLBackground className="absolute inset-0 pointer-events-none opacity-25 mix-blend-overlay" />
+      
+      {/* Premium Spatial Control Center Header */}
+      <div className="relative bg-slate-900/60 border-b border-slate-800/80 py-24 px-8 overflow-hidden backdrop-blur-xl">
+        {/* Subtle decorative grid/glow backdrops */}
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.08),transparent_50%)] pointer-events-none" />
+        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.02] pointer-events-none mix-blend-overlay" />
+        
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+          className="max-w-7xl mx-auto space-y-8 relative z-10"
+        >
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold tracking-widest uppercase font-mono shadow-[0_0_15px_-3px_rgba(244,63,94,0.3)]">
+            <Layers className="h-4 w-4 animate-pulse text-rose-400" />
+            Authoritative Provenance Engine
+          </div>
+          
+          <div className="space-y-4">
+            <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-white flex items-center gap-4 font-sans">
+              <Database className="h-12 w-12 text-rose-500 drop-shadow-[0_0_15px_rgba(244,63,94,0.4)]" />
+              Spatial Data Catalog
+            </h1>
+            
+            <p className="text-slate-300 max-w-3xl text-lg leading-relaxed font-light">
+              We operate on a model of absolute data transparency. Every parcel boundary, 
+              zoning declaration, and spatial metadata point in the CapeWise workspace traces 
+              directly back to a verifiable municipal or national geographic source.
+            </p>
+          </div>
+
+          <div className="relative max-w-xl pt-2">
+            <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-slate-400">
+              <Search className="h-5 w-5 mt-2" />
+            </div>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search datasets, providers, or layer schemes..."
+              className="w-full pl-12 pr-4 py-4 bg-slate-950/80 border border-slate-800 rounded-xl text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-slate-700"
+            />
+          </div>
+        </motion.div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="max-w-7xl mx-auto px-8 py-16 space-y-20">
+        
+        {/* Connection & Diagnostics Panel */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
+          <div className="lg:col-span-2">
+            <ConnectionDashboard />
+          </div>
+          <div>
+            <div className="bg-slate-900/40 border border-slate-800/80 p-8 rounded-2xl backdrop-blur-md h-full flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <h3 className="text-xs font-semibold text-rose-400 uppercase tracking-widest font-mono flex items-center gap-2">
+                  <HelpCircle className="h-4.5 w-4.5 text-rose-400 shrink-0" />
+                  Data Custody Policy
+                </h3>
+                <p className="text-sm text-slate-200 leading-relaxed font-light">
+                  CapeWise maintains real-time sync with statutory City of Cape Town GIS nodes. System integration statuses are monitored hourly. 
+                  Third-party layers require secure OAuth or active subscription claims.
+                </p>
+              </div>
+              <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-300 font-mono">
+                <span>Update Cadence</span>
+                <span className="text-emerald-400 font-bold tracking-wider uppercase">Hourly Poll</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <DataStatusBanner
+          variant="info"
+          className="w-full border-l-4 border-l-cyan-500 bg-slate-900/30 border-slate-800"
+          title="Catalog Service Availability"
+          description="City of Cape Town Land Parcels and Zoning boundaries are fully active. Commercial, spatial-financial buffers, and internal property registry vectors are currently locked under sandbox tenancy rules. Verify live tokens using the catalog dashboard cards below."
+        />
+
+        {/* Section 1: Public Sources */}
+        <section className="space-y-6">
+          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
+              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              Authoritative Public Registries
+            </h2>
+            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+              {publicAuthoritative.length} {publicAuthoritative.length === 1 ? "source" : "sources"}
+            </span>
+          </div>
+          {isLoading ? (
+            renderSkeletons()
+          ) : (
+            <motion.div
+              layout
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
+              <AnimatePresence mode="popLayout">
+                {publicAuthoritative.length > 0 ? (
+                  publicAuthoritative.slice(0, 6).map((source) => (
+                    <motion.div
+                      layout
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      onClick={() => navigate(`/sources/${source.id}`)}
+                      key={source.id}
+                      className="block group cursor-pointer"
+                    >
+                      <ProvenanceCard
+                        source={source}
+                        isLive={false}
+                        className="h-full border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30 hover:bg-slate-900/60"
+                      />
+                    </motion.div>
+                  ))
+                ) : (
+                  <EmptyState />
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </section>
+
+        {/* Section 2: Contextual Data */}
+        <section className="space-y-6">
+          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
+              <Database className="h-5 w-5 text-cyan-400" />
+              Open Contextual Datasets
+            </h2>
+            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+              {openContextual.length} {openContextual.length === 1 ? "source" : "sources"}
+            </span>
+          </div>
+          {isLoading ? (
+            renderSkeletons()
+          ) : (
+            <motion.div
+              layout
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
+              <AnimatePresence mode="popLayout">
+                {openContextual.length > 0 ? (
+                  openContextual.slice(0, 6).map((source) => (
+                    <motion.div
+                      layout
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      onClick={() => navigate(`/sources/${source.id}`)}
+                      key={source.id}
+                      className="block group cursor-pointer"
+                    >
+                      <ProvenanceCard
+                        source={source}
+                        isLive={false}
+                        className="h-full border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30 hover:bg-slate-900/60"
+                      />
+                    </motion.div>
+                  ))
+                ) : (
+                  <EmptyState />
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </section>
+
+        {/* Section 3: Imagery */}
+        <section className="space-y-6">
+          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
+              <Server className="h-5 w-5 text-amber-400" />
+              Analytical Remote Sensing & Imagery
+            </h2>
+            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+              {analyticalImagery.length} {analyticalImagery.length === 1 ? "source" : "sources"}
+            </span>
+          </div>
+          {isLoading ? (
+            renderSkeletons()
+          ) : (
+            <motion.div
+              layout
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
+              <AnimatePresence mode="popLayout">
+                {analyticalImagery.length > 0 ? (
+                  analyticalImagery.slice(0, 6).map((source) => (
+                    <motion.div
+                      layout
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      onClick={() => navigate(`/sources/${source.id}`)}
+                      key={source.id}
+                      className="block group cursor-pointer"
+                    >
+                      <ProvenanceCard
+                        source={source}
+                        isLive={false}
+                        className="h-full border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30 hover:bg-slate-900/60"
+                      />
+                    </motion.div>
+                  ))
+                ) : (
+                  <EmptyState />
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </section>
+
+        {/* Section 4: Commercial Registry */}
+        <section className="space-y-6">
+          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-slate-200 flex items-center gap-2 font-sans">
+              <ShieldCheck className="h-5 w-5 text-slate-400" />
+              Enterprise Registries & Market Layers
+            </h2>
+            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+              {pendingCommercial.length} {pendingCommercial.length === 1 ? "source" : "sources"}
+            </span>
+          </div>
+          {isLoading ? (
+            renderSkeletons()
+          ) : (
+            <motion.div
+              layout
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
+              <AnimatePresence mode="popLayout">
+                {pendingCommercial.length > 0 ? (
+                  pendingCommercial.slice(0, 6).map((source) => (
+                    <motion.div
+                      layout
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      onClick={() => navigate(`/sources/${source.id}`)}
+                      key={source.id}
+                      className="block group cursor-pointer"
+                    >
+                      <ProvenanceCard
+                        source={source}
+                        isLive={false}
+                        className="h-full opacity-60 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30"
+                      />
+                    </motion.div>
+                  ))
+                ) : (
+                  <EmptyState />
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,355 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Compass,
+  Ruler,
+  Layers,
+  Flame,
+  Box,
+  Eye,
+  Sparkles,
+  X,
+  MapPin,
+  Building,
+  Check,
+  Car,
+  Clock
+} from 'lucide-react';
+
+export type MapBaseStyle = 'dark' | 'satellite' | 'streets' | 'topo' | 'light';
+export type HeatmapMode = 'none' | 'valuation' | 'price_sqm' | 'zoning_density';
+
+interface FloatingMapFABProps {
+  is3D: boolean;
+  onToggle3D: () => void;
+  currentBaseMap: MapBaseStyle;
+  onSelectBaseMap: (style: MapBaseStyle) => void;
+  activeHeatmap: HeatmapMode;
+  onToggleHeatmap: (mode: HeatmapMode) => void;
+  isMeasuring: boolean;
+  onToggleMeasure: () => void;
+  onResetNorth: () => void;
+  onJumpToLocation: (center: { lat: number; lng: number }, zoom?: number) => void;
+  isHoverInspectActive: boolean;
+  onToggleHoverInspect: () => void;
+  isTrafficActive?: boolean;
+  onToggleTraffic?: () => void;
+  isTimeSeriesActive?: boolean;
+  onToggleTimeSeries?: () => void;
+}
+
+export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
+  is3D,
+  onToggle3D,
+  currentBaseMap,
+  onSelectBaseMap,
+  activeHeatmap,
+  onToggleHeatmap,
+  isMeasuring,
+  onToggleMeasure,
+  onResetNorth,
+  onJumpToLocation,
+  isHoverInspectActive,
+  onToggleHoverInspect,
+  isTrafficActive = false,
+  onToggleTraffic,
+  isTimeSeriesActive = false,
+  onToggleTimeSeries
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeSubMenu, setActiveSubMenu] = useState<'none' | 'layers' | 'heatmaps' | 'hotspots'>('none');
+
+  const HOTSPOTS = [
+    { name: 'City Bowl & CBD', center: { lat: -33.9249, lng: 18.4241 }, zoom: 15 },
+    { name: 'V&A Waterfront', center: { lat: -33.9036, lng: 18.4206 }, zoom: 16 },
+    { name: 'Camps Bay Coast', center: { lat: -33.9511, lng: 18.3783 }, zoom: 15 },
+    { name: 'Claremont Hub', center: { lat: -33.9806, lng: 18.4650 }, zoom: 15 },
+    { name: 'Bellville Metro', center: { lat: -33.9000, lng: 18.6272 }, zoom: 14 },
+    { name: 'Century City', center: { lat: -33.8920, lng: 18.5120 }, zoom: 15 }
+  ];
+
+  const toggleMenu = () => {
+    setIsOpen(!isOpen);
+    setActiveSubMenu('none');
+  };
+
+  return (
+    <div className="fixed bottom-10 right-6 z-40 flex flex-col items-end pointer-events-auto select-none">
+      {/* Expanded Sub-Menus */}
+      <AnimatePresence>
+        {isOpen && activeSubMenu !== 'none' && (
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.95 }}
+            className="mb-3 w-64 p-3 rounded-2xl bg-slate-900/95 border border-slate-700/80 backdrop-blur-xl shadow-2xl text-white text-xs space-y-2"
+          >
+            {/* Base Layer Selection */}
+            {activeSubMenu === 'layers' && (
+              <div>
+                <div className="font-semibold text-slate-300 mb-2 pb-1 border-b border-slate-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5"><Layers className="w-3.5 h-3.5 text-cyan-400" /> Base Layers</span>
+                  <button onClick={() => setActiveSubMenu('none')} className="text-slate-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                </div>
+                <div className="grid grid-cols-1 gap-1">
+                  {[
+                    { id: 'dark', label: 'Dark Intelligence', desc: 'High-contrast GIS canvas' },
+                    { id: 'satellite', label: 'Satellite Hybrid', desc: 'High-res aerial imagery' },
+                    { id: 'streets', label: 'Urban Streets', desc: 'Municipal road vectors' },
+                    { id: 'topo', label: 'Topographic', desc: 'Contour lines & terrain' }
+                  ].map((mapItem) => (
+                    <button
+                      key={mapItem.id}
+                      onClick={() => {
+                        onSelectBaseMap(mapItem.id as MapBaseStyle);
+                        setActiveSubMenu('none');
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors ${
+                        currentBaseMap === mapItem.id
+                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                          : 'hover:bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-medium">{mapItem.label}</div>
+                        <div className="text-[10px] text-slate-400 font-light">{mapItem.desc}</div>
+                      </div>
+                      {currentBaseMap === mapItem.id && <Check className="w-4 h-4 text-cyan-400" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Heatmap Overlays */}
+            {activeSubMenu === 'heatmaps' && (
+              <div>
+                <div className="font-semibold text-slate-300 mb-2 pb-1 border-b border-slate-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5"><Flame className="w-3.5 h-3.5 text-amber-400" /> Property Heatmaps</span>
+                  <button onClick={() => setActiveSubMenu('none')} className="text-slate-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                </div>
+                <div className="grid grid-cols-1 gap-1">
+                  {[
+                    { id: 'none', label: 'Heatmaps Disabled', desc: 'Standard parcel rendering' },
+                    { id: 'valuation', label: 'Municipal Valuation', desc: 'CoCT property valuation density' },
+                    { id: 'price_sqm', label: 'Price per m²', desc: 'Land unit rate intensity' },
+                    { id: 'zoning_density', label: 'Zoning Density', desc: 'Bulk factor & FAR intensity' }
+                  ].map((hm) => (
+                    <button
+                      key={hm.id}
+                      onClick={() => {
+                        onToggleHeatmap(hm.id as HeatmapMode);
+                        setActiveSubMenu('none');
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors ${
+                        activeHeatmap === hm.id
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'hover:bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-medium">{hm.label}</div>
+                        <div className="text-[10px] text-slate-400 font-light">{hm.desc}</div>
+                      </div>
+                      {activeHeatmap === hm.id && <Check className="w-4 h-4 text-amber-400" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Hotspots Quick FlyTo */}
+            {activeSubMenu === 'hotspots' && (
+              <div>
+                <div className="font-semibold text-slate-300 mb-2 pb-1 border-b border-slate-800 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-rose-400" /> Cape Town Hotspots</span>
+                  <button onClick={() => setActiveSubMenu('none')} className="text-slate-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                </div>
+                <div className="grid grid-cols-1 gap-1 max-h-48 overflow-y-auto">
+                  {HOTSPOTS.map((hs, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
+                        onJumpToLocation(hs.center, hs.zoom);
+                        setActiveSubMenu('none');
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-300 flex items-center justify-between transition-colors"
+                    >
+                      <span className="font-medium">{hs.name}</span>
+                      <Building className="w-3.5 h-3.5 text-slate-500" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Vertical Quick Tools Bar */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 15, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 15, scale: 0.9 }}
+            className="mb-3 flex flex-col items-center gap-2 p-2 rounded-full bg-slate-900/90 border border-slate-700/80 backdrop-blur-xl shadow-2xl"
+          >
+            {/* 2D / 3D Smooth Animated Toggle */}
+            <button
+              onClick={onToggle3D}
+              title={is3D ? "Switch to 2D Plan View" : "Animate to 3D Perspective View"}
+              className={`p-3 rounded-full transition-all duration-300 flex items-center justify-center ${
+                is3D 
+                  ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(225,29,72,0.5)]' 
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+              }`}
+            >
+              <Box className="w-5 h-5" />
+            </button>
+
+            {/* Base Layer Switcher Button */}
+            <button
+              onClick={() => setActiveSubMenu(activeSubMenu === 'layers' ? 'none' : 'layers')}
+              title="Base Map Styles"
+              className={`p-3 rounded-full transition-all flex items-center justify-center ${
+                activeSubMenu === 'layers' 
+                  ? 'bg-cyan-500 text-slate-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+              }`}
+            >
+              <Layers className="w-5 h-5" />
+            </button>
+
+            {/* Heatmaps Toggle Button */}
+            <button
+              onClick={() => setActiveSubMenu(activeSubMenu === 'heatmaps' ? 'none' : 'heatmaps')}
+              title="Property Heatmaps"
+              className={`p-3 rounded-full transition-all flex items-center justify-center ${
+                activeHeatmap !== 'none' || activeSubMenu === 'heatmaps'
+                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.5)]' 
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+              }`}
+            >
+              <Flame className="w-5 h-5" />
+            </button>
+
+            {/* Distance / Polygon Measure Tool */}
+            <button
+              onClick={onToggleMeasure}
+              title={isMeasuring ? "Disable Measuring Tool" : "Enable Distance & Area Measurement"}
+              className={`p-3 rounded-full transition-all flex items-center justify-center ${
+                isMeasuring 
+                  ? 'bg-emerald-500 text-slate-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+              }`}
+            >
+              <Ruler className="w-5 h-5" />
+            </button>
+
+            {/* Time-Series Slider HUD Toggle */}
+            {onToggleTimeSeries && (
+              <button
+                onClick={onToggleTimeSeries}
+                title={isTimeSeriesActive ? "Close Time-Series Slider Overlay" : "Open Spatial Time-Series Slider Overlay"}
+                className={`p-3 rounded-full transition-all flex items-center justify-center ${
+                  isTimeSeriesActive 
+                    ? 'bg-cyan-400 text-slate-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Clock className="w-5 h-5" />
+              </button>
+            )}
+
+            {/* Google Maps Live Traffic Overlay Toggle */}
+            {onToggleTraffic && (
+              <button
+                onClick={onToggleTraffic}
+                title={isTrafficActive ? "Disable Google Maps Live Traffic Overlay" : "Enable Google Maps Live Traffic Overlay"}
+                className={`p-3 rounded-full transition-all flex items-center justify-center ${
+                  isTrafficActive 
+                    ? 'bg-emerald-500 text-slate-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Car className="w-5 h-5" />
+              </button>
+            )}
+
+            {/* Hover Parcel Tooltip Inspector Toggle */}
+            <button
+              onClick={onToggleHoverInspect}
+              title={isHoverInspectActive ? "Disable Parcel Hover Tooltips" : "Enable Parcel Hover Tooltips"}
+              className={`p-3 rounded-full transition-all flex items-center justify-center ${
+                isHoverInspectActive 
+                  ? 'bg-indigo-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.5)]' 
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+              }`}
+            >
+              <Eye className="w-5 h-5" />
+            </button>
+
+            {/* Cape Town Hotspots Jump */}
+            <button
+              onClick={() => setActiveSubMenu(activeSubMenu === 'hotspots' ? 'none' : 'hotspots')}
+              title="Cape Town Core Precinct Hotspots"
+              className={`p-3 rounded-full transition-all flex items-center justify-center ${
+                activeSubMenu === 'hotspots'
+                  ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(244,63,94,0.5)]'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+              }`}
+            >
+              <MapPin className="w-5 h-5" />
+            </button>
+
+            {/* Reset North / Compass */}
+            <button
+              onClick={onResetNorth}
+              title="Reset View to North"
+              className="p-3 rounded-full bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition-all flex items-center justify-center"
+            >
+              <Compass className="w-5 h-5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Primary Trigger FAB Button */}
+      <motion.button
+        whileHover={{ scale: 1.05 }}
+        whileTap={{ scale: 0.95 }}
+        onClick={toggleMenu}
+        className={`w-14 h-14 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 border ${
+          isOpen
+            ? 'bg-rose-600 border-rose-400 text-white shadow-[0_0_25px_rgba(225,29,72,0.6)]'
+            : 'bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-600 border-cyan-400/50 text-white shadow-[0_0_25px_rgba(2,132,199,0.6)]'
+        }`}
+        aria-label="Toggle Geospatial FAB Menu"
+      >
+        <AnimatePresence mode="wait">
+          {isOpen ? (
+            <motion.div
+              key="close"
+              initial={{ rotate: -90, opacity: 0 }}
+              animate={{ rotate: 0, opacity: 1 }}
+              exit={{ rotate: 90, opacity: 0 }}
+            >
+              <X className="w-7 h-7" />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="sparkles"
+              initial={{ rotate: 90, opacity: 0 }}
+              animate={{ rotate: 0, opacity: 1 }}
+              exit={{ rotate: -90, opacity: 0 }}
+              className="relative flex items-center justify-center"
+            >
+              <Sparkles className="w-7 h-7" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.button>
+    </div>
+  );
+};

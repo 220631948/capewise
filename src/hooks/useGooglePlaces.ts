@@ -1,0 +1,97 @@
+import { useState, useCallback } from 'react';
+
+export interface GooglePlaceResult {
+  id: string;
+  displayName: string;
+  formattedAddress: string;
+  location: { lat: number; lng: number };
+  types: string[];
+}
+
+export const useGooglePlaces = () => {
+  const [results, setResults] = useState<GooglePlaceResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+  const searchPlaces = useCallback(async (query: string) => {
+    if (!query || query.length < 3) {
+      setResults([]);
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const response = await fetch('/api/maps/places', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify({ 
+             textQuery: query,
+             // Optional: bias towards Cape Town coords
+             locationBias: {
+                 circle: {
+                     center: { latitude: -33.9249, longitude: 18.4241 },
+                     radius: 50000.0
+                 }
+             }
+         })
+      });
+      const data = await response.json();
+
+      if (data.places) {
+        setResults(data.places.map((p: any) => ({
+          id: p.id || p.name,
+          displayName: p.displayName?.text || '',
+          formattedAddress: p.formattedAddress || '',
+          location: p.location ? { lat: p.location.latitude, lng: p.location.longitude } : { lat: 0, lng: 0 },
+          types: p.primaryType ? [p.primaryType] : []
+        })));
+      } else {
+        setResults([]);
+      }
+    } catch (error) {
+      console.error('Google Places Search Error:', error);
+      setResults([]);
+    } finally {
+      setIsSearching(false);
+    }
+  }, []);
+
+  const getPlaceDetails = useCallback(async (placeId: string) => {
+    try {
+      const response = await fetch(`/api/maps/places/${placeId}`);
+      if (!response.ok) throw new Error('Place details unavailable');
+      const data = await response.json();
+      return data;
+    } catch (error) {
+      console.error('Fetch Place Details Error:', error);
+      return null;
+    }
+  }, []);
+
+  const autocompletePlaces = useCallback(async (query: string, sessionToken?: string) => {
+    if (!query || query.length < 3) return [];
+    
+    try {
+      const response = await fetch('/api/maps/autocomplete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          input: query,
+          sessionToken,
+          locationBias: {
+            circle: {
+              center: { latitude: -33.9249, longitude: 18.4241 },
+              radius: 50000.0
+            }
+          }
+        })
+      });
+      const data = await response.json();
+      return data.suggestions || [];
+    } catch (error) {
+      console.error('Google Autocomplete Error:', error);
+      return [];
+    }
+  }, []);
+
+  return { searchPlaces, getPlaceDetails, autocompletePlaces, results, isSearching };
+};

@@ -1,0 +1,509 @@
+import { db as sqlDb } from './index.ts';
+import * as sqlSchema from './schema.ts';
+import { eq, desc } from 'drizzle-orm';
+
+// Helper to determine if custom Cloud SQL connection is configured and active
+const isSqlActive = () => {
+  return !!process.env.SQL_HOST;
+};
+
+// 1. Sync Firebase UID and email user to SQL DB
+export async function syncUser(uid: string, email: string, firestoreDb: any) {
+  console.log(`[DB] Syncing user ${uid} (${email})`);
+  
+  // A. Always sync to Firestore first for backup
+  try {
+    const userRef = firestoreDb.collection('users').doc(uid);
+    await userRef.set({
+      uid,
+      email,
+      lastLoginAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+  } catch (err) {
+    console.warn('[DB-WARN] Failed to write user sync to Firestore:', err);
+  }
+
+  // B. Sync to Cloud SQL PostgreSQL if active
+  if (isSqlActive()) {
+    try {
+      const result = await sqlDb.insert(sqlSchema.users)
+        .values({ uid, email })
+        .onConflictDoUpdate({
+          target: sqlSchema.users.uid,
+          set: { email }
+        })
+        .returning();
+      console.log('[DB-SQL] User synced to SQL successfully:', result[0]?.id);
+      return result[0];
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed to sync user to SQL:', sqlErr);
+    }
+  }
+  
+  return null;
+}
+
+// 2. Fetch Property Notes (Keep-like notes)
+export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
+  console.log(`[DB] Fetching property notes for: ${propertyId}`);
+  
+  if (isSqlActive()) {
+    try {
+      const results = await sqlDb.select({
+        id: sqlSchema.propertyNotes.id,
+        propertyId: sqlSchema.propertyNotes.propertyId,
+        title: sqlSchema.propertyNotes.title,
+        content: sqlSchema.propertyNotes.content,
+        color: sqlSchema.propertyNotes.color,
+        isArchived: sqlSchema.propertyNotes.isArchived,
+        isPinned: sqlSchema.propertyNotes.isPinned,
+        createdAt: sqlSchema.propertyNotes.createdAt,
+        updatedAt: sqlSchema.propertyNotes.updatedAt,
+        userEmail: sqlSchema.users.email,
+        userUid: sqlSchema.users.uid
+      })
+      .from(sqlSchema.propertyNotes)
+      .innerJoin(sqlSchema.users, eq(sqlSchema.propertyNotes.userId, sqlSchema.users.id))
+      .where(eq(sqlSchema.propertyNotes.propertyId, propertyId))
+      .orderBy(desc(sqlSchema.propertyNotes.isPinned), desc(sqlSchema.propertyNotes.createdAt));
+      
+      console.log(`[DB-SQL] Fetched ${results.length} notes from SQL`);
+      return results;
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed to load notes from SQL, falling back to Firestore:', sqlErr);
+    }
+  }
+
+  // Firestore Fallback
+  try {
+    const snapshot = await firestoreDb.collection('property_notes')
+      .where('propertyId', '==', propertyId)
+      .get();
+    
+    const notes: any[] = [];
+    snapshot.forEach((doc: any) => {
+      const data = doc.data();
+      notes.push({
+        id: doc.id, // String ID for firestore
+        propertyId: data.propertyId,
+        title: data.title,
+        content: data.content,
+        color: data.color || 'white',
+        isArchived: data.isArchived || false,
+        isPinned: data.isPinned || false,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+        userEmail: data.userEmail || '',
+        userUid: data.userUid || ''
+      });
+    });
+    
+    // Sort pinned first, then by date desc
+    notes.sort((a, b) => {
+      if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    console.log(`[DB-FIRESTORE] Fetched ${notes.length} notes from Firestore`);
+    return notes;
+  } catch (fsErr) {
+    console.error('[DB-FS-ERROR] Firestore fallback failed for loading notes:', fsErr);
+    return [];
+  }
+}
+
+// 3. Save / Add a Property Note
+export async function savePropertyNote(
+  propertyId: string, 
+  item: { 
+    userUid: string; 
+    userEmail: string; 
+    title: string; 
+    content: string; 
+    color?: string; 
+    isPinned?: boolean; 
+  }, 
+  firestoreDb: any
+) {
+  console.log(`[DB] Saving property note for: ${propertyId}`, item);
+  const now = new Date().toISOString();
+
+  // A. Always save to Firestore first as durable fallback
+  let docId = '';
+  try {
+    const collectionRef = firestoreDb.collection('property_notes');
+    const newDoc = collectionRef.doc();
+    docId = newDoc.id;
+    await newDoc.set({
+      id: docId,
+      propertyId,
+      title: item.title,
+      content: item.content,
+      color: item.color || 'white',
+      isArchived: false,
+      isPinned: item.isPinned || false,
+      createdAt: now,
+      updatedAt: now,
+      userUid: item.userUid,
+      userEmail: item.userEmail
+    });
+    console.log('[DB-FIRESTORE] Saved note with ID:', docId);
+  } catch (fsErr) {
+    console.error('[DB-FS-ERROR] Failed to save note to Firestore:', fsErr);
+  }
+
+  // B. Save to SQL if active
+  if (isSqlActive()) {
+    try {
+      // Find SQL user ID
+      const userList = await sqlDb.select()
+        .from(sqlSchema.users)
+        .where(eq(sqlSchema.users.uid, item.userUid))
+        .limit(1);
+
+      let sqlUserId: number;
+      if (userList.length === 0) {
+        // Create user inline in SQL if missing
+        const newUser = await sqlDb.insert(sqlSchema.users)
+          .values({ uid: item.userUid, email: item.userEmail })
+          .returning();
+        sqlUserId = newUser[0].id;
+      } else {
+        sqlUserId = userList[0].id;
+      }
+
+      const result = await sqlDb.insert(sqlSchema.propertyNotes)
+        .values({
+          userId: sqlUserId,
+          propertyId,
+          title: item.title,
+          content: item.content,
+          color: item.color || 'white',
+          isArchived: false,
+          isPinned: item.isPinned || false
+        })
+        .returning();
+
+      console.log('[DB-SQL] Saved note to SQL database successfully:', result[0]?.id);
+      return { 
+        id: result[0]?.id, 
+        firestoreId: docId, 
+        ...result[0] 
+      };
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed to save note to Cloud SQL:', sqlErr);
+    }
+  }
+
+  return { id: docId, firestoreId: docId };
+}
+
+// 4. Archive, Delete, or Update a Note
+export async function deletePropertyNote(noteId: string | number, firestoreDb: any) {
+  console.log(`[DB] Deleting notes with identifier ID: ${noteId}`);
+  
+  // Standard Firestore delete (if ID is string)
+  if (typeof noteId === 'string') {
+    try {
+      await firestoreDb.collection('property_notes').doc(noteId).delete();
+      console.log('[DB-FS] Deleted Firestore note:', noteId);
+    } catch (fsErr) {
+      console.error('[DB-FS-ERROR] Firestore delete failed:', fsErr);
+    }
+  }
+
+  // Cloud SQL Delete (if active and ID can be numeric or fallback to match string)
+  if (isSqlActive()) {
+    try {
+      const numericId = typeof noteId === 'number' ? noteId : parseInt(noteId, 10);
+      if (!isNaN(numericId)) {
+        await sqlDb.delete(sqlSchema.propertyNotes)
+          .where(eq(sqlSchema.propertyNotes.id, numericId));
+        console.log('[DB-SQL] Deleted note from SQL:', numericId);
+      }
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed to delete note from SQL:', sqlErr);
+    }
+  }
+
+  return { success: true };
+}
+
+// 5. Fetch Field Observations
+export async function getFieldObservations(propertyId: string, firestoreDb: any) {
+  console.log(`[DB] Loading field observations for: ${propertyId}`);
+
+  if (isSqlActive()) {
+    try {
+      const results = await sqlDb.select({
+        id: sqlSchema.fieldObservations.id,
+        propertyId: sqlSchema.fieldObservations.propertyId,
+        observationText: sqlSchema.fieldObservations.observationText,
+        riskRating: sqlSchema.fieldObservations.riskRating,
+        lat: sqlSchema.fieldObservations.lat,
+        lng: sqlSchema.fieldObservations.lng,
+        createdAt: sqlSchema.fieldObservations.createdAt,
+        userEmail: sqlSchema.users.email,
+        userUid: sqlSchema.users.uid
+      })
+      .from(sqlSchema.fieldObservations)
+      .innerJoin(sqlSchema.users, eq(sqlSchema.fieldObservations.userId, sqlSchema.users.id))
+      .where(eq(sqlSchema.fieldObservations.propertyId, propertyId))
+      .orderBy(desc(sqlSchema.fieldObservations.createdAt));
+
+      console.log(`[DB-SQL] Loaded ${results.length} observations from SQL`);
+      return results;
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed loading observations from SQL, using Firestore fallback:', sqlErr);
+    }
+  }
+
+  // Firestore fallback
+  try {
+    const snapshot = await firestoreDb.collection('field_observations')
+      .where('propertyId', '==', propertyId)
+      .get();
+
+    const results: any[] = [];
+    snapshot.forEach((doc: any) => {
+      const data = doc.data();
+      results.push({
+        id: doc.id,
+        propertyId: data.propertyId,
+        observationText: data.observationText,
+        riskRating: data.riskRating,
+        lat: data.lat || '',
+        lng: data.lng || '',
+        createdAt: data.createdAt,
+        userUid: data.userUid || '',
+        userEmail: data.userEmail || ''
+      });
+    });
+
+    results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    console.log(`[DB-FS] Loaded ${results.length} observations from Firestore`);
+    return results;
+  } catch (fsErr) {
+    console.error('[DB-FS-ERROR] Firestore fallback failed for observations:', fsErr);
+    return [];
+  }
+}
+
+// 6. Save Field Observation
+export async function saveFieldObservation(
+  propertyId: string,
+  item: {
+    userUid: string;
+    userEmail: string;
+    observationText: string;
+    riskRating: string;
+    lat?: string;
+    lng?: string;
+  },
+  firestoreDb: any
+) {
+  console.log(`[DB] Recording observation for: ${propertyId}`, item);
+  const now = new Date().toISOString();
+
+  // Firestore first
+  let docId = '';
+  try {
+    const newDoc = firestoreDb.collection('field_observations').doc();
+    docId = newDoc.id;
+    await newDoc.set({
+      id: docId,
+      propertyId,
+      observationText: item.observationText,
+      riskRating: item.riskRating,
+      lat: item.lat || '',
+      lng: item.lng || '',
+      createdAt: now,
+      userUid: item.userUid,
+      userEmail: item.userEmail
+    });
+    console.log('[DB-FS] Observation saved into Firestore ID:', docId);
+  } catch (fsErr) {
+    console.error('[DB-FS-ERROR] Observation failed in Firestore:', fsErr);
+  }
+
+  // SQL if active
+  if (isSqlActive()) {
+    try {
+      // Find SQL user ID
+      const userList = await sqlDb.select()
+        .from(sqlSchema.users)
+        .where(eq(sqlSchema.users.uid, item.userUid))
+        .limit(1);
+
+      let sqlUserId: number;
+      if (userList.length === 0) {
+        const newUser = await sqlDb.insert(sqlSchema.users)
+          .values({ uid: item.userUid, email: item.userEmail })
+          .returning();
+        sqlUserId = newUser[0].id;
+      } else {
+        sqlUserId = userList[0].id;
+      }
+
+      const result = await sqlDb.insert(sqlSchema.fieldObservations)
+        .values({
+          userId: sqlUserId,
+          propertyId,
+          observationText: item.observationText,
+          riskRating: item.riskRating,
+          lat: item.lat || null,
+          lng: item.lng || null
+        })
+        .returning();
+
+      console.log('[DB-SQL] Saved observation to SQL successfully:', result[0]?.id);
+      return { id: result[0]?.id, firestoreId: docId };
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed to save observation to SQL:', sqlErr);
+    }
+  }
+
+  return { id: docId, firestoreId: docId };
+}
+
+// 7. Fetch Property CRM Leads
+export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
+  console.log(`[DB] Fetching property leads for: ${propertyId}`);
+
+  if (isSqlActive()) {
+    try {
+      const results = await sqlDb.select({
+        id: sqlSchema.propertyLeads.id,
+        propertyId: sqlSchema.propertyLeads.propertyId,
+        clientName: sqlSchema.propertyLeads.clientName,
+        clientContact: sqlSchema.propertyLeads.clientContact,
+        interestLevel: sqlSchema.propertyLeads.interestLevel,
+        notes: sqlSchema.propertyLeads.notes,
+        budgetZar: sqlSchema.propertyLeads.budgetZar,
+        createdAt: sqlSchema.propertyLeads.createdAt,
+        userEmail: sqlSchema.users.email,
+        userUid: sqlSchema.users.uid
+      })
+      .from(sqlSchema.propertyLeads)
+      .innerJoin(sqlSchema.users, eq(sqlSchema.propertyLeads.userId, sqlSchema.users.id))
+      .where(eq(sqlSchema.propertyLeads.propertyId, propertyId))
+      .orderBy(desc(sqlSchema.propertyLeads.createdAt));
+
+      console.log(`[DB-SQL] Fetched ${results.length} leads from SQL`);
+      return results;
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed fetching leads from SQL, using Firestore:', sqlErr);
+    }
+  }
+
+  // Firestore fallback
+  try {
+    const snapshot = await firestoreDb.collection('property_leads')
+      .where('propertyId', '==', propertyId)
+      .get();
+
+    const results: any[] = [];
+    snapshot.forEach((doc: any) => {
+      const data = doc.data();
+      results.push({
+        id: doc.id,
+        propertyId: data.propertyId,
+        clientName: data.clientName,
+        clientContact: data.clientContact,
+        interestLevel: data.interestLevel,
+        notes: data.notes || '',
+        budgetZar: data.budgetZar || 0,
+        createdAt: data.createdAt,
+        userUid: data.userUid || '',
+        userEmail: data.userEmail || ''
+      });
+    });
+
+    results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    console.log(`[DB-FS] Loaded ${results.length} leads from Firestore`);
+    return results;
+  } catch (fsErr) {
+    console.error('[DB-FS-ERROR] Firestore fallback failed for leads:', fsErr);
+    return [];
+  }
+}
+
+// 8. Save Property Lead Link
+export async function savePropertyLead(
+  propertyId: string,
+  item: {
+    userUid: string;
+    userEmail: string;
+    clientName: string;
+    clientContact: string;
+    interestLevel: string;
+    notes?: string;
+    budgetZar?: number;
+  },
+  firestoreDb: any
+) {
+  console.log(`[DB] Recording CRM Lead for: ${propertyId}`, item);
+  const now = new Date().toISOString();
+
+  // Firestore saving
+  let docId = '';
+  try {
+    const newDoc = firestoreDb.collection('property_leads').doc();
+    docId = newDoc.id;
+    await newDoc.set({
+      id: docId,
+      propertyId,
+      clientName: item.clientName,
+      clientContact: item.clientContact,
+      interestLevel: item.interestLevel,
+      notes: item.notes || '',
+      budgetZar: item.budgetZar || 0,
+      createdAt: now,
+      userUid: item.userUid,
+      userEmail: item.userEmail
+    });
+    console.log('[DB-FS] CRM Lead saved into Firestore ID:', docId);
+  } catch (fsErr) {
+    console.error('[DB-FS-ERROR] CRM Lead saving failed in Firestore:', fsErr);
+  }
+
+  // SQL connection mapping
+  if (isSqlActive()) {
+    try {
+      const userList = await sqlDb.select()
+        .from(sqlSchema.users)
+        .where(eq(sqlSchema.users.uid, item.userUid))
+        .limit(1);
+
+      let sqlUserId: number;
+      if (userList.length === 0) {
+        const newUser = await sqlDb.insert(sqlSchema.users)
+          .values({ uid: item.userUid, email: item.userEmail })
+          .returning();
+        sqlUserId = newUser[0].id;
+      } else {
+        sqlUserId = userList[0].id;
+      }
+
+      const result = await sqlDb.insert(sqlSchema.propertyLeads)
+        .values({
+          userId: sqlUserId,
+          propertyId,
+          clientName: item.clientName,
+          clientContact: item.clientContact,
+          interestLevel: item.interestLevel,
+          notes: item.notes || null,
+          budgetZar: item.budgetZar || null
+        })
+        .returning();
+
+      console.log('[DB-SQL] CRM Lead saved to SQL successfully:', result[0]?.id);
+      return { id: result[0]?.id, firestoreId: docId };
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed to save CRM Lead to SQL:', sqlErr);
+    }
+  }
+
+  return { id: docId, firestoreId: docId };
+}

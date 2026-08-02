@@ -1,0 +1,333 @@
+import { getDocs, getDoc } from '@/lib/safeFirestore';
+import { useState, useCallback, useRef } from 'react';
+import { collection, query, where, doc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import * as turf from '@turf/turf';
+import { searchCCTParcels, getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import { appCacheService } from '@/services/appCacheService';
+import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
+
+export interface ErfRecord {
+  id: string;
+  objectId?: number;
+  erfNumber: string;
+  allotmentArea: string;
+  portion?: string;
+  zoning?: string;
+  subZone?: string;
+  zoningCategory?: string;
+  address?: string | null;
+  ownerName?: string;
+  lastValuation?: number;
+  extentSqm?: number | null;
+  areaSqm?: number | null;
+  extentM2?: number | null;
+  center: { lat: number; lng: number };
+  updatedAt?: any;
+  status?: string;
+  geometry?: any;
+  parcelFeature?: any;
+  zoningFeature?: any;
+  properties?: any;
+  provenance?: {
+     sourceId: string;
+     sourceName: string;
+     recordId: string;
+     geometryType: string;
+     fetchedAt: string;
+     verifiedAt: string | null;
+     verificationStatus: string;
+     displayMode: string;
+  };
+
+  // Pricing & AVM Enrichment
+  askingPrice?: number | null;
+  lastSalePrice?: number | null;
+  lastSaleDate?: string | null;
+  saleStatus?: string | null;
+  
+  valuationSource?: string | null;
+  valuationYear?: string | number | null;
+  landValue?: number | null;
+  improvementValue?: number | null;
+  
+  estimatedValueAvm?: number | null;
+  avmConfidenceScore?: number | 'High' | 'Medium' | 'Low' | null;
+  pricePerSqm?: number | null;
+  
+  ownerType?: string | null;
+  ownershipCategory?: string | null;
+  lastOwnershipChangeDate?: string | null;
+  
+  transactionHistory?: { date: string; price: number; type: string }[];
+  valuationHistory?: { year: string; value: number; source: string }[];
+
+  // Property Risk Additions
+  floodHazardArea?: boolean;
+  distanceToCoast?: number | null;
+  zoningCompliance?: boolean | null;
+  planningRestrictions?: string[];
+  propertyType?: string;
+  bedrooms?: number;
+  municipality?: string;
+  googlePlaceId?: string;
+}
+
+export function useErfSearch() {
+  const [results, setResults] = useState<ErfRecord[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
+
+  /**
+   * Fetches the absolute latest full data for a single ERF by its ID with local database caching.
+   */
+  const fetchErfDetails = async (erfId: string): Promise<ErfRecord | null> => {
+    setIsSearching(true);
+    setError(null);
+    try {
+      // 1. Try local IndexedDB property cache
+      const cachedProperty = await appCacheService.get<ErfRecord>('properties', erfId);
+      if (cachedProperty) {
+        console.log(`[Cache Hit] Loaded property details for: ${erfId}`);
+        return cachedProperty;
+      }
+
+      let result: ErfRecord | null = null;
+      if (erfId.startsWith('erf-direct-')) {
+        const cachedInSearchResults = results.find(r => r.id === erfId);
+        if (cachedInSearchResults) return cachedInSearchResults;
+        const erfNum = erfId.replace('erf-direct-', '');
+        return generateSyntheticErfRecord(erfNum);
+      }
+      if (erfId.startsWith('geocode-')) {
+        const cachedInSearchResults = results.find(r => r.id === erfId);
+        if (cachedInSearchResults) return cachedInSearchResults;
+        return null;
+      }
+      if (erfId.startsWith('cct-')) {
+        const objectId = erfId.replace('cct-', '');
+        result = await getLiveErfRecordById(objectId);
+      } else {
+        const erfRef = doc(db, 'erfs', erfId);
+        const snap = await getDoc(erfRef);
+        if (snap.exists()) {
+          result = { id: snap.id, ...snap.data() } as ErfRecord;
+        }
+      }
+
+      // 2. Write back to local IndexedDB property cache if found
+      if (result) {
+        await appCacheService.set('properties', erfId, result);
+      }
+      return result;
+    } catch (err: any) {
+      console.error("Fetch details failed:", err);
+      setError(err.message || "Failed to load ERF details.");
+      return null;
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const searchByErfNumber = async (erfNumber: string, allotmentArea?: string) => {
+    if (!erfNumber) {
+      setResults([]);
+      return;
+    }
+
+    setIsSearching(true);
+    setError(null);
+
+    try {
+      // Prioritize live open data layer search
+      const liveData = await searchCCTParcels(erfNumber);
+      if (liveData && liveData.features) {
+         const parsed = liveData.features.map((f: any) => {
+            const props = f.properties;
+            let lat = 0, lng = 0;
+            const centroid = f.geometry ? turf.centroid(f) : null;
+            if (centroid) {
+              lng = centroid.geometry.coordinates[0];
+              lat = centroid.geometry.coordinates[1];
+            } else if (f.geometry?.type === 'Polygon') {
+              lng = f.geometry.coordinates[0][0][0];
+              lat = f.geometry.coordinates[0][0][1];
+            }
+            return {
+               id: `cct-${props.OBJECTID}`,
+               erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
+               allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
+               address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}` : null,
+               center: { lat, lng },
+               status: 'live',
+               zoning: props.ZONING || 'Not available from source',
+               geometry: f.geometry,
+               parcelFeature: f
+            };
+         });
+         setResults(parsed);
+         return;
+      }
+
+      // Fallback to local FB if needed
+      let q = query(
+        collection(db, 'erfs'),
+        where('erfNumber', '==', erfNumber)
+      );
+
+      if (allotmentArea) {
+        q = query(q, where('allotmentArea', '==', allotmentArea));
+      }
+
+      const snap = await getDocs(q);
+      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ErfRecord));
+      setResults(data);
+    } catch (err: any) {
+      console.error("Search failed:", err);
+      setError(err.message || "Search operation failed.");
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Live prefix search for suggestions
+  const searchSuggestions = useCallback(async (searchTerm: string, mapCenter?: { lat: number; lng: number }) => {
+    if (searchTerm.length < 2) {
+      setResults([]);
+      return;
+    }
+
+    setIsSearching(true);
+    setError(null);
+
+    try {
+      let parsed: ErfRecord[] = [];
+
+      // 1. Direct ERF pattern check (e.g., "Erf 1234", "ERF 5432 Sea Point", "99401")
+      const erfQueryMatch = parseErfQuery(searchTerm);
+      if (erfQueryMatch) {
+        const syntheticRecord = generateSyntheticErfRecord(erfQueryMatch.erfNum, erfQueryMatch.areaHint);
+        parsed.push(syntheticRecord);
+      }
+
+      // 2. Municipal area codes & Suburb names check (e.g., "8001", "7530", "Sea Point", "Bellville")
+      const matchedAreas = searchMunicipalAreas(searchTerm);
+      if (matchedAreas.length > 0) {
+        const areaRecords: ErfRecord[] = matchedAreas.map(area => ({
+          id: `area-code-${area.code}`,
+          erfNumber: `Postal Area ${area.code}`,
+          allotmentArea: `${area.suburb} (${area.region})`,
+          address: `${area.suburb}, Cape Town — Code ${area.code}`,
+          center: area.center,
+          status: 'municipal_area',
+          zoning: area.primaryZoning,
+          lastValuation: area.avgLandValueZar,
+          valuationSource: `CoCT Area Index ${area.code}`,
+          municipality: 'City of Cape Town',
+          properties: {
+            isMunicipalArea: true,
+            areaCode: area.code,
+            description: area.description,
+            bbox: area.bbox,
+            zoom: area.zoom
+          }
+        }));
+        parsed = [...parsed, ...areaRecords];
+      }
+
+      // 3. Query CCT live open data parcel endpoint
+      try {
+        const liveData = await searchCCTParcels(searchTerm);
+        if (liveData && liveData.features) {
+          const cctParsed = liveData.features.map((f: any) => {
+            const props = f.properties;
+            let lat = 0, lng = 0;
+            const centroid = f.geometry ? turf.centroid(f) : null;
+            if (centroid) {
+              lng = centroid.geometry.coordinates[0];
+              lat = centroid.geometry.coordinates[1];
+            } else if (f.geometry?.type === 'Polygon') {
+              lng = f.geometry.coordinates[0][0][0];
+              lat = f.geometry.coordinates[0][0][1];
+            } else if (f.geometry?.type === 'MultiPolygon') {
+              lng = f.geometry.coordinates[0][0][0][0];
+              lat = f.geometry.coordinates[0][0][0][1];
+            }
+            return {
+              id: `cct-${props.OBJECTID}`,
+              erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
+              allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
+              address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}`.trim() : null,
+              center: { lat, lng },
+              status: 'live',
+              zoning: props.ZONING || 'Not available from source',
+              geometry: f.geometry,
+              parcelFeature: f
+            };
+          });
+          parsed = [...parsed, ...cctParsed];
+        }
+      } catch (cctErr) {
+        console.warn("CCT live search fallback", cctErr);
+      }
+
+      // If no local parcel results or few results, try geocoding
+      if (parsed.length < 3) {
+        try {
+          const { geocodeAddress } = await import('@/services/geocodingService');
+          const geocodeResults = await geocodeAddress(searchTerm);
+          
+          if (geocodeResults && geocodeResults.length > 0) {
+            const geocodeErfRecords = geocodeResults.map((r, i) => ({
+              id: `geocode-${r.source}-${i}`,
+              erfNumber: 'Address Match',
+              allotmentArea: r.formattedAddress || 'Location Match',
+              address: r.address || r.formattedAddress,
+              center: { lat: r.lat, lng: r.lng },
+              status: 'geocode'
+            }));
+            
+            // Append geocoded results
+            parsed = [...parsed, ...geocodeErfRecords];
+          }
+        } catch (geocodeErr) {
+          console.warn("Geocoding failed during search suggestions", geocodeErr);
+        }
+      }
+
+      let activeCenter = mapCenter;
+      if (mapCenter) {
+        if (lastMapCenterRef.current) {
+          const latDiff = Math.abs(mapCenter.lat - lastMapCenterRef.current.lat);
+          const lngDiff = Math.abs(mapCenter.lng - lastMapCenterRef.current.lng);
+          if (latDiff < 0.00001 && lngDiff < 0.00001) {
+            activeCenter = lastMapCenterRef.current;
+          } else {
+            lastMapCenterRef.current = mapCenter;
+          }
+        } else {
+          lastMapCenterRef.current = mapCenter;
+        }
+      }
+
+      if (activeCenter) {
+        parsed.sort((a, b) => {
+          const da = (a.center.lat - activeCenter.lat) ** 2 + (a.center.lng - activeCenter.lng) ** 2;
+          const db = (b.center.lat - activeCenter.lat) ** 2 + (b.center.lng - activeCenter.lng) ** 2;
+          return da - db;
+        });
+      }
+
+      setResults(parsed);
+    } catch (err: any) {
+      console.error("Suggestions failed:", err);
+    } finally {
+      setIsSearching(false);
+    }
+  }, []);
+
+  const clearResults = useCallback(() => setResults([]), []);
+
+  return { results, isSearching, error, searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails };
+}
