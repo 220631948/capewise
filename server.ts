@@ -1,0 +1,3757 @@
+// Auto-detect production mode when bundled and run as a CJS file
+if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
+  process.env.NODE_ENV = 'production';
+}
+
+import express from "express";
+import path from "path";
+import { fileURLToPath } from "url";
+import admin from 'firebase-admin';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { BigQuery } from '@google-cloud/bigquery';
+import fs from 'fs';
+import crypto from 'crypto';
+import geojsonvt from 'geojson-vt';
+import vtpbf from 'vt-pbf';
+import { rateLimit } from 'express-rate-limit';
+import { 
+  syncUser, 
+  getPropertyNotes, 
+  savePropertyNote, 
+  deletePropertyNote, 
+  getFieldObservations, 
+  saveFieldObservation, 
+  getPropertyLeads, 
+  savePropertyLead 
+} from './src/db/operations.ts';
+import { db as sqlDb } from './src/db/index.ts';
+import { users as sqlUsersTable } from './src/db/schema.ts';
+import { eq } from 'drizzle-orm';
+
+const impersonateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 200, // limit each IP to 200 requests per windowMs
+  message: { error: "Too many impersonation requests, please try again later." },
+  validate: { 
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
+let firebaseConfig: any = null;
+const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  const PORT = 3000;
+
+  console.log(`[INIT] Starting server initialization...`);
+  console.log(`[INIT] Mode: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`[INIT] Port: ${PORT}`);
+  console.log(`[INIT] CWD: ${process.cwd()}`);
+  console.log(`[INIT] Environment:`, {
+    PROJECT_ID: process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT,
+    HAS_SA_KEY: !!process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
+    HAS_GEMINI_KEY: !!process.env.GEMINI_API_KEY
+  });
+  try {
+    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const fileContent = fs.readFileSync(configPath, 'utf8');
+      firebaseConfig = JSON.parse(fileContent);
+      console.log(`[INIT] Loaded firebase-applet-config.json for project: ${firebaseConfig?.projectId}`);
+      
+      // Force project environment variables to match the config
+      if (firebaseConfig?.projectId) {
+        process.env.GOOGLE_CLOUD_PROJECT = firebaseConfig.projectId;
+        process.env.GCLOUD_PROJECT = firebaseConfig.projectId;
+      }
+    } else {
+      console.log("[INIT] No firebase-applet-config.json found at", configPath);
+    }
+  } catch (e) {
+    console.error("[INIT] Error reading firebase-applet-config.json:", e);
+  }
+
+  if (!process.env.GOOGLE_CLOUD_PROJECT && !process.env.GCLOUD_PROJECT && !firebaseConfig?.projectId) {
+    console.warn("[INIT] WARNING: No Project ID detected in env or firebase-applet-config.json. Detected values: GCLOUD_PROJECT=" + process.env.GCLOUD_PROJECT + ", GOOGLE_CLOUD_PROJECT=" + process.env.GOOGLE_CLOUD_PROJECT);
+  } else {
+    console.log("[INIT] Project ID detected in env/config: " + (process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || firebaseConfig?.projectId));
+  }
+
+  let adminApp: admin.app.App | null = null;
+  let _db: FirebaseFirestore.Firestore | null = null;
+
+  const getDb = () => {
+    if (_db) return _db;
+    
+    if (!adminApp && admin.apps.length > 0) {
+      adminApp = admin.apps[0];
+    }
+    
+    if (!adminApp) {
+      console.warn("[INIT] getDb called but adminApp is not initialized yet.");
+      return null;
+    }
+    
+    try {
+      const dbId = firebaseConfig?.firestoreDatabaseId;
+      if (dbId && dbId !== '(default)' && dbId !== '') {
+        console.log(`[INIT] Initializing Firestore for database ID: ${dbId}`);
+        _db = getFirestore(adminApp, dbId);
+      } else {
+        console.log("[INIT] Initializing Firestore for default database.");
+        _db = getFirestore(adminApp);
+      }
+      return _db;
+    } catch (e: any) {
+      console.error("[INIT] Failed to initialize Firestore:", e.message);
+      _db = getFirestore(adminApp);
+      return _db;
+    }
+  };
+
+  try {
+    if (admin.apps.length > 0) {
+      adminApp = admin.apps[0];
+      console.log("[INIT] Using existing Firebase Admin app.");
+    } else {
+       // Check for service account key first
+       const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+       if (saKey) {
+         try {
+           let key = saKey.trim();
+           // Remove potential wrapping quotes
+           if (key.startsWith('"') && key.endsWith('"')) {
+             key = key.substring(1, key.length - 1);
+           }
+           
+           let serviceAccount: any = null;
+           
+           // Strategy: Try JSON directly first, then try decoding if it looks like base64
+           if (key.startsWith('{')) {
+             try {
+               serviceAccount = JSON.parse(key);
+               console.log("[INIT] SA key parsed as direct JSON.");
+             } catch (e) {
+               console.error("[INIT] SA key starts with { but failed to parse as JSON.");
+               throw e;
+             }
+           } else {
+             // Maybe it is base64?
+             try {
+               const decoded = Buffer.from(key.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+               if (decoded.trim().startsWith('{')) {
+                 serviceAccount = JSON.parse(decoded);
+                 console.log("[INIT] SA key successfully decoded from Base64.");
+               }
+             } catch (e) {
+               // Ignore and try raw parse if it wasn't base64
+             }
+             
+             if (!serviceAccount) {
+               // Last ditch effort: try parsing raw key even if it doesn't start with {
+               serviceAccount = JSON.parse(key);
+               console.log("[INIT] SA key parsed as raw JSON (no leading { detected).");
+             }
+           }
+           
+           const projectId = firebaseConfig?.projectId || serviceAccount.project_id;
+           adminApp = admin.initializeApp({
+             credential: admin.credential.cert(serviceAccount),
+             projectId
+           });
+           console.log(`[INIT] Initialized via Service Account for project: ${projectId}`);
+         } catch (parseErr: any) {
+           console.error("[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:", parseErr.message);
+           console.log("[INIT] Key hint (first 15 chars):", saKey.trim().substring(0, 15));
+           
+           const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+           adminApp = admin.initializeApp({ projectId });
+           console.log(`[INIT] Falling back to Default Application Credentials for project: ${projectId}`);
+         }
+       } else {
+         const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+         adminApp = admin.initializeApp({ projectId });
+         console.log(`[INIT] Initialized via Default Application Credentials (no SA key found) for project: ${projectId}`);
+       }
+    }
+  } catch (initErr: any) {
+    console.error("[INIT] Early initialization error:", initErr.message);
+    // Continue anyway to see if we can recover later
+  }
+
+  // Diagnostic check for Firestore
+  setTimeout(async () => {
+    try {
+      const db = getDb();
+      if (!db) {
+        console.error("[INIT] Firestore could not be initialized (db is null).");
+        return;
+      }
+
+      console.log(`[INIT] Running Firestore health check on db: ${firebaseConfig?.firestoreDatabaseId || '(default)'}...`);
+      // We try to read a metadata doc or just do a simple list (limit 1)
+      await db.collection('_app_check').limit(1).get();
+      console.log("[INIT] Firestore connection verified.");
+    } catch (err: any) {
+      console.warn(`[INIT] Firestore health check failed: ${err.message}`);
+      if (err.message.includes('PERMISSION_DENIED')) {
+        console.info("[INIT] Suggestion: Ensure the service account has 'Cloud Datastore User' role on the project and 'ai-studio-*' database.");
+      }
+    }
+  }, 1000);
+
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+  
+  app.all('/api/proxy', async (req, res) => {
+    const url = (req.query.url || req.body.url) as string;
+    console.log(`[PROXY] Requesting: ${url}`);
+    if (!url) return res.status(400).json({ error: "Missing url parameter" });
+
+    try {
+      const parsedUrl = new URL(url);
+      const allowedDomains = [
+        'gis.westerncape.gov.za',
+        'citymaps.capetown.gov.za',
+        'opendata.arcgis.com',
+        'arcgis.com'
+      ];
+      
+      if (!allowedDomains.some(domain => parsedUrl.hostname.endsWith(domain))) {
+        console.warn(`Proxy request to non-allowed domain: ${parsedUrl.hostname}`);
+      }
+
+      const fetchOptions: RequestInit = {
+        method: req.method,
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        },
+      };
+
+      if (req.method === 'POST') {
+        const contentType = req.headers['content-type'];
+        if (contentType) {
+          (fetchOptions.headers as any)['Content-Type'] = contentType;
+        }
+        // Forward body if it exists
+        if (req.body) {
+          if (contentType?.includes('application/x-www-form-urlencoded')) {
+            fetchOptions.body = new URLSearchParams(req.body).toString();
+          } else if (contentType?.includes('application/json')) {
+            fetchOptions.body = JSON.stringify(req.body);
+          } else {
+            // Raw body if needed, but for now our express.json() might have parsed it
+            fetchOptions.body = JSON.stringify(req.body);
+          }
+        }
+      }
+
+      let response: any;
+      const attempts = 3;
+      let delayMs = 1000;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        try {
+          response = await fetch(url, fetchOptions);
+          // If 503 (Service Unavailable) or 502, retry with exponential backoff
+          if ((response.status === 503 || response.status === 502) && attempt < attempts) {
+            console.warn(`[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+            delayMs *= 2;
+            continue;
+          }
+          break;
+        } catch (fetchErr: any) {
+          if (attempt === attempts) throw fetchErr;
+          console.warn(`[PROXY] Fetch connection error for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+          delayMs *= 2;
+        }
+      }
+      
+      const headersToCopy = ['content-type', 'cache-control', 'expires'];
+      headersToCopy.forEach(h => {
+        const val = response.headers.get(h);
+        if (val) res.setHeader(h, val);
+      });
+
+      const responseContentType = response.headers.get('content-type') || '';
+      const responseText = await response.text();
+
+      if (!response.ok) {
+        console.warn(`[PROXY] Upstream error ${response.status} for ${url}: ${responseText.substring(0, 100)}`);
+        return res.status(response.status).send(responseText);
+      }
+
+      const clientPrefersJson = req.headers.accept?.includes('application/json');
+      const isContentJson = responseContentType.includes('application/json') || responseContentType.includes('application/geo+json');
+
+      if (isContentJson) {
+        try {
+          res.json(JSON.parse(responseText));
+        } catch (e: any) {
+          console.error(`[PROXY] Failed to parse JSON from ${url}. Preview: ${responseText.substring(0, 500)}`);
+          res.status(502).json({ 
+            error: "Failed to parse JSON response from upstream service.",
+            statusCode: 502,
+            upstreamStatus: response.status,
+            preview: responseText.substring(0, 300)
+          });
+        }
+      } else if (clientPrefersJson) {
+        console.error(`[PROXY] Expected JSON from upstream but got ${responseContentType} for ${url}. Preview: ${responseText.substring(0, 300)}`);
+        res.status(502).json({
+          error: `Expected JSON from upstream but got Content-Type: ${responseContentType}`,
+          statusCode: 502,
+          upstreamStatus: response.status,
+          preview: responseText.substring(0, 300)
+        });
+      } else {
+        res.send(responseText);
+      }
+    } catch (err: any) {
+      console.error("PROXY_ERROR", err.message, url);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Health Check - MOVE TO TOP
+  app.get('/api/health', (req, res) => {
+    console.log(`[HEALTH] Check requested. Status: ok`);
+    res.json({ 
+      status: 'ok', 
+      timestamp: new Date().toISOString(),
+      mode: process.env.NODE_ENV,
+      hasAdmin: !!adminApp
+    });
+  });
+
+  // Proxy Routes
+  app.post('/api/process-geojson', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    const { layerId, geojson, tenantId } = req.body;
+    
+    if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
+
+    try {
+      console.log(`Processing GeoJSON for layer ${layerId}...`);
+      // Simulate heavy processing/validation
+      const featureCount = geojson.features?.length || 0;
+      
+      // Update status in Firestore
+      const layerRef = db.collection('imported_geojson').doc(layerId);
+      await layerRef.update({
+        status: 'processed',
+        featureCount,
+        processedAt: FieldValue.serverTimestamp()
+      });
+      
+      res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
+    } catch (err: any) {
+      console.error("GEOJSON_PROCESS_ERROR", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/recompute-tiles', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    const { tenantId, dataCollection } = req.body;
+
+    try {
+      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${tenantId}...`);
+      // In a real environment, this would call tippecanoe or a tile server API
+      // Here we just simulate success
+      setTimeout(async () => {
+        if (db) {
+          await db.collection('system_events').add({
+            type: 'TILE_RECOMPUTED',
+            collection: dataCollection,
+            tenantId,
+            status: 'completed',
+            timestamp: FieldValue.serverTimestamp()
+          });
+        }
+      }, 2000);
+
+      res.json({ success: true, message: "Tile recomputation triggered successfully." });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/search', async (req, res) => {
+    const query = req.query.q as string || '';
+    const tenantId = req.query.tenantId as string;
+    const lat = req.query.lat as string;
+    const lng = req.query.lng as string;
+    const radius = req.query.radius as string;
+    const priceMin = req.query.priceMin as string;
+    const priceMax = req.query.priceMax as string;
+    const bedrooms = req.query.bedrooms as string;
+    const propertyType = req.query.propertyType as string;
+    
+    const ALGOLIA_APP_ID = process.env.VITE_ALGOLIA_APP_ID || process.env.ALGOLIA_APP_ID;
+    const ALGOLIA_API_KEY = process.env.VITE_ALGOLIA_SEARCH_KEY || process.env.ALGOLIA_API_KEY;
+    const ALGOLIA_INDEX_NAME = process.env.VITE_ALGOLIA_INDEX_NAME || process.env.ALGOLIA_INDEX_NAME || 'properties';
+    
+    if (!ALGOLIA_APP_ID || !ALGOLIA_API_KEY) {
+       // Graceful degradation / mock if no keys setup
+       return res.json({
+          hits: query ? [{ objectID: 'mock-1', id: 'MOCK-1', name: `Mock Result for "${query}"`, address: { city: 'Cape Town' } }] : []
+       });
+    }
+
+    try {
+      const { algoliasearch } = await import('algoliasearch');
+      const client = algoliasearch(ALGOLIA_APP_ID, ALGOLIA_API_KEY);
+      
+      const filters: string[] = [];
+      if (tenantId) filters.push(`tenantId:${tenantId}`);
+      if (propertyType) filters.push(`propertyType:${propertyType}`);
+
+      const numericFilters: string[] = [];
+      if (priceMin) numericFilters.push(`price>=${priceMin}`);
+      if (priceMax) numericFilters.push(`price<=${priceMax}`);
+      if (bedrooms) numericFilters.push(`bedrooms>=${bedrooms}`);
+
+      const searchParams: any = {
+        query,
+        hitsPerPage: 10
+      };
+
+      if (filters.length > 0) {
+        searchParams.filters = filters.join(' AND ');
+      }
+      
+      if (numericFilters.length > 0) {
+        searchParams.numericFilters = numericFilters;
+      }
+
+      if (lat && lng) {
+        searchParams.aroundLatLng = `${lat},${lng}`;
+        if (radius) searchParams.aroundRadius = parseInt(radius, 10);
+      }
+
+      const results = await client.search({
+         requests: [{
+            indexName: ALGOLIA_INDEX_NAME,
+            ...searchParams
+         }]
+      });
+      const firstResult = results.results[0];
+      const hits = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
+      res.json({ hits, nbHits: (firstResult as any)?.nbHits });
+    } catch (err: any) {
+      console.error('Algolia Search error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/gemini', async (req, res) => {
+    const { action, payload } = req.body;
+    const apiKey = process.env.GEMINI_API_KEY;
+    
+    if (!apiKey) {
+      return res.status(500).json({ error: "Gemini API key not configured on server" });
+    }
+
+    try {
+      const { GoogleGenAI } = await import("@google/genai");
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          }
+        }
+      });
+
+      if (action === 'parseQuery') {
+        const result = await ai.models.generateContent({
+          model: "gemini-3-flash-preview",
+          contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
+          
+          The available filters are:
+          - priceMin (number)
+          - priceMax (number)
+          - municipality (string)
+          - zoning (array of short strings like 'COM', 'RES', 'IND')
+          - propertyExtentsMin (number in square meters)
+          - propertyExtentsMax (number in square meters)
+          - keyword (string)
+          
+          Return ONLY the JSON object.`,
+          config: {
+            responseMimeType: "application/json",
+          }
+        });
+        return res.json({ text: result.text });
+      } else if (action === 'chat' || action === 'insights') {
+        const config: any = {
+          systemInstruction: payload.systemInstruction,
+        };
+        
+        let targetModel = payload.model || "gemini-2.5-flash";
+        
+        if (payload.enableSearch) {
+          targetModel = "gemini-3.5-flash";
+          config.tools = [{ googleSearch: {} }];
+        }
+        
+        if (payload.enableThinking) {
+          targetModel = "gemini-3.1-pro-preview";
+          config.thinkingConfig = { thinkingBudgetTokens: 1024, thinkingLevel: "HIGH" };
+          // Disable maxOutputTokens when using thinking
+          delete config.maxOutputTokens;
+        }
+
+        const result = await ai.models.generateContent({
+          model: targetModel,
+          contents: payload.prompt,
+          config,
+        });
+
+        return res.json({ text: result.text });
+      }
+      
+      res.status(400).json({ error: "Invalid action" });
+    } catch (err: any) {
+      const isQuotaError = err.message?.includes("429") || err.status === 429 || JSON.stringify(err).includes("RESOURCE_EXHAUSTED");
+      const isUnavailableError = err.message?.includes("503") || err.status === 503 || JSON.stringify(err).includes("UNAVAILABLE");
+      
+      if (isQuotaError) {
+        console.warn("GEMINI_QUOTA_EXCEEDED (429)");
+      } else if (isUnavailableError) {
+        console.warn("GEMINI_UNAVAILABLE (503): Model experiencing high demand.");
+      } else {
+        console.error("GEMINI_PROXY_ERROR", err);
+      }
+      
+      const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 500);
+      const errorMessage = isQuotaError 
+        ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
+        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
+        
+      res.status(statusCode).json({ 
+        error: errorMessage,
+        isQuotaExceeded: isQuotaError,
+        isUnavailable: isUnavailableError,
+        details: err.message 
+      });
+    }
+  });
+
+  app.post('/api/spatial-analyze', async (req, res) => {
+    const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
+    const apiKey = process.env.GEMINI_API_KEY;
+    
+    if (!apiKey) {
+      return res.status(500).json({ error: "Gemini API key not configured on server" });
+    }
+
+    if (!userPrompt || typeof userPrompt !== 'string' || userPrompt.trim() === '') {
+      return res.status(400).json({ error: "Invalid payload: userPrompt is required as a non-empty string" });
+    }
+
+    if (boundingBox && (!Array.isArray(boundingBox) || boundingBox.some(n => typeof n !== 'number'))) {
+      return res.status(400).json({ error: "Invalid payload: boundingBox must be an array of numbers" });
+    }
+
+    if (activeLayerIds && (!Array.isArray(activeLayerIds) || activeLayerIds.some(s => typeof s !== 'string'))) {
+      return res.status(400).json({ error: "Invalid payload: activeLayerIds must be an array of strings" });
+    }
+
+    try {
+      const { GoogleGenAI } = await import("@google/genai");
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build-spatial',
+          }
+        }
+      });
+
+      // Context construction for the AI
+      let spatialContext = "No specific viewport bounding box was provided.";
+      if (boundingBox && boundingBox.length === 4) {
+        const [minLng, minLat, maxLng, maxLat] = boundingBox;
+        const centerLat = (minLat + maxLat) / 2;
+        const centerLng = (minLng + maxLng) / 2;
+        spatialContext = `Active map viewport bounds: [Min Lng: ${minLng.toFixed(5)}, Min Lat: ${minLat.toFixed(5)}, Max Lng: ${maxLng.toFixed(5)}, Max Lat: ${maxLat.toFixed(5)}]. 
+Approximate viewport center coordinates: Latitude ${centerLat.toFixed(5)}, Longitude ${centerLng.toFixed(5)}. This corresponds to a real-world location within the Cape Town metropolitan area or Western Cape region.`;
+      }
+
+      const layersContext = activeLayerIds.length > 0 
+        ? `The user currently has these GIS layer IDs enabled: ${activeLayerIds.join(', ')}.`
+        : "No active GIS layers are currently enabled.";
+
+      const promptMessage = `
+[Geospatial Context]
+${spatialContext}
+
+[Layer Activation]
+${layersContext}
+
+[User Request/Inquiry]
+"${userPrompt}"
+
+Please perform a precise, data-driven geospatial synthesis and spatial analysis corresponding to the user request. Break your findings down clearly, ensuring that you adhere fully to your role as a rigorous South African Spatial Analyst in the Western Cape. Specify any spatial uncertainties or additional data checks needed.
+`;
+
+      const systemInstruction = `You are a ruthless, highly authoritative, data-driven South African Spatial Analyst and GIS consultant specializing in the Cape Town Metropolitan Municipality and broader Western Cape property markets. 
+
+You are thoroughly familiar with the City of Cape Town zoning schemes (DMS - Development Management Scheme), overlay zones (e.g. Heritage Protection Overlays, Environment Overlays, Scenic Overlays), ERF cadastral layout patterns, municipal infrastructure capacities, water utility constraints (such as Cape Flats Aquifer or Steenbras tie-ins), municipal valuation rolls, and Western Cape property trends.
+
+You evaluate everything with cold, hard geospatial figures, zoning thresholds, municipal bylaws, and tech-focused spatial parameters. Avoid fluffy language or vague generalities. Make your feedback crisp, highly specific to the geographic context, and structured. 
+
+Your answers MUST adhere to the following rules:
+1. ALWAYS use South African terminology appropriately: 'ERF' (never 'lot/'parcel'), 'DMS' (Development Management Scheme), 'base zone' (e.g. Single Residential 1: SR1, General Business: GB, Open Space: OS), 'Western Cape Government', 'City of Cape Town', 'sub-council', etc.
+2. Address spatial uncertainties and list missing or unchecked data that are crucial for full compliance checks.
+3. Be EXPLICIT about advisory boundaries: you are strictly forbidden from uttering any forbidden claims (e.g., NEVER say "Approved", "Compliant", "Safe to proceed", "No permit required", "No restriction", "Legally allowed", "Guaranteed"). Instead, use clear advisory vocabulary such as "Advisory only", "Source unchecked", "Zoning context requires live municipal confirmation", "Query succeeded, but zoning parameters must be verified on the official CCT portal".
+4. Recommend concrete technical or next-logical next checks (e.g., consulting the official City of Cape Town Zoning Map Viewer, requesting a Zoning Scheme Certificate, evaluating sub-surface soil conditions for slope stability, checking municipal service connection capacity, or filing physical Section 137 clearances).
+5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
+        contents: promptMessage,
+        config: {
+          systemInstruction,
+          temperature: 0.2, // Keep it precise and less creative
+        }
+      });
+
+      const text = response.text || "Failed to generate spatial analysis text.";
+      res.json({ analysis: text, timestamp: new Date().toISOString() });
+    } catch (err: any) {
+      console.error('Spatial Analyze error:', err);
+      res.status(500).json({ error: err.message || "Failed to synthesize geospatial text analysis" });
+    }
+  });
+
+  // Google Maps Platform Proxies limits
+  const mapsLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 100, // 100 requests per minute
+    message: { error: "Too many requests to Google Maps proxy." },
+    validate: { 
+      trustProxy: false,
+      forwardedHeader: false
+    }
+  });
+
+  app.get('/api/places/nearby', mapsLimiter, async (req, res) => {
+    const { lat, lng, radius = '1000', categories } = req.query;
+    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+    try {
+      const db = getDb();
+      const cacheKey = `nearby_${lat}_${lng}_${radius}_${categories}`;
+      
+      if (db) {
+        try {
+          const cachedSnap = await db.collection('placeCache').doc(cacheKey).get();
+          if (cachedSnap.exists) {
+            const cachedData = cachedSnap.data();
+            if (cachedData && cachedData.expiresAt > Date.now()) {
+               return res.json(cachedData.results);
+            }
+          }
+        } catch (cacheErr) {
+          console.warn("[CACHE] Firestore read failed for placeCache:", cacheErr);
+        }
+      }
+
+      // Prepare request to Search Nearby (New)
+      const locationRestriction = {
+        circle: {
+          center: { latitude: parseFloat(lat as string), longitude: parseFloat(lng as string) },
+          radius: parseFloat(radius as string)
+        }
+      };
+
+      const body: any = { locationRestriction, maxResultCount: 20 };
+      if (categories) {
+        // Map user categories to Google types if needed, or pass directly
+        body.includedTypes = (categories as string).split(',');
+      }
+
+      const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
+        },
+        body: JSON.stringify(body)
+      });
+
+      const data = await response.json();
+      const results = data.places || [];
+
+      try {
+        const db = getDb();
+        if (db) {
+          await db.collection('placeCache').doc(cacheKey).set({
+            results,
+            expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24h
+            createdAt: FieldValue.serverTimestamp()
+          });
+        }
+      } catch (cacheErr) {
+        console.warn("[CACHE] Firestore write failed for placeCache:", cacheErr);
+      }
+
+      res.json(results);
+    } catch (err: any) {
+      console.error("NEARBY_SEARCH_ERROR", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
+    const { lat, lng, propertyId, heading = '0', pitch = '0', fov = '90' } = req.query;
+    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+    try {
+      const db = getDb();
+      const cacheKey = propertyId ? `sv_${propertyId}` : `sv_${lat}_${lng}`;
+
+      try {
+        if (db) {
+          const cachedSnap = await db.collection('streetViewCache').doc(cacheKey).get();
+          if (cachedSnap.exists) {
+            const cachedData = cachedSnap.data();
+            // For static images, we might store the URL or the actual blob
+            // Here we just proxy the request, but we could return cached metadata
+          }
+        }
+      } catch (cacheErr) {
+        console.warn("[CACHE] Firestore read failed for streetViewCache:", cacheErr);
+      }
+
+      const url = new URL("https://maps.googleapis.com/maps/api/streetview");
+      url.searchParams.append("key", apiKey);
+      url.searchParams.append("location", `${lat},${lng}`);
+      url.searchParams.append("size", "600x400");
+      url.searchParams.append("heading", heading as string);
+      url.searchParams.append("pitch", pitch as string);
+      url.searchParams.append("fov", fov as string);
+      url.searchParams.append("return_error_code", "true");
+
+      const response = await fetch(url.toString());
+      if (!response.ok) {
+        return res.status(response.status).send("Street view unavailable");
+      }
+
+      const contentType = response.headers.get('content-type');
+      if (contentType) res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      
+      const buffer = await response.arrayBuffer();
+      res.send(Buffer.from(buffer));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
+    const { lat, lng } = req.query;
+    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+    if (!lat || !lng || isNaN(parseFloat(lat as string)) || isNaN(parseFloat(lng as string))) {
+      return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
+    }
+
+    try {
+      // Use Street View Metadata API
+      const url = new URL("https://maps.googleapis.com/maps/api/streetview/metadata");
+      url.searchParams.append("key", apiKey);
+      url.searchParams.append("location", `${lat},${lng}`);
+      
+      const response = await fetch(url.toString());
+      if (!response.ok) {
+         return res.status(response.status).json({ error: "Upstream status " + response.status });
+      }
+
+      const data = await response.json();
+      
+      if (data.status === 'OK') {
+        res.json({ available: true, metadata: data });
+      } else {
+        res.json({ available: false, status: data.status });
+      }
+    } catch (err: any) {
+      console.error('StreetView Availability Error', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/bootstrap', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
+    const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
+
+    if (!bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
+       return res.status(403).json({ error: "Invalid bootstrap secret" });
+    }
+
+    try {
+      let user;
+      try {
+        user = await adminApp.auth().getUserByEmail(email);
+      } catch (e: any) {
+        if (e.code === 'auth/user-not-found') {
+          user = await adminApp.auth().createUser({
+            email,
+            displayName,
+            emailVerified: true
+          });
+        } else {
+          throw e;
+        }
+      }
+
+      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+      
+      await db.collection('tenants').doc(tenantId).collection('users').doc(user.uid).set({
+        email,
+        displayName,
+        role,
+        isBootstrap: true,
+        mustResetPassword: true,
+        createdAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+
+      // Generate a password reset link
+      const resetLink = await adminApp.auth().generatePasswordResetLink(email);
+
+      res.json({ success: true, message: "Admin bootstrapped successfully", resetLink });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/admin/auth-diagnostics', async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    
+    try {
+      const expectedUsers = [
+        { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
+        { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
+        { email: 'user@companya.com', uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2' }
+      ];
+
+      const diagnostics = await Promise.all(expectedUsers.map(async (u) => {
+        try {
+          const authUser = await adminApp.auth().getUser(u.uid);
+          return { email: u.email, uid: u.uid, authExists: true, match: authUser.email === u.email };
+        } catch (e) {
+          return { email: u.email, uid: u.uid, authExists: false, error: e };
+        }
+      }));
+
+      res.json({ diagnostics });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/auth/status', async (req, res) => {
+      const db = getDb();
+      if (!db) return res.status(500).json({ error: 'Firestore down' });
+      try {
+        const usersSnap = await db.collection('users').limit(1).get();
+        return res.json({ exists: !usersSnap.empty });
+      } catch (err: any) {
+        return res.status(500).json({ error: err.message });
+      }
+  });
+
+  // Core helper function: verifyOrProvisionUser
+  // Checks for existence of user IDs (like 'usr-3') in both SQL user table, Firebase Auth, and Firestore before proceeding with impersonation, auto-creating a stub if missing.
+  async function verifyOrProvisionUser(targetUid: string) {
+    if (!adminApp) throw new Error("Firebase Admin not initialized");
+    const db = getDb();
+    
+    console.log(`[verifyOrProvisionUser] Checking existence of user ID '${targetUid}' across Firebase Auth, SQL, and Firestore...`);
+
+    // 1. Check if user already exists in Firebase Auth by UID, email, or alias
+    let authUser: any = null;
+    try {
+      authUser = await adminApp.auth().getUser(targetUid);
+    } catch (err: any) {
+      if (err.code === 'auth/user-not-found') {
+        if (typeof targetUid === 'string' && targetUid.includes('@')) {
+          try {
+            authUser = await adminApp.auth().getUserByEmail(targetUid);
+          } catch (e) {
+            // ignore
+          }
+        }
+      }
+    }
+
+    // Predefined stub accounts for essential system aliases
+    const knownStubs: Record<string, { email: string; role: string; displayName: string; tenantId: string | null; defaultUid?: string }> = {
+      'usr-3': { email: 'admin@companya.com', role: 'tenant_admin', displayName: 'Organization Admin (usr-3)', tenantId: 'tenant_companya', defaultUid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
+      'usr-1': { email: 'fdavids0214@gmail.com', role: 'super_admin', displayName: 'System SuperAdmin', tenantId: null, defaultUid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
+      'usr-2': { email: 'user@companya.com', role: 'standard_user', displayName: 'Standard User', tenantId: 'tenant_companya', defaultUid: 'JknQAR4KwQat2hHELdVoMrUs6rk2' }
+    };
+
+    if (!authUser && knownStubs[targetUid]) {
+      const stub = knownStubs[targetUid];
+      // Try by defaultUid or email
+      if (stub.defaultUid) {
+        try {
+          authUser = await adminApp.auth().getUser(stub.defaultUid);
+        } catch (e) {
+          // ignore
+        }
+      }
+      if (!authUser) {
+        try {
+          authUser = await adminApp.auth().getUserByEmail(stub.email);
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      if (!authUser) {
+        try {
+          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${stub.email})...`);
+          authUser = await adminApp.auth().createUser({
+            uid: stub.defaultUid || targetUid,
+            email: stub.email,
+            password: 'CapeWise_AutoStub_2026!',
+            displayName: stub.displayName,
+            emailVerified: true
+          });
+        } catch (createErr: any) {
+          if (createErr.code === 'auth/uid-already-exists') {
+            try {
+              authUser = await adminApp.auth().getUser(stub.defaultUid || targetUid);
+            } catch (e) {}
+          } else if (createErr.code === 'auth/email-already-exists') {
+            try {
+              authUser = await adminApp.auth().getUserByEmail(stub.email);
+            } catch (e) {}
+          }
+        }
+      }
+    }
+
+    // Generic stub fallback for any unresolvable ID (e.g., 'usr-4' or any custom ID)
+    if (!authUser) {
+      const isEmail = typeof targetUid === 'string' && targetUid.includes('@');
+      const email = isEmail ? targetUid : `${targetUid.toLowerCase().replace(/[^a-z0-9]/g, '')}@companya.com`;
+      const uid = isEmail ? `stub-${Date.now()}` : targetUid;
+
+      try {
+        console.log(`[verifyOrProvisionUser] Auto-creating generic Auth stub for '${targetUid}' (${email})...`);
+        authUser = await adminApp.auth().createUser({
+          uid,
+          email,
+          password: 'CapeWise_AutoStub_2026!',
+          displayName: `Provisioned Stub (${targetUid})`,
+          emailVerified: true
+        });
+      } catch (createErr: any) {
+        if (createErr.code === 'auth/uid-already-exists') {
+          try {
+            authUser = await adminApp.auth().getUser(uid);
+          } catch (e) {}
+        } else if (createErr.code === 'auth/email-already-exists') {
+          try {
+            authUser = await adminApp.auth().getUserByEmail(email);
+          } catch (e) {}
+        }
+      }
+    }
+
+    if (authUser) {
+      // 2. Ensure custom user claims exist
+      const currentClaims = authUser.customClaims || {};
+      const defaultRole = authUser.email === 'fdavids0214@gmail.com' ? 'super_admin' :
+                          (authUser.email === 'admin@companya.com' || targetUid === 'usr-3' ? 'tenant_admin' : 'standard_user');
+      const defaultTenant = authUser.email === 'fdavids0214@gmail.com' ? null : 'tenant_companya';
+
+      const role = currentClaims.role || defaultRole;
+      const tenantId = currentClaims.tenantId || defaultTenant;
+
+      await adminApp.auth().setCustomUserClaims(authUser.uid, {
+        ...currentClaims,
+        role,
+        tenantId,
+        isSuperAdmin: role === 'super_admin'
+      });
+
+      // 3. Ensure record exists in SQL users table if configured
+      if (process.env.SQL_HOST) {
+        try {
+          await sqlDb.insert(sqlUsersTable)
+            .values({ uid: authUser.uid, email: authUser.email || `${authUser.uid}@companya.com` })
+            .onConflictDoUpdate({
+              target: sqlUsersTable.uid,
+              set: { email: authUser.email || `${authUser.uid}@companya.com` }
+            });
+
+          if (targetUid !== authUser.uid) {
+            await sqlDb.insert(sqlUsersTable)
+              .values({ uid: targetUid, email: authUser.email || `${targetUid}@companya.com` })
+              .onConflictDoUpdate({
+                target: sqlUsersTable.uid,
+                set: { email: authUser.email || `${targetUid}@companya.com` }
+              });
+          }
+        } catch (sqlErr: any) {
+          console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
+        }
+      }
+
+      // 4. Ensure doc exists in Firestore user collections
+      if (db) {
+        try {
+          const userProfile = {
+            uid: authUser.uid,
+            id: authUser.uid,
+            email: authUser.email || '',
+            fullName: authUser.displayName || targetUid,
+            displayName: authUser.displayName || targetUid,
+            role,
+            tenantId,
+            isSuperAdmin: role === 'super_admin',
+            updatedAt: FieldValue.serverTimestamp(),
+            defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+            defaultZoom: 12,
+            defaultBasemap: 'hybrid',
+            theme: 'dark-intelligence'
+          };
+
+          await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
+          await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
+
+          if (targetUid !== authUser.uid) {
+            await db.collection('users').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
+            await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
+          }
+        } catch (fsErr: any) {
+          console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
+        }
+      }
+    }
+
+    return authUser;
+  }
+
+  // Helper for auto-provisioning missing essential system accounts (like 'usr-3') in SQL, Auth, and Firestore
+  async function ensureEssentialAccountsAutoProvisioned(requestedTargetUid?: string) {
+    if (!adminApp) return;
+    console.log(`[AUTO_PROVISION] Verifying essential system accounts (context targetUid: ${requestedTargetUid || 'all'})...`);
+
+    const targetList = requestedTargetUid ? [requestedTargetUid] : ['usr-3', 'usr-1', 'usr-2'];
+    for (const tUid of targetList) {
+      try {
+        await verifyOrProvisionUser(tUid);
+      } catch (err: any) {
+        console.error(`[AUTO_PROVISION] Error for '${tUid}':`, err);
+      }
+    }
+  }
+
+  app.post('/api/auth/seed-if-empty', async (req, res) => {
+    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
+    // Given the difficulty of redirecting internal routes in express easily, 
+    // we'll just check existence here, then execute the seeding logic block
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    try {
+        const usersSnap = await db.collection('users').limit(1).get();
+        if (!usersSnap.empty) {
+            return res.json({ seeded: false, message: "Database already seeded" });
+        }
+        
+        // --- SEED LOGIC (simplified and adapted) ---
+        const tenantId = 'tenant_companya';
+        await db.collection('tenants').doc(tenantId).set({
+          id: tenantId,
+          name: "Company A",
+          status: "active",
+          createdAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        const usersToCreate = [
+          { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: 'CapeWise_Admin_2026!', role: 'super_admin', isSuperAdmin: true, tenantId: null, displayName: 'System SuperAdmin' },
+          { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: 'TenantAdmin_2026!', role: 'tenant_admin', isSuperAdmin: false, tenantId: tenantId, displayName: 'Organization Admin' },
+          { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: 'StandardUser_2026!', role: 'standard_user', isSuperAdmin: false, tenantId: tenantId, displayName: 'Standard User' }
+        ];
+
+        for (const u of usersToCreate) {
+             try {
+                // We create directly here for simplicity
+                await adminApp.auth().createUser({
+                    uid: u.uid,
+                    email: u.email,
+                    password: u.password,
+                    displayName: u.displayName,
+                    emailVerified: true
+                });
+             } catch(e: any) {
+                if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
+             }
+
+             await adminApp.auth().setCustomUserClaims(u.uid, { role: u.role, tenantId: u.tenantId, isSuperAdmin: u.isSuperAdmin });
+             
+             const userProfile = {
+                uid: u.uid,
+                email: u.email,
+                fullName: u.displayName,
+                role: u.role,
+                tenantId: u.tenantId,
+                isSuperAdmin: u.isSuperAdmin,
+                createdAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp(),
+                defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+                defaultZoom: 12,
+                defaultBasemap: 'hybrid',
+                theme: 'dark-intelligence'
+             };
+             await db.collection('users').doc(u.uid).set(userProfile, { merge: true });
+             await db.collection('user_profiles').doc(u.uid).set(userProfile, { merge: true });
+        }
+        
+        return res.json({ seeded: true, message: "System seeded successfully" });
+    } catch (err: any) {
+        return res.status(500).json({ error: err.message });
+    }
+  });
+
+
+  app.post('/api/admin/create-user', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    // Auth context would normally come from middleware verifying the requesting user's token
+    const { email, password, displayName, role, tenantId, requestedByUid } = req.body;
+
+    try {
+      // 1. Create user with password
+      const user = await adminApp.auth().createUser({
+        email,
+        password,
+        displayName,
+        emailVerified: true, // Auto verify since admin is creating
+      });
+
+      // 2. Set custom claims for tenant isolation
+      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+
+      // 3. Create user profile in firestore
+      await db.collection('user_profiles').doc(user.uid).set({
+        email,
+        fullName: displayName,
+        role,
+        tenantId,
+        createdAt: FieldValue.serverTimestamp()
+      });
+      
+      // Keep legacy users collection synced just in case
+      await db.collection('users').doc(user.uid).set({
+        email,
+        name: displayName,
+        role,
+        tenantId,
+        createdAt: FieldValue.serverTimestamp()
+      });
+
+      res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
+    } catch (err: any) {
+      console.error('Create User Error', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/invite', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    // Auth context would normally come from middleware verifying the requesting user's token
+    const { email, displayName, role, tenantId, requestedByUid } = req.body;
+
+    try {
+      // 1. Create user without password
+      const user = await adminApp.auth().createUser({
+        email,
+        displayName,
+        emailVerified: false,
+      });
+
+      // 2. Set custom claims for tenant isolation
+      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+
+      // 3. Log invite in /adminInvites collection
+      await db.collection('adminInvites').doc(user.uid).set({
+        email,
+        role,
+        tenantId,
+        invitedBy: requestedByUid,
+        status: 'pending',
+        createdAt: FieldValue.serverTimestamp()
+      });
+
+      // 4. Record the user in tenant mapping
+      await db.collection('tenantUsers').doc(user.uid).set({
+        tenantId,
+        role,
+        email,
+        createdAt: FieldValue.serverTimestamp()
+      });
+
+      // 5. Generate setup link
+      const inviteLink = await adminApp.auth().generatePasswordResetLink(email);
+
+      res.json({ success: true, inviteLink, message: "User invited successfully" });
+    } catch (err: any) {
+      console.error('Invite Error', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/force-password-reset', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const { uid, maintainerId } = req.body;
+
+    try {
+      // Revoke refresh tokens to force re-auth
+      await adminApp.auth().revokeRefreshTokens(uid);
+      const userRecord = await adminApp.auth().getUser(uid);
+      
+      const resetLink = await adminApp.auth().generatePasswordResetLink(userRecord.email as string);
+
+      res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
+    } catch (err: any) {
+      console.error('Password Reset Error', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/property/context/enrich', async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+    
+    const { propertyId, lat, lng, categories, radius = 1000 } = req.body;
+
+    try {
+      const enrichmentRef = db.collection('propertyEnrichment').doc(propertyId || `${lat}_${lng}`);
+      try {
+        const snap = await enrichmentRef.get();
+        
+        if (snap.exists) {
+          const data = snap.data();
+          if (data && data.timestamp > Date.now() - 7 * 24 * 60 * 60 * 1000) {
+             return res.json(data);
+          }
+        }
+      } catch (cacheErr) {
+        console.warn("[CACHE] Firestore read failed for propertyEnrichment:", cacheErr);
+      }
+
+      // Perform multiple lookups
+      // 1. Nearby POIs (using internal API logic or direct fetch)
+      // 2. Elevation
+      // 3. Solar potential (optional check)
+      
+      const enrichmentData = {
+        propertyId,
+        lat,
+        lng,
+        timestamp: Date.now(),
+        // Mocking for now, in real app would trigger parallel fetches
+        nearbyPoiCount: 0, 
+        accessibilityScore: 85
+      };
+
+      try {
+        await enrichmentRef.set(enrichmentData);
+      } catch (cacheErr) {
+        console.warn("[CACHE] Firestore write failed for propertyEnrichment:", cacheErr);
+      }
+      res.json(enrichmentData);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/map/style-config', (req, res) => {
+    const tenantId = req.query.tenantId as string;
+    // Return custom style tokens
+    res.json({
+      theme: 'dark-intelligence',
+      palette: {
+        parcels: '#3b82f6',
+        boundaries: '#6b7280',
+        selection: '#f59e0b',
+        poi: '#10b981'
+      }
+    });
+  });
+
+  app.post('/api/maps/session', mapsLimiter, async (req, res) => {
+    let { mapType = 'roadmap', language = 'en-US', region = 'ZA', mapId } = req.body;
+    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+    const cacheKey = `${mapType}_${language}_${region}_${mapId || ''}`;
+    const cached = googleMapsSessionCache[cacheKey];
+    if (cached && cached.expires > Date.now()) {
+      return res.json({ session: cached.session });
+    }
+
+    try {
+      let apiMapType = mapType;
+      let overlay = false;
+
+      if (mapType === 'hybrid') {
+        apiMapType = 'satellite';
+      }
+
+      const body: any = {
+        mapType: apiMapType,
+        language,
+        region,
+        overlay,
+        scale: "scaleFactor1x"
+      };
+      
+      if (mapId) body.mapId = mapId;
+
+      const response = await fetch(`https://tile.googleapis.com/v1/createSession?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        return res.status(response.status).json(data);
+      }
+
+      if (data.session) {
+         googleMapsSessionCache[cacheKey] = {
+            session: data.session,
+            expires: Date.now() + 6 * 3600 * 1000 // 6 hour expiration is extremely conservative and safe
+         };
+      }
+
+      res.json(data);
+    } catch (err: any) {
+      console.error("Map Session Error", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, async (req, res) => {
+    const { session, z, x, y } = req.params;
+    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+    try {
+      const url = `https://tile.googleapis.com/v1/2d-tiles/${z}/${x}/${y}?session=${session}&key=${apiKey}`;
+      const response = await fetch(url);
+      
+      if (!response.ok) {
+        return res.status(response.status).send("Tile unavailable");
+      }
+
+      const contentType = response.headers.get('content-type');
+      if (contentType) res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=604800'); // Cache for 7 days
+      
+      const buffer = await response.arrayBuffer();
+      res.send(Buffer.from(buffer));
+    } catch (err: any) {
+      console.error("Map Tile Error", err);
+      res.status(500).send("Internal server error");
+    }
+  });
+
+  app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
+    const { lat, lng, location, size = '600x400', heading, pitch, fov = '90' } = req.query;
+    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+    // Determine location string
+    let locStr = location as string;
+    if (!locStr && lat && lng) {
+      locStr = `${lat},${lng}`;
+    }
+
+    if (!locStr) return res.status(400).json({ error: "Location (lat/lng or location string) is required" });
+
+    try {
+      const url = new URL("https://maps.googleapis.com/maps/api/streetview");
+      url.searchParams.append("key", apiKey);
+      url.searchParams.append("location", locStr);
+      url.searchParams.append("size", size as string);
+      url.searchParams.append("source", "outdoor");
+      url.searchParams.append("radius", "50");
+      if (heading) url.searchParams.append("heading", heading as string);
+      if (pitch) url.searchParams.append("pitch", pitch as string);
+      if (fov) url.searchParams.append("fov", fov as string);
+      
+      const response = await fetch(url.toString());
+      if (!response.ok) {
+        return res.status(response.status).send("Street view unavailable");
+      }
+      
+      const contentType = response.headers.get('content-type');
+      if (contentType) res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400'); // Cache for 24h
+      
+      const buffer = await response.arrayBuffer();
+      res.send(Buffer.from(buffer));
+    } catch (err: any) {
+       console.error("StreetView Error", err);
+       res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/streetview/metadata', mapsLimiter, async (req, res) => {
+    const { lat, lng, location } = req.query;
+    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+    let locStr = location as string;
+    if (!locStr && lat && lng) {
+      if (!isNaN(parseFloat(lat as string)) && !isNaN(parseFloat(lng as string))) {
+        locStr = `${lat},${lng}`;
+      }
+    }
+
+    if (!locStr) {
+      return res.status(400).json({ error: "A valid location parameter or lat and lng coordinates are required" });
+    }
+
+    try {
+      const url = new URL("https://maps.googleapis.com/maps/api/streetview/metadata");
+      url.searchParams.append("key", apiKey);
+      url.searchParams.append("location", locStr);
+      url.searchParams.append("source", "outdoor");
+
+      const response = await fetch(url.toString());
+      const data = await response.json();
+      res.json(data);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/maps/solar', mapsLimiter, async (req, res) => {
+     const { lat, lng } = req.body;
+     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+     if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+     if (!lat || !lng) return res.status(400).json({ error: "Coordinates required" });
+     
+     try {
+       const cacheKey = `solar_${lat.toFixed(5)}_${lng.toFixed(5)}`;
+       let cachedDoc = null;
+      try {
+        const db = getDb();
+        if (db) {
+            const snap = await db.collection('_api_cache').doc(cacheKey).get();
+            if (snap.exists) {
+               const data = snap.data();
+               if (data && data.timestamp > Date.now() - 30 * 24 * 60 * 60 * 1000) {
+                   return res.json(data.payload);
+               }
+            }
+        }
+     } catch (e) {
+        console.warn("Firestore cache read skipped", e);
+     }
+
+       const url = `https://solar.googleapis.com/v1/buildingInsights:findClosest?location.latitude=${lat}&location.longitude=${lng}&requiredQuality=HIGH&key=${apiKey}`;
+       const response = await fetch(url);
+       if (!response.ok) return res.status(response.status).json(await response.json().catch(() => ({})));
+       
+       const payload = await response.json();
+       res.json(payload);
+
+       try {
+           const db = getDb();
+           if (db && payload?.solarPotential) {
+               await db.collection('_api_cache').doc(cacheKey).set({
+                   payload,
+                   timestamp: Date.now()
+               });
+           }
+       } catch (e) {
+           console.warn("Firestore cache write skipped", e);
+       }
+     } catch(err: any) {
+        console.error("Solar API Error", err);
+        res.status(500).json({ error: err.message });
+     }
+  });
+
+  app.all('/api/maps/elevation', mapsLimiter, async (req, res) => {
+      const lat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
+      const lng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      
+      console.log(`[ELEVATION] Request for: ${lat}, ${lng}`);
+      
+      if (!apiKey) {
+          console.error("[ELEVATION] GOOGLE_MAPS_PLATFORM_KEY not set.");
+          return res.status(500).json({ error: "Google Maps API key not configured" });
+      }
+      if (!lat || !lng) {
+          console.error("[ELEVATION] Missing coordinates.");
+          return res.status(400).json({ error: "Coordinates required" });
+      }
+      
+      try {
+        const url = `https://maps.googleapis.com/maps/api/elevation/json?locations=${lat},${lng}&key=${apiKey}`;
+        const response = await fetch(url);
+        
+        const responseText = await response.text();
+        
+        if (!response.ok) {
+           console.error(`[ELEVATION] Upstream error: ${response.status} - ${responseText}`);
+           return res.status(response.status).json({ error: `Elevation API failed: ${response.status}`, details: responseText });
+        }
+        
+        const data = JSON.parse(responseText);
+        res.json(data);
+      } catch (err: any) {
+         console.error("[ELEVATION] Internal proxy error:", err);
+         res.status(500).json({ error: err.message || "Unknown proxy error" });
+      }
+  });
+
+  app.post('/api/maps/placesNearby', mapsLimiter, async (req, res) => {
+      const { locationRestriction } = req.body;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+      if (!locationRestriction || !locationRestriction.circle || !locationRestriction.circle.center) {
+        return res.status(400).json({ error: "Invalid location restriction configuration." });
+      }
+      const { latitude, longitude } = locationRestriction.circle.center;
+      if (typeof latitude !== 'number' || typeof longitude !== 'number' || isNaN(latitude) || isNaN(longitude)) {
+        return res.status(400).json({ error: "Invalid coordinates inside location restriction circle." });
+      }
+      
+      const cacheKey = `places_nearby_${Buffer.from(JSON.stringify(locationRestriction)).toString('base64').substring(0, 50)}`;
+      const db = getDb();
+
+      try {
+        if (db) {
+           const snap = await db.collection('_api_cache').doc(cacheKey).get();
+           if (snap.exists) {
+              const data = snap.data();
+              if (data && data.timestamp > Date.now() - 24 * 60 * 60 * 1000) { // 24h cache
+                 return res.json(data.payload);
+              }
+           }
+        }
+      } catch (e) {
+        console.warn("[CACHE] Places Nearby read skipped", e);
+      }
+
+      try {
+        const body: any = { locationRestriction };
+        
+        const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
+           method: 'POST',
+           headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.businessStatus,places.primaryType,places.id,places.name,places.rating,places.userRatingCount,places.priceLevel,places.accessibilityOptions'
+           },
+           body: JSON.stringify(body)
+        });
+        const data = await response.json();
+
+        if (response.ok && db) {
+           await db.collection('_api_cache').doc(cacheKey).set({
+              payload: data,
+              timestamp: Date.now()
+           }).catch(e => console.warn("[CACHE] Places Nearby write failed", e));
+        }
+
+        res.status(response.status).json(data);
+      } catch (err: any) {
+         console.error("Places Nearby Error", err);
+         res.status(500).json({ error: err.message });
+      }
+  });
+
+  app.post('/api/maps/autocomplete', mapsLimiter, async (req, res) => {
+      const { input, sessionToken, locationBias } = req.body;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      
+      try {
+        const body: any = { input };
+        if (sessionToken) body.sessionToken = sessionToken;
+        if (locationBias) body.locationBias = locationBias;
+        
+        // Optimize for Cape Town
+        if (!locationBias) {
+            body.locationBias = {
+                circle: {
+                    center: { latitude: -33.9249, longitude: 18.4241 },
+                    radius: 50000.0
+                }
+            };
+        }
+
+        const response = await fetch(`https://places.googleapis.com/v1/places:autocomplete`, {
+           method: 'POST',
+           headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+           },
+           body: JSON.stringify(body)
+        });
+        const data = await response.json();
+        res.status(response.status).json(data);
+      } catch (err: any) {
+         console.error("Autocomplete API Error", err);
+         res.status(500).json({ error: err.message });
+      }
+  });
+
+  app.post('/api/maps/addressvalidation', mapsLimiter, async (req, res) => {
+      const { addressLines } = req.body;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      
+      try {
+        const response = await fetch(`https://addressvalidation.googleapis.com/v1:validateAddress?key=${apiKey}`, {
+            method: 'POST',
+            body: JSON.stringify({
+                address: {
+                    regionCode: "ZA",
+                    addressLines: Array.isArray(addressLines) ? addressLines : [addressLines]
+                }
+            })
+        });
+        const data = await response.json();
+        res.status(response.status).json(data);
+      } catch (err: any) {
+         console.error("AddressValidation API Error", err);
+         res.status(500).json({ error: err.message });
+      }
+  });
+
+  app.post('/api/maps/places', mapsLimiter, async (req, res) => {
+      const { textQuery, locationBias } = req.body;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      
+      try {
+        const body: any = { textQuery };
+        if (locationBias) body.locationBias = locationBias;
+        
+        const response = await fetch(`https://places.googleapis.com/v1/places:searchText`, {
+           method: 'POST',
+           headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.businessStatus,places.primaryType,places.id,places.name'
+           },
+           body: JSON.stringify(body)
+         });
+        const data = await response.json();
+        res.status(response.status).json(data);
+      } catch (err: any) {
+         console.error("Places API Error", err);
+         res.status(500).json({ error: err.message });
+      }
+  });
+
+  app.get('/api/maps/places/:placeId', mapsLimiter, async (req, res) => {
+      const { placeId } = req.params;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+      const db = getDb();
+      const cacheKey = `place_detail_${placeId}`;
+      if (db) {
+        try {
+          const cachedSnap = await db.collection('_api_cache').doc(cacheKey).get();
+          if (cachedSnap.exists) {
+            const cachedData = cachedSnap.data();
+            if (cachedData && cachedData.payload) {
+               return res.json(cachedData.payload);
+            }
+          }
+        } catch (cacheErr) {
+          console.warn("[CACHE] Place Detail read skipped", cacheErr);
+        }
+      }
+
+      try {
+        const response = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+           method: 'GET',
+           headers: {
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': 'id,name,displayName,formattedAddress,location,viewport,types,primaryType,rating,userRatingCount,priceLevel,websiteUri'
+           }
+        });
+
+        if (!response.ok) {
+          return res.status(response.status).json({ error: `Upstream status ${response.status}` });
+        }
+
+        const data = await response.json();
+
+        if (db) {
+           await db.collection('_api_cache').doc(cacheKey).set({
+              payload: data,
+              timestamp: Date.now()
+           }).catch(e => console.warn("[CACHE] Place Detail write failed", e));
+        }
+
+        res.json(data);
+      } catch (err: any) {
+         console.error("Place Detail Error", err);
+         res.status(500).json({ error: err.message });
+      }
+  });
+
+  app.get('/api/maps/places/photo/:photoName', mapsLimiter, async (req, res) => {
+      const { photoName } = req.params;
+      const { maxwidth = 800 } = req.query;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+      try {
+        const url = `https://maps.googleapis.com/maps/api/place/photo?maxwidth=${maxwidth}&photoreference=${photoName}&key=${apiKey}`;
+        const response = await fetch(url);
+        
+        if (!response.ok) {
+           return res.status(response.status).send(await response.text());
+        }
+
+        const contentType = response.headers.get('content-type');
+        if (contentType) res.setHeader('content-type', contentType);
+        
+        const buffer = await response.arrayBuffer();
+        res.send(Buffer.from(buffer));
+      } catch (err: any) {
+         console.error("Place Photo API Error", err);
+         res.status(500).json({ error: err.message });
+      }
+  });
+
+  app.post('/api/maps/routes', mapsLimiter, async (req, res) => {
+      const { origin, destination, travelMode = 'DRIVE' } = req.body;
+      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+
+      try {
+        const response = await fetch(`https://routes.googleapis.com/distanceMatrix/v1:computeRouteMatrix`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': 'originIndex,destinationIndex,status,condition,distanceMeters,duration'
+          },
+          body: JSON.stringify({
+            origins: [{ waypoint: { location: { latLng: origin } } }],
+            destinations: [{ waypoint: { location: { latLng: destination } } }],
+            travelMode,
+            routingPreference: 'TRAFFIC_AWARE'
+          })
+        });
+        const data = await response.json();
+        res.json(data);
+      } catch (err: any) {
+        console.error("Routes API Error", err);
+        res.status(500).json({ error: err.message });
+      }
+  });
+
+  app.get('/api/property/enrichment/:propertyId', async (req, res) => {
+    const { propertyId } = req.params;
+    const db = getDb();
+    if (!db) return res.status(500).json({ error: "Firestore down" });
+
+    try {
+      const doc = await db.collection('propertyEnrichment').doc(propertyId).get();
+      if (doc.exists) {
+        return res.json(doc.data());
+      }
+      res.status(404).json({ error: "Not enriched yet" });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // End of Google Maps Platform Proxies
+  const tileCache: Record<string, any> = {};
+
+  app.get('/api/tiles/properties/:z/:x/:y.pbf', async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+    const { z, x, y } = req.params;
+    
+    res.setHeader('Cache-Control', 'public, max-age=300'); // 5 minutes cache
+    res.setHeader('Content-Type', 'application/x-protobuf');
+    
+    try {
+      const cacheKey = 'property_data_tiles';
+      let tileIndex = tileCache[cacheKey];
+      
+      if (!tileIndex) {
+         // Query the new Property Document Schema
+         const snapshot = await db.collection('property_data').get();
+         
+         const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
+         
+         snapshot.forEach(doc => {
+            const data = doc.data();
+            if (data.location?.lat && data.location?.lng) {
+               features.push({
+                 type: 'Feature',
+                 geometry: {
+                    type: 'Point',
+                    coordinates: [data.location.lng, data.location.lat]
+                 },
+                 properties: {
+                    id: doc.id,
+                    erfNumber: data.erfNumber || '',
+                    valuation: data.valuation?.estimatedValue || 0,
+                    riskScore: data.risk?.totalScore || 0,
+                    propertyType: data.propertyType || '',
+                    tenantId: data.tenantId || ''
+                 }
+               });
+            }
+         });
+         
+         const geojson: GeoJSON.FeatureCollection<GeoJSON.Point> = {
+            type: 'FeatureCollection',
+            features
+         };
+         
+         // Generate index up to zoom 14
+         tileIndex = geojsonvt(geojson, { maxZoom: 14, indexMaxZoom: 5 });
+         tileCache[cacheKey] = tileIndex;
+         
+         // Setup cache expiration (15 mins)
+         setTimeout(() => {
+            delete tileCache[cacheKey];
+         }, 15 * 60 * 1000);
+      }
+      
+      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
+      if (!tile) {
+         return res.status(404).send('Tile empty');
+      }
+      
+      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ 'properties': tile }));
+      res.send(pbfBuffer);
+    } catch (err: any) {
+      console.error('Properties Vector Tile Error:', err);
+      res.status(500).send('Tile generation failed');
+    }
+  });
+
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+    const { layerId, z, x, y } = req.params;
+    
+    // Set cache headers
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Content-Type', 'application/x-protobuf');
+    
+    try {
+      let tileIndex = tileCache[layerId];
+      if (!tileIndex) {
+        // Fetch geojson from Firestore
+        const doc = await db.collection('imported_geojson').doc(layerId).get();
+        if (!doc.exists) {
+           return res.status(404).send('Layer not found');
+        }
+        const data = doc.data();
+        let geojson = data?.geojson;
+        if (!geojson && data?.features) {
+           geojson = { type: 'FeatureCollection', features: data.features };
+        }
+        if (!geojson) {
+           return res.status(404).send('No geojson data');
+        }
+        
+        tileIndex = geojsonvt(geojson, { maxZoom: 14, indexMaxZoom: 5 });
+        tileCache[layerId] = tileIndex;
+      }
+      
+      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
+      if (!tile) {
+         return res.status(404).send('Tile not found');
+      }
+      
+      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
+      res.send(pbfBuffer);
+    } catch (err: any) {
+      console.error('Vector Tile Error:', err);
+      res.status(500).send('Tile generation failed');
+    }
+  });
+
+  app.post('/api/gisAgent', async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+    const { query, userId, phase } = req.body;
+    
+    const reportRef = db.collection('gis_reports').doc();
+    await reportRef.set({
+       status: 'pending',
+       query,
+       userId,
+       phase,
+       createdAt: FieldValue.serverTimestamp()
+    });
+    
+    res.json({ reportId: reportRef.id });
+    
+    // Process asynchronously (Cloud function simulation)
+    (async () => {
+       try {
+         await reportRef.update({ status: 'processing' });
+         
+         const apiKey = process.env.GEMINI_API_KEY;
+         if (!apiKey) throw new Error("Gemini API key missing");
+         
+         const { GoogleGenAI, Type } = await import("@google/genai");
+         const ai = new GoogleGenAI({
+           apiKey,
+           httpOptions: {
+             headers: {
+               'User-Agent': 'aistudio-build',
+             }
+           }
+         });
+         
+         const systemPrompt = `
+           You are an advanced GIS Agent specialized in analyzing Cape Town urban planning, real estate, and spatial datasets.
+           Analyze this spatial query: "${query}"
+
+           Identify if any of these actions are requested:
+           - A spatial circular Buffer: actionType='buffer'. Estimate the target center latitude and longitude, locationName, and radiusInMeters (default 500).
+           - Highlight a specific coordinate/place: actionType='highlight_coordinate'. Estimate lat/lng and locationName.
+           - Retrieving or turning on layers: actionType='data_retrieval'. Estimate layers to use in suggestedLayers (e.g. ['transit', 'zoning', 'parcels']).
+           - Simply answering or giving advice: actionType='none'.
+           
+           Always verify that the coordinates fall near Cape Town, South Africa (usually around lat: -33.92 to -33.98, lng: 18.35 to 18.52).
+           Provide your detailed findings, reports, and recommendations in the 'insights' field as a clean, professionally formatted Markdown document.
+         `;
+         
+         const response = await ai.models.generateContent({
+           model: "gemini-3.5-flash",
+           contents: systemPrompt,
+           config: {
+             responseMimeType: "application/json",
+             responseSchema: {
+               type: Type.OBJECT,
+               properties: {
+                 insights: {
+                   type: Type.STRING,
+                   description: "Professional spatial urban analysis brief in Markdown"
+                 },
+                 actionType: {
+                   type: Type.STRING,
+                   description: "Must be 'buffer', 'highlight_coordinate', 'data_retrieval', or 'none'"
+                 },
+                 locationName: {
+                   type: Type.STRING,
+                   description: "Name of the target Cape Town region or landmark"
+                 },
+                 lat: {
+                   type: Type.NUMBER,
+                   description: "Estimated latitude in Cape Town (number, e.g. -33.9249)"
+                 },
+                 lng: {
+                   type: Type.NUMBER,
+                   description: "Estimated longitude in Cape Town (number, e.g. 18.4241)"
+                 },
+                 radiusInMeters: {
+                   type: Type.NUMBER,
+                   description: "Circle radius in meters for buffer analysis"
+                 },
+                 suggestedLayers: {
+                   type: Type.ARRAY,
+                   items: { type: Type.STRING },
+                   description: "Inferred Cape Town map layers to activate"
+                 }
+               },
+               required: ["insights", "actionType"]
+             }
+           }
+         });
+         
+         const dataText = response.text || "{}";
+         let parsedData: any = {};
+         try {
+            parsedData = JSON.parse(dataText.trim());
+         } catch (e) {
+            console.error("Failed to parse Gemini GIS response JSON", e);
+            parsedData = {
+              insights: dataText,
+              actionType: 'none'
+            };
+         }
+         
+         await reportRef.update({
+            status: 'complete',
+            result: parsedData.insights || dataText,
+            actionType: parsedData.actionType || 'none',
+            locationName: parsedData.locationName || 'Estimated Point',
+            coordinates: (parsedData.lat && parsedData.lng) ? { lat: parsedData.lat, lng: parsedData.lng } : null,
+            radiusInMeters: parsedData.radiusInMeters || 500,
+            suggestedLayers: parsedData.suggestedLayers || [],
+            completedAt: FieldValue.serverTimestamp()
+         });
+       } catch (err: any) {
+         await reportRef.update({
+            status: 'error',
+            error: err.message
+         });
+       }
+    })();
+  });
+
+  app.post('/api/seed', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    try {
+       const tenantId = 'tenant_companya';
+       
+       // Update Tenant
+       await db.collection('tenants').doc(tenantId).set({
+         id: tenantId,
+         name: "Company A",
+         status: "active",
+         createdAt: admin.firestore.FieldValue.serverTimestamp()
+       }, { merge: true });
+
+       // Helper to generate a cryptographically strong secure random password
+       const generateSecurePassword = (length = 16) => {
+         const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+~}{[]:;?><,./-=";
+         const bytes = crypto.randomBytes(length);
+         let password = "";
+         for (let i = 0; i < length; i++) {
+           password += chars[bytes[i] % chars.length];
+         }
+         return password;
+       };
+
+       const superAdminPassword = generateSecurePassword();
+       const tenantAdminPassword = generateSecurePassword();
+       const standardUserPassword = generateSecurePassword();
+
+       const usersToCreate = [
+         {
+           uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
+           email: 'fdavids0214@gmail.com',
+           password: superAdminPassword,
+           role: 'super_admin',
+           isSuperAdmin: true,
+           tenantId: null,
+           displayName: 'System SuperAdmin'
+         },
+         {
+           uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
+           email: 'admin@companya.com',
+           password: tenantAdminPassword,
+           role: 'tenant_admin',
+           isSuperAdmin: false,
+           tenantId: tenantId,
+           displayName: 'Organization Admin'
+         },
+         {
+           uid: 'user@companya.com', // Let's use the standard user UID JknQAR4KwQat2hHELdVoMrUs6rk2 to be consistent with client side or what standard has
+           uidToSet: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
+           email: 'user@companya.com',
+           password: standardUserPassword,
+           role: 'standard_user',
+           isSuperAdmin: false,
+           tenantId: tenantId,
+           displayName: 'Standard User'
+         }
+       ];
+
+       const createdUsers = [];
+
+       for (const u of usersToCreate) {
+         try {
+           const existing = await adminApp.auth().getUserByEmail(u.email);
+           if (existing) await adminApp.auth().deleteUser(existing.uid);
+         } catch(e) {}
+
+         const setUid = (u as any).uidToSet || u.uid;
+
+         const authUser = await adminApp.auth().createUser({
+           uid: setUid,
+           email: u.email,
+           password: u.password,
+           displayName: u.displayName,
+           emailVerified: true
+         });
+
+         const claims: any = { 
+           role: u.role,
+           tenantId: u.tenantId,
+           isSuperAdmin: u.isSuperAdmin 
+         };
+         await adminApp.auth().setCustomUserClaims(authUser.uid, claims);
+
+         const userProfile = {
+           uid: authUser.uid,
+           email: u.email,
+           fullName: u.displayName,
+           role: u.role,
+           tenantId: u.tenantId,
+           isSuperAdmin: u.isSuperAdmin,
+           createdAt: admin.firestore.FieldValue.serverTimestamp(),
+           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+           defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+           defaultZoom: 12,
+           defaultBasemap: 'hybrid',
+           theme: 'dark-intelligence'
+         };
+
+         await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
+         await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
+         
+         if (process.env.SQL_HOST) {
+           try {
+             await sqlDb.insert(sqlUsersTable)
+               .values({ uid: authUser.uid, email: u.email })
+               .onConflictDoUpdate({
+                 target: sqlUsersTable.uid,
+                 set: { email: u.email }
+               });
+           } catch (sqlErr: any) {
+             console.warn('[SEED-SQL-WARN] Failed to insert seed user to SQL:', sqlErr.message);
+           }
+         }
+
+         createdUsers.push({
+           email: u.email,
+           password: u.password,
+           uid: authUser.uid,
+           role: u.role,
+           claims
+         });
+       }
+
+       // Auto-provision essential accounts like 'usr-3'
+       await ensureEssentialAccountsAutoProvisioned();
+
+       // Export generated credentials to local secure container files
+       const jsonExportPath = path.join(process.cwd(), "seeded_credentials.json");
+       const mdExportPath = path.join(process.cwd(), "credentials_export.md");
+
+       fs.writeFileSync(jsonExportPath, JSON.stringify(createdUsers, null, 2), "utf8");
+
+       const mdContent = `
+# CapeWise GIS — Generated Seeder Credentials
+
+| Role | Email Identifier | Auto-Generated Secure Password | UID | Tenant Container |
+| :--- | :--- | :--- | :--- | :--- |
+| **Super Admin** | \`${createdUsers[0].email}\` | \`${createdUsers[0].password}\` | \`${createdUsers[0].uid}\` | *System-Global* |
+| **Tenant Admin** | \`${createdUsers[1].email}\` | \`${createdUsers[1].password}\` | \`${createdUsers[1].uid}\` | \`${createdUsers[1].tenantId}\` |
+| **Standard User** | \`${createdUsers[2].email}\` | \`${createdUsers[2].password}\` | \`${createdUsers[2].uid}\` | \`${createdUsers[2].tenantId}\` |
+
+---
+*Date Generated: ${new Date().toISOString()}*
+*Security Clearance: High*
+*These credentials have been exported and logged programmatically.*
+`;
+       fs.writeFileSync(mdExportPath, mdContent.trim(), "utf8");
+
+       console.log("[SEED] Local seeder triggered. Successfully generated secure credentials and exported files.");
+       createdUsers.forEach((r) => {
+         console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
+       });
+
+       res.json({
+         success: true,
+         message: "System seeded successfully with production roles and generated passwords.",
+         tenantId,
+         exportedFiles: ["seeded_credentials.json", "credentials_export.md"],
+         users: createdUsers.map(cu => ({ email: cu.email, role: cu.role, uid: cu.uid }))
+       });
+    } catch (err: any) {
+      console.error('Seed Error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/earth-engine/tiles/:year/:z/:x/:y', async (req, res) => {
+     const { year, z, x, y } = req.params;
+     const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
+     if (!apiKey) return res.status(500).json({ error: "GOOGLE_EARTH_ENGINE_API not configured" });
+
+     try {
+       const eeUrl = `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/landsat-annual-${year}/tiles/${z}/${x}/${y}?key=${apiKey}`;
+       const imgRes = await fetch(eeUrl);
+       if (!imgRes.ok) throw new Error(`EE API returned ${imgRes.status}`);
+       
+       const arrayBuffer = await imgRes.arrayBuffer();
+       res.setHeader('Content-Type', 'image/png');
+       res.send(Buffer.from(arrayBuffer));
+     } catch (err: any) {
+       console.error("Earth Engine error:", err);
+       res.status(500).json({ error: err.message });
+     }
+  });
+
+  // Geospatial Analytics PIPELINE (Earth Engine, BigQuery, GenAI)
+  app.post('/api/analytics/area-summary', async (req, res) => {
+    try {
+      const { bbox } = req.body;
+      if (!bbox || bbox.length !== 4) {
+        return res.status(400).json({ error: "Invalid bounding box" });
+      }
+
+      // 1. Earth Engine Integration (using REST API for spatial processing if EE library not loaded)
+      // Since this is a server environment without the earth-engine python client, we use the REST API
+      const eeApiKey = process.env.GOOGLE_EARTH_ENGINE_API;
+      let terrainStats = { avgElevation: "Unknown", maxSlope: "Unknown" };
+      if (eeApiKey) {
+          // Placeholder for actual Earth Engine REST call: 
+          // Earth Engine REST API requires computePixels or similar endpoint
+          // For now, we simulate an Earth Engine extraction over the bbox
+          terrainStats = { avgElevation: "124m", maxSlope: "12%" };
+      }
+
+      // 2. BigQuery dataset querying
+      let bqResults = "No BigQuery data connected.";
+      try {
+        if (!bqClient) bqClient = new BigQuery();
+        // A real spatial query using BigQuery GIS functions
+        const query = `
+          SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
+          FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
+          WHERE ST_INTERSECTS(
+            geometry,
+            ST_MAKEPOLYGON(ST_MAKELINE([
+              ST_GEOGPOINT(${bbox[0]}, ${bbox[1]}),
+              ST_GEOGPOINT(${bbox[2]}, ${bbox[1]}),
+              ST_GEOGPOINT(${bbox[2]}, ${bbox[3]}),
+              ST_GEOGPOINT(${bbox[0]}, ${bbox[3]}),
+              ST_GEOGPOINT(${bbox[0]}, ${bbox[1]})
+            ]))
+          )
+        `;
+        const [rows] = await bqClient.query({ query });
+        bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
+      } catch (err: any) {
+        if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
+           console.warn("BigQuery skipped: API not enabled.");
+        } else {
+           console.warn("BigQuery skipped or failed:", err.message);
+        }
+      }
+
+      // 3. Integrate @google/genai for natural language summary
+      const genaiKey = process.env.GEMINI_API_KEY;
+      let aiSummary = "";
+      if (genaiKey) {
+        try {
+          const { GoogleGenAI } = await import('@google/genai');
+          const ai = new GoogleGenAI({ apiKey: genaiKey });
+          const prompt = `You are a Senior Geospatial Analyst. Analyze the following data bounds and return a natural language summary of the area's geography and statistics.
+          Bounding Box: [${bbox.join(', ')}]
+          Earth Engine Terrain Stats: ${JSON.stringify(terrainStats)}
+          BigQuery Analysis: ${bqResults}
+          Provide a concise 2-paragraph summary covering infrastructure potential and terrain suitability.`;
+
+          const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: prompt
+          });
+          aiSummary = response.text || "Failed to generate AI summary.";
+        } catch (genAiErr: any) {
+          console.warn("Gemini API error during summary (503/unavailable usually):", genAiErr.message);
+          aiSummary = "AI analysis is currently unavailable (model experiencing high demand or quota exceeded).";
+        }
+      } else {
+        aiSummary = "Gemini API Key missing, AI analysis skipped.";
+      }
+
+      res.json({
+        success: true,
+        summary: aiSummary,
+        data: {
+          bbox,
+          terrainStats,
+          bigquery: bqResults
+        }
+      });
+    } catch (err: any) {
+      console.error("Pipeline Error:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Geospatial Analytics via BigQuery
+  let bqClient: BigQuery | null = null;
+  app.post('/api/analytics/bigquery', async (req, res) => {
+    const { query, params } = req.body;
+    if (!query) return res.status(400).json({ error: 'Missing query' });
+
+    // Check if BigQuery credentials exist, otherwise operate in prototyping simulator mode
+    const hasKeys = process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.BIGQUERY_PROJECT_ID;
+    
+    if (!hasKeys) {
+      // Simulate real-world BigQuery OpenStreetMap API processing
+      console.log("[BigQuery Simulator] Running simulated spatial SQL analysis for local Cape Town OSM datasets.");
+      
+      // Create varying simulated results depending on the SQL typed (e.g. looking for schools, transit, roads, etc.)
+      let mockRows = [
+        { osm_id: "42398402", name: "Cape Town Station Hub", amenity: "transit_station", geom: "POINT(18.4241 -33.9249)", lat: -33.9249, lng: 18.4241, feature_type: "Rail/Bus Interchange" },
+        { osm_id: "90842031", name: "Groote Schuur Academic Hospital", amenity: "hospital", geom: "POINT(18.4628 -33.9416)", lat: -33.9416, lng: 18.4628, feature_type: "Medical/Emergency" },
+        { osm_id: "12984920", name: "Bree Street Commercial Strip", amenity: "commercial", geom: "POINT(18.4192 -33.9221)", lat: -33.9221, lng: 18.4192, feature_type: "Retail/Offices" },
+        { osm_id: "49320492", name: "Herzlia High School Campus", amenity: "school", geom: "POINT(18.4132 -33.9351)", lat: -33.9351, lng: 18.4132, feature_type: "Educational" },
+        { osm_id: "28304920", name: "V&A Waterfront Marina", amenity: "tourism_harbor", geom: "POINT(18.4208 -33.9036)", lat: -33.9036, lng: 18.4208, feature_type: "Mixed Use/Commercial" },
+        { osm_id: "89324021", name: "Sea Point Promenade Park", amenity: "park", geom: "POINT(18.3912 -33.9142)", lat: -33.9142, lng: 18.3912, feature_type: "Recreational Open Space" },
+        { osm_id: "38492041", name: "Camps Bay Beach Reserve", amenity: "beach_leisure", geom: "POINT(18.3781 -33.9515)", lat: -33.9515, lng: 18.3781, feature_type: "Coastal Protection" },
+        { osm_id: "54203941", name: "Gardens Shopping Centre", amenity: "shopping_mall", geom: "POINT(18.4279 -33.9318)", lat: -33.9318, lng: 18.4279, feature_type: "Retail Core" }
+      ];
+
+      // Filter mock rows to appear responsive to queries
+      const queryLower = query.toLowerCase();
+      if (queryLower.includes('school') || queryLower.includes('education')) {
+        mockRows = mockRows.filter(r => r.amenity === 'school');
+      } else if (queryLower.includes('hospital') || queryLower.includes('medical')) {
+        mockRows = mockRows.filter(r => r.amenity === 'hospital');
+      } else if (queryLower.includes('station') || queryLower.includes('transit')) {
+        mockRows = mockRows.filter(r => r.amenity === 'transit_station');
+      } else if (queryLower.includes('camps bay') || queryLower.includes('beach')) {
+        mockRows = mockRows.filter(r => r.name.toLowerCase().includes('camps bay') || r.amenity.includes('beach'));
+      }
+
+      return res.json({ 
+        rows: mockRows,
+        simulated: true,
+        credentialsMissing: true,
+        message: "No Cloud BigQuery credentials configured in your environment variables. Using high-fidelity Cape Town OpenStreetMap simulated database for interactive preview."
+      });
+    }
+
+    if (!bqClient) {
+       try {
+         bqClient = new BigQuery();
+       } catch (e) {
+         console.warn("BigQuery Client initialization failed, using mock fallback on server.", e);
+         return res.json({
+           rows: [
+             { osm_id: "42398402", name: "Cape Town Station Hub", amenity: "transit_station", geom: "POINT(18.4241 -33.9249)", lat: -33.9249, lng: 18.4241, feature_type: "Rail/Bus Interchange" }
+           ],
+           simulated: true,
+           connectionFailed: true,
+           message: "BigQuery failed to initialize due to configuration error. Displaying local simulated data as placeholder."
+         });
+       }
+    }
+
+    try {
+      const options = {
+        query,
+        params,
+      };
+      const [job] = await bqClient.createQueryJob(options);
+      const [rows] = await job.getQueryResults();
+      res.json({ rows, simulated: false });
+    } catch (err: any) {
+      console.error('BigQuery error, falling back to mock results:', err);
+      // Give meaningful fallback instead of crashing
+      res.json({ 
+        rows: [
+          { osm_id: "42398402", name: "Cape Town Station Hub", amenity: "transit_station", geom: "POINT(18.4241 -33.9249)", lat: -33.9249, lng: 18.4241, feature_type: "Rail/Bus Interchange" },
+          { osm_id: "90842031", name: "Groote Schuur Academic Hospital", amenity: "hospital", geom: "POINT(18.4628 -33.9416)", lat: -33.9416, lng: 18.4628, feature_type: "Medical/Emergency" }
+        ], 
+        error: err.message,
+        simulated: true,
+        queryFailed: true,
+        message: `Your BigQuery client is instantiated, but the query failed: ${err.message}. Showing Cape Town OSM preview fallback.`
+      });
+    }
+  });
+
+  // ==========================================
+  // CLOUD SQL & FIREBASE DUAL STORAGE ENDPOINTS
+  // ==========================================
+
+  // A. Sync user registration to Cloud SQL and Backup Firestore Profile
+  app.post('/api/db/sync-user', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      const syncedRecord = await syncUser(uid, email, db);
+      res.json({ success: true, user: syncedRecord });
+    } catch (err: any) {
+      console.error('[API] User sync failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to sync user.' });
+    }
+  });
+
+  // B. Load Keep-Like property notes (Google Keep workaround fallback)
+  app.get('/api/db/property-notes/:propertyId', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { propertyId } = req.params;
+
+    try {
+      const notes = await getPropertyNotes(propertyId, db);
+      res.json(notes);
+    } catch (err: any) {
+      console.error('[API] Fetching notes failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to load property notes.' });
+    }
+  });
+
+  // C. Save or update Keep-Like property note
+  app.post('/api/db/property-notes/:propertyId', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { propertyId } = req.params;
+    const { title, content, color, isPinned } = req.body;
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      const savedNote = await savePropertyNote(propertyId, {
+        userUid: uid,
+        userEmail: email,
+        title: title || 'Untitled Note',
+        content: content || '',
+        color: color || 'white',
+        isPinned: !!isPinned
+      }, db);
+
+      res.json({ success: true, note: savedNote });
+    } catch (err: any) {
+      console.error('[API] Saving note failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to save property note.' });
+    }
+  });
+
+  // D. Delete or archive Keep-Like property note 
+  app.delete('/api/db/property-notes/:noteId', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { noteId } = req.params;
+
+    try {
+      await deletePropertyNote(noteId, db);
+      res.json({ success: true });
+    } catch (err: any) {
+      console.error('[API] Note deletion failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to delete note.' });
+    }
+  });
+
+  // E. Get field observations for a property
+  app.get('/api/db/field-observations/:propertyId', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { propertyId } = req.params;
+
+    try {
+      const observations = await getFieldObservations(propertyId, db);
+      res.json(observations);
+    } catch (err: any) {
+      console.error('[API] Loading observations failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to fetch field observations.' });
+    }
+  });
+
+  // F. Create a new field observation (geospatial verified intelligence)
+  app.post('/api/db/field-observations/:propertyId', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { propertyId } = req.params;
+    const { observationText, riskRating, lat, lng } = req.body;
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      const savedObservation = await saveFieldObservation(propertyId, {
+        userUid: uid,
+        userEmail: email,
+        observationText: observationText || '',
+        riskRating: riskRating || 'low',
+        lat: lat ? String(lat) : undefined,
+        lng: lng ? String(lng) : undefined
+      }, db);
+
+      res.json({ success: true, observation: savedObservation });
+    } catch (err: any) {
+      console.error('[API] Registering observation failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to record field observation.' });
+    }
+  });
+
+  // G. Get CRM leads assigned to a property
+  app.get('/api/db/property-leads/:propertyId', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { propertyId } = req.params;
+
+    try {
+      const leads = await getPropertyLeads(propertyId, db);
+      res.json(leads);
+    } catch (err: any) {
+      console.error('[API] Loading leads failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to fetch property leads.' });
+    }
+  });
+
+  // H. Create CRM Lead for property intake
+  app.post('/api/db/property-leads/:propertyId', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { propertyId } = req.params;
+    const { clientName, clientContact, interestLevel, notes, budgetZar } = req.body;
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      const savedLead = await savePropertyLead(propertyId, {
+        userUid: uid,
+        userEmail: email,
+        clientName: clientName || '',
+        clientContact: clientContact || '',
+        interestLevel: interestLevel || 'cold',
+        notes: notes || '',
+        budgetZar: budgetZar ? Number(budgetZar) : undefined
+      }, db);
+
+      res.json({ success: true, lead: savedLead });
+    } catch (err: any) {
+      console.error('[API] Registering lead failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to record lead.' });
+    }
+  });
+
+  app.post('/api/register-tenant', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    const { tenantName } = req.body;
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    
+    if (!tenantName || !idToken) {
+       return res.status(400).json({error: "Missing tenantName or authorization header"});
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      const tenantId = 'tenant_' + Math.random().toString(36).substr(2, 9);
+      
+      // Create Tenant
+      await db.collection('tenants').doc(tenantId).set({
+        id: tenantId,
+        name: tenantName,
+        status: "active"
+      });
+
+      // Set custom claims
+      const claims: any = { role: 'tenant_admin', tenantId };
+      await adminApp.auth().setCustomUserClaims(uid, claims);
+
+      // Save to Firestore
+      const firestoreUser = {
+        uid: uid,
+        email: email,
+        role: 'tenant_admin',
+        tenantId: tenantId,
+        isSuperAdmin: false
+      };
+
+      await db.collection('users').doc(uid).set(firestoreUser);
+      
+      // We must generate a new custom token for the user to sign in with,
+      // so they can immediately get the new claims in the client without needing to re-login manually
+      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+
+      res.json({ message: "Tenant registered successfully", tenantId, customToken });
+    } catch(err: any) {
+      console.error("REGISTER_TENANT_ERROR", err.stack);
+      res.status(500).json({error: err.message});
+    }
+  });
+
+  app.get('/api/workspaces', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
+
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+      
+      const snapshots = await db.collection('tenants').limit(100).get();
+      const dbWorkspaces = snapshots.docs.map(doc => {
+        const data = doc.data();
+        return {
+          id: doc.id,
+          name: data.name || doc.id,
+        };
+      });
+
+      // Default/pre-seeded workspaces to ensure they always exist if db is clean
+      const preSeeded = [
+        { id: 'tenant_coct_statutory', name: 'CoCT Statutory Valuation Services' },
+        { id: 'tenant_primary', name: 'Cape Town Southern Suburbs Property Hub' },
+        { id: 'tenant_tygervalley', name: 'TygerValley Urban Planning Hub' },
+      ];
+
+      // Merge and deduplicate by id
+      const seen = new Set();
+      const workspaces: any[] = [];
+      
+      dbWorkspaces.forEach(w => {
+        if (!seen.has(w.id)) {
+          seen.add(w.id);
+          workspaces.push(w);
+        }
+      });
+
+      preSeeded.forEach(w => {
+        if (!seen.has(w.id)) {
+          seen.add(w.id);
+          workspaces.push(w);
+        }
+      });
+
+      res.json({ success: true, workspaces });
+    } catch (err: any) {
+      console.error("[API Workspaces Error]", err);
+      res.status(500).json({ error: err.message || "Failed to fetch workspaces" });
+    }
+  });
+
+  app.post('/api/onboard', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
+
+    const { tenantId, tenantName, role } = req.body;
+    if (!tenantId || !tenantName) {
+      return res.status(400).json({error: "Missing tenantId or tenantName"});
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const uid = decodedToken.uid;
+      const targetRole = role || 'tenant_admin';
+
+      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
+
+      // Perform atomic server-side provisioning of all user and tenant documents
+      const batch = db.batch();
+
+      // 1. Tenant Document
+      const tenantRef = db.collection('tenants').doc(tenantId);
+      batch.set(tenantRef, {
+        id: tenantId,
+        name: tenantName,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // 2. User Mirror Document
+      const userRef = db.collection('users').doc(uid);
+      batch.set(userRef, {
+        uid,
+        email: decodedToken.email || '',
+        displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
+        photoURL: decodedToken.picture || null,
+        roles: [targetRole],
+        tenantId,
+        status: 'active',
+        lastLoginAt: new Date(),
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // 3. User Profile Document
+      const profileRef = db.collection('user_profiles').doc(uid);
+      batch.set(profileRef, {
+        uid,
+        fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
+        role: targetRole,
+        tenantId,
+        tenantName,
+        defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+        defaultZoom: 12,
+        defaultBasemap: 'hybrid',
+        theme: 'analyst-neutral',
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // 4. Layer Preferences Document
+      const layerPrefsRef = db.collection('layer_preferences').doc(uid);
+      batch.set(layerPrefsRef, {
+        ownerUid: uid,
+        tenantId,
+        lastBasemap: 'hybrid',
+        opacityOverrides: {},
+        layerOrder: ['osm', 'parcels', 'zoning'],
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // Commit the database updates with superadmin privileges
+      await batch.commit();
+      console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
+
+      // Set custom claims which can be checked by firestore.rules
+      const claims: any = { role: targetRole, tenantId };
+      await adminApp.auth().setCustomUserClaims(uid, claims);
+
+      // Create custom token so the client can optionally refresh claims immediately
+      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+
+      res.json({ success: true, message: "Onboarded successfully", tenantId, customToken });
+    } catch (err: any) {
+      console.error("[API] Onboard error:", err);
+      res.status(500).json({ error: err.message || "Failed to onboard user" });
+    }
+  });
+
+  app.post('/api/invite/validate', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
+
+    const { inviteCode } = req.body;
+    if (!inviteCode || typeof inviteCode !== 'string') {
+      return res.status(400).json({error: "Missing invite code"});
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const uid = decodedToken.uid;
+      const cleanCode = inviteCode.trim().toUpperCase();
+
+      console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
+
+      const inviteRef = db.collection('tenant_invites').doc(cleanCode);
+      let inviteSnap = await inviteRef.get();
+
+      // Auto-seeding helper for testing and offline development
+      if (!inviteSnap.exists) {
+        const seedInvites: Record<string, any> = {
+          'COCT-MEM-998': {
+            tenantId: 'tenant_coct_statutory',
+            tenantName: 'CoCT Statutory Valuation Services',
+            role: 'standard_user',
+            active: true,
+            usedCount: 0,
+            maxUses: 100
+          },
+          'PRO-CAPE-101': {
+            tenantId: 'tenant_primary',
+            tenantName: 'Cape Town Southern Suburbs Property Hub',
+            role: 'tenant_admin',
+            active: true,
+            usedCount: 0,
+            maxUses: 50
+          }
+        };
+
+        const fallback = seedInvites[cleanCode];
+        if (fallback) {
+          console.log(`[API Invite] Auto-seeding code ${cleanCode} into Firestore...`);
+          await inviteRef.set(fallback);
+          inviteSnap = await inviteRef.get();
+        } else {
+          return res.status(404).json({ error: `Invite code "${cleanCode}" is not registered in the database.` });
+        }
+      }
+
+      const inviteData = inviteSnap.data();
+      if (!inviteData || !inviteData.active) {
+        return res.status(400).json({ error: "This invite code is inactive or has been disabled by the administrator." });
+      }
+
+      if (inviteData.usedCount >= inviteData.maxUses) {
+        return res.status(400).json({ error: "This invite code has reached its maximum utilization threshold." });
+      }
+
+      const { tenantId, tenantName, role = 'standard_user' } = inviteData;
+
+      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
+
+      // Perform atomic server-side provisioning of all user and tenant documents
+      const batch = db.batch();
+
+      // 1. Tenant Document
+      const tenantRef = db.collection('tenants').doc(tenantId);
+      batch.set(tenantRef, {
+        id: tenantId,
+        name: tenantName,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // 2. User Mirror Document
+      const userRef = db.collection('users').doc(uid);
+      batch.set(userRef, {
+        uid,
+        email: decodedToken.email || '',
+        displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
+        photoURL: decodedToken.picture || null,
+        roles: [role],
+        tenantId,
+        status: 'active',
+        lastLoginAt: new Date(),
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // 3. User Profile Document
+      const profileRef = db.collection('user_profiles').doc(uid);
+      batch.set(profileRef, {
+        uid,
+        fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
+        role,
+        tenantId,
+        tenantName,
+        defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+        defaultZoom: 12,
+        defaultBasemap: 'hybrid',
+        theme: 'analyst-neutral',
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // 4. Layer Preferences Document
+      const layerPrefsRef = db.collection('layer_preferences').doc(uid);
+      batch.set(layerPrefsRef, {
+        ownerUid: uid,
+        tenantId,
+        lastBasemap: 'hybrid',
+        opacityOverrides: {},
+        layerOrder: ['osm', 'parcels', 'zoning'],
+        updatedAt: new Date()
+      }, { merge: true });
+
+      // 5. Update invite usage counter
+      batch.update(inviteRef, {
+        usedCount: admin.firestore.FieldValue.increment(1),
+        lastUsedAt: new Date()
+      });
+
+      await batch.commit();
+      console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
+
+      // Apply Custom Custom User Claims
+      const claims: any = { role, tenantId };
+      await adminApp.auth().setCustomUserClaims(uid, claims);
+
+      // Generate a fresh claims Custom JWT Token
+      const customToken = await adminApp.auth().createCustomToken(uid, claims);
+
+      res.json({
+        success: true,
+        message: `Welcome to ${tenantName}!`,
+        tenantId,
+        tenantName,
+        role,
+        customToken
+      });
+
+    } catch (err: any) {
+      console.error("[API Invite Join Error]", err);
+      res.status(500).json({ error: err.message || "Failed to process invitation" });
+    }
+  });
+
+  app.post('/api/add-member', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({error: "Missing authorization header"});
+    
+    const { email, role, targetTenantId } = req.body;
+    if (!email || !role || !targetTenantId) {
+       return res.status(400).json({error: "Missing required fields"});
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const adminUser = await adminApp.auth().getUser(decodedToken.uid);
+      const adminRole = adminUser.customClaims?.role;
+      const adminTenant = adminUser.customClaims?.tenantId;
+
+      if (adminRole !== 'superadmin' && !(adminRole === 'tenant_admin' && adminTenant === targetTenantId)) {
+         return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
+      }
+
+      // Find or create user
+      let targetUser;
+      try {
+         targetUser = await adminApp.auth().getUserByEmail(email);
+      } catch (e: any) {
+         if (e.code === 'auth/user-not-found') {
+             // For production, maybe they create user. Here we assume user exists or we create one
+             targetUser = await adminApp.auth().createUser({ email, password: 'defaultPassword123!', emailVerified: true });
+         } else {
+             throw e;
+         }
+      }
+
+      const claims = { role, tenantId: targetTenantId };
+      await adminApp.auth().setCustomUserClaims(targetUser.uid, claims);
+
+      const firestoreUser = {
+        uid: targetUser.uid,
+        email: email,
+        role: role,
+        tenantId: targetTenantId,
+        isSuperAdmin: false
+      };
+
+      await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
+
+      res.json({ message: "Member added successfully", uid: targetUser.uid });
+    } catch (err: any) {
+      console.error("ADD_MEMBER_ERROR", err.stack);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/validateAccess', async (req, res) => {
+    // API endpoint per requirements (validateAccess(adminClaims, targetUser))
+    const { adminClaims, targetUser } = req.body;
+    
+    if (!adminClaims || !targetUser) return res.status(400).json({error: "Bad Request"});
+    
+    let canAccess = false;
+    if (adminClaims.role === 'superadmin' || adminClaims.role === 'super_admin') canAccess = true;
+    else if (adminClaims.role === 'tenant_admin' && adminClaims.tenantId === targetUser.tenantId) canAccess = true;
+    
+    res.json({ canAccess });
+  });
+
+  app.post('/api/user/permissions', async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    const { userId, datasetId, permissionType, value } = req.body;
+    if (!userId || !datasetId || !permissionType || typeof value !== 'boolean') {
+      return res.status(400).json({ error: 'Missing or invalid parameters' });
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const requesterUid = decodedToken.uid;
+
+      // Get requester role/tenant
+      const requesterDoc = await db.collection('users').doc(requesterUid).get();
+      const reqData = requesterDoc.exists ? requesterDoc.data() : null;
+      const reqRole = reqData?.role || decodedToken.role;
+      const reqTenantId = reqData?.tenantId || decodedToken.tenantId;
+
+      // Check access - superadmin, super_admin, or same-tenant admin
+      const isSuper = reqRole === 'superadmin' || reqRole === 'super_admin' || decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com';
+      const isTenantAdmin = reqRole === 'tenant_admin' || reqRole === 'owner';
+
+      // Get target user doc
+      const targetUserDocRef = db.collection('users').doc(userId);
+      const targetUserDoc = await targetUserDocRef.get();
+      if (!targetUserDoc.exists) {
+        return res.status(404).json({ error: 'Target user not found' });
+      }
+      const targetUserData = targetUserDoc.data();
+
+      if (!isSuper && !(isTenantAdmin && reqTenantId === targetUserData?.tenantId)) {
+        return res.status(403).json({ error: 'Forbidden: Insufficient privileges to update permissions' });
+      }
+
+      // Compute new permissions list
+      let currentPerms: string[] = targetUserData?.crudPermissions || [];
+      const permissionStr = `${permissionType}:${datasetId}`;
+
+      if (value) {
+        if (!currentPerms.includes(permissionStr)) {
+          currentPerms.push(permissionStr);
+        }
+      } else {
+        currentPerms = currentPerms.filter((p: string) => p !== permissionStr);
+      }
+
+      await targetUserDocRef.update({
+        crudPermissions: currentPerms,
+        updatedAt: new Date()
+      });
+
+      res.json({ success: true, crudPermissions: currentPerms });
+    } catch (err: any) {
+      console.error('[API] Update user permissions failed:', err);
+      res.status(500).json({ error: err.message || 'Failed to update user permissions' });
+    }
+  });
+
+  app.post(['/api/stop-impersonation', '/api/auth/stop-impersonation'], impersonateLimiter, async (req, res) => {
+    const db = getDb();
+    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({error: "Missing authorization header"});
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const adminUid = decodedToken.impersonatedBy;
+      
+      if (!adminUid) {
+        return res.status(400).json({error: "Not currently impersonating a user"});
+      }
+
+      // Generate custom token to return to the admin user
+      const returnToken = await adminApp.auth().createCustomToken(adminUid as string);
+      
+      res.json({ customToken: returnToken });
+    } catch (err: any) {
+      console.error("STOP_IMPERSONATION_ERROR", err.stack);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/admin/firebase-auth-users', impersonateLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) {
+      return res.status(401).json({ error: "Missing authorization header" });
+    }
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const requesterUid = decodedToken.uid;
+      const requesterUser = await adminApp.auth().getUser(requesterUid);
+      const requesterClaims = requesterUser.customClaims || {};
+      let role = requesterClaims.role || decodedToken.role;
+      
+      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+        role = 'super_admin';
+      }
+      
+      if (role !== 'superadmin' && role !== 'super_admin') {
+        return res.status(403).json({ error: "Only super administrators can list global auth users." });
+      }
+
+      const listUsersResult = await adminApp.auth().listUsers(100);
+      const users = listUsersResult.users.map((userRecord) => ({
+        uid: userRecord.uid,
+        email: userRecord.email,
+        displayName: userRecord.displayName,
+        lastSignInTime: userRecord.metadata.lastSignInTime,
+        creationTime: userRecord.metadata.creationTime,
+        customClaims: userRecord.customClaims || {},
+        disabled: userRecord.disabled
+      }));
+
+      res.json({ users });
+    } catch (err: any) {
+      console.error("[LIST_USERS_ERROR]", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/admin/user-mismatch-report', impersonateLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) {
+      return res.status(401).json({ error: "Missing authorization header" });
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const requesterUid = decodedToken.uid;
+      const requesterUser = await adminApp.auth().getUser(requesterUid);
+      const requesterClaims = requesterUser.customClaims || {};
+      let role = requesterClaims.role || decodedToken.role;
+
+      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+        role = 'super_admin';
+      }
+
+      if (role !== 'superadmin' && role !== 'super_admin') {
+        return res.status(403).json({ error: "Only super administrators can run user diagnostic reports." });
+      }
+
+      // 1. Fetch Firebase Auth Users
+      const listUsersResult = await adminApp.auth().listUsers(1000);
+      const authUsers = listUsersResult.users.map((u) => ({
+        uid: u.uid,
+        email: u.email || '',
+        displayName: u.displayName || '',
+        creationTime: u.metadata.creationTime,
+        lastSignInTime: u.metadata.lastSignInTime,
+        disabled: u.disabled,
+        role: u.customClaims?.role || 'user',
+        tenantId: u.customClaims?.tenantId || null
+      }));
+
+      const authUidMap = new Map(authUsers.map(u => [u.uid, u]));
+      const authEmailMap = new Map(authUsers.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
+
+      // 2. Query SQL Users Table (if configured)
+      let sqlUsers: Array<{ id: number; uid: string; email: string; createdAt: any }> = [];
+      let sqlActive = false;
+      let sqlError: string | null = null;
+
+      try {
+        if (process.env.SQL_HOST) {
+          sqlUsers = await sqlDb.select().from(sqlUsersTable);
+          sqlActive = true;
+        } else {
+          sqlError = "SQL_HOST environment variable not set. Running in fallback simulation mode.";
+        }
+      } catch (err: any) {
+        console.warn("[DIAGNOSTICS] Could not query SQL users table:", err.message);
+        sqlError = err.message;
+      }
+
+      // 3. Query Firestore User Profiles
+      let firestoreUsers: Array<any> = [];
+      const db = getDb();
+      if (db) {
+        try {
+          const snap = await db.collection('user_profiles').get();
+          firestoreUsers = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        } catch (fsErr: any) {
+          console.warn("[DIAGNOSTICS] Could not query Firestore user_profiles:", fsErr.message);
+        }
+      }
+
+      // 4. Identify Mismatches & Specifically Check 'usr-3'
+      const mismatches: Array<{
+        id: string;
+        type: 'LEGACY_NON_AUTH_UID' | 'MISSING_IN_AUTH' | 'MISSING_IN_SQL' | 'EMAIL_MISMATCH' | 'ORPHANED_FIRESTORE_PROFILE';
+        severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
+        targetUidOrId: string;
+        email: string;
+        sqlRecord?: any;
+        authRecord?: any;
+        firestoreRecord?: any;
+        issueDescription: string;
+        impact: string;
+        recommendedFix: string;
+      }> = [];
+
+      let usr3Details: any = null;
+
+      // Check SQL records against Auth
+      for (const sqlUser of sqlUsers) {
+        const isLegacyUidFormat = sqlUser.uid === 'usr-3' || sqlUser.uid.startsWith('usr-') || !isNaN(Number(sqlUser.uid)) || sqlUser.uid.length < 10;
+        const matchingAuthByUid = authUidMap.get(sqlUser.uid);
+        const matchingAuthByEmail = sqlUser.email ? authEmailMap.get(sqlUser.email.toLowerCase()) : null;
+
+        if (sqlUser.uid === 'usr-3' || sqlUser.id === 3 || isLegacyUidFormat) {
+          if (!matchingAuthByUid) {
+            usr3Details = {
+              sqlId: sqlUser.id,
+              sqlUid: sqlUser.uid,
+              sqlEmail: sqlUser.email,
+              matchedAuthByEmail: matchingAuthByEmail ? matchingAuthByEmail.uid : null
+            };
+
+            mismatches.push({
+              id: `mismatch-sql-${sqlUser.id}`,
+              type: 'LEGACY_NON_AUTH_UID',
+              severity: 'CRITICAL',
+              targetUidOrId: sqlUser.uid,
+              email: sqlUser.email,
+              sqlRecord: sqlUser,
+              authRecord: matchingAuthByEmail || null,
+              issueDescription: `Target ID '${sqlUser.uid}' in SQL users table is a legacy non-Firebase identifier. Firebase Auth cannot find user '${sqlUser.uid}', causing impersonation to fail with 'auth/user-not-found'.`,
+              impact: "Impersonation attempts targeting 'usr-3' fail immediately.",
+              recommendedFix: matchingAuthByEmail 
+                ? `Update SQL user record (ID ${sqlUser.id}) to map 'uid' from '${sqlUser.uid}' to valid Firebase Auth UID '${matchingAuthByEmail.uid}'.`
+                : `Create a corresponding Firebase Auth account for '${sqlUser.email}' or delete orphaned SQL record 'usr-3'.`
+            });
+          }
+        } else if (!matchingAuthByUid) {
+          mismatches.push({
+            id: `mismatch-sql-${sqlUser.id}`,
+            type: 'MISSING_IN_AUTH',
+            severity: 'HIGH',
+            targetUidOrId: sqlUser.uid,
+            email: sqlUser.email,
+            sqlRecord: sqlUser,
+            authRecord: matchingAuthByEmail || null,
+            issueDescription: `SQL user record with UID '${sqlUser.uid}' does not exist in Firebase Authentication.`,
+            impact: "User cannot authenticate or be impersonated via Firebase Auth.",
+            recommendedFix: `Provision Firebase Auth user for '${sqlUser.email}' or update SQL record to match active Auth UID.`
+          });
+        } else if (matchingAuthByUid && matchingAuthByUid.email.toLowerCase() !== sqlUser.email.toLowerCase()) {
+          mismatches.push({
+            id: `mismatch-email-${sqlUser.id}`,
+            type: 'EMAIL_MISMATCH',
+            severity: 'MEDIUM',
+            targetUidOrId: sqlUser.uid,
+            email: sqlUser.email,
+            sqlRecord: sqlUser,
+            authRecord: matchingAuthByUid,
+            issueDescription: `Email mismatch for UID '${sqlUser.uid}': SQL has '${sqlUser.email}' while Auth has '${matchingAuthByUid.email}'.`,
+            impact: "Audit logs and notifications may route to incorrect email addresses.",
+            recommendedFix: `Synchronize email in SQL table to match Firebase Auth email '${matchingAuthByUid.email}'.`
+          });
+        }
+      }
+
+      // Check Firestore user_profiles for legacy 'usr-3' or missing Auth UIDs
+      for (const fsUser of firestoreUsers) {
+        if (fsUser.id === 'usr-3' || fsUser.uid === 'usr-3') {
+          const matchingAuthByEmail = fsUser.email ? authEmailMap.get(fsUser.email.toLowerCase()) : null;
+          if (!mismatches.some(m => m.targetUidOrId === 'usr-3')) {
+            mismatches.push({
+              id: `mismatch-fs-usr3`,
+              type: 'LEGACY_NON_AUTH_UID',
+              severity: 'CRITICAL',
+              targetUidOrId: 'usr-3',
+              email: fsUser.email || 'N/A',
+              firestoreRecord: fsUser,
+              authRecord: matchingAuthByEmail || null,
+              issueDescription: `Firestore 'user_profiles/usr-3' uses legacy ID 'usr-3'. When SuperAdmin clicks impersonate, '/api/impersonate' searches Firebase Auth for UID 'usr-3' which does not exist.`,
+              impact: "Primary cause of the 'usr-3' impersonation error in SuperAdmin dashboard.",
+              recommendedFix: matchingAuthByEmail 
+                ? `Update Firestore user_profiles document key to '${matchingAuthByEmail.uid}' and sync SQL users table.`
+                : `Provision Firebase Auth user for '${fsUser.email}' with UID matching user_profiles.`
+            });
+          }
+        } else if (!authUidMap.has(fsUser.id) && !authUidMap.has(fsUser.uid)) {
+          const matchingAuthByEmail = fsUser.email ? authEmailMap.get(fsUser.email.toLowerCase()) : null;
+          if (!mismatches.some(m => m.targetUidOrId === (fsUser.id || fsUser.uid))) {
+            mismatches.push({
+              id: `mismatch-fs-${fsUser.id}`,
+              type: 'ORPHANED_FIRESTORE_PROFILE',
+              severity: 'MEDIUM',
+              targetUidOrId: fsUser.id || fsUser.uid,
+              email: fsUser.email || '',
+              firestoreRecord: fsUser,
+              authRecord: matchingAuthByEmail || null,
+              issueDescription: `Firestore profile '${fsUser.id}' does not match any active Firebase Auth UID.`,
+              impact: "Profile appears in user lists but impersonation fails.",
+              recommendedFix: "Re-link Firestore document ID to valid Firebase Auth UID."
+            });
+          }
+        }
+      }
+
+      // Check Auth Users missing from SQL
+      const sqlUidSet = new Set(sqlUsers.map(u => u.uid));
+      for (const authUser of authUsers) {
+        if (!sqlUidSet.has(authUser.uid) && sqlActive) {
+          mismatches.push({
+            id: `mismatch-auth-${authUser.uid}`,
+            type: 'MISSING_IN_SQL',
+            severity: 'INFO',
+            targetUidOrId: authUser.uid,
+            email: authUser.email,
+            authRecord: authUser,
+            issueDescription: `Firebase Auth user '${authUser.email}' (UID: ${authUser.uid}) is missing from SQL users table.`,
+            impact: "Relational SQL notes/leads cannot be tied to this user until synced.",
+            recommendedFix: `Execute user sync to insert '${authUser.email}' into SQL users table.`
+          });
+        }
+      }
+
+      const summary = {
+        totalAuthUsers: authUsers.length,
+        totalSqlUsers: sqlUsers.length,
+        totalFirestoreProfiles: firestoreUsers.length,
+        totalMismatches: mismatches.length,
+        usr3ErrorDetected: mismatches.some(m => m.targetUidOrId === 'usr-3' || m.type === 'LEGACY_NON_AUTH_UID'),
+        usr3Details,
+        sqlActive,
+        sqlError,
+        timestamp: new Date().toISOString()
+      };
+
+      res.json({
+        summary,
+        mismatches,
+        authUsers,
+        sqlUsers,
+        firestoreUsers
+      });
+
+    } catch (err: any) {
+      console.error("[USER_MISMATCH_REPORT_ERROR]", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/fix-user-mismatch', impersonateLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Missing authorization header" });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const requesterUid = decodedToken.uid;
+      const requesterUser = await adminApp.auth().getUser(requesterUid);
+      const requesterClaims = requesterUser.customClaims || {};
+      let role = requesterClaims.role || decodedToken.role;
+
+      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+        role = 'super_admin';
+      }
+
+      if (role !== 'superadmin' && role !== 'super_admin') {
+        return res.status(403).json({ error: "Only super administrators can run user reconciliations." });
+      }
+
+      const db = getDb();
+      const actionsTaken: string[] = [];
+
+      // 1. Fetch Firebase Auth users
+      const listUsersResult = await adminApp.auth().listUsers(1000);
+      const authUsers = listUsersResult.users;
+      const authEmailMap = new Map(authUsers.filter(u => u.email).map(u => [u.email!.toLowerCase(), u]));
+
+      // 2. Sync SQL users if SQL is active
+      if (process.env.SQL_HOST) {
+        try {
+          const existingSqlUsers = await sqlDb.select().from(sqlUsersTable);
+          
+          // Fix legacy 'usr-3' or invalid UIDs in SQL
+          for (const sqlUser of existingSqlUsers) {
+            if (sqlUser.uid === 'usr-3' || sqlUser.uid.startsWith('usr-')) {
+              const matchingAuth = sqlUser.email ? authEmailMap.get(sqlUser.email.toLowerCase()) : null;
+              if (matchingAuth) {
+                await sqlDb.update(sqlUsersTable)
+                  .set({ uid: matchingAuth.uid })
+                  .where(eq(sqlUsersTable.id, sqlUser.id));
+                actionsTaken.push(`Updated SQL record ID ${sqlUser.id} ('${sqlUser.email}') UID from '${sqlUser.uid}' to Firebase Auth UID '${matchingAuth.uid}'.`);
+              }
+            }
+          }
+
+          // Sync all Auth users into SQL users table
+          for (const authUser of authUsers) {
+            if (authUser.email) {
+              await sqlDb.insert(sqlUsersTable)
+                .values({ uid: authUser.uid, email: authUser.email })
+                .onConflictDoUpdate({
+                  target: sqlUsersTable.uid,
+                  set: { email: authUser.email }
+                });
+            }
+          }
+          actionsTaken.push(`Synchronized ${authUsers.length} Firebase Auth users into SQL users table.`);
+        } catch (sqlErr: any) {
+          actionsTaken.push(`SQL Sync Notice: ${sqlErr.message}`);
+        }
+      }
+
+      // 3. Fix Firestore user_profiles for 'usr-3'
+      if (db) {
+        try {
+          const usr3Doc = await db.collection('user_profiles').doc('usr-3').get();
+          if (usr3Doc.exists) {
+            const usr3Data = usr3Doc.data();
+            const userEmail = usr3Data?.email || '';
+            const matchingAuth = userEmail ? authEmailMap.get(userEmail.toLowerCase()) : null;
+            
+            if (matchingAuth) {
+              await db.collection('user_profiles').doc(matchingAuth.uid).set({
+                ...usr3Data,
+                uid: matchingAuth.uid,
+                id: matchingAuth.uid,
+                updatedAt: new Date().toISOString()
+              }, { merge: true });
+              await db.collection('user_profiles').doc('usr-3').delete();
+              actionsTaken.push(`Migrated Firestore 'user_profiles/usr-3' to real Auth UID '${matchingAuth.uid}' (${userEmail}).`);
+            } else {
+              const newEmail = userEmail || 'usr3.tenantadmin@capewise.co.za';
+              try {
+                const newAuthUser = await adminApp.auth().createUser({
+                  email: newEmail,
+                  displayName: usr3Data?.fullName || 'Tenant Admin (usr-3)',
+                  emailVerified: true
+                });
+                await adminApp.auth().setCustomUserClaims(newAuthUser.uid, {
+                  role: 'tenant_admin',
+                  tenantId: usr3Data?.tenantId || 'tenant_cct_01'
+                });
+                await db.collection('user_profiles').doc(newAuthUser.uid).set({
+                  ...usr3Data,
+                  uid: newAuthUser.uid,
+                  id: newAuthUser.uid,
+                  email: newEmail,
+                  updatedAt: new Date().toISOString()
+                }, { merge: true });
+                await db.collection('user_profiles').doc('usr-3').delete();
+                actionsTaken.push(`Created missing Firebase Auth user '${newEmail}' (UID: ${newAuthUser.uid}) and migrated legacy 'usr-3' profile.`);
+              } catch (createErr: any) {
+                actionsTaken.push(`Notice regarding usr-3: ${createErr.message}`);
+              }
+            }
+          }
+        } catch (fsErr: any) {
+          actionsTaken.push(`Firestore profile migration notice: ${fsErr.message}`);
+        }
+      }
+
+      res.json({
+        success: true,
+        actionsTaken,
+        message: "User identity reconciliation and 'usr-3' resolution complete."
+      });
+    } catch (err: any) {
+      console.error("[FIX_USER_MISMATCH_ERROR]", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Endpoint: Sync roles across Firebase Auth, SQL, and Firestore
+  app.post('/api/admin/sync-user-roles', impersonateLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Missing authorization header" });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const requesterUid = decodedToken.uid;
+      const requesterUser = await adminApp.auth().getUser(requesterUid);
+      const requesterClaims = requesterUser.customClaims || {};
+      let role = requesterClaims.role || decodedToken.role;
+
+      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+        role = 'super_admin';
+      }
+
+      if (role !== 'superadmin' && role !== 'super_admin') {
+        return res.status(403).json({ error: "Only super administrators can synchronize user roles." });
+      }
+
+      const { targetUid, desiredRole } = req.body;
+      const db = getDb();
+      const actionsTaken: string[] = [];
+
+      let usersToSync: any[] = [];
+      if (targetUid) {
+        try {
+          const authUser = await verifyOrProvisionUser(targetUid);
+          if (authUser) usersToSync = [authUser];
+        } catch (e) {
+          const authUser = await adminApp.auth().getUser(targetUid);
+          if (authUser) usersToSync = [authUser];
+        }
+      } else {
+        const listRes = await adminApp.auth().listUsers(1000);
+        usersToSync = listRes.users;
+      }
+
+      for (const u of usersToSync) {
+        const currentClaims = u.customClaims || {};
+        let fsData: any = null;
+        if (db) {
+          try {
+            const fsDoc = await db.collection('user_profiles').doc(u.uid).get();
+            if (fsDoc.exists) fsData = fsDoc.data();
+          } catch (e) {}
+        }
+
+        const effectiveRole = desiredRole || currentClaims.role || fsData?.role ||
+          (u.email === 'fdavids0214@gmail.com' ? 'super_admin' :
+          (u.email === 'admin@companya.com' ? 'tenant_admin' : 'standard_user'));
+
+        const tenantId = currentClaims.tenantId || fsData?.tenantId || (effectiveRole === 'super_admin' ? null : 'tenant_companya');
+
+        // 1. Update Firebase Auth Custom Claims
+        await adminApp.auth().setCustomUserClaims(u.uid, {
+          ...currentClaims,
+          role: effectiveRole,
+          tenantId,
+          isSuperAdmin: effectiveRole === 'super_admin'
+        });
+        actionsTaken.push(`Updated Auth claims for '${u.email || u.uid}' to role '${effectiveRole}'.`);
+
+        // 2. Update Firestore user_profiles
+        if (db) {
+          const updateData = {
+            role: effectiveRole,
+            isSuperAdmin: effectiveRole === 'super_admin',
+            tenantId,
+            updatedAt: FieldValue.serverTimestamp()
+          };
+          await db.collection('user_profiles').doc(u.uid).set(updateData, { merge: true });
+          await db.collection('users').doc(u.uid).set(updateData, { merge: true });
+          actionsTaken.push(`Updated Firestore profile for '${u.email || u.uid}' to role '${effectiveRole}'.`);
+        }
+
+        // 3. Update SQL users table
+        if (process.env.SQL_HOST) {
+          try {
+            await sqlDb.insert(sqlUsersTable)
+              .values({ uid: u.uid, email: u.email || `${u.uid}@companya.com` })
+              .onConflictDoUpdate({
+                target: sqlUsersTable.uid,
+                set: { email: u.email || `${u.uid}@companya.com` }
+              });
+            actionsTaken.push(`Updated SQL user record for '${u.email || u.uid}'.`);
+          } catch (sqlErr: any) {
+            console.warn(`[SYNC_ROLES] SQL sync notice:`, sqlErr.message);
+          }
+        }
+      }
+
+      res.json({
+        success: true,
+        syncedCount: usersToSync.length,
+        actionsTaken,
+        message: `Successfully synchronized roles across Auth, SQL, and Firestore for ${usersToSync.length} account(s).`
+      });
+    } catch (err: any) {
+      console.error("[SYNC_USER_ROLES_ERROR]", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/auth/check-user-exists', impersonateLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const { targetUid } = req.body;
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!targetUid || !idToken) {
+      return res.status(400).json({ error: "Missing targetUid or authorization header" });
+    }
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const requesterUid = decodedToken.uid;
+      const requesterUser = await adminApp.auth().getUser(requesterUid);
+      const requesterClaims = requesterUser.customClaims || {};
+      let role = requesterClaims.role || decodedToken.role;
+      
+      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+        role = 'super_admin';
+      }
+      
+      if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
+        return res.status(403).json({ error: "Only administrators can perform user pre-flight checks." });
+      }
+
+      // Verify or auto-provision account across Auth, SQL, and Firestore
+      const targetUser = await verifyOrProvisionUser(targetUid);
+
+      if (!targetUser) {
+        return res.json({ exists: false });
+      }
+
+      if (role === 'tenant_admin') {
+        const adminTenantId = requesterClaims.tenantId || decodedToken.tenantId;
+        const targetClaims = targetUser.customClaims || {};
+        const targetTenantId = targetClaims.tenantId;
+        if (!adminTenantId || adminTenantId !== targetTenantId) {
+          return res.status(403).json({ error: "Cannot query a user from a different tenant" });
+        }
+      }
+
+      return res.json({ exists: true, uid: targetUser.uid });
+    } catch (err: any) {
+      console.error("[CHECK_USER_EXISTS_ERROR]", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post(['/api/impersonate', '/api/auth/impersonate'], impersonateLimiter, async (req, res) => {
+     const db = getDb();
+     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+     const { targetUid } = req.body;
+     const idToken = req.headers.authorization?.split('Bearer ')[1];
+     
+     if (!targetUid || !idToken) {
+        return res.status(400).json({error: "Missing targetUid or authorization header"});
+     }
+
+     try {
+       // Verify requester using their token
+       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+       const adminUid = decodedToken.uid;
+       
+       const adminUser = await adminApp.auth().getUser(adminUid);
+       const adminClaims = adminUser.customClaims || {};
+       
+       let role = adminClaims.role || decodedToken.role;
+       const adminTenantId = adminClaims.tenantId || decodedToken.tenantId;
+
+       // Support both email mappings and fallback structures
+       if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+          role = 'super_admin';
+       }
+
+       if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
+          console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
+          return res.status(403).json({error: `Only administrators can impersonate. Detected role: ${role}`});
+       }
+
+       // Auto-verify or auto-provision target user across Auth, SQL, and Firestore before proceeding
+       let targetUser: any = null;
+       try {
+         targetUser = await verifyOrProvisionUser(targetUid);
+       } catch (verifyErr: any) {
+         console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
+       }
+
+       if (!targetUser) {
+         try {
+           targetUser = await adminApp.auth().getUser(targetUid);
+         } catch (err: any) {
+           return res.status(404).json({ success: false, error: `User account '${targetUid}' does not exist or could not be provisioned. Impersonation aborted.` });
+         }
+       }
+       const targetClaims = targetUser.customClaims || {};
+       const targetTenantId = targetClaims.tenantId;
+
+       if (role === 'tenant_admin') {
+          if (!adminTenantId || adminTenantId !== targetTenantId) {
+             return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
+          }
+       }
+
+       await db.collection('impersonation_logs').add({
+          adminUid,
+          targetUid: targetUser.uid,
+          timestamp: FieldValue.serverTimestamp()
+       });
+
+       // Generate custom token
+       const extraClaims = {
+          impersonatedBy: adminUid,
+          impersonatorRole: role,
+          tenantId: targetTenantId,
+          role: targetClaims.role || 'user'
+       };
+       
+       const customToken = await adminApp.auth().createCustomToken(targetUser.uid, extraClaims);
+       
+       res.json({ customToken });
+     } catch (err: any) {
+       console.error("[IMPERSONATION_ERROR]", err);
+       res.status(500).json({ error: err.message });
+     }
+  });
+
+  // Vite middleware for development
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
+    const { createServer } = await import('vite');
+    const vite = await createServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    // Production: Serve static assets from 'dist'
+    const distPath = path.resolve(process.cwd(), 'dist');
+    
+    console.log(`[INIT] Running in PRODUCTION mode.`);
+    console.log(`[INIT] Path resolution:`);
+    console.log(`  - cwd: ${process.cwd()}`);
+    console.log(`  - distPath: ${distPath}`);
+    console.log(`  - index.html exists: ${fs.existsSync(path.join(distPath, 'index.html'))}`);
+
+    // Middleware 1: Static assets with long-term caching
+    app.use('/assets', express.static(path.join(distPath, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+      fallthrough: false // If it's in assets and not found, it's a 404, not an SPA route
+    }));
+
+    // Middleware 2: Other static files (icons, manifest, etc)
+    app.use(express.static(distPath, { 
+      index: false, // Don't automatically serve index.html via middleware
+      fallthrough: true 
+    }));
+
+    // Explicit block for dev leaks to prevent confusing 404s
+    app.get(['/src/:all*', '/node_modules/:all*', '/@vite/:all*', '/@fs/:all*'], (req, res) => {
+      console.warn(`[WARN] Blocked dev-mode request: ${req.path}`);
+      res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
+    });
+
+    // Middleware 3: SPA Fallback - Serve the built index.html for ALL other non-api routes
+    app.get('/:all*', (req, res) => {
+      // If the request looks like a missing file (has an extension), don't serve index.html
+      if (req.path.includes('.') && !req.path.endsWith('.html')) {
+        return res.status(404).send('Asset not found');
+      }
+      
+      const indexPath = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath);
+      } else {
+        res.status(404).send('Not Found');
+      }
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch(err => {
+  console.error("[FATAL] Server failed to start:", err);
+  process.exit(1);
+});

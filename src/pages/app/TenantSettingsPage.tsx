@@ -1,0 +1,841 @@
+import React, { useState, useEffect } from 'react';
+import { useProfile } from '@/contexts/useProfile';
+import { getTenant, updateTenant } from '@/lib/tenancy';
+import { 
+  Shield, 
+  Building2, 
+  Save, 
+  AlertTriangle, 
+  Globe, 
+  RefreshCw, 
+  Trash2, 
+  Key, 
+  Eye, 
+  EyeOff, 
+  Palette, 
+  Upload, 
+  Check, 
+  Lock, 
+  Clock, 
+  CreditCard
+} from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { MapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
+
+export const TenantSettingsPage: React.FC = () => {
+  const { profile } = useProfile();
+  const [tenant, setTenant] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  
+  // Tab states & active setting values
+  const [activeTab, setActiveTab] = useState('general');
+  const [orgName, setOrgName] = useState('');
+  const [primaryDomain, setPrimaryDomain] = useState('cityanalysts.com');
+  const [currency, setCurrency] = useState('ZAR');
+  const [language, setLanguage] = useState('English');
+  const [timezone, setTimezone] = useState('UTC+2 (SAST)');
+
+  // Security Sub-states
+  const [mfaEnabled, setMfaEnabled] = useState(true);
+  const [passwordExpiration, setPasswordExpiration] = useState('90');
+  const [sessionTimeout, setSessionTimeout] = useState('30');
+  const [auditLogEnabled, setAuditLogEnabled] = useState(true);
+
+  // API keys Sub-states
+  interface ApiKey {
+    id: string;
+    name: string;
+    token: string;
+    createdAt: string;
+    isVisible: boolean;
+  }
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([
+    { id: '1', name: 'Live Geocoding Feed API', token: 'cw_live_839f20fa94bc28a1c8902ef701aa', createdAt: '2026-01-12', isVisible: false },
+    { id: '2', name: 'Spatial Buffer Sandbox API', token: 'cw_test_4810dbce190d3d02cbfa817290f1', createdAt: '2026-03-05', isVisible: false }
+  ]);
+  const [newKeyName, setNewKeyName] = useState('');
+
+  // Customization Sub-states
+  const [themeAccent, setThemeAccent] = useState('indigo');
+  const [whiteLabeling, setWhiteLabeling] = useState(false);
+  const [defaultZoom, setDefaultZoom] = useState('11');
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+
+  // Success alert
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Maps Ingress Diagnostics state
+  const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
+
+  useEffect(() => {
+    async function loadData() {
+      if (profile?.tenantId) {
+        try {
+          const t = await getTenant(profile.tenantId);
+          setTenant(t);
+          setOrgName(t?.name || '');
+        } catch (e: any) {
+          console.error("Error loading tenant", e);
+        }
+      }
+      setLoading(false);
+    }
+    loadData();
+    
+    // Load map diagnostics
+    setMapsEvents(MapsDiagnostics.getEvents());
+    const handleDiagnosticsUpdate = () => {
+      setMapsEvents(MapsDiagnostics.getEvents());
+    };
+    window.addEventListener('maps-diagnostic-update', handleDiagnosticsUpdate);
+    return () => {
+      window.removeEventListener('maps-diagnostic-update', handleDiagnosticsUpdate);
+    };
+  }, [profile]);
+
+  const handleSave = async () => {
+    if (!profile?.tenantId) return;
+    if (!orgName.trim()) {
+      setErrorMsg('Organization Name is required.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    
+    setSaving(true);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+    try {
+      await updateTenant(profile.tenantId, { 
+        name: orgName,
+        primaryDomain,
+        currency,
+        language,
+        timezone,
+        mfaEnabled,
+        passwordExpiration,
+        sessionTimeout,
+        auditLogEnabled,
+        themeAccent,
+        whiteLabeling,
+        defaultZoom
+      } as any);
+      setSuccessMsg('Organization configurations saved successfully.');
+      setTimeout(() => setSuccessMsg(null), 5000);
+    } catch (err: any) {
+      setErrorMsg('Failed to update configurations: ' + err.message);
+    } finally {
+      setSaving(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleCreateApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newKeyName.trim()) return;
+    const randomHex = Array.from({length: 28}, () => Math.floor(Math.random()*16).toString(16)).join('');
+    const newKey: ApiKey = {
+      id: Date.now().toString(),
+      name: newKeyName,
+      token: `cw_live_${randomHex}`,
+      createdAt: new Date().toISOString().split('T')[0],
+      isVisible: false
+    };
+    setApiKeys([...apiKeys, newKey]);
+    setNewKeyName('');
+    setSuccessMsg(`Created API token: "${newKey.name}"`);
+    setTimeout(() => setSuccessMsg(null), 4000);
+  };
+
+  const handleRevokeApiKey = (id: string, name: string) => {
+    if (confirm(`Are you sure you want to permanently revoke organization API token "${name}"?`)) {
+      setApiKeys(apiKeys.filter(k => k.id !== id));
+      setSuccessMsg(`Permanently revoked API token: "${name}"`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    }
+  };
+
+  const toggleKeyVisibility = (id: string) => {
+    setApiKeys(apiKeys.map(k => k.id === id ? { ...k, isVisible: !k.isVisible } : k));
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setLogoPreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const resetChanges = () => {
+    if (confirm('Discard all unsaved changes in settings pages?')) {
+      if (tenant) {
+        setOrgName(tenant.name || '');
+      }
+      setPrimaryDomain('cityanalysts.com');
+      setCurrency('ZAR');
+      setLanguage('English');
+      setTimezone('UTC+2 (SAST)');
+      setMfaEnabled(true);
+      setPasswordExpiration('90');
+      setSessionTimeout('30');
+      setAuditLogEnabled(true);
+      setThemeAccent('indigo');
+      setWhiteLabeling(false);
+      setDefaultZoom('11');
+      setLogoPreview(null);
+      setErrorMsg(null);
+      setSuccessMsg('Form reset to saved status.');
+      setTimeout(() => setSuccessMsg(null), 3000);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+        <div className="flex flex-col items-center space-y-4">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+          <p className="text-sm text-surface-500">Retrieving secure organization context...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-8 max-w-6xl mx-auto space-y-8 font-sans pb-32 relative">
+      
+      {/* Page Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 pb-6">
+        <div>
+          <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight font-display">
+            Organization Control Center
+          </h1>
+          <p className="text-sm text-surface-500 mt-1">
+            Review spatial boundaries, administrative access policies, API profiles, and tenant alignments.
+          </p>
+        </div>
+        <div className="flex items-center gap-3 self-start md:self-center">
+          <div className="px-3.5 py-1.5 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-mono font-bold uppercase tracking-wider border border-indigo-150">
+            Tenant: {tenant?.id || profile?.tenantId || 'unassigned'}
+          </div>
+        </div>
+      </div>
+
+      {/* Visual Feedback Alerts */}
+      {successMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <Check className="w-5 h-5 text-emerald-600 shrink-0" />
+          <span className="font-medium">{successMsg}</span>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+          <span className="font-medium">{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Main Structural Settings Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+        
+        {/* Navigation Sidebar/Tabs Trigger */}
+        <div className="lg:col-span-1 space-y-4">
+          <div className="bg-white rounded-2xl border border-surface-200 p-4 shadow-sm">
+            <h3 className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h3>
+            <div className="flex flex-col gap-1">
+              <button
+                onClick={() => setActiveTab('general')}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
+                  ${activeTab === 'general' ? 'bg-indigo-50 text-indigo-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
+                `}
+              >
+                <Building2 className="w-4 h-4" />
+                General Identity
+              </button>
+              <button
+                onClick={() => setActiveTab('security')}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
+                  ${activeTab === 'security' ? 'bg-indigo-50 text-indigo-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
+                `}
+              >
+                <Shield className="w-4 h-4" />
+                Security Policies
+              </button>
+              <button
+                onClick={() => setActiveTab('api')}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
+                  ${activeTab === 'api' ? 'bg-indigo-50 text-indigo-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
+                `}
+              >
+                <Key className="w-4 h-4" />
+                API & Developer
+              </button>
+              <button
+                onClick={() => setActiveTab('customization')}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
+                  ${activeTab === 'customization' ? 'bg-indigo-50 text-indigo-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
+                `}
+              >
+                <Palette className="w-4 h-4" />
+                Visual Theme
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Metrics Widget - persistent underneath tab navigation */}
+          {tenant && (
+            <div className="bg-gradient-to-tr from-surface-900 to-indigo-950 text-white rounded-2xl shadow-xl p-5 border border-white/5 space-y-4">
+              <div className="flex items-center gap-2 text-indigo-400">
+                <CreditCard className="w-4 h-4" />
+                <span className="text-[10px] font-bold uppercase tracking-wider">Storage & Seats</span>
+              </div>
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[10px] font-mono opacity-80">
+                    <span>Active Seats</span>
+                    <span>{tenant.currentUsers || 1} / {tenant.maxUsers || 50}</span>
+                  </div>
+                  <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+                    <div 
+                      className="h-full bg-emerald-400 transition-all duration-500" 
+                      style={{ width: `${((tenant.currentUsers || 1) / (tenant.maxUsers || 50)) * 100}%` }} 
+                    />
+                  </div>
+                </div>
+                
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[10px] font-mono opacity-80">
+                    <span>GeoJSON Buffer</span>
+                    <span>240MB / 1GB</span>
+                  </div>
+                  <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+                    <div className="h-full bg-indigo-450 bg-indigo-500 w-1/4 transition-all duration-500" />
+                  </div>
+                </div>
+              </div>
+              <Button size="sm" className="w-full text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-white shadow-lg">
+                Upgrade Workspace
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* Configurations Active Form Panel */}
+        <div className="lg:col-span-3">
+          <div className="bg-white rounded-3xl border border-surface-200 shadow-sm p-6 md:p-8 min-h-[450px]">
+            
+            {/* General Settings Tab content */}
+            {activeTab === 'general' && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <Building2 className="w-5 h-5 text-indigo-600" />
+                    Workspace Identity & Localization
+                  </h2>
+                  <p className="text-xs text-surface-500 mt-1">
+                    Manage corporate tenant identifiers, public registry domains, and local municipal currency defaults.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Organization Name
+                    </label>
+                    <input 
+                      type="text" 
+                      value={orgName}
+                      onChange={(e) => setOrgName(e.target.value)}
+                      placeholder="e.g. Cape Town Property Analysts"
+                      className={`w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-colors
+                        ${!orgName.trim() ? 'border-rose-400 bg-rose-50/10' : ''}
+                      `}
+                    />
+                    {!orgName.trim() && (
+                      <span className="text-[10px] text-rose-500 font-semibold block">Organization Name is mandatory.</span>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Primary Sub-domain
+                    </label>
+                    <input 
+                      type="text" 
+                      value={primaryDomain}
+                      onChange={(e) => setPrimaryDomain(e.target.value)}
+                      placeholder="e.g. cityanalysts.com"
+                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-surface-150 pt-5">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Primary Currency
+                    </label>
+                    <select
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-indigo-500 transition-all font-semibold"
+                    >
+                      <option value="ZAR">South African Rand (ZAR - R)</option>
+                      <option value="USD">United States Dollar (USD - $)</option>
+                      <option value="GBP">British Pound (GBP - £)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Platform Language
+                    </label>
+                    <select
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-indigo-500 transition-all"
+                    >
+                      <option value="English">English (EN-ZA)</option>
+                      <option value="Afrikaans">Afrikaans (AFR)</option>
+                      <option value="Xhosa">isiXhosa (XHO)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Administrative Time Zone
+                    </label>
+                    <select
+                      value={timezone}
+                      onChange={(e) => setTimezone(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-indigo-500 transition-all"
+                    >
+                      <option value="UTC+2 (SAST)">SAST (UTC+02:00) Cape Town</option>
+                      <option value="UTC+0 (GMT)">GMT (UTC+00:00) London</option>
+                      <option value="UTC-5 (EST)">EST (UTC-05:00) New York</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="border-t border-surface-150 pt-5 space-y-1.5">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-surface-400">
+                    Geographic Region (Statutory Lock)
+                  </label>
+                  <input 
+                    type="text" 
+                    readOnly 
+                    value="Western Cape Municipality (CoCT Invariant EPSG:4326)"
+                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-500 cursor-not-allowed font-mono"
+                  />
+                  <span className="text-[10px] text-surface-400 block leading-relaxed">
+                    This workspace is anchored to standard CoCT Municipal structures. It is non-modifiable to enforce mathematical coordinate system properties.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Security Policies Tab content */}
+            {activeTab === 'security' && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <Shield className="w-5 h-5 text-indigo-600" />
+                    Organization Security Mandates
+                  </h2>
+                  <p className="text-xs text-surface-500 mt-1">
+                    Enforce multi-factor authentication, access token life cycles, session timeouts, and spatial boundaries.
+                  </p>
+                </div>
+
+                <div className="space-y-4 pt-3">
+                  
+                  {/* Dynamic security cards */}
+                  <div className="flex items-start gap-4 p-4 bg-emerald-50 border border-emerald-150 rounded-xl shadow-xs">
+                    <div className="p-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
+                      <Lock className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-emerald-950">System Invariant: Row-Level Isolation (RLS)</h4>
+                      <p className="text-[11px] text-emerald-800 leading-relaxed mt-0.5">
+                        Multi-tenant boundaries are validated at the Firebase database level. Users cannot cross-request elements of adjacent tenant ids.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="border border-surface-200 rounded-2xl divide-y divide-surface-150 overflow-hidden bg-surface-50/45">
+                    
+                    {/* MFA Row */}
+                    <div className="flex items-center justify-between p-4 bg-white">
+                      <div>
+                        <span className="text-xs font-bold text-surface-900 block">Enforce Multi-Factor Authentication (MFA)</span>
+                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                          Require team analysts to coordinate login with external authenticator apps.
+                        </span>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer select-none">
+                        <input 
+                          type="checkbox" 
+                          checked={mfaEnabled} 
+                          onChange={(e) => setMfaEnabled(e.target.checked)}
+                          className="sr-only peer"
+                        />
+                        <div className="w-9 h-5 bg-surface-250 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600" />
+                      </label>
+                    </div>
+
+                    {/* Audit Logs Row */}
+                    <div className="flex items-center justify-between p-4 bg-white">
+                      <div>
+                        <span className="text-xs font-bold text-surface-900 block">Impersonation & Access Logs</span>
+                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                          Publish continuous user behavior metrics to the central system registry.
+                        </span>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer select-none">
+                        <input 
+                          type="checkbox" 
+                          checked={auditLogEnabled} 
+                          onChange={(e) => setAuditLogEnabled(e.target.checked)}
+                          className="sr-only peer"
+                        />
+                        <div className="w-9 h-5 bg-surface-250 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600" />
+                      </label>
+                    </div>
+
+                    {/* Password Expiration Options */}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-white">
+                      <div>
+                        <span className="text-xs font-bold text-surface-900 block">Password Expiration Policy</span>
+                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                          Periodically force user credential invalidation in local accounts.
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-surface-400" />
+                        <select
+                          value={passwordExpiration}
+                          onChange={(e) => setPasswordExpiration(e.target.value)}
+                          className="px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 font-semibold"
+                        >
+                          <option value="30">Every 30 days</option>
+                          <option value="90">Every 90 days</option>
+                          <option value="180">Every 180 days</option>
+                          <option value="never">Never expire</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Session Timeout Settings */}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-white">
+                      <div>
+                        <span className="text-xs font-bold text-surface-900 block">Inactivity Browser Timeout</span>
+                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                          Disconnect idling frames to secure physical workspaces and prevent credential theft.
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-surface-400" />
+                        <select
+                          value={sessionTimeout}
+                          onChange={(e) => setSessionTimeout(e.target.value)}
+                          className="px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 font-semibold"
+                        >
+                          <option value="15">15 minutes</option>
+                          <option value="30">30 minutes</option>
+                          <option value="60">1 hour</option>
+                          <option value="120">2 hours</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Diagnostics Log Panel */}
+                <div className="border-t border-surface-150 pt-5 space-y-4">
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <h3 className="text-xs font-bold text-surface-900 flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-indigo-500" />
+                        Maps Ingress Live Engine Diagnostic logs
+                      </h3>
+                      <p className="text-[10px] text-surface-400">Live monitoring of municipal geocoding layer activities.</p>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button 
+                        onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
+                        className="p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-surface-600 transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                      <button 
+                        onClick={() => { MapsDiagnostics.clearEvents(); setMapsEvents([]); }}
+                        className="p-1 px-2.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded text-[10px] font-bold transition flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-3" /> Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  {mapsEvents.length === 0 ? (
+                    <div className="text-center py-6 bg-surface-50 border border-dashed border-surface-200 rounded-xl">
+                      <p className="text-[10px] text-zinc-400 font-medium">No diagnostic anomalies or network failures reported.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {mapsEvents.map((event) => (
+                        <div 
+                          key={event.id}
+                          className="bg-zinc-50 border border-zinc-150 p-2 text-[11px] rounded-lg flex flex-col gap-1 font-mono"
+                        >
+                          <div className="flex justify-between items-center text-[10px] font-bold uppercase text-zinc-500">
+                            <span>Code: {event.code}</span>
+                            <span>{new Date(event.timestamp).toLocaleTimeString()}</span>
+                          </div>
+                          <span className="text-zinc-600 font-sans">{event.message}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* API Keys Tab content */}
+            {activeTab === 'api' && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <Key className="w-5 h-5 text-indigo-600" />
+                    Developer Tokens & API Authorization
+                  </h2>
+                  <p className="text-xs text-surface-500 mt-1">
+                    Manage service account access tokens. Masked values can be toggled using security controls.
+                  </p>
+                </div>
+
+                {/* API Key Creation Form */}
+                <form onSubmit={handleCreateApiKey} className="flex gap-2 pt-3 border-b border-surface-150 pb-5">
+                  <input
+                    type="text"
+                    value={newKeyName}
+                    onChange={(e) => setNewKeyName(e.target.value)}
+                    placeholder="E.g., GIS Portal Webhook"
+                    className="flex-1 px-3.5 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                  />
+                  <Button type="submit" size="sm" className="bg-indigo-600 hover:bg-indigo-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4">
+                    Create Token
+                  </Button>
+                </form>
+
+                {/* Tokens List */}
+                <div className="space-y-3 pt-3">
+                  {apiKeys.length === 0 ? (
+                    <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
+                      <p className="text-xs text-surface-400 font-medium">No custom service account tokens active currently.</p>
+                    </div>
+                  ) : (
+                    apiKeys.map((key) => (
+                      <div key={key.id} className="p-4 border border-surface-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition">
+                        <div className="space-y-1 w-full max-w-md">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-surface-900 shrink-0">{key.name}</span>
+                            <span className="text-[9px] px-1.5 py-0.5 bg-surface-150 rounded text-surface-500 font-mono">Issued {key.createdAt}</span>
+                          </div>
+                          
+                          {/* Masked Password Style field */}
+                          <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
+                            <input
+                              type={key.isVisible ? "text" : "password"}
+                              readOnly
+                              value={key.token}
+                              className="bg-transparent text-xs font-mono text-zinc-700 w-full border-none focus:outline-none focus:ring-0 leading-relaxed outline-none select-all select-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => toggleKeyVisibility(key.id)}
+                              className="text-surface-400 hover:text-indigo-650 hover:text-indigo-600 transition shrink-0 p-0.5"
+                              title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
+                            >
+                              {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeApiKey(key.id, key.name)}
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-rose-600 px-3 py-1.5 hover:bg-rose-50 border border-transparent hover:border-rose-100 rounded-xl transition"
+                        >
+                          <Trash2 className="w-3" />
+                          Revoke
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Customization Tab content */}
+            {activeTab === 'customization' && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <Palette className="w-5 h-5 text-indigo-600" />
+                    Custom Branding & Themes
+                  </h2>
+                  <p className="text-xs text-surface-500 mt-1">
+                    Fine-tune spatial interface configurations, presets, and organization icons.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-3">
+                  
+                  {/* Theme Presets */}
+                  <div className="space-y-3">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Accent Theme Preset
+                    </label>
+                    <div className="grid grid-cols-4 gap-2">
+                      {[
+                        { id: 'indigo', name: 'Indigo Core', class: 'bg-indigo-600 border-indigo-200' },
+                        { id: 'teal', name: 'Teal Lagoon', class: 'bg-teal-600 border-teal-200' },
+                        { id: 'emerald', name: 'Bio Emerald', class: 'bg-emerald-600 border-emerald-200' },
+                        { id: 'slate', name: 'Raw Slate', class: 'bg-zinc-800 border-zinc-200' }
+                      ].map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setThemeAccent(preset.id)}
+                          className={`
+                            p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-55 hover:bg-surface-50
+                            ${themeAccent === preset.id ? 'border-indigo-600 ring-2 ring-indigo-600/10 bg-indigo-50/10' : 'border-surface-200'}
+                          `}
+                        >
+                          <div className={`w-5 h-5 rounded-full ${preset.class}`} />
+                          <span className="text-[10px] font-bold text-surface-800 leading-relaxed truncate max-w-full">{preset.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Logo Upload Mock */}
+                  <div className="space-y-3">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Organization Brand Icon
+                    </label>
+                    <div className="flex items-center gap-4 p-4 border border-surface-200 rounded-2xl bg-surface-50/50">
+                      <div className="w-14 h-14 bg-white border border-surface-200 rounded-xl flex items-center justify-center text-zinc-300 font-mono text-xs overflow-hidden shrink-0">
+                        {logoPreview ? (
+                          <img src={logoPreview} alt="Logo preview" className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="text-center flex flex-col items-center gap-0.5">
+                            <Upload className="w-4 h-4 text-zinc-400" />
+                            <span className="text-[8px] font-semibold text-zinc-400">1:1 ratio</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-indigo-650 text-indigo-650 bg-indigo-50 rounded-lg cursor-pointer hover:bg-indigo-100 transition shadow-xs border border-indigo-100">
+                          <Upload className="w-3 h-3 mr-1.5" />
+                          Upload PNG
+                          <input type="file" accept="image/png" onChange={handleLogoUpload} className="hidden" />
+                        </label>
+                        <p className="text-[9px] text-surface-400 max-w-xs leading-normal">
+                          Max size 200KB. Transparent backgrounds preferred.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t border-surface-150 pt-5">
+                  
+                  {/* Map Zoom Presets */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                      Default Launch Zoom Level
+                    </label>
+                    <select
+                      value={defaultZoom}
+                      onChange={(e) => setDefaultZoom(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-xs font-bold text-surface-700 outline-none focus:ring-1 focus:ring-indigo-500"
+                    >
+                      <option value="9">Zoom 9 (Cape Peninsula wide view)</option>
+                      <option value="11">Zoom 11 (Standard Metropoles context)</option>
+                      <option value="14">Zoom 14 (High suburban density zoom)</option>
+                      <option value="17">Zoom 17 (Erf level detailed boundary)</option>
+                    </select>
+                  </div>
+
+                  {/* Custom labeling Toggle */}
+                  <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-surface-200 rounded-2xl">
+                    <div>
+                      <span className="text-xs font-bold text-surface-900 block">Remove CapeWise Branding</span>
+                      <span className="text-[10px] text-surface-500 leading-relaxed block mt-0.5">
+                        Replace platform assets with custom organization banners.
+                      </span>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer select-none">
+                      <input 
+                        type="checkbox" 
+                        checked={whiteLabeling} 
+                        onChange={(e) => setWhiteLabeling(e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-9 h-5 bg-surface-250 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
+      <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full">
+        <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
+          <div className="hidden sm:flex flex-col text-left">
+            <span className="text-xs font-bold text-surface-900 leading-none">Unsaved Panel Configurations</span>
+            <span className="text-[10px] text-surface-450 text-surface-500 mt-1 leading-none">Discarding changes will reset the entire form state.</span>
+          </div>
+          <div className="flex gap-3 justify-end w-full sm:w-auto">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={resetChanges}
+              disabled={saving}
+              className="text-xs font-bold cursor-pointer hover:bg-neutral-50"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-semibold tracking-wide shadow-lg shadow-indigo-650/20 cursor-pointer"
+            >
+              {saving ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin mr-2" />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5 mr-2" />
+                  Save Configurations
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,344 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Core identity mapping for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": ["string", "null"] },
+        "displayName": { "type": ["string", "null"] },
+        "photoURL": { "type": ["string", "null"] },
+        "createdAt": { "$ref": "timestamp" },
+        "roles": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string" }
+      },
+      "required": ["uid", "roles", "status"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences and workspace settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "fullName": { "type": ["string", "null"] },
+        "defaultMapCenter": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          }
+        },
+        "defaultZoom": { "type": "number" },
+        "defaultBasemap": { "type": "string" },
+        "theme": { "type": "string" },
+        "createdAt": { "$ref": "timestamp" },
+        "updatedAt": { "$ref": "timestamp" }
+      },
+      "required": ["uid"]
+    },
+    "Erf": {
+      "title": "Erf",
+      "description": "A specific land parcel record from the City of Cape Town.",
+      "type": "object",
+      "properties": {
+        "erfNumber": { "type": "string" },
+        "allotmentArea": { "type": "string" },
+        "portion": { "type": ["string", "null"] },
+        "zoning": { "type": ["string", "null"] },
+        "subZone": { "type": ["string", "null"] },
+        "address": { "type": ["string", "null"] },
+        "ownerName": { "type": ["string", "null"] },
+        "lastValuation": { "type": ["number", "null"] },
+        "center": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          }
+        },
+        "updatedAt": { "$ref": "timestamp" }
+      },
+      "required": ["erfNumber", "allotmentArea"]
+    },
+    "LayerPreferences": {
+      "title": "LayerPreferences",
+      "description": "User specific layer visibility and order preferences.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "lastBasemap": { "type": "string" },
+        "opacityOverrides": { "type": "object" },
+        "layerOrder": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "$ref": "timestamp" }
+      },
+      "required": ["ownerUid"]
+    },
+    "Drawing": {
+      "title": "Drawing",
+      "description": "User-created geometry on the map.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "projectId": { "type": "string" },
+        "title": { "type": "string" },
+        "geometryType": { "type": "string", "enum": ["Point", "LineString", "Polygon"] },
+        "geometry": { "type": "object" },
+        "style": {
+          "type": "object",
+          "properties": {
+            "stroke": { "type": "string" },
+            "strokeWidth": { "type": "number" },
+            "fill": { "type": "string" },
+            "fillOpacity": { "type": "number" }
+          }
+        },
+        "privacy": { "type": "string", "enum": ["private", "shared", "public"] },
+        "sourceRefs": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "$ref": "timestamp" },
+        "updatedAt": { "$ref": "timestamp" }
+      },
+      "required": ["id", "ownerUid", "title", "geometryType", "geometry"]
+    },
+    "Annotation": {
+      "title": "Annotation",
+      "description": "Private planning notes linked to workspace targets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "projectId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["drawing", "map", "saved-map", "placeholder-feature", "parcel"] },
+        "targetId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "sourceRefs": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "$ref": "timestamp" },
+        "updatedAt": { "$ref": "timestamp" }
+      },
+      "required": ["id", "ownerUid", "targetType", "targetId", "title"]
+    },
+    "VerifiedLocation": {
+      "title": "VerifiedLocation",
+      "description": "Analyst coordinate overrides for OSINT features.",
+      "type": "object",
+      "properties": {
+        "layerId": { "type": "string" },
+        "originalCoords": { 
+           "type": "array", 
+           "items": { "type": "number" },
+           "minItems": 2,
+           "maxItems": 2
+        },
+        "newCoords": { 
+           "type": "array", 
+           "items": { "type": "number" },
+           "minItems": 2,
+           "maxItems": 2
+        },
+        "reason": { "type": "string" },
+        "verifiedBy": { "type": "string" },
+        "verifiedAt": { "$ref": "timestamp" }
+      },
+      "required": ["layerId", "originalCoords", "newCoords", "reason", "verifiedBy"]
+    },
+    "PropertyData": {
+      "title": "PropertyData",
+      "description": "Output schema for machine learning models running against properties.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "erfNumber": { "type": ["string", "null"] },
+        "tenantId": { "type": ["string", "null"] },
+        "valuation": { "type": "object" },
+        "risk": { "type": "object" },
+        "forecast": { "type": "object" },
+        "rental": { "type": "object" },
+        "segmentation": { "type": "object" },
+        "status": { "type": "string" },
+        "propertyType": { "type": ["string", "null"] },
+        "lastUpdated": { "$ref": "timestamp" }
+      },
+      "required": ["id", "status"]
+    },
+    "Watchlist": {
+      "title": "Watchlist",
+      "description": "User criteria for catching new properties.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "filters": {
+          "type": "object",
+          "properties": {
+            "minPrice": { "type": "number" },
+            "maxPrice": { "type": "number" },
+            "zoning": { "type": "string" },
+            "allotmentArea": { "type": "string" }
+          }
+        },
+        "createdAt": { "$ref": "timestamp" },
+        "updatedAt": { "$ref": "timestamp" }
+      },
+      "required": ["id", "ownerUid", "name", "filters"]
+    },
+    "MatchLog": {
+      "title": "MatchLog",
+      "description": "Matched property log for a watchlist.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "watchlistId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "erfNumber": { "type": "string" },
+        "allotmentArea": { "type": "string" },
+        "matchedAt": { "$ref": "timestamp" },
+        "read": { "type": "boolean" }
+      },
+      "required": ["id", "watchlistId", "ownerUid", "erfNumber", "read"]
+    },
+    "ImportedGeoJson": {
+      "title": "ImportedGeoJson",
+      "description": "Metadata for imported user-defined GeoJSON layers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "createdAt": { "$ref": "timestamp" },
+        "featureCount": { "type": "number" },
+        "status": { "type": "string" }
+      },
+      "required": ["name", "tenantId"]
+    },
+    "PropertyAttachment": {
+      "title": "PropertyAttachment",
+      "description": "Property documents linked natively from Google Drive via Google Picker.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "propertyId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileId": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "url": { "type": "string" },
+        "createdAt": { "$ref": "timestamp" }
+      },
+      "required": ["id", "propertyId", "ownerUid", "fileName", "fileId", "url"]
+    },
+    "AiModelConfiguration": {
+      "title": "AiModelConfiguration",
+      "description": "Integration settings for hybrid client and cloud AI engines aligned to the 100% Free Tier.",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "enum": ["Gemini Developer API"] },
+        "mode": { "type": "string", "enum": ["prefer_on_device", "cloud_only"] },
+        "defaultModel": { "type": "string", "enum": ["gemini-2.5-flash"] },
+        "onDeviceFallbackEnabled": { "type": "boolean" }
+      },
+      "required": ["provider", "mode", "defaultModel"]
+    },
+    "AiPromptStructure": {
+      "title": "AiPromptStructure",
+      "description": "Prompt templates used in geographical intelligence, parsing, and spatial queries.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "systemInstruction": { "type": "string" },
+        "userPromptTemplate": { "type": "string" }
+      },
+      "required": ["name", "systemInstruction"]
+    }
+  },
+  "firestore": {
+    "/imported_geojson/{layerId}": {
+      "schema": { "$ref": "#/entities/ImportedGeoJson" },
+      "description": "User uploaded GeoJSON layers."
+    },
+    "/imported_geojson/{layerId}/features/{featureId}": {
+      "schema": "object",
+      "description": "Individual features of an imported GeoJSON layer."
+    },
+    "/watchlists/{watchlistId}": {
+      "schema": { "$ref": "#/entities/Watchlist" },
+      "description": "Watchlists owned by users."
+    },
+    "/match_logs/{logId}": {
+      "schema": { "$ref": "#/entities/MatchLog" },
+      "description": "Logs of matches against watchlists."
+    },
+    "/property_data/{docId}": {
+      "schema": { "$ref": "#/entities/PropertyData" },
+      "description": "Machine learning outputs for ERFs or other properties."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Core routing logic for accounts."
+    },
+    "/user_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Extended user preferences and settings."
+    },
+    "/layer_preferences/{userId}": {
+      "schema": { "$ref": "#/entities/LayerPreferences" },
+      "description": "Per-user mapping preferences."
+    },
+    "/erfs/{erfId}": {
+      "schema": { "$ref": "#/entities/Erf" },
+      "description": "Master ERF records. ID is usually allotment_erf (e.g. CAPE_TOWN_12345)."
+    },
+    "/saved_maps/{mapId}": {
+      "schema": "object",
+      "description": "Private map views."
+    },
+    "/saved_projects/{projectId}": {
+      "schema": "object",
+      "description": "Private project workspaces."
+    },
+    "/drawings/{drawingId}": {
+      "schema": { "$ref": "#/entities/Drawing" },
+      "description": "User custom geometries."
+    },
+    "/annotations/{annotationId}": {
+      "schema": { "$ref": "#/entities/Annotation" },
+      "description": "Private user notes."
+    },
+    "/verified_locations/{locationId}": {
+      "schema": { "$ref": "#/entities/VerifiedLocation" },
+      "description": "OSINT Analyst verified locations."
+    },
+    "/placeCache/{cacheId}": {
+      "schema": "object",
+      "description": "Cache for Google Places Nearby lookups."
+    },
+    "/streetViewCache/{cacheId}": {
+      "schema": "object",
+      "description": "Cache for Street View availability."
+    },
+    "/propertyEnrichment/{propertyId}": {
+      "schema": "object",
+      "description": "Aggregated cache for property POI and environmental context."
+    },
+    "/property_attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/PropertyAttachment" },
+      "description": "Evidence and GIS documents attached to properties from Google Drive Picker."
+    },
+    "/ai_configurations/{configId}": {
+      "schema": { "$ref": "#/entities/AiModelConfiguration" },
+      "description": "Integration settings for hybrid client and cloud AI engines aligned to the 100% Free Tier."
+    },
+    "/ai_prompts/{promptId}": {
+      "schema": { "$ref": "#/entities/AiPromptStructure" },
+      "description": "Prompt templates used in geographical intelligence, parsing, and spatial queries."
+    },
+    "/_api_cache/{cacheId}": {
+      "schema": "object",
+      "description": "General purpose API response cache."
+    }
+  }
+}

@@ -1,0 +1,428 @@
+'use client';
+
+import React, { useState } from 'react';
+import { NavLink, useLocation } from 'react-router';
+import { motion, AnimatePresence } from 'motion/react';
+import { 
+  Map, 
+  Globe, 
+  LineChart, 
+  FolderKanban, 
+  CheckSquare, 
+  ChevronLeft, 
+  ChevronRight,
+  User,
+  Database,
+  Building2,
+  Lock,
+  Layers,
+  MessageSquare,
+  Bookmark,
+  Bell,
+  MapPin,
+  Pencil,
+  Users,
+  Shield,
+  LayoutGrid,
+  ChevronDown
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { useAuth } from '@/contexts/AuthContext';
+import { useProfile } from '@/contexts/useProfile';
+import { TenantSwitcher } from './TenantSwitcher';
+import { SignOutButton } from '../auth/SignOutButton';
+
+interface CollapsibleSidebarProps {
+  isCollapsed: boolean;
+  onToggle: () => void;
+  className?: string;
+}
+
+export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
+  isCollapsed,
+  onToggle,
+  className
+}) => {
+  const { user, logout } = useAuth();
+  const { profile, isAdmin, isSuperAdmin, isTenantAdmin, browseMode, toggleBrowseMode } = useProfile();
+  const location = useLocation();
+
+  // Collapsible navigational grouping state (Miller's Law)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    spatial: true,
+    pipelines: false,
+    studio: false,
+    superadmin: true,
+    tenantadmin: true
+  });
+
+  const toggleGroup = (groupKey: string) => {
+    setExpandedGroups(prev => ({
+      ...prev,
+      [groupKey]: !prev[groupKey]
+    }));
+  };
+
+  // Nav Groups structured cleanly (Chunking) - altered dynamically depending on Role and BrowseMode
+  let navGroups: Array<{ 
+    key: string; 
+    label: string; 
+    adminOnly?: boolean; 
+    items: Array<{ 
+      to: string; 
+      icon: any; 
+      label: string; 
+      public: boolean;
+      roles?: string[]; // RBAC restriction array
+    }> 
+  }>;
+
+  if (isSuperAdmin && browseMode === 'admin') {
+    navGroups = [
+      {
+        key: 'superadmin',
+        label: 'Super Admin Suite',
+        items: [
+          { to: '/app/admin-dashboard', icon: LayoutGrid, label: 'SuperAdmin Dashboard', public: false },
+          { to: '/app/admin-tenants', icon: Building2, label: 'Tenants Directory', public: false },
+          { to: '/app/admin-users', icon: Users, label: 'All Platform Users', public: false },
+          { to: '/app/admin-roles', icon: Shield, label: 'Security & Roles', public: false },
+          { to: '/app/admin-impersonation-logs', icon: Database, label: 'Impersonation Logs', public: false },
+        ]
+      }
+    ];
+  } else if (isTenantAdmin && browseMode === 'admin') {
+    navGroups = [
+      {
+        key: 'tenantadmin',
+        label: 'Tenant Admin Suite',
+        items: [
+          { to: '/app/tenant-dashboard', icon: LayoutGrid, label: 'Tenant Dashboard', public: false },
+          { to: '/app/team', icon: Users, label: 'Organization Team', public: false },
+          { to: '/app/roles', icon: Shield, label: 'Roles & Security', public: false },
+          { to: '/app/permissions', icon: Lock, label: 'Permissions Catalog', public: false },
+          { to: '/app/settings', icon: LayoutGrid, label: 'Org Settings', public: false },
+        ]
+      }
+    ];
+  } else {
+    navGroups = [
+      {
+        key: 'spatial',
+        label: 'Spatial Suite',
+        items: [
+          { to: '/app/map', icon: Map, label: 'Interactive Map', public: true },
+          { to: '/app/map3d', icon: Globe, label: '3D Explorer', public: true },
+          { to: '/app/areas', icon: Layers, label: 'Areas & Precincts', public: false },
+        ]
+      },
+      {
+        key: 'pipelines',
+        label: 'Pipelines & Work',
+        items: [
+          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: true },
+          { to: '/app/deals', icon: FolderKanban, label: 'Deal Board', public: false },
+          { to: '/app/projects', icon: FolderKanban, label: 'Projects', public: false },
+          { to: '/app/tasks', icon: CheckSquare, label: 'Tasks & Checklists', public: false },
+        ]
+      },
+      {
+        key: 'studio',
+        label: 'Studio & Save',
+        items: [
+          { to: '/app/drawings', icon: Pencil, label: 'Drawings', public: false },
+          { to: '/app/annotations', icon: MessageSquare, label: 'Notes', public: false },
+          { to: '/app/bookmarks', icon: Bookmark, label: 'Bookmarks', public: false },
+          { to: '/app/saved-maps', icon: MapPin, label: 'Saved Maps', public: false },
+          { to: '/app/watchlists', icon: Bell, label: 'Alert Watchlists', public: false },
+          { to: '/app/verification', icon: CheckSquare, label: 'Feature Verifier', public: false },
+        ]
+      }
+    ];
+  }
+
+  const bottomNavItems = [
+    { to: '/sources', icon: Database, label: 'Source Catalog' },
+    { to: '/app/profile', icon: User, label: 'Profile Settings' },
+  ];
+
+  return (
+    <motion.aside
+      id="workspace-sidebar"
+      aria-label="Workspace Sidebar"
+      initial={{ width: isCollapsed ? 64 : 260 }}
+      animate={{ width: isCollapsed ? 64 : 260 }}
+      transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+      className={cn(
+        "relative flex flex-col h-full bg-zinc-950 border-r border-zinc-900 text-zinc-300 select-none z-30 font-sans shadow-2xl shrink-0",
+        className
+      )}
+    >
+      {/* Brand Header */}
+      <div className="flex items-center justify-between h-16 px-4 border-b border-zinc-900 shrink-0 bg-zinc-950/50">
+        <div className="flex items-center gap-3 overflow-hidden">
+          <div className="w-8 h-8 rounded-md bg-emerald-600 flex items-center justify-center text-white shrink-0 relative overflow-hidden group">
+            <div className="absolute inset-0 bg-gradient-to-tr from-emerald-600 to-cyan-500 opacity-80 group-hover:scale-110 transition-transform duration-300" />
+            <Building2 className="h-4.5 w-4.5 z-10 text-emerald-50" />
+          </div>
+          
+          <AnimatePresence initial={false}>
+            {!isCollapsed && (
+              <motion.div
+                initial={{ opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                transition={{ duration: 0.15 }}
+                className="flex flex-col font-display leading-tight shrink-0"
+              >
+                <span className="font-bold text-xs tracking-wider text-white">
+                  CAPEWISE GIS
+                </span>
+                <span className="font-mono text-[9px] uppercase tracking-widest text-zinc-500 mt-0.5">
+                  SYSTEM PORTAL
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Toggle Collapse Button Desktop */}
+        <button
+          onClick={onToggle}
+          id="toggle-sidebar-button"
+          aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="hidden md:flex p-1.5 rounded-lg bg-zinc-900/60 border border-zinc-800 hover:bg-zinc-850 text-zinc-400 hover:text-white transition-all cursor-pointer shadow-sm"
+        >
+          {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
+      </div>
+      
+      {/* Mode Selector for Admins */}
+      {isAdmin && (
+        <div className="px-3 pt-3.5 pb-1 shrink-0">
+          <div className="p-2.5 w-full rounded-lg bg-zinc-900/60 border border-zinc-800/80 flex flex-col gap-2">
+            {!isCollapsed && (
+              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-zinc-500 px-0.5 font-bold">
+                <span>View Mode</span>
+                <span className={cn(
+                  "px-1.5 py-0.5 rounded text-[8px] tracking-wide font-semibold",
+                  browseMode === 'admin' 
+                    ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" 
+                    : "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20"
+                )}>
+                  {browseMode === 'admin' ? 'ADMIN PANEL' : 'MAP & GIS'}
+                </span>
+              </div>
+            )}
+            <button
+              onClick={toggleBrowseMode}
+              className={cn(
+                "w-full flex items-center gap-2 py-2 px-3 rounded-md text-xs font-semibold cursor-pointer transition-all border shadow-sm",
+                isCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : "justify-center",
+                browseMode === 'admin'
+                  ? "bg-zinc-800 hover:bg-zinc-700/80 text-zinc-300 border-zinc-700/80 hover:text-white"
+                  : "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-550 shadow-emerald-950/20"
+              )}
+              title={browseMode === 'admin' ? "Browse as general user" : "Return to Admin suite"}
+            >
+              <Globe className={cn("w-3.5 h-3.5 shrink-0", browseMode === 'general' ? "animate-spin-slow" : "")} />
+              {!isCollapsed && (
+                <span className="truncate">
+                  {browseMode === 'admin' ? 'Browse General Map' : 'Go to Admin Suite'}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Navigation - Miller's Law enforced (grouped cleanly) */}
+      <div className="flex-1 py-4 px-3 flex flex-col gap-2.5 overflow-y-auto overflow-x-hidden Scrollbar-thin">
+        {navGroups.map((group) => {
+          if (group.adminOnly && !isAdmin) return null;
+          
+          const isOpen = expandedGroups[group.key] || isCollapsed; // Auto open when collapsed for simplified hovers
+          
+          return (
+            <div key={group.key} className="flex flex-col gap-0.5">
+              {/* Category Header */}
+              {!isCollapsed ? (
+                <button
+                  onClick={() => toggleGroup(group.key)}
+                  className="w-full flex items-center justify-between px-2 py-1 text-left text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+                >
+                  <span className="font-mono text-[9px] uppercase tracking-widest font-bold">
+                    {group.label}
+                  </span>
+                  <ChevronDown className={cn("w-3 h-3 transition-transform duration-200", expandedGroups[group.key] ? "rotate-180" : "")} />
+                </button>
+              ) : (
+                <div className="h-px bg-zinc-900 my-1.5" />
+              )}
+
+              {/* Group items wrapper with height animation */}
+              <AnimatePresence initial={false}>
+                {isOpen && (
+                  <motion.div
+                    initial={isCollapsed ? { opacity: 1, height: 'auto' } : { opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="overflow-hidden flex flex-col gap-0.5 mt-1"
+                  >
+                    {group.items.map((item) => {
+                      const userRole = profile?.role || 'user';
+                      const hasAccess = item.public || isSuperAdmin || isTenantAdmin || (!item.roles) || item.roles.includes(userRole);
+
+                      if (!hasAccess) return null;
+
+                      const isLocked = !user && !item.public;
+                      const isActive = location.pathname === item.to;
+
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={isLocked ? '#' : item.to}
+                          className={cn(
+                            "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
+                            isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                            isActive 
+                              ? "bg-zinc-900/90 text-white border-l-2 border-emerald-500 rounded-l-none" 
+                              : "hover:bg-zinc-900/45 text-zinc-400 hover:text-zinc-100",
+                            isLocked ? "cursor-not-allowed opacity-40 hover:bg-transparent" : "cursor-pointer"
+                          )}
+                          title={isLocked ? "Sign in required" : item.label}
+                        >
+                          {/* Inner soft glow */}
+                          {isActive && (
+                            <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 to-cyan-500/5 pointer-events-none" />
+                          )}
+
+                          <item.icon className={cn(
+                            "h-4 w-4 shrink-0 z-10 transition-colors",
+                            isActive ? "text-emerald-400" : "text-zinc-400 group-hover:text-zinc-200"
+                          )} />
+
+                          <AnimatePresence initial={false}>
+                            {!isCollapsed && (
+                              <motion.span
+                                initial={{ opacity: 0, width: 0 }}
+                                animate={{ opacity: 1, width: 'auto' }}
+                                exit={{ opacity: 0, width: 0 }}
+                                transition={{ duration: 0.12 }}
+                                className="z-10 truncate tracking-wide flex-1 text-xs"
+                              >
+                                {item.label}
+                              </motion.span>
+                            )}
+                          </AnimatePresence>
+
+                          {/* Lock Indicator */}
+                          {isLocked && !isCollapsed && (
+                            <Lock className="w-3 h-3 text-zinc-700 ml-auto shrink-0 z-10" />
+                          )}
+                        </NavLink>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* User Session Block / Footer */}
+      <div className="p-3 border-t border-zinc-900 bg-zinc-950/70 shrink-0 flex flex-col gap-2.5">
+        
+        {/* Bottom utility links catalog */}
+        <div className="flex flex-col gap-0.5 mb-1.5">
+          {bottomNavItems.map((item) => {
+            const isActive = location.pathname === item.to;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={cn(
+                  "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
+                  isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                  isActive 
+                    ? "bg-zinc-905 text-white border-l-2 border-cyan-500 rounded-l-none" 
+                    : "hover:bg-zinc-900/30 text-zinc-400 hover:text-zinc-100",
+                  "cursor-pointer"
+                )}
+                title={item.label}
+              >
+                <item.icon className={cn(
+                  "h-4 w-4 shrink-0 z-10 transition-colors",
+                  isActive ? "text-cyan-400" : "text-zinc-400 group-hover:text-zinc-200"
+                )} />
+
+                <AnimatePresence initial={false}>
+                  {!isCollapsed && (
+                    <motion.span
+                      initial={{ opacity: 0, width: 0 }}
+                      animate={{ opacity: 1, width: 'auto' }}
+                      exit={{ opacity: 0, width: 0 }}
+                      transition={{ duration: 0.12 }}
+                      className="z-10 truncate tracking-wide flex-1 text-xs"
+                    >
+                      {item.label}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </NavLink>
+            );
+          })}
+        </div>
+
+        {/* Workspace/Tenant Switcher Partition Selection */}
+        <div className="py-2.5 border-t border-zinc-900/40">
+          <TenantSwitcher isCollapsed={isCollapsed} />
+        </div>
+
+        {/* User Card */}
+        <div className={cn(
+          "flex items-center gap-3 border-t border-zinc-900/60 pt-2.5",
+          isCollapsed ? "justify-center" : "px-1 text-left"
+        )}>
+          {user?.photoURL ? (
+            <img 
+              src={user.photoURL} 
+              alt={user.displayName || 'Profile'} 
+              className="w-8 h-8 rounded-full border border-zinc-800 object-cover shrink-0" 
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-emerald-400 flex items-center justify-center text-xs font-semibold shrink-0">
+              {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+            </div>
+          )}
+
+          <AnimatePresence initial={false}>
+            {!isCollapsed && (
+              <motion.div
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -10 }}
+                transition={{ duration: 0.12 }}
+                className="flex flex-col min-w-0"
+              >
+                <span className="text-xs font-semibold text-zinc-200 truncate leading-none mb-1">
+                  {user?.displayName || 'Advisory Agent'}
+                </span>
+                <span className="text-[10px] font-mono text-zinc-500 truncate lowercase">
+                  {user?.email || 'portal-default@capewise.gov'}
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Quick actions or Sign Out */}
+        {user && !isCollapsed && (
+          <SignOutButton className="w-full justify-start" />
+        )}
+      </div>
+    </motion.aside>
+  );
+};

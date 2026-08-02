@@ -1,0 +1,134 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { auth, db } from '@/lib/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { updateDoc } from '@/lib/safeFirestore';
+import { useAppStore, type Theme } from '@/store/appStore';
+
+type ThemeProviderProps = {
+  children: React.ReactNode;
+  defaultTheme?: Theme;
+  storageKey?: string;
+};
+
+type ThemeProviderState = {
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+  isMapFullscreen: boolean;
+  setIsMapFullscreen: (val: boolean) => void;
+};
+
+const initialState: ThemeProviderState = {
+  theme: 'system',
+  setTheme: () => null,
+  isMapFullscreen: false,
+  setIsMapFullscreen: () => null,
+};
+
+const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
+
+export function ThemeProvider({
+  children,
+  defaultTheme = 'system',
+  storageKey = 'vite-ui-theme',
+  ...props
+}: ThemeProviderProps) {
+  const [theme, setThemeState] = useState<Theme>(
+    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
+  );
+  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+
+  // Sync with Firestore theme storage of authenticated user via getDoc
+  useEffect(() => {
+    let isMounted = true;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        try {
+          const docRef = doc(db, 'user_profiles', user.uid);
+          const snap = await getDoc(docRef);
+          if (isMounted && snap.exists()) {
+            const fbTheme = snap.data()?.theme as Theme | undefined;
+            if (fbTheme && ['light', 'dark', 'system'].includes(fbTheme) && fbTheme !== theme) {
+              setThemeState(fbTheme);
+              localStorage.setItem(storageKey, fbTheme);
+            }
+          }
+        } catch (err) {
+          console.warn('[THEME] Firestore getDoc theme error:', err);
+        }
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribeAuth();
+    };
+  }, [storageKey, theme]);
+
+  useEffect(() => {
+    const root = window.document.documentElement;
+
+    root.classList.remove('light', 'dark');
+
+    if (theme === 'system') {
+      const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
+        .matches
+        ? 'dark'
+        : 'light';
+
+      root.classList.add(systemTheme);
+      return;
+    }
+
+    root.classList.add(theme);
+    
+    // Sync with Zustand store
+    if (useAppStore.getState().theme !== theme) {
+      useAppStore.setState({ theme });
+    }
+  }, [theme]);
+
+  const value = {
+    theme,
+    setTheme: async (newTheme: Theme) => {
+      localStorage.setItem(storageKey, newTheme);
+      setThemeState(newTheme);
+      useAppStore.setState({ theme: newTheme });
+
+      // If logged in, update user profile doc in Firestore
+      const user = auth.currentUser;
+      if (user) {
+        try {
+          const docRef = doc(db, 'user_profiles', user.uid);
+          await updateDoc(docRef, {
+            theme: newTheme,
+            updatedAt: new Date()
+          });
+        } catch (err) {
+          console.warn('[THEME] Error saving theme to Firestore:', err);
+        }
+      }
+    },
+    isMapFullscreen,
+    setIsMapFullscreen: (val: boolean) => {
+      setIsMapFullscreen(val);
+      useAppStore.setState({ isMapFullscreen: val });
+    },
+  };
+
+  return (
+    <ThemeProviderContext.Provider {...props} value={value}>
+      {children}
+    </ThemeProviderContext.Provider>
+  );
+}
+
+export const useTheme = () => {
+  const context = useContext(ThemeProviderContext);
+
+  if (context === undefined)
+    throw new Error('useTheme must be used within a ThemeProvider');
+
+  return context;
+};

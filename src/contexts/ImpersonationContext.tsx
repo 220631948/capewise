@@ -1,0 +1,240 @@
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { auth } from '../lib/firebase';
+import { signInWithCustomToken } from 'firebase/auth';
+import { AlertTriangle } from 'lucide-react';
+import { auditService } from '@/services/AuditService';
+
+interface ImpersonationContextType {
+  isImpersonating: boolean;
+  impersonatingAdminUid: string | null;
+  impersonatorRole: string | null;
+  isReadOnly: boolean;
+  impersonateUser: (targetUid: string) => Promise<void>;
+  stopImpersonation: () => Promise<void>;
+  error: string | null;
+}
+
+const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
+
+export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ children }) => {
+  const [isImpersonating, setIsImpersonating] = useState<boolean>(false);
+  const [impersonatingAdminUid, setImpersonatingAdminUid] = useState<string | null>(null);
+  const [impersonatorRole, setImpersonatorRole] = useState<string | null>(null);
+  const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  // Auto-dismiss toast
+  useEffect(() => {
+    if (toast) {
+      const timer = setTimeout(() => {
+        setToast(null);
+      }, 6000);
+      return () => clearTimeout(timer);
+    }
+  }, [toast]);
+
+  // Check ID token on mount or auth change to see if we're currently impersonating
+  useEffect(() => {
+    const unsubscribe = auth.onIdTokenChanged(async (user) => {
+      if (user) {
+        try {
+          const result = await user.getIdTokenResult();
+          if (result.claims.impersonatedBy) {
+            setIsImpersonating(true);
+            setImpersonatingAdminUid(result.claims.impersonatedBy as string);
+            const impRole = (result.claims.impersonatorRole as string) || null;
+            setImpersonatorRole(impRole);
+            setIsReadOnly(impRole === 'super_admin' || impRole === 'superadmin');
+          } else {
+            setIsImpersonating(false);
+            setImpersonatingAdminUid(null);
+            setImpersonatorRole(null);
+            setIsReadOnly(false);
+          }
+        } catch (e) {
+          console.error("Error reading token claims:", e);
+        }
+      } else {
+        setIsImpersonating(false);
+        setImpersonatingAdminUid(null);
+        setImpersonatorRole(null);
+        setIsReadOnly(false);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const fetchSecureJson = async (url: string, options: RequestInit) => {
+    const res = await fetch(url, options);
+    const contentType = res.headers.get("content-type") || "";
+    const status = res.status;
+
+    if (contentType.includes("text/html") || contentType.includes("html")) {
+      throw new Error(`Authentication server returned HTML error response [HTTP ${status}]. Please check endpoint configuration and permissions.`);
+    }
+
+    let textBody: string;
+    try {
+      textBody = await res.text();
+    } catch (readErr) {
+      throw new Error(`Failed to read response body [HTTP ${status}].`, { cause: readErr });
+    }
+
+    if (textBody.trim().startsWith("<!DOCTYPE html>") || textBody.trim().startsWith("<html")) {
+      throw new Error(`Authentication endpoint returned unexpected HTML document [HTTP ${status}]. Please verify proxy bindings and access paths.`);
+    }
+
+    let data;
+    try {
+      data = textBody ? JSON.parse(textBody) : {};
+    } catch (parseErr) {
+      throw new Error(`Failed to parse response payload as valid JSON [HTTP ${status}]. Raw: ${textBody.substring(0, 100)}`, { cause: parseErr });
+    }
+
+    if (!res.ok) {
+      throw new Error(data.error || `Authentication request rejected [HTTP ${status}].`);
+    }
+
+    return data;
+  };
+
+  const impersonateUser = async (targetUid: string) => {
+    setError(null);
+    try {
+      if (!auth.currentUser) throw new Error("Must be logged in to impersonate");
+      const idToken = await auth.currentUser.getIdToken();
+      
+      const adminUid = auth.currentUser.uid;
+
+      // Pre-flight server-side check using Firebase Admin SDK
+      const checkData = await fetchSecureJson('/api/auth/check-user-exists', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ targetUid })
+      });
+
+      if (!checkData || !checkData.exists) {
+        throw new Error(`The target user account '${targetUid}' does not exist in the system. Impersonation aborted.`);
+      }
+
+      const resolvedUid = checkData.uid || targetUid;
+
+      const data = await fetchSecureJson('/api/auth/impersonate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ targetUid: resolvedUid })
+      });
+      
+      await signInWithCustomToken(auth, data.customToken);
+
+      // Audit Log for impersonation start
+      try {
+        await auditService.logAction({
+          action: 'impersonation_start',
+          targetId: targetUid,
+          targetTenant: 'system',
+          metadata: { adminUid }
+        });
+      } catch (logErr) {
+        console.error("Failed to log impersonation_start", logErr);
+      }
+
+    } catch (err: any) {
+      console.error("[IMPERSONATION CALLBACK ERROR]", err);
+      setImpersonatingAdminUid(null);
+      setImpersonatorRole(null);
+      setIsImpersonating(false);
+      
+      const errorMsg = err.message || "An unexpected impersonation error occurred.";
+      setError(errorMsg);
+      setToast({ message: errorMsg, type: 'error' });
+      throw err;
+    }
+  };
+
+  const stopImpersonation = async () => {
+    setError(null);
+    try {
+      if (!auth.currentUser) throw new Error("Not logged in");
+      const idToken = await auth.currentUser.getIdToken();
+      
+      const impersonatedUid = auth.currentUser.uid;
+      const adminUid = impersonatingAdminUid;
+
+      const data = await fetchSecureJson('/api/auth/stop-impersonation', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        }
+      });
+      
+      await signInWithCustomToken(auth, data.customToken);
+
+      // Audit Log for impersonation end
+      if (adminUid) {
+        try {
+          await auditService.logAction({
+            action: 'impersonation_end',
+            targetId: impersonatedUid,
+            targetTenant: 'system',
+            metadata: { adminUid }
+          });
+        } catch (logErr) {
+          console.error("Failed to log impersonation_end", logErr);
+        }
+      }
+
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message);
+      setToast({ message: err.message || "Failed to stop impersonation", type: 'error' });
+      throw err;
+    }
+  };
+
+  return (
+    <ImpersonationContext.Provider value={{
+      isImpersonating,
+      impersonatingAdminUid,
+      impersonatorRole,
+      isReadOnly,
+      impersonateUser,
+      stopImpersonation,
+      error
+    }}>
+      {children}
+      {toast && (
+        <div 
+          id="impersonation-toast"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-red-950/95 border border-red-500/30 text-red-100 text-sm font-semibold rounded-lg shadow-2xl animate-bounce max-w-sm"
+        >
+          <AlertTriangle className="h-5 w-5 text-red-500 shrink-0" />
+          <span className="flex-1">{toast.message}</span>
+          <button 
+            onClick={() => setToast(null)}
+            className="text-red-400 hover:text-red-200 transition-colors cursor-pointer text-lg font-bold p-1 leading-none"
+          >
+            &times;
+          </button>
+        </div>
+      )}
+    </ImpersonationContext.Provider>
+  );
+};
+
+export const useImpersonation = () => {
+  const ctx = useContext(ImpersonationContext);
+  if (!ctx) throw new Error('useImpersonation must be used inside ImpersonationProvider');
+  return ctx;
+};

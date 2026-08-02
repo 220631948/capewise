@@ -1,0 +1,228 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useProfile } from '@/contexts/useProfile';
+import { X, ChevronRight, ChevronLeft, Map, FolderKanban, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+
+// High-fidelity Cape Town & Spatial visual assets represent actual GIS use cases
+const FLO_SCREENS = [
+  {
+    title: "Welcome to CapeWise",
+    subtitle: "Urban Property Intelligence",
+    description: "Welcome to the elite GIS analysis platform for the City of Cape Town. Analyze municipal property dynamics, statutory valuations, and real-time spatial indicators with extreme mathematical precision.",
+    image: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1200&h=675&q=80", // HD satellite remote telemetry overlay
+    icon: Sparkles,
+    accent: "from-emerald-500 to-cyan-500"
+  },
+  {
+    title: "Interactive Map Suite",
+    subtitle: "Precise Geographic Exploration",
+    description: "Freely query statutory municipal valuations, overlay complex environmental buffers, toggle historical comparable sales databases, and leverage custom-drawn parcels projected securely on the fly in EPSG:4326.",
+    image: "https://images.unsplash.com/photo-1569336415962-a4bd9f69cd83?auto=format&fit=crop&w=1200&h=675&q=80", // City GIS vector map layer overlay
+    icon: Map,
+    accent: "from-cyan-500 to-blue-500"
+  },
+  {
+    title: "Workspace Collaboration",
+    subtitle: "Advanced Portfolios & Portals",
+    description: "Group drawings, comparable sales analysis, and annotated findings into active joint projects. Securely collaborate inside multi-tenant environments with strict role security safeguards.",
+    image: "https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=1200&h=675&q=80", // Topographic cadastral contour mesh analysis
+    icon: FolderKanban,
+    accent: "from-purple-500 to-rose-500"
+  }
+];
+
+export const OnboardingModal = () => {
+  const { user } = useAuth();
+  const { profile, updateProfile } = useProfile();
+  const [isOpen, setIsOpen] = useState(false);
+  const [currentStep, setCurrentStep] = useState(0);
+
+  useEffect(() => {
+    if (!user) return;
+    
+    // Check if user authenticated via Google SSO provider
+    const isGoogleUser = user.providerData.some(p => p.providerId === 'google.com');
+
+    // Check local storage and Firestore to see if user has already completed onboarding
+    const localDone = localStorage.getItem(`capewise_onboarded_${user.uid}`);
+    if (localDone === 'true') {
+      setIsOpen(false);
+      return;
+    }
+
+    if (profile) {
+      const fbDone = (profile as any).hasCompletedOnboarding;
+      if (fbDone === true) {
+        setIsOpen(false);
+      } else {
+        // Automatically present on first Google login, or for missing local onboarding flags
+        if (isGoogleUser || !localDone) {
+          setIsOpen(true);
+        }
+      }
+    } else {
+      // Robust fallback if user has logged in via Google SSO and local flag isn't set yet
+      if (isGoogleUser && !localDone) {
+        setIsOpen(true);
+      }
+    }
+  }, [user, profile]);
+
+  const handleDismiss = async () => {
+    setIsOpen(false);
+    if (!user) return;
+
+    // Persist in local storage
+    localStorage.setItem(`capewise_onboarded_${user.uid}`, 'true');
+
+    // Attempt to persist in Firestore user profile
+    try {
+      await updateProfile({
+        hasCompletedOnboarding: true
+      } as any);
+    } catch (err) {
+      console.warn("Unable to save onboarding state in Firestore profile:", err);
+    }
+  };
+
+  const nextStep = () => {
+    if (currentStep < FLO_SCREENS.length - 1) {
+      setCurrentStep(prev => prev + 1);
+    } else {
+      handleDismiss();
+    }
+  };
+
+  const prevStep = () => {
+    if (currentStep > 0) {
+      setCurrentStep(prev => prev - 1);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const activeScr = FLO_SCREENS[currentStep];
+  const IconComponent = activeScr.icon;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+        {/* Backdrop overlay */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={handleDismiss}
+          className="absolute inset-0 bg-zinc-950/80 backdrop-blur-md"
+        />
+
+        {/* Modal body */}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 15 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: 15 }}
+          transition={{ type: "spring", damping: 30, stiffness: 350 }}
+          className="relative w-full max-w-4xl bg-zinc-950 border border-zinc-900 rounded-[2rem] overflow-hidden shadow-[0_0_50px_rgba(16,185,129,0.15)] flex flex-col md:flex-row h-[90vh] md:h-auto max-h-[640px] z-50 text-zinc-100"
+        >
+          {/* Left Hero Graphic Section */}
+          <div className="relative w-full md:w-1/2 aspect-[16/9] md:aspect-auto md:h-full overflow-hidden bg-zinc-900 border-b md:border-b-0 md:border-r border-zinc-900">
+            <AnimatePresence mode="wait">
+              <motion.img
+                key={currentStep}
+                src={activeScr.image}
+                alt={activeScr.title}
+                initial={{ opacity: 0, scale: 1.05 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                transition={{ duration: 0.4 }}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </AnimatePresence>
+            
+            {/* Ambient gradients */}
+            <div className={`absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-zinc-950/90 via-zinc-950/30 to-transparent pointer-events-none`} />
+            
+            {/* Step badges overlay */}
+            <div className="absolute top-4 left-4 flex gap-1.5 items-center bg-zinc-950/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/5">
+              {FLO_SCREENS.map((_, idx) => (
+                <div
+                  key={idx}
+                  className={`h-2 rounded-full transition-all duration-300 ${idx === currentStep ? 'w-5 bg-emerald-500' : 'w-2 bg-zinc-700'}`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Right Text/Action Section */}
+          <div className="flex-1 flex flex-col justify-between p-6 md:p-10 h-full overflow-y-auto">
+            {/* Top Close */}
+            <div className="flex justify-between items-center mb-6">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-emerald-400 font-black">Agent Handbook Code</span>
+                <span className="text-[10px] text-zinc-650 font-mono">v2.1</span>
+              </div>
+              <button
+                onClick={handleDismiss}
+                className="p-1 px-2.5 rounded-md border border-zinc-800 bg-zinc-900/40 hover:bg-zinc-900 text-zinc-500 hover:text-white transition-all text-xs flex items-center gap-1.5 cursor-pointer"
+                aria-label="Skip onboarding"
+              >
+                <span>Skip</span>
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+
+            {/* Middle Slider Information */}
+            <div className="my-auto space-y-5">
+              <div className="flex items-center gap-3">
+                <div className={`p-2.5 rounded-xl bg-gradient-to-br ${activeScr.accent} text-white shadow-lg`}>
+                  <IconComponent className="w-5 h-5" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-500">{activeScr.subtitle}</span>
+                  <h2 className="text-xl md:text-2xl font-black font-display text-white tracking-tight leading-none mt-0.5">{activeScr.title}</h2>
+                </div>
+              </div>
+
+              <motion.p
+                key={currentStep}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1, duration: 0.3 }}
+                className="text-sm text-zinc-400 leading-relaxed font-sans max-w-md"
+              >
+                {activeScr.description}
+              </motion.p>
+            </div>
+
+            {/* Bottom Navigation Buttons */}
+            <div className="flex items-center justify-between mt-8 border-t border-zinc-900/80 pt-6">
+              <div className="flex gap-2">
+                {currentStep > 0 && (
+                  <Button
+                    onClick={prevStep}
+                    variant="outline"
+                    className="border-zinc-800 hover:bg-zinc-900 hover:text-white text-zinc-400 flex items-center gap-1"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Back</span>
+                  </Button>
+                )}
+              </div>
+              
+              <Button
+                onClick={nextStep}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1 shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_30px_rgba(16,185,129,0.4)]"
+              >
+                <span>{currentStep === FLO_SCREENS.length - 1 ? "Initialize Portal" : "Continue"}</span>
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+};

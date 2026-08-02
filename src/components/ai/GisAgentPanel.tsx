@@ -1,0 +1,267 @@
+import React, { useState, useEffect } from 'react';
+import { Bot, Play, Loader2, FileText, CheckCircle2, AlertTriangle, Sparkles, MapPin } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { cn } from '@/lib/utils';
+import { useProfile } from '@/contexts/useProfile';
+
+interface GisAgentPanelProps {
+  className?: string;
+  onClose?: () => void;
+}
+
+interface GisReport {
+  id: string;
+  status: 'pending' | 'processing' | 'complete' | 'error';
+  query: string;
+  phase: number;
+  result?: string;
+  error?: string;
+  actionType?: 'buffer' | 'highlight_coordinate' | 'data_retrieval' | 'none';
+  locationName?: string;
+  coordinates?: { lat: number; lng: number };
+  radiusInMeters?: number;
+  suggestedLayers?: string[];
+}
+
+export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose }) => {
+  const { profile } = useProfile();
+  const [query, setQuery] = useState('');
+  const [phase, setPhase] = useState(1);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [reports, setReports] = useState<GisReport[]>([]);
+
+  const runAgent = async () => {
+    if (!query.trim() || isProcessing) return;
+
+    setIsProcessing(true);
+    try {
+      const response = await fetch('/api/gisAgent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          query, 
+          userId: profile?.uid, 
+          phase 
+        })
+      });
+      const data = await response.json();
+      if (data.reportId) {
+        setReports(prev => [{
+          id: data.reportId,
+          status: 'pending',
+          query,
+          phase
+        }, ...prev]);
+        setQuery('');
+      }
+    } catch (e) {
+      console.error("Agent execution failed", e);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const executeMapAction = (report: GisReport) => {
+    if (!report.actionType || report.actionType === 'none') return;
+    
+    if (report.actionType === 'buffer' && report.coordinates) {
+      const { lat, lng } = report.coordinates;
+      const radius = report.radiusInMeters || 500;
+      
+      const event = new CustomEvent('gis:buffer', {
+        detail: { lat, lng, radius, label: report.locationName || 'Agent Circular Area' }
+      });
+      window.dispatchEvent(event);
+    } else if (report.actionType === 'highlight_coordinate' && report.coordinates) {
+      const { lat, lng } = report.coordinates;
+      const event = new CustomEvent('gis:highlight', {
+        detail: { lat, lng, label: report.locationName || 'Agent Marker' }
+      });
+      window.dispatchEvent(event);
+    } else if (report.actionType === 'data_retrieval') {
+      const event = new CustomEvent('gis:layers', {
+        detail: { layers: report.suggestedLayers || [] }
+      });
+      window.dispatchEvent(event);
+    }
+  };
+
+  // Poll for report status (simulated real-time)
+  useEffect(() => {
+    const pendingReports = reports.filter(r => r.status === 'pending' || r.status === 'processing');
+    if (pendingReports.length === 0) return;
+
+    const interval = setInterval(async () => {
+      const db = (await import('firebase/firestore')).getFirestore();
+      const { doc, getDoc } = await import('firebase/firestore');
+      
+      const updatedReports = await Promise.all(reports.map(async (r) => {
+        if (r.status === 'complete' || r.status === 'error') return r;
+        
+        try {
+          const docRef = doc(db, 'gis_reports', r.id);
+          const snap = await getDoc(docRef);
+          if (snap.exists()) {
+             const data = snap.data();
+             return {
+               ...r,
+               status: data.status,
+               result: data.result,
+               error: data.error,
+               actionType: data.actionType,
+               locationName: data.locationName,
+               coordinates: data.coordinates,
+               radiusInMeters: data.radiusInMeters,
+               suggestedLayers: data.suggestedLayers
+             } as GisReport;
+          }
+        } catch (e) {
+          console.warn("Poll error", e);
+        }
+        return r;
+      }));
+
+      setReports(updatedReports);
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [reports]);
+
+  return (
+    <div className={cn("flex flex-col h-full bg-white border-l border-surface-200 z-30 shadow-2xl", className)}>
+      <div className="p-4 border-b border-surface-100 flex items-center justify-between bg-surface-50">
+        <div className="flex items-center gap-2">
+          <Bot className="w-5 h-5 text-indigo-600" />
+          <h2 className="text-sm font-bold text-surface-900">GIS Agent Studio</h2>
+        </div>
+        <Button variant="ghost" size="sm" onClick={onClose} className="h-6 w-6 p-0 text-surface-400">
+          <X className="w-4 h-4" />
+        </Button>
+      </div>
+
+      <div className="p-4 space-y-4 border-b border-surface-100">
+        <div className="space-y-2">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400">Strategic Query</label>
+          <textarea 
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."
+            className="w-full text-xs p-3 rounded-lg border border-surface-200 focus:ring-2 focus:ring-indigo-500/50 min-h-[80px] resize-none"
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div className="flex gap-1">
+            {[1, 2, 3].map(p => (
+              <button
+                key={p}
+                onClick={() => setPhase(p)}
+                className={cn(
+                  "w-7 h-7 rounded flex items-center justify-center text-[10px] font-bold border transition-all",
+                  phase === p ? "bg-indigo-600 border-indigo-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"
+                )}
+              >
+                P{p}
+              </button>
+            ))}
+          </div>
+          <Button size="sm" onClick={runAgent} disabled={!query.trim() || isProcessing} className="gap-2">
+            {isProcessing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+            Execute
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-surface-50/50">
+        <h3 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-2">Process History</h3>
+        
+        {reports.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center">
+            <FileText className="w-10 h-10 text-surface-200 mb-2" />
+            <p className="text-xs text-surface-400 text-center max-w-[240px]">
+              Type a prompt above (e.g. <i>"Analyze Groote Schuur Hospital with a 1000m radius buffer"</i>) to trigger the AI spatial loop.
+            </p>
+          </div>
+        ) : (
+          reports.map(report => (
+            <Card key={report.id} className="p-3 border-surface-200 shadow-sm hover:shadow-md transition-shadow">
+              <div className="flex items-start justify-between mb-2">
+                <Badge variant={
+                  report.status === 'complete' ? 'success' : 
+                  report.status === 'error' ? 'destructive' : 'secondary'
+                } className="text-[9px] h-4">
+                  {report.status.toUpperCase()}
+                </Badge>
+                <span className="text-[9px] font-mono text-surface-400 font-medium">Phase {report.phase} • {report.id.slice(0, 8)}</span>
+              </div>
+              
+              <p className="text-xs font-semibold text-surface-900 mb-2 line-clamp-2">{report.query}</p>
+              
+              {report.status === 'complete' && report.result && (
+                <div className="mt-3 p-3 bg-emerald-50 rounded border border-emerald-100 space-y-3">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-700">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Spatial Briefing Synthesized
+                  </div>
+                  <p className="text-[11px] text-emerald-800 leading-relaxed font-sans whitespace-pre-line">
+                    {report.result}
+                  </p>
+
+                  {/* Dynamic Action Trigger Banner */}
+                  {report.actionType && report.actionType !== 'none' && (
+                    <div className="pt-2.5 border-t border-emerald-200">
+                      <div className="flex items-start gap-1.5 p-2 bg-indigo-50 border border-indigo-100 rounded-lg">
+                        <Sparkles className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-bold text-indigo-950">Inferred Spatial Action</p>
+                          <p className="text-[9px] text-indigo-700 leading-snug">
+                            {report.actionType === 'buffer' && report.coordinates && (
+                              <>Create circular <b>{report.radiusInMeters}m suitability buffer</b> around <b>{report.locationName}</b> [{-report.coordinates.lat.toFixed(4)}, {report.coordinates.lng.toFixed(4)}]</>
+                            )}
+                            {report.actionType === 'highlight_coordinate' && report.coordinates && (
+                              <>Locate and <b>highlight coordinate</b> of <b>{report.locationName}</b> [{-report.coordinates.lat.toFixed(4)}, {report.coordinates.lng.toFixed(4)}]</>
+                            )}
+                            {report.actionType === 'data_retrieval' && (
+                              <>Load spatial layers: <b>{report.suggestedLayers?.join(', ') || 'Map Indicators'}</b></>
+                            )}
+                          </p>
+                          <Button 
+                            id={`apply-action-btn-${report.id}`}
+                            size="sm" 
+                            onClick={() => executeMapAction(report)} 
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-[9px] tracking-wide uppercase px-2 py-1 h-6 rounded flex items-center gap-1 mt-1.5 font-sans"
+                          >
+                            <MapPin className="w-2.5 h-2.5" /> Overlay On Interactive Map
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {report.status === 'error' && (
+                <div className="mt-3 p-2 bg-rose-50 rounded border border-rose-100 flex items-center gap-2">
+                  <AlertTriangle className="w-3 h-3 text-rose-600" />
+                  <p className="text-[10px] text-rose-700">{report.error || 'System Failure'}</p>
+                </div>
+              )}
+
+              {report.status === 'processing' && (
+                <div className="mt-3 flex items-center gap-2 py-2">
+                  <Loader2 className="w-3 h-3 animate-spin text-indigo-600" />
+                  <p className="text-[10px] text-surface-500 italic font-medium">GIS Intelligent Agent is calculating spatial suitability and coordinate matrix...</p>
+                </div>
+              )}
+            </Card>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+const X = ({ className }: { className?: string }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+);

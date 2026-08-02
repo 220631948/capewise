@@ -1,0 +1,190 @@
+import React, { useState, useEffect } from 'react';
+import { db } from '@/lib/firebase';
+import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
+import { useProfile } from '@/contexts/useProfile';
+import { Loader2, ServerCrash, Terminal, Globe, Calendar, Activity } from 'lucide-react';
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
+
+// Since Recharts is requested typically via recharts library context
+import { BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from 'recharts';
+
+export const SuperAdminAuditDashboard = () => {
+  const { isSuperAdmin } = useProfile();
+  const [logs, setLogs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [chartData, setChartData] = useState<any[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadGlobalLogs() {
+      if (!isSuperAdmin) return;
+      setLoading(true);
+      try {
+        const logsRef = collection(db, '__platform__', 'superadmin', 'auditLogs');
+        const q = query(logsRef, orderBy('timestamp', 'desc'), limit(100));
+        const snap = await getDocs(q);
+        if (isMounted) {
+          const fetched: any[] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          setLogs(fetched);
+
+          // Aggregate for chart
+          const counts: Record<string, number> = {};
+          fetched.forEach(log => {
+            const action = log.action || 'unknown';
+            counts[action] = (counts[action] || 0) + 1;
+          });
+          const mappedChart = Object.keys(counts).map(key => ({
+            name: key.replace(/_/g, ' '),
+            count: counts[key]
+          }));
+          setChartData(mappedChart);
+        }
+      } catch (err) {
+        console.warn('[SuperAdminAuditDashboard] Failed to load platform logs', err);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    }
+    loadGlobalLogs();
+    return () => { isMounted = false; };
+  }, [isSuperAdmin]);
+
+  if (!isSuperAdmin) return null;
+
+  return (
+    <div className="space-y-6">
+      {/* Analytics Chart Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="bg-slate-900 border-slate-800 lg:col-span-2 shadow-xl">
+           <CardHeader className="border-b border-slate-800 bg-slate-950 px-6 py-4">
+              <div className="flex items-center gap-3">
+                 <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
+                    <Activity className="w-5 h-5 text-indigo-400" />
+                 </div>
+                 <div>
+                   <CardTitle className="text-white text-base">Global Event Analytics</CardTitle>
+                   <p className="text-xs text-slate-400 font-mono">Cross-tenant frequency distribution</p>
+                 </div>
+              </div>
+           </CardHeader>
+           <CardContent className="p-6 h-64">
+             {loading ? (
+               <div className="w-full h-full flex items-center justify-center">
+                 <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+               </div>
+             ) : chartData.length > 0 ? (
+               <ResponsiveContainer width="100%" height="100%">
+                 <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                   <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748B' }} tickLine={false} axisLine={false} />
+                   <YAxis tick={{ fontSize: 10, fill: '#64748B' }} tickLine={false} axisLine={false} />
+                   <RechartsTooltip cursor={{ fill: '#1E293B' }} contentStyle={{ backgroundColor: '#0F172A', border: '1px solid #1E293B', borderRadius: '8px', fontSize: '12px', color: '#fff' }} />
+                   <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                     {chartData.map((entry, index) => (
+                       <Cell key={`cell-${index}`} fill={entry.name.includes('delete') || entry.name.includes('quota') ? '#ef4444' : '#6366f1'} />
+                     ))}
+                   </Bar>
+                 </BarChart>
+               </ResponsiveContainer>
+             ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-500 text-xs">
+                  No chart data to display
+                </div>
+             )}
+           </CardContent>
+        </Card>
+
+        {/* Global Stats Summary */}
+        <Card className="bg-slate-900 border-slate-800 shadow-xl flex flex-col">
+           <CardHeader className="border-b border-slate-800 bg-slate-950 px-6 py-4">
+              <div className="flex items-center gap-3">
+                 <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
+                    <ServerCrash className="w-5 h-5 text-rose-400" />
+                 </div>
+                 <div>
+                   <CardTitle className="text-white text-base">Key Metrics</CardTitle>
+                   <p className="text-xs text-slate-400 font-mono">Platform integrity health</p>
+                 </div>
+              </div>
+           </CardHeader>
+           <CardContent className="p-6 flex-1 flex flex-col justify-center gap-6">
+              <div className="flex items-center justify-between">
+                 <span className="text-xs text-slate-400 font-medium font-sans">Total Tracked Events</span>
+                 <span className="text-xl font-bold text-white font-mono">{logs.length}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                 <span className="text-xs text-slate-400 font-medium font-sans">Active Impersonations</span>
+                 <span className="text-xl font-bold text-amber-400 font-mono">
+                    {logs.filter(l => l.action === 'impersonation_start').length - logs.filter(l => l.action === 'impersonation_end').length}
+                 </span>
+              </div>
+              <div className="flex items-center justify-between">
+                 <span className="text-xs text-slate-400 font-medium font-sans">User Deletions</span>
+                 <span className="text-xl font-bold text-rose-400 font-mono">
+                    {logs.filter(l => l.action === 'user_soft_deleted').length}
+                 </span>
+              </div>
+           </CardContent>
+        </Card>
+      </div>
+
+      {/* Unified Multi-Tenant Log View */}
+      <Card className="bg-slate-900 border-slate-800 text-slate-200">
+        <CardHeader className="border-b border-slate-800 bg-slate-950 px-6 py-4 flex flex-row items-center justify-between">
+          <div className="flex items-center gap-3">
+             <div className="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center">
+                <Terminal className="w-5 h-5 text-slate-300" />
+             </div>
+             <div>
+               <CardTitle className="text-white text-base">Terminal Log Feed</CardTitle>
+               <p className="text-xs text-slate-400 font-mono">Raw global event stream</p>
+             </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0 max-h-96 overflow-y-auto">
+          {loading ? (
+            <div className="flex items-center justify-center py-10">
+              <Loader2 className="w-6 h-6 animate-spin text-slate-500" />
+            </div>
+          ) : logs.length === 0 ? (
+            <div className="text-center py-10 bg-slate-800/20 border-b border-slate-800">
+              <Globe className="w-6 h-6 text-slate-600 mx-auto mb-2" />
+              <p className="text-sm font-medium text-slate-400">Platform is quiet.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-800/50 flex flex-col">
+              {logs.map((log) => (
+                <div key={log.id} className="p-4 hover:bg-slate-800/30 transition-colors flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
+                  {/* Left block */}
+                  <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                     <div className="flex items-center gap-2">
+                       <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-rose-500/10 border-rose-500/20 text-rose-400' : 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400'}`}>
+                          {log.action}
+                       </span>
+                       <span className="text-[10px] text-slate-400 flex items-center gap-1 font-mono">
+                          <Calendar className="w-3 h-3" />
+                          {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleString() : new Date().toLocaleString()}
+                       </span>
+                     </div>
+                     <span className="text-xs text-slate-300 truncate">
+                        Actor <strong className="text-white">{log.actorEmail}</strong> [{log.actorRole}] performed operation on <strong>{log.targetTenant || 'PLATFORM'}</strong>
+                     </span>
+                  </div>
+                  
+                  {/* Right block / details */}
+                  <div className="flex flex-col gap-1 shrink-0 w-full sm:w-1/3">
+                    <span className="text-[10px] uppercase font-mono text-slate-500">Target ID: {log.targetId || 'N/A'}</span>
+                    {log.justification && (
+                      <span className="text-[10px] font-mono text-amber-400/80 bg-amber-950/30 px-2 py-1 rounded truncate">
+                        Note: {log.justification}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+};

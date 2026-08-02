@@ -1,0 +1,578 @@
+import React, { useState, useEffect } from 'react';
+import { getHttpLogs, MapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
+import { Gauge, Wifi, AlertTriangle, X, Terminal, Shield, Database, User, Activity, RefreshCw } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { db } from '../../lib/firebase';
+
+export const SpatialDiagnosticsOverlay: React.FC = () => {
+  const { user, claims, role, loading: authLoading } = useAuth();
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'perf' | 'auth' | 'services'>('perf');
+  const [fps, setFps] = useState(60);
+  const [logs, setLogs] = useState<HttpDiagnosticLog[]>([]);
+  const [events, setEvents] = useState<MapsDiagnosticEvent[]>([]);
+  const [averageLatency, setAverageLatency] = useState(0);
+  const [lastFsOp, setLastFsOp] = useState<any>(null);
+
+  const [serviceStatus, setServiceStatus] = useState<any>({
+    firebase: { status: 'checking', message: 'Initializing...', latency: 0 },
+    maps: { status: 'checking', message: 'Detecting...', latency: 0 },
+    algolia: { status: 'checking', message: 'Testing indices...', latency: 0 }
+  });
+  const [isCheckingServices, setIsCheckingServices] = useState(false);
+
+  const checkServicesHealth = async () => {
+    setIsCheckingServices(true);
+    
+    // 1. Check Google Maps API
+    let mapsStatus = 'failed';
+    let mapsMsg = 'Google Maps script not loaded';
+    let mapsLatency = 0;
+    
+    if (typeof window !== 'undefined') {
+      const startMaps = performance.now();
+      if ((window as any).google && (window as any).google.maps) {
+        if ((window as any).googleMapsAuthFailed) {
+          mapsStatus = 'failed';
+          mapsMsg = 'API Key authentication failed';
+        } else {
+          mapsStatus = 'healthy';
+          mapsMsg = 'Google Maps JS SDK initialized';
+          mapsLatency = Math.round(performance.now() - startMaps);
+        }
+      } else {
+        mapsStatus = 'checking';
+        mapsMsg = 'Waiting for maps script to initialize...';
+      }
+    }
+
+    // 2. Check Firebase / Firestore Connection
+    let firebaseStatus: string;
+    let firebaseMsg: string;
+    let firebaseLatency = 0;
+    
+    try {
+      const startFb = performance.now();
+      if (!window.navigator.onLine) {
+        firebaseStatus = 'failed';
+        firebaseMsg = 'Device offline (No connection)';
+      } else {
+        // Try a fast, light query or check auth state
+        const { getDoc, doc } = await import('firebase/firestore');
+        const testRef = doc(db, '_diagnostics_health_check_', 'ping');
+        await getDoc(testRef); // This will resolve immediately regardless of existence
+        
+        firebaseStatus = 'healthy';
+        firebaseMsg = user ? `Auth Active (${role || claims?.role || 'user'})` : 'Auth Connected';
+        firebaseLatency = Math.round(performance.now() - startFb);
+      }
+    } catch (e: any) {
+      if (e.code === 'permission-denied') {
+        firebaseStatus = 'healthy'; // Still connected, rules are active!
+        firebaseMsg = 'Connected (Firestore Rules Active)';
+      } else {
+        firebaseStatus = 'degraded';
+        firebaseMsg = e.message || 'Firestore query error';
+      }
+    }
+
+    // 3. Check Algolia Indices
+    let algoliaStatus: string;
+    let algoliaMsg: string;
+    let algoliaLatency = 0;
+    
+    const algoliaAppId = import.meta.env.VITE_ALGOLIA_APP_ID || '';
+    const algoliaSearchKey = import.meta.env.VITE_ALGOLIA_SEARCH_KEY || '';
+    
+    if (algoliaAppId && algoliaSearchKey) {
+      try {
+        const startAlgolia = performance.now();
+        const { searchClient } = await import('../../lib/algolia');
+        if (searchClient && typeof searchClient.search === 'function' && !searchClient.search.toString().includes('mockClient')) {
+          const indexName = 'properties_index';
+          const startSearch = performance.now();
+          await searchClient.search([{ indexName, query: '', params: { hitsPerPage: 1 } }]);
+          algoliaLatency = Math.round(performance.now() - startSearch);
+          algoliaStatus = 'healthy';
+          algoliaMsg = `Algolia responsive (${indexName})`;
+        } else {
+          algoliaStatus = 'degraded';
+          algoliaMsg = 'Using mock client fallback (Env missing)';
+        }
+      } catch (e: any) {
+        algoliaStatus = 'failed';
+        algoliaMsg = e.message || 'Search index request failed';
+      }
+    } else {
+      algoliaStatus = 'degraded';
+      algoliaMsg = 'Mock client active (Credentials missing)';
+    }
+
+    setServiceStatus({
+      firebase: { status: firebaseStatus, message: firebaseMsg, latency: firebaseLatency },
+      maps: { status: mapsStatus, message: mapsMsg, latency: mapsLatency },
+      algolia: { status: algoliaStatus, message: algoliaMsg, latency: algoliaLatency }
+    });
+    
+    setIsCheckingServices(false);
+  };
+
+  // Run initial services health check
+  useEffect(() => {
+    checkServicesHealth();
+    const interval = setInterval(checkServicesHealth, 10000);
+    return () => clearInterval(interval);
+  }, [user, role, claims]);
+
+  // Monitor frame rate
+  useEffect(() => {
+    let frameCount = 0;
+    let lastTime = performance.now();
+    let animationId: number;
+
+    const measure = () => {
+      frameCount++;
+      const now = performance.now();
+      if (now >= lastTime + 1000) {
+        setFps(Math.round((frameCount * 1000) / (now - lastTime)));
+        frameCount = 0;
+        lastTime = now;
+      }
+      animationId = requestAnimationFrame(measure);
+    };
+
+    animationId = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(animationId);
+  }, []);
+
+  // Poll HTTP logs and events
+  useEffect(() => {
+    const updateMetrics = () => {
+      // Get all raw logs
+      const rawLogs = getHttpLogs();
+      
+      // Filter logs that look like geospatial database/tile/API requests
+      const filtered = rawLogs.filter(log => 
+        log.url.includes('google') ||
+        log.url.includes('maps') ||
+        log.url.includes('tile') ||
+        log.url.includes('/api/parcels') ||
+        log.url.includes('erf') ||
+        log.url.includes('geojson') ||
+        log.url.includes('auth')
+      );
+
+      setLogs(filtered.slice(-5).reverse()); // Top 5 newest
+
+      // Calculate rolling mean latency
+      if (filtered.length > 0) {
+        const sum = filtered.reduce((acc, curr) => acc + curr.latency, 0);
+        setAverageLatency(Math.round(sum / filtered.length));
+      } else {
+        setAverageLatency(0);
+      }
+
+      // Fetch diagnostic events
+      setEvents(MapsDiagnostics.getEvents().slice(0, 4));
+
+      // Get last Firestore operation from our safe wrapper
+      if (typeof window !== 'undefined' && (window as any).lastFirestoreOp) {
+        setLastFsOp((window as any).lastFirestoreOp);
+      }
+    };
+
+    // Initial load
+    updateMetrics();
+
+    // Listen to custom updates and poll every 1000msecs
+    const handleUpdate = () => {
+      updateMetrics();
+    };
+
+    window.addEventListener('maps-diagnostic-update', handleUpdate);
+    const interval = setInterval(updateMetrics, 1000);
+
+    return () => {
+      window.removeEventListener('maps-diagnostic-update', handleUpdate);
+      clearInterval(interval);
+    };
+  }, []);
+
+  const getFpsColor = (f: number) => {
+    if (f >= 50) return 'text-emerald-400';
+    if (f >= 30) return 'text-amber-400';
+    return 'text-rose-400';
+  };
+
+  const getLatencyColor = (ms: number) => {
+    if (ms === 0) return 'text-zinc-500';
+    if (ms < 150) return 'text-emerald-400';
+    if (ms < 400) return 'text-amber-400';
+    return 'text-rose-400';
+  };
+
+  const getStatusBlfColor = () => {
+    if (fps < 30) return 'bg-rose-500';
+    if (averageLatency > 400) return 'bg-amber-500';
+    return 'bg-emerald-500';
+  };
+
+  if (!isOpen) {
+    return (
+      <button
+        id="open-spatial-diagnostics-btn"
+        onClick={() => setIsOpen(true)}
+        className="fixed bottom-4 left-4 z-40 flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950/95 border border-zinc-800 text-xs font-semibold text-zinc-350 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200"
+        title="Telemetry & GIS Performance Logs"
+      >
+        <Gauge className="w-3.5 h-3.5 shrink-0 animate-pulse text-rose-500" />
+        <span className="font-mono text-[10px] tracking-wide">
+          {fps} FPS | Avg: {averageLatency > 0 ? `${averageLatency}ms` : '0ms'} | {user ? 'AUTH' : 'ANON'}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div
+      id="spatial-diagnostics-hud-panel"
+      className="fixed bottom-4 left-4 z-40 w-80 max-h-[500px] flex flex-col rounded-xl bg-zinc-950/95 border border-zinc-800 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-zinc-300 select-none animate-fade-in"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between pb-2 shrink-0 border-b border-zinc-900">
+        <div className="flex items-center gap-1.5">
+          <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()} animate-pulse`} />
+          <h4 className="font-bold tracking-tight text-white flex items-center gap-1">
+            <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+            GIS & Security HUD
+          </h4>
+        </div>
+        <button
+          onClick={() => setIsOpen(false)}
+          className="text-zinc-500 hover:text-white cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex border-b border-zinc-900 text-[10px] font-mono tracking-wider shrink-0 bg-zinc-900/30">
+        <button
+          onClick={() => setActiveTab('perf')}
+          className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
+            activeTab === 'perf' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+          }`}
+        >
+          Performance
+        </button>
+        <button
+          onClick={() => setActiveTab('auth')}
+          className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
+            activeTab === 'auth' ? 'border-rose-500 text-rose-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+          }`}
+        >
+          Identity & DB
+        </button>
+        <button
+          onClick={() => setActiveTab('services')}
+          className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
+            activeTab === 'services' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+          }`}
+        >
+          Services
+        </button>
+      </div>
+
+      {/* Tab Contents */}
+      {activeTab === 'perf' && (
+        <>
+          {/* Main Stats Row */}
+          <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-zinc-900">
+            <div className="bg-zinc-900/40 border border-zinc-850/40 rounded-lg p-2.5 space-y-1">
+              <span className="text-[9px] uppercase tracking-wider text-zinc-500 font-mono block">Render Speed</span>
+              <div className="flex items-baseline gap-1">
+                <span className={`text-lg font-bold font-mono ${getFpsColor(fps)}`}>{fps}</span>
+                <span className="text-[10px] text-zinc-500 uppercase font-mono">fps</span>
+              </div>
+              <span className="text-[9px] text-zinc-500 block truncate">Viewport refresh timing</span>
+            </div>
+
+            <div className="bg-zinc-900/40 border border-zinc-850/40 rounded-lg p-2.5 space-y-1">
+              <span className="text-[9px] uppercase tracking-wider text-zinc-500 font-mono block">Sync Latency</span>
+              <div className="flex items-baseline gap-1">
+                <span className={`text-lg font-bold font-mono ${getLatencyColor(averageLatency)}`}>
+                  {averageLatency > 0 ? `${averageLatency}` : '0'}
+                </span>
+                <span className="text-[10px] text-zinc-500 uppercase font-mono">ms</span>
+              </div>
+              <span className="text-[9px] text-zinc-500 block truncate">Mean spatial asset pull</span>
+            </div>
+          </div>
+
+          {/* Live Data Latencies & Tiles */}
+          <div className="py-2.5 flex-1 overflow-y-auto space-y-2 max-h-36 border-b border-zinc-900">
+            <div className="flex items-center justify-between">
+              <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+                Data Load Chronology (CCT GIS)
+              </span>
+              <Wifi className="w-3 h-3 text-zinc-500" />
+            </div>
+            <div className="space-y-1.5 font-mono text-[9px] text-zinc-450">
+              {logs.length === 0 ? (
+                <div className="text-center py-4 text-zinc-500 italic">No network streams captured yet.</div>
+              ) : (
+                logs.map((log, index) => {
+                  const urlParts = log.url.split('?')[0].split('/');
+                  const fileRef = urlParts[urlParts.length - 1] || urlParts[urlParts.length - 2] || 'Resource';
+                  const isError = log.status === 0 || log.status >= 400;
+                  return (
+                    <div key={`log-${index}-${log.timestamp}`} className="flex justify-between items-center gap-2 bg-zinc-900/20 p-1 rounded-sm border border-zinc-900">
+                      <span className="text-zinc-400 truncate max-w-[170px]" title={log.url}>
+                        {log.method} .../{fileRef.substring(0, 24)}
+                      </span>
+                      <div className="flex items-center gap-1.5 font-mono">
+                        <span className={log.latency < 200 ? 'text-emerald-400' : 'text-amber-400'}>
+                          {Math.round(log.latency)}ms
+                        </span>
+                        <span className={`px-1 rounded-xs text-[8px] font-bold ${
+                          isError ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                        }`}>
+                          {log.status === 0 ? 'FAIL' : log.status}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Diagnostics Events & System Console Warnings */}
+          <div className="pt-2.5 space-y-1.5 shrink-0">
+            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+              System Verification Event Log
+            </span>
+            <div className="space-y-1 h-16 overflow-y-auto pr-1">
+              {events.length === 0 ? (
+                <div className="text-[9px] italic text-zinc-600 flex items-center gap-1">
+                  <Terminal className="w-3 h-3 shrink-0" />
+                  <span>Verifying system protocols green...</span>
+                </div>
+              ) : (
+                events.map((evt) => (
+                  <div 
+                    key={evt.id} 
+                    className={`p-1 rounded text-[9px] flex items-start gap-1 font-mono border ${
+                      evt.type === 'error' 
+                        ? 'bg-rose-950/20 border-rose-900/30 text-rose-400' 
+                        : evt.type === 'warning'
+                        ? 'bg-amber-950/20 border-amber-900/30 text-amber-400'
+                        : 'bg-zinc-900/50 border-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    {evt.type === 'error' ? (
+                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-rose-500" />
+                    ) : evt.type === 'warning' ? (
+                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-500" />
+                    ) : (
+                      <Terminal className="w-3 h-3 shrink-0 mt-0.5 text-zinc-500" />
+                    )}
+                    <div>
+                      <span className="font-bold underline uppercase mr-1 text-[8px]">{evt.code}:</span>
+                      {evt.message}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {activeTab === 'auth' && (
+        /* IDENTITY & FIRESTORE TAB */
+        <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
+          {/* User Session Info */}
+          <div className="space-y-2">
+            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+              User Identity Claims
+            </span>
+            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2 text-zinc-300">
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="truncate font-mono">
+                  <p className="text-[9px] text-zinc-500 leading-none">AUTH STATUS</p>
+                  <p className="text-[10px] font-semibold text-white leading-normal">
+                    {authLoading ? 'Loading auth...' : user ? 'AUTHENTICATED' : 'ANONYMOUS'}
+                  </p>
+                </div>
+              </div>
+
+              {user && (
+                <>
+                  <div className="border-t border-zinc-900 pt-1.5 flex flex-col gap-1.5 text-[10px] font-mono">
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">UID:</span>
+                      <span className="text-zinc-300 truncate max-w-[190px]" title={user.uid}>{user.uid}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">EMAIL:</span>
+                      <span className="text-zinc-300 truncate max-w-[190px]" title={user.email || ''}>{user.email || 'N/A'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">TENANT CLAIM:</span>
+                      <span className="text-white font-bold">{claims?.tenantId || (user as any).tenantId || 'None'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">ROLE:</span>
+                      <span className="text-cyan-400 uppercase font-bold">{role || claims?.role || 'viewer'}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Firestore Safe Trace Section */}
+          <div className="space-y-2 border-t border-zinc-900 pt-3">
+            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+              Firestore Trace Engine
+            </span>
+            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-rose-400 shrink-0" />
+                <div className="truncate">
+                  <p className="text-[9px] text-zinc-500 leading-none">LAST SECURE ACCESS</p>
+                  <p className="text-[10px] font-semibold text-white leading-normal uppercase">
+                    {lastFsOp ? `${lastFsOp.operationType} Operation` : 'No operations trace'}
+                  </p>
+                </div>
+              </div>
+
+              {lastFsOp ? (
+                <div className="border-t border-zinc-900 pt-2 space-y-1.5 text-[10px] font-mono">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">PATH:</span>
+                    <span className="text-zinc-200 font-bold truncate max-w-[180px]" title={lastFsOp.path}>{lastFsOp.path}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">TIME:</span>
+                    <span className="text-zinc-400">{lastFsOp.timestamp}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-zinc-500">RESULT:</span>
+                    <span className={`px-1 rounded-sm text-[8px] font-bold ${
+                      lastFsOp.status === 'success' 
+                        ? 'bg-emerald-950 text-emerald-400 border border-emerald-900/50' 
+                        : 'bg-rose-950 text-rose-400 border border-rose-900/50'
+                    }`}>
+                      {lastFsOp.status === 'success' ? 'ALLOWED' : 'DENIED'}
+                    </span>
+                  </div>
+                  
+                  {lastFsOp.status !== 'success' && lastFsOp.error && (
+                    <div className="bg-rose-950/20 border border-rose-900/20 p-2 rounded text-[9px] text-rose-400 mt-2 whitespace-pre-wrap font-mono leading-relaxed">
+                      <div className="font-bold flex items-center gap-1 mb-1 text-[8px]">
+                        <Shield className="w-3 h-3 text-rose-500" /> REASON FOR ACCESS REJECTION:
+                      </div>
+                      {lastFsOp.error}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-center py-4 text-zinc-600 italic font-mono text-[10px]">
+                  Perform a write, drawing, or workspace save to record dynamic authorization logs.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'services' && (
+        /* CRITICAL SERVICES TAB */
+        <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
+          <div className="flex items-center justify-between border-b border-zinc-900 pb-2">
+            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+              Real-Time Service Diagnostics
+            </span>
+            <button
+              onClick={checkServicesHealth}
+              disabled={isCheckingServices}
+              className="text-zinc-500 hover:text-cyan-400 p-1 rounded transition-all cursor-pointer disabled:opacity-50"
+              title="Refresh Services Health"
+            >
+              <RefreshCw className={`w-3 h-3 ${isCheckingServices ? 'animate-spin text-cyan-400' : ''}`} />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {/* 1. Firebase Service */}
+            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Database className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-emerald-400' : serviceStatus.firebase.status === 'degraded' ? 'text-amber-400' : 'text-rose-400'}`} />
+                  <div className="font-mono">
+                    <p className="text-[10px] font-bold text-white">Firebase Connection</p>
+                    <p className="text-[9px] text-zinc-400 leading-normal">{serviceStatus.firebase.message}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 font-mono text-[9px]">
+                  {serviceStatus.firebase.latency > 0 && (
+                    <span className="text-zinc-500">{serviceStatus.firebase.latency}ms</span>
+                  )}
+                  <span className={`w-2 h-2 rounded-full ${serviceStatus.firebase.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.firebase.status === 'degraded' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Google Maps Service */}
+            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Activity className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-emerald-400' : serviceStatus.maps.status === 'checking' ? 'text-amber-400 font-bold' : 'text-rose-400'}`} />
+                  <div className="font-mono">
+                    <p className="text-[10px] font-bold text-white">Google Maps JS API</p>
+                    <p className="text-[9px] text-zinc-400 leading-normal">{serviceStatus.maps.message}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 font-mono text-[9px]">
+                  {serviceStatus.maps.latency > 0 && (
+                    <span className="text-zinc-500">{serviceStatus.maps.latency}ms</span>
+                  )}
+                  <span className={`w-2 h-2 rounded-full ${serviceStatus.maps.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.maps.status === 'checking' ? 'bg-amber-500 animate-pulse' : 'bg-rose-500'}`} />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Algolia Search Service */}
+            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Terminal className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-emerald-400' : serviceStatus.algolia.status === 'degraded' ? 'text-amber-400 font-bold' : 'text-rose-400'}`} />
+                  <div className="font-mono">
+                    <p className="text-[10px] font-bold text-white">Algolia Property Index</p>
+                    <p className="text-[9px] text-zinc-400 leading-normal">{serviceStatus.algolia.message}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 font-mono text-[9px]">
+                  {serviceStatus.algolia.latency > 0 && (
+                    <span className="text-zinc-500">{serviceStatus.algolia.latency}ms</span>
+                  )}
+                  <span className={`w-2 h-2 rounded-full ${serviceStatus.algolia.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.algolia.status === 'degraded' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="text-[9px] font-mono text-zinc-500 border-t border-zinc-900 pt-2 flex items-start gap-1">
+            <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5 text-zinc-500" />
+            <span>
+              Real-time telemetry queries check direct API responsiveness and cache sync status. Use these indicators to verify local tenant credentials.
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
