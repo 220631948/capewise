@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, browserSessionPersistence, indexedDBLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User, type Auth } from 'firebase/auth';
+import { initializeAuth, browserLocalPersistence, browserSessionPersistence, indexedDBLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, connectAuthEmulator, type User, type Auth } from 'firebase/auth';
 import { initializeFirestore, getFirestore, doc, getDocFromServer, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
@@ -90,6 +90,8 @@ try {
   if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
     console.log('[Firebase] Detected true local host. Connecting to Firestore Emulator on port 8080.');
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    console.log('[Firebase] Detected true local host. Connecting to Auth Emulator on port 9099.');
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   }
 } catch (e: any) {
   // Ignore error if emulator is already connected

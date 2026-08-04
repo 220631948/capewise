@@ -3,6 +3,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
   process.env.NODE_ENV = 'production';
 }
 
+import dotenv from 'dotenv';
+dotenv.config();
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -399,11 +401,45 @@ async function startServer() {
     const ALGOLIA_API_KEY = process.env.VITE_ALGOLIA_SEARCH_KEY || process.env.ALGOLIA_API_KEY;
     const ALGOLIA_INDEX_NAME = process.env.VITE_ALGOLIA_INDEX_NAME || process.env.ALGOLIA_INDEX_NAME || 'properties';
     
+    const performLocalSearch = async (qString: string, response: express.Response) => {
+      try {
+        const db = getDb();
+        if (!db) {
+          return response.json({ hits: [] });
+        }
+        const snap = await db.collection('erfs').get();
+        const hits = snap.docs
+          .map(doc => {
+            const data = doc.data();
+            return {
+              objectID: doc.id,
+              id: doc.id,
+              name: data.address || `Erf ${data.erfNumber}`,
+              erfNumber: data.erfNumber,
+              address: { street: data.address, city: 'Cape Town' },
+              suburb: data.allotmentArea,
+              propertyType: data.propertyType,
+              center: data.center,
+              ...data
+            };
+          })
+          .filter(item => {
+            const q = qString.toLowerCase();
+            return (
+              item.name.toLowerCase().includes(q) ||
+              item.erfNumber.toLowerCase().includes(q) ||
+              (item.suburb && item.suburb.toLowerCase().includes(q))
+            );
+          });
+        return response.json({ hits });
+      } catch (err: any) {
+        console.error("[LOCAL_SEARCH_ERROR]", err);
+        return response.json({ hits: [] });
+      }
+    };
+
     if (!ALGOLIA_APP_ID || !ALGOLIA_API_KEY) {
-       // Graceful degradation / mock if no keys setup
-       return res.json({
-          hits: query ? [{ objectID: 'mock-1', id: 'MOCK-1', name: `Mock Result for "${query}"`, address: { city: 'Cape Town' } }] : []
-       });
+      return performLocalSearch(query, res);
     }
 
     try {
@@ -447,8 +483,8 @@ async function startServer() {
       const hits = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
       res.json({ hits, nbHits: (firstResult as any)?.nbHits });
     } catch (err: any) {
-      console.error('Algolia Search error:', err);
-      res.status(500).json({ error: err.message });
+      console.warn('Algolia Search failed, falling back to local database search:', err.message);
+      return performLocalSearch(query, res);
     }
   });
 
@@ -3725,13 +3761,13 @@ Your answers MUST adhere to the following rules:
     }));
 
     // Explicit block for dev leaks to prevent confusing 404s
-    app.get(['/src/:all*', '/node_modules/:all*', '/@vite/:all*', '/@fs/:all*'], (req, res) => {
+    app.get(['/src/*splat', '/node_modules/*splat', '/@vite/*splat', '/@fs/*splat'], (req, res) => {
       console.warn(`[WARN] Blocked dev-mode request: ${req.path}`);
       res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
     });
 
     // Middleware 3: SPA Fallback - Serve the built index.html for ALL other non-api routes
-    app.get('/:all*', (req, res) => {
+    app.get('/*splat', (req, res) => {
       // If the request looks like a missing file (has an extension), don't serve index.html
       if (req.path.includes('.') && !req.path.endsWith('.html')) {
         return res.status(404).send('Asset not found');

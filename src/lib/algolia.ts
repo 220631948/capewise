@@ -6,12 +6,27 @@ const apiKey = import.meta.env.VITE_ALGOLIA_SEARCH_KEY || '';
 // Mock client that gracefully falls back to empty search results 
 // when Algolia isn't configured, preventing crashes while letting the UI render.
 const mockClient = {
-  search: async () => ({
-    results: [{ hits: [], nbHits: 0, page: 0, nbPages: 0, hitsPerPage: 0, processingTimeMS: 0, query: '' }]
-  }),
+  search: async (options?: { requests: Array<{ query: string }> }) => {
+    const query = options?.requests?.[0]?.query || '';
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          results: [{ hits: data.hits || [], nbHits: data.hits?.length || 0, page: 0, nbPages: 1, hitsPerPage: 10, processingTimeMS: 5, query }]
+        };
+      }
+    } catch (err) {
+      console.error('Mock search fetch failed:', err);
+    }
+    return {
+      results: [{ hits: [], nbHits: 0, page: 0, nbPages: 0, hitsPerPage: 0, processingTimeMS: 0, query: '' }]
+    };
+  },
   searchForFacetValues: async () => ([{ facetHits: [] }]),
   searchSingleIndex: async () => ({ hits: [] }),
 };
 
-export const searchClient = (appId && apiKey) ? algoliasearch(appId, apiKey) : mockClient as any;
+const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+export const searchClient = (appId && apiKey && !isLocal) ? algoliasearch(appId, apiKey) : mockClient as any;
 

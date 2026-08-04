@@ -1,6 +1,6 @@
 {
   "projects": {
-    "default": "geovalult-gis-data-catalogue"
+    "default": "capewise-fd-dev"
   },
   "targets": {},
   "etags": {}

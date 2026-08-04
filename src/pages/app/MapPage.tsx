@@ -46,6 +46,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { FeaturePopup } from "@/components/map/FeaturePopup";
+import { ParcelIntelligenceDashboard } from "@/components/map/ParcelIntelligenceDashboard";
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
 import { OsintDrawer } from "@/components/map/OsintDrawer";
@@ -61,7 +62,7 @@ import { RecentActivityPanel, RecentActivity } from "@/components/map/RecentActi
 import { PropertyComparisonModal } from "@/components/compare/PropertyComparisonModal";
 import { CollaborationPanel } from "@/components/map/CollaborationPanel";
   // Removed MapStyleControls import
-import { X, Layers, Filter, Bot, Target, MessageSquare, AlertTriangle, Sparkles, Maximize2, Minimize2, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car } from "lucide-react";
+import { X, Layers, Filter, Bot, Target, MessageSquare, AlertTriangle, Sparkles, Maximize2, Minimize2, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Search, MapPin, Maximize } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
 import { cn } from "@/lib/utils";
@@ -1426,6 +1427,7 @@ export const MapPage = () => {
       showBuffer?: boolean;
       queryErfNumber?: string;
     };
+    console.log("MapPage location.state updated:", state);
 
     if (state?.showBuffer) {
       setShowBuffer(true);
@@ -2686,9 +2688,7 @@ export const MapPage = () => {
         />
       </div>
 
-      <div className="flex-1 relative">
-        <div id="map-canvas" className="w-full h-full" />
-      </div>
+
 
                         {/* Inline Style & Annotation Editors for Drawings */}
                         {selectedDrawingId && editingDrawing && (
@@ -2830,6 +2830,7 @@ export const MapPage = () => {
                       </div>
                     )}
                   </div>
+        </div>
 
       {/* Main View Area (Map + Top Controls) */}
       <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden">
@@ -5037,7 +5038,6 @@ export const MapPage = () => {
         lat={viewState.latitude}
         lng={viewState.longitude}
       />
-      </div>
       </div>
     </div>
   );

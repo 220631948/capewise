@@ -149,10 +149,10 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
             {/* Smart search input */}
             <div className="relative w-full max-w-sm hidden sm:block relative z-50">
               <AlgoliaSearch onSelect={(hit) => {
-                const lng = hit.lng || hit._geoloc?.lng || hit.location?.lng;
-                const lat = hit.lat || hit._geoloc?.lat || hit.location?.lat;
+                const lng = hit.lng || hit._geoloc?.lng || hit.location?.lng || hit.center?.lng;
+                const lat = hit.lat || hit._geoloc?.lat || hit.location?.lat || hit.center?.lat;
                 if (lng && lat) {
-                  navigate('/app/map', { state: { focusErf: { id: hit.objectID || hit.id, center: { lng, lat } } } });
+                  navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
                 }
               }} />
             </div>
