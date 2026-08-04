@@ -10,13 +10,14 @@ interface WorkspaceContextType {
   exportProjectGeoJSON: (drawings: any[], annotations: any[], selectedParcels: any[]) => void;
   activeTenantId: string | null;
   setActiveTenantId: (id: string) => void;
+  updateProject: (id: string, updates: Partial<SavedProject>) => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefined);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const { projects, isLoading: projectsLoading, createProject, fetchProjects } = useProjects();
+  const { projects, isLoading: projectsLoading, createProject, fetchProjects, updateProject } = useProjects();
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
     return localStorage.getItem('workspace_active_project_id');
   });
@@ -197,7 +198,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       isLoading: projectsLoading,
       exportProjectGeoJSON,
       activeTenantId,
-      setActiveTenantId
+      setActiveTenantId,
+      updateProject
     }}>
       {children}
     </WorkspaceContext.Provider>

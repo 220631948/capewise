@@ -41,7 +41,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
     if (profile?.role === 'super_admin') {
       fetchAuthUsers();
     }
-  }, [profile]);
+  }, [profile?.role]);
 
   if (profile?.role !== 'super_admin') return null;
 

@@ -12,7 +12,6 @@ export interface ValuationTrendChartProps {
 export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, className }) => {
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
-  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
 
   const chartData = (!data || data.length < 2) ? [
     { year: '2015', value: 1200000, source: 'GV' },
@@ -43,6 +42,8 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
     }
     return `R ${value}`;
   };
+
+  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
 
   return (
     <div className={cn("w-full flex flex-col", className)}>

@@ -5,3 +5,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# secrets (untracked, kept on disk for runtime/seed)
+seeded_credentials.json
+credentials_export.md
+firebase-applet-config.json
