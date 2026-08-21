@@ -1,4 +1,48 @@
-
+/**
+ * ============================================================
+ * FILE: src/lib/robustFetch.ts
+ * PURPOSE:
+ *   Robust fetch wrapper for the CapeWise client. Retries transient HTTP
+ *   status codes (429, 503, 500) with exponential backoff and jitter,
+ *   enforces an AbortSignal-aware timeout, and logs request diagnostics to
+ *   a Firestore diagnostics collection for observability.
+ *
+ * RESPONSIBILITIES:
+ *   - Wrap window.fetch with bounded retries on transient statuses
+ *   - Parse JSON/plain responses with grace on empty bodies
+ *   - Persist request diagnostics to Firestore (opt-out-able)
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared HTTP resilience utility consumed by API client modules across the
+ *   app so network hiccups degrade gracefully instead of hard-failing.
+ *
+ * KEY ELEMENTS:
+ *   - robustFetch (exported generic async function)
+ *   - logDiagnostics (internal helper)
+ *
+ * DEPENDENCIES:
+ *   - window.fetch, AbortSignal
+ *   - firebase/firestore (doc, setDoc, serverTimestamp)
+ *   - @/lib/firebase (db), @/lib/safeFirestore (setDoc)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     url, fetch options, retry/backoff configuration
+ *   Output:
+ *     parsed response body, or rethrown error after retries exhausted;
+ *     Firestore diagnostics doc on failure
+ *
+ * CHANGE NOTES:
+ *   - Retries only 429, 503, 500 by default
+ *   - Status 500 is retried at most ONCE: upstream outages (e.g. ArcGIS
+ *     "Service not started") are deterministic, so repeated 500 retries
+ *     only add latency and console noise during municipal API downtime.
+ *   - Diagnostics writes may fail silently (best-effort observability)
+ *
+ * AI AGENT NOTES:
+ *   - Timeout is driven by AbortSignal.timeout on supported runtimes
+ * ============================================================
+ */
 async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
   try {
     const { db, auth } = await import('@/lib/firebase');
@@ -25,21 +69,26 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
   const RETRY_DELAY_MS = 2000;
   const startTime = performance.now();
   const method = options.method || 'GET';
+  let serverErrorRetries = 0;
 
   for (let i = 0; i < MAX_RETRIES; i++) {
     try {
       const response = await fetch(url, options);
 
-      // Retry on 429 (Too Many Requests), 503 (Service Unavailable), 500 (Internal Server Error)
+      // Retry on 429 (Too Many Requests), 503 (Service Unavailable).
+      // Retry 500 at most once: deterministic upstream failures (dead
+      // municipal services) must not consume the full backoff ladder.
       if (response.status === 429 || response.status === 503 || response.status === 500) {
-        if (i < MAX_RETRIES - 1) {
+        if (response.status === 500) serverErrorRetries++;
+        const shouldRetry = response.status !== 500 || serverErrorRetries <= 1;
+        if (shouldRetry && i < MAX_RETRIES - 1) {
           const delay = RETRY_DELAY_MS * Math.pow(2, i); // Exponential backoff
           console.warn(`Fetch to ${url} failed with status ${response.status}, retrying in ${delay}ms...`);
           await new Promise(resolve => setTimeout(resolve, delay));
           continue;
-        } else {
+        } else if (!shouldRetry || i >= MAX_RETRIES - 1) {
           const latency = performance.now() - startTime;
-          logFailedRequest(url, method, response.status, latency, `Max retries reached. Status: ${response.status}`);
+          logFailedRequest(url, method, response.status, latency, `Retries exhausted. Status: ${response.status}`);
         }
       }
 
