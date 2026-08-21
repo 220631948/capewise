@@ -1,9 +1,62 @@
 /// <reference types="vite/client" />
+/**
+ * ============================================================
+ * FILE: src/lib/firebase.ts
+ * PURPOSE:
+ *   Central Firebase bootstrap for CapeWise. Initializes the Firebase app,
+ *   auth (multi-persistence), a Firestore singleton (with emulator support),
+ *   storage, and the Google sign-in provider with broad Google Workspace
+ *   scopes, plus user/profile/layer-preference document helpers and
+ *   resetFirestorePersistence utility for b815/ca9 recovery.
+ *
+ * RESPONSIBILITIES:
+ *   - Initialize Firebase app, auth, Firestore (singleton), and storage
+ *   - Configure GoogleAuthProvider scopes and cached token helpers
+ *   - Provide sign-in/out, profile, and layer-preference document CRUD
+ *   - Define AppUserProfile / AppUserMirror / LayerPreferences types
+ *   - Expose resetFirestorePersistence / clearFirestoreCache for IndexedDB recovery
+ *
+ * ARCHITECTURE ROLE:
+ *   Core platform initialization module; most other lib/context modules import
+ *   db, auth, and storage from this single source of truth.
+ *
+ * KEY ELEMENTS:
+ *   - app, auth, db, storage, googleProvider
+ *   - signInWithGoogle, signOutUser, onAuthUserChanged, ensureUserDocuments
+ *   - getCurrentUserProfile, updateCurrentUserProfile, getCurrentLayerPreferences, updateCurrentLayerPreferences
+ *   - resetFirestorePersistence, clearFirestoreCache
+ *   - AppUserProfile, AppUserMirror, LayerPreferences (types)
+ *
+ * DEPENDENCIES:
+ *   - firebase/app, firebase/auth, firebase/firestore, firebase/storage
+ *   - @/lib/safeFirestore (setDoc), firebase-applet-config.json
+ *   - Env vars: VITE_FIREBASE_*
+ *
+ * DATA FLOW:
+ *   Input:
+ *     env/applet config; Firebase User objects on sign-in
+ *   Output:
+ *     initialized service singletons; writes to users/, user_profiles/, layer_preferences/
+ *
+ * CHANGE NOTES:
+ *   - /// <reference types="vite/client" /> directive preserved at line 1
+ *   - Connects to Firestore/Auth emulators on localhost
+ *   - Uses memoryLocalCache singleton to avoid HMR stream failures
+ *   - Added resetFirestorePersistence / clearFirestoreCache for b815/ca9 IndexedDB mitigation
+ *   - Auth persistence pinned to browserLocalPersistence only: the
+ *     multi-persistence array silently dropped sign-in writes (empty
+ *     firebaseLocalStorageDb after reload), logging users out on refresh.
+ *
+ * AI AGENT NOTES:
+ *   - Super-admin status is derived from a hardcoded email allow-list
+ * ============================================================
+ */
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, browserSessionPersistence, indexedDBLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, connectAuthEmulator, type User, type Auth } from 'firebase/auth';
-import { initializeFirestore, getFirestore, doc, getDocFromServer, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+import { initializeAuth, browserLocalPersistence, browserPopupRedirectResolver, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, connectAuthEmulator, type User, type Auth } from 'firebase/auth';
+import { initializeFirestore, getFirestore, doc, getDocFromServer, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator, terminate, clearIndexedDbPersistence } from 'firebase/firestore';
+import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
+import { isAdminEmail } from './adminEmails';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 const firebaseConfig = {
@@ -18,10 +71,18 @@ const firebaseConfig = {
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 /**
- * initializeAuth gives finer control over persistence and popup/redirect handling
+ * initializeAuth gives finer control over persistence and popup/redirect handling.
+ *
+ * Persistence: single browserLocalPersistence (localStorage-backed).
+ * The previous multi-persistence array [indexedDB, local, session] exhibited
+ * a silent write-loss race: sign-ins issued before IndexedDB persistence
+ * finished initializing were held in memory only and written to NO store,
+ * so every hard reload logged the user out (verified live: empty
+ * firebaseLocalStorageDb after form sign-in). A single synchronous-ish
+ * localStorage persistence is deterministic across reloads and iframes.
  */
 export const auth = initializeAuth(app, {
-  persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+  persistence: [browserLocalPersistence],
   popupRedirectResolver: browserPopupRedirectResolver,
 });
 
@@ -32,17 +93,18 @@ if (customDbIdInput && customDbIdInput.startsWith('https://')) {
 }
 customDbIdInput = customDbIdInput || (firebaseAppletConfig as any).firestoreDatabaseId;
 
-// If the ID is "(default)" or empty, we pass undefined to use the default database correctly in the JS SDK.
-const customDbId = (customDbIdInput === '(default)' || !customDbIdInput) ? undefined : customDbIdInput;
+const isLocalEmulator = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+// If running against emulator or if the ID is "(default)", pass undefined to use default database
+const customDbId = isLocalEmulator ? undefined : ((customDbIdInput === '(default)' || !customDbIdInput) ? undefined : customDbIdInput);
 
 console.log(`[Firebase] Initializing Firestore with Database ID Input: ${customDbIdInput}, Resolved: ${customDbId || '(default)'}`);
 
 const isStoredInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
 if (isStoredInIframe) {
-  console.log('[Firebase Persistence] Running inside an iframe; initializing Firestore with memoryLocalCache to prevent transaction failures.');
+  console.log('[Firebase Persistence] Running inside an iframe; initializing Firestore with memoryLocalCache.');
 } else {
-  console.log('[Firebase Persistence] Initializing Firestore with persistentMultipleTabManager for multi-tab offline caching.');
+  console.log('[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts.');
 }
 
 /**
@@ -82,16 +144,15 @@ function getFirestoreSingleton(): Firestore {
 }
 
 export const db: Firestore = getFirestoreSingleton();
+export const storage = getStorage(app);
 
 try {
-  // Use the Firestore Emulator during local development or when requested
-  // Check if we are running in a true local browser environment (127.0.0.1 or localhost)
-  // We do NOT use import.meta.env.DEV alone because cloud-preview environments also run Vite in DEV mode.
-  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-    console.log('[Firebase] Detected true local host. Connecting to Firestore Emulator on port 8080.');
-    connectFirestoreEmulator(db, '127.0.0.1', 8080);
-    console.log('[Firebase] Detected true local host. Connecting to Auth Emulator on port 9099.');
+  // Use the Firebase Emulators during local development only when explicitly requested
+  if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    const firestorePort = Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT) || 18080;
+    connectFirestoreEmulator(db, '127.0.0.1', firestorePort);
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectStorageEmulator(storage, '127.0.0.1', 9199);
   }
 } catch (e: any) {
   // Ignore error if emulator is already connected
@@ -99,8 +160,6 @@ try {
     console.warn('[Firebase] Failed to connect to emulator:', e);
   }
 }
-
-export const storage = getStorage(app);
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('profile');
@@ -172,7 +231,7 @@ export type LayerPreferences = {
 };
 
 const defaultProfileFor = (user: User): AppUserProfile => {
-  const isSuperAdminEmail = user.email === 'fdavids0214@gmail.com' || user.email === 'ferdidavids8@gmail.com' || user.email === 'admin@system.local';
+  const isSuperAdminEmail = isAdminEmail(user.email);
   const role = isSuperAdminEmail ? 'super_admin' : 'standard_user';
   return {
     uid: user.uid,
@@ -189,7 +248,7 @@ const defaultProfileFor = (user: User): AppUserProfile => {
 };
 
 const defaultUserMirrorFor = (user: User): AppUserMirror => {
-  const isSuperAdminEmail = user.email === 'fdavids0214@gmail.com' || user.email === 'ferdidavids8@gmail.com' || user.email === 'admin@system.local';
+  const isSuperAdminEmail = isAdminEmail(user.email);
   const role = isSuperAdminEmail ? 'super_admin' : 'standard_user';
   return {
     uid: user.uid,
@@ -372,3 +431,31 @@ async function pingFirestore() {
 // Initial silent ping
 // pingFirestore();
 export { app };
+
+/**
+ * Clears corrupted IndexedDB persistence and reloads the page.
+ * Use when Firestore throws INTERNAL ASSERTION FAILED (b815/ca9) or stale offline cache suspected.
+ */
+export async function resetFirestorePersistence(): Promise<void> {
+  try {
+    await terminate(db);
+    await clearIndexedDbPersistence(db);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('capewise_cached_claims');
+      localStorage.removeItem('capewise_last_token_refresh');
+      window.location.reload();
+    }
+  } catch (err) {
+    console.error('[Firebase] resetFirestorePersistence failed:', err);
+    throw err;
+  }
+}
+
+// Also export non-terminating version for programmatic clear without reload
+export async function clearFirestoreCache(): Promise<void> {
+  try {
+    await clearIndexedDbPersistence(db);
+  } catch (err) {
+    console.warn('[Firebase] clearFirestoreCache:', err);
+  }
+}
