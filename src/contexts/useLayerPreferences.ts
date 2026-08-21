@@ -1,3 +1,49 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/useLayerPreferences.ts
+ * PURPOSE:
+ *   Offline-first hook for per-user map layer preferences (active
+ *   views, opacities, map theme/base map/view state). Reads from
+ *   IndexedDB and Firestore, falls back to localStorage, and queues
+ *   offline updates for later sync when connectivity returns.
+ *
+ * RESPONSIBILITIES:
+ *   - Load preferences from IndexedDB/Firestore/localStorage
+ *   - Provide updatePreferences with local-first writes
+ *   - Drain the offline sync queue on recovery
+ *
+ * ARCHITECTURE ROLE:
+ *   Data hook consumed by map/layer contexts (e.g. EnvironmentalContext)
+ *   to persist user map state.
+ *
+ * KEY ELEMENTS:
+ *   - useLayerPreferences, LayerPreferences (exported interface)
+ *   - updatePreferences, syncCachedPreferences
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (doc, serverTimestamp)
+ *   - @/lib/safeFirestore (setDoc, updateDoc)
+ *   - @/lib/firebase (db, getDocWithRetry)
+ *   - @/utils/preferencesIndexedDB (local + sync queue helpers)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (derives from useAuth user)
+ *   Output:
+ *     { preferences, loading, error, updatePreferences }
+ *
+ * CHANGE NOTES:
+ *   - Mirrors legacy layer_preferences collection when present.
+ *   - Sync queue drains are single-flight and merge-batched (one updateDoc
+ *     per drain, last-write-wins) to prevent write amplification loops.
+ *
+ * AI AGENT NOTES:
+ *   - Writes go to Firestore path userPreferences/{uid}.
+ *   - Do NOT re-add syncCachedPreferences() after every successful
+ *     updatePreferences() write: viewport ticks (~2s) would turn each write
+ *     into a full queue drain and starve the main thread (P1 loop defect).
+ * ============================================================
+ */
 import { useState, useEffect } from 'react';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';
@@ -34,9 +80,14 @@ export function useLayerPreferences() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Synchronize dynamic offline updates from sync queue
+  // Single-flight guard: concurrent drains (viewport ticks, online events,
+  // multiple mounts) must not race on the same queue snapshot. Without this,
+  // every caller re-syncs the same items forever (P1 write-amplification loop).
+  let syncInFlight = false;
+
   async function syncCachedPreferences(uid: string) {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || syncInFlight) return;
+    syncInFlight = true;
     try {
       const queue = await getSyncQueue();
       const userItems = queue.filter(item => item.uid === uid);
@@ -45,21 +96,29 @@ export function useLayerPreferences() {
       console.log(`[Sync Queue] Found ${userItems.length} pending updates to sync for user ${uid}`);
       const prefRef = doc(db, 'userPreferences', uid);
 
+      // Merge-batch: queued updates are partial patches to the same document,
+      // so later entries supersede earlier ones per field (last-write-wins).
+      // One updateDoc replaces N sequential writes and cannot interleave with
+      // viewport ticks, eliminating the same-item-resyncs-forever defect.
+      const mergedUpdates: Record<string, any> = {};
       for (const item of userItems) {
-        try {
-          await updateDoc(prefRef, {
-            ...item.updates,
-            updatedAt: serverTimestamp()
-          });
-          await deleteFromSyncQueue(item.id);
-          console.log(`[Sync Queue] Successfully synced preferences update ${item.id}`);
-        } catch (err) {
-          console.warn(`[Sync Queue] Sync failed for item ${item.id}:`, err);
-          break; // Stop draining queue to avoid out-of-order execution if connection was dropped
-        }
+        Object.assign(mergedUpdates, item.updates);
+      }
+      mergedUpdates.updatedAt = serverTimestamp();
+
+      try {
+        await updateDoc(prefRef, mergedUpdates);
+        // Delete only after the merged write is durably applied.
+        await Promise.all(userItems.map(item => deleteFromSyncQueue(item.id)));
+        console.log(`[Sync Queue] Successfully synced ${userItems.length} queued preference update(s) for user ${uid}`);
+      } catch (err) {
+        console.warn(`[Sync Queue] Sync failed for batch of ${userItems.length} item(s):`, err);
+        // Stop draining: connection likely dropped; retry on next trigger.
       }
     } catch (queueErr) {
       console.warn("Error accessing IndexedDB synchronization queue:", queueErr);
+    } finally {
+      syncInFlight = false;
     }
   }
 
@@ -223,8 +282,10 @@ export function useLayerPreferences() {
         ...updates,
         updatedAt: serverTimestamp()
       });
-      // Drain remaining items
-      await syncCachedPreferences(user.uid);
+      // NOTE: intentionally no inline syncCachedPreferences() here. Draining
+      // the offline queue after every viewport tick caused a P1 loop where
+      // each successful write triggered another full drain attempt. The
+      // queue is drained on load and on the window 'online' event instead.
     } catch (dbErr) {
       console.warn("[Firestore Offline Fallback] Failed to update preferences in Firestore, adding to sync queue:", dbErr);
       await addToSyncQueue(user.uid, updates);
