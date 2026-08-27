@@ -49,10 +49,10 @@ export const ConnectionDashboard: React.FC = () => {
    return (
       <div className="bg-surface-50 border border-surface-200 rounded-lg shadow-sm overflow-hidden mb-8">
          <div className="bg-surface-50 border-b border-surface-200 p-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-surface-900 flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-surface-900 flex items-center gap-2">
                <Activity className="h-4 w-4 text-surface-500" />
                Live System Diagnostics
-            </h3>
+            </h2>
             <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs">
                <RefreshCw className="h-3 w-3 mr-1.5" /> Retry Connections
             </Button>
@@ -87,7 +87,7 @@ export const ConnectionDashboard: React.FC = () => {
                         {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
                      </span>
                      {service.lastChecked && (
-                        <span className="text-[10px] text-surface-400 flex items-center gap-1">
+                        <span className="text-[10px] text-surface-600 flex items-center gap-1">
                            <Clock className="h-3 w-3" />
                            {service.lastChecked.toLocaleTimeString()}
                         </span>

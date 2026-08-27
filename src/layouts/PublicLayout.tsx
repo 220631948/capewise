@@ -60,10 +60,10 @@ export const PublicLayout = () => {
               <MapPin className="h-6 w-6" />
             </div>
             <div className="font-bold text-white leading-none tracking-tighter text-lg hidden sm:block font-display">
-              CapeTown Urban<br/><span className="text-surface-500 font-light text-[11px] uppercase tracking-[0.2em]">Spatial System</span>
+              CapeTown Urban<br/><span className="text-surface-400 font-light text-[11px] uppercase tracking-[0.2em]">Spatial System</span>
             </div>
           </Link>
-          <nav className="hidden md:flex items-center gap-10 text-[11px] font-bold text-surface-400 uppercase tracking-widest font-mono">
+          <nav className="hidden md:flex items-center gap-10 text-[11px] font-bold text-surface-300 uppercase tracking-widest font-mono">
             <Link to="/sources" className="hover:text-white transition-colors">Catalog</Link>
           </nav>
           <div className="flex items-center gap-6">
