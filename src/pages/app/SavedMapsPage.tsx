@@ -1,11 +1,61 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/SavedMapsPage.tsx
+ * PURPOSE:
+ *   Gallery of user-saved map configurations. Displays saved map states with
+ *   search, compare toggle, view, and delete (via ConfirmDialog). Each card
+ *   shows title, description, timestamp, viewport zoom, and project
+ *   association.
+ *
+ * RESPONSIBILITIES:
+ *   - List saved maps with search filtering
+ *   - Support adding/removing saved maps to the compare tray
+ *   - Delete saved maps via ConfirmDialog confirmation
+ *   - Navigate to the map workspace for saved-map views
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app; UI layer over the useSavedMaps hook.
+ *
+ * KEY ELEMENTS:
+ *   - SavedMapsPage component (named export)
+ *   - confirmDialog state driving ConfirmDialog
+ *   - handleCompareClick compare integration
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useSavedMaps
+ *   - @/components/ui (EmptyState, ErrorState, DataStatusBanner, Button, ConfirmDialog)
+ *   - @/contexts/CompareContext
+ *   - lucide-react icons; react-router Link/useNavigate
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore saved maps via useSavedMaps; user search/compare/delete actions
+ *   Output:
+ *     Saved-map cards UI; delete write; compare updates; navigation
+ *
+ * CHANGE NOTES:
+ *   - Uses ConfirmDialog instead of window.confirm for delete
+ *
+ * AI AGENT NOTES:
+ *   - Each saved map card references map.viewport (zoom etc.)
+ * ============================================================
+ */
+
 import React, { useState } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon } from 'lucide-react';
 import { EmptyState, ErrorState, DataStatusBanner, Button } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 
 export const SavedMapsPage = () => {
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    onConfirm: () => void;
+  }>({ open: false, title: '', description: '', onConfirm: () => {} });
   const { savedMaps, isLoading, error, deleteSavedMap } = useSavedMaps();
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
@@ -42,13 +92,13 @@ export const SavedMapsPage = () => {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-surface-900">Saved Maps</h1>
-          <p className="text-surface-500">Your private map views, layer configurations, and Town Planning filters.</p>
+          <p className="text-surface-600">Your private map views, layer configurations, and Town Planning filters.</p>
         </div>
       </div>
 
       <DataStatusBanner variant="warning" className="max-w-xl" />
 
-      <div className="flex bg-white p-4 rounded-xl border border-surface-200 shadow-sm relative max-w-xl">
+      <div className="flex bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative max-w-xl">
          <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
          <input 
             type="text" 
@@ -62,8 +112,8 @@ export const SavedMapsPage = () => {
       {filteredMaps.length === 0 ? (
          <div className="relative">
             {isLoading && (
-              <div className="absolute top-0 inset-x-0 h-0.5 bg-indigo-500/20 z-10 overflow-hidden">
-                 <div className="h-full bg-indigo-500 w-1/3 animate-pulse" />
+              <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20 z-10 overflow-hidden">
+                 <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
               </div>
             )}
             <EmptyState
@@ -76,7 +126,7 @@ export const SavedMapsPage = () => {
       ) : (
          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredMaps.map((map) => (
-               <div key={map.id} className="group bg-white rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+               <div key={map.id} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
                   <div className="flex justify-between items-start">
                      <div className="flex items-center gap-2">
                         <LayoutDashboard className="h-4 w-4 text-surface-400 shrink-0" />
@@ -84,7 +134,7 @@ export const SavedMapsPage = () => {
                      </div>
                   </div>
                   
-                  <p className="text-sm text-surface-500 line-clamp-2 min-h-[40px]">
+                  <p className="text-sm text-surface-600 line-clamp-2 min-h-[40px]">
                      {map.description || 'No description.'}
                   </p>
 
@@ -121,10 +171,13 @@ export const SavedMapsPage = () => {
                            variant="ghost" 
                            size="sm" 
                            className="h-6 text-[10px] px-2 text-red-500 hover:text-red-700 hover:bg-red-50"
-                           onClick={async () => {
-                              if (window.confirm('Delete this saved map?')) {
-                                 await deleteSavedMap(map.id);
-                              }
+                           onClick={() => {
+                              setConfirmDialog({
+                                open: true,
+                                title: 'Delete Saved Map',
+                                description: 'Are you sure you want to delete this saved map? This action cannot be undone.',
+                                onConfirm: async () => { await deleteSavedMap(map.id); },
+                              });
                            }}
                         >
                            Delete
@@ -138,6 +191,15 @@ export const SavedMapsPage = () => {
             ))}
          </div>
       )}
+      <ConfirmDialog
+        open={confirmDialog.open}
+        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        title={confirmDialog.title}
+        description={confirmDialog.description}
+        confirmText="Delete"
+        variant="destructive"
+        onConfirm={confirmDialog.onConfirm}
+      />
     </div>
   );
 };

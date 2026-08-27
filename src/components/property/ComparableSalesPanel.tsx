@@ -1,5 +1,46 @@
 'use client';
-
+/**
+ * ============================================================
+ * FILE: src/components/property/ComparableSalesPanel.tsx
+ * PURPOSE:
+ *   Full comparable-sales analysis panel for the active parcel.
+ *   Synthesizes candidate parcels in a 1km EPSG:4326 zone, ranks
+ *   them through SpatialComputationService.computeComparableRanking,
+ *   and renders a filterable top-10 list with a minimum score slider.
+ *
+ * RESPONSIBILITIES:
+ *   - Generate 15 deterministic candidates around the parcel centroid
+ *   - Rank candidates via SpatialComputationService scoring
+ *   - Render average rank, missing-valuation count, and match list
+ *   - Filter matches by user minimum-score threshold and fly to them
+ *
+ * ARCHITECTURE ROLE:
+ *   State-authoritative comparable sales surface in the site report;
+ *   delegates scoring to SpatialComputationService and communicates
+ *   map focus through the 'map:center-on-feature' event bus.
+ *
+ * KEY ELEMENTS:
+ *   - ComparableSalesPanel component (props: className, onSelectCandidate, onClose)
+ *   - compsResult useMemo: candidate synthesis + computeComparableRanking
+ *   - handleFlyToMatch: map:center-on-feature dispatch + selection
+ *   - filteredMatches: threshold filtering of top matches
+ *
+ * DEPENDENCIES:
+ *   - SpatialComputationService (../../services/SpatialComputationService)
+ *   - ComparablePropertySale type (../../types/spatial)
+ *   - useSiteReport hook, lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     parcel from useSiteReport; minMatchScore slider
+ *   Output:
+ *     topMatches list, average score, fly-to events, callbacks
+ *
+ * CHANGE NOTES:
+ *   - Simulated candidate dataset with intentional null valuation slots
+ *   - Missing valuations flagged as POPIA exemption, neutral in scoring
+ * ============================================================
+ */
 import React, { useMemo, useState } from 'react';
 import { 
   MapPin, 
@@ -145,46 +186,46 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
   if (isReportLoading) {
     return (
-      <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-6 space-y-4 animate-pulse">
-        <div className="h-5 bg-zinc-800 rounded w-1/2"></div>
+      <div className="bg-surface-950/80 border border-surface-800 rounded-xl p-6 space-y-4 animate-pulse">
+        <div className="h-5 bg-surface-800 rounded w-1/2"></div>
         <div className="grid grid-cols-3 gap-2">
-          <div className="h-10 bg-zinc-800 rounded col-span-1"></div>
-          <div className="h-10 bg-zinc-800 rounded col-span-2"></div>
+          <div className="h-10 bg-surface-800 rounded col-span-1"></div>
+          <div className="h-10 bg-surface-800 rounded col-span-2"></div>
         </div>
-        <div className="h-32 bg-zinc-850 rounded"></div>
+        <div className="h-32 bg-surface-800 rounded"></div>
       </div>
     );
   }
 
   if (!parcel || !compsResult) {
     return (
-      <div className="bg-zinc-950/80 border border-zinc-850 rounded-xl p-6 text-center text-zinc-500">
-        <Info className="w-8 h-8 text-zinc-600 mx-auto mb-3 animate-bounce" />
+      <div className="bg-surface-950/80 border border-surface-800 rounded-xl p-6 text-center text-surface-500">
+        <Info className="w-8 h-8 text-surface-600 mx-auto mb-3 animate-bounce" />
         <p className="text-xs">No active parcel spatial layer detected.</p>
-        <p className="text-[10px] text-zinc-500 mt-1.5">Select a cadastral outline on the primary map to trigger comparables analysis.</p>
+        <p className="text-[10px] text-surface-500 mt-1.5">Select a cadastral outline on the primary map to trigger comparables analysis.</p>
       </div>
     );
   }
 
   return (
-    <div className={cn("bg-zinc-950/90 backdrop-blur-xl border border-zinc-850 rounded-2xl overflow-hidden shadow-2xl flex flex-col h-full", className)}>
+    <div className={cn("bg-surface-950/90 backdrop-blur-xl border border-surface-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col h-full", className)}>
       
       {/* Dynamic Header */}
-      <div className="p-4 border-b border-zinc-850 bg-zinc-900/40 flex items-center justify-between">
+      <div className="p-4 border-b border-surface-800 bg-surface-900/40 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-cyan-950/60 border border-cyan-800/50 text-cyan-400">
             <Activity className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-xs font-black tracking-widest text-zinc-200 uppercase">Comparable Sales Panel</h3>
-            <p className="text-[9px] text-zinc-500 font-mono">EPSG:4326 GeoJSON Buffer Matrix</p>
+            <h3 className="text-xs font-black tracking-widest text-surface-200 uppercase">Comparable Sales Panel</h3>
+            <p className="text-[9px] text-surface-500 font-mono">EPSG:4326 GeoJSON Buffer Matrix</p>
           </div>
         </div>
         
         {onClose && (
           <button 
             onClick={onClose} 
-            className="text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer text-xs p-1"
+            className="text-surface-500 hover:text-surface-300 transition-colors cursor-pointer text-xs p-1"
           >
             ✕
           </button>
@@ -196,15 +237,15 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         
         {/* Core metrics visualizer */}
         <div className="grid grid-cols-3 gap-2">
-          <div className="p-2 border border-zinc-850 rounded-xl bg-zinc-900/20 text-center font-mono">
-            <span className="block text-[8px] text-zinc-500 uppercase tracking-wider">Average Rank</span>
+          <div className="p-2 border border-surface-800 rounded-xl bg-surface-900/20 text-center font-mono">
+            <span className="block text-[8px] text-surface-500 uppercase tracking-wider">Average Rank</span>
             <span className="text-base font-extrabold text-cyan-400">{compsResult.averageScore}%</span>
           </div>
-          <div className="p-2 border border-zinc-850 rounded-xl bg-zinc-900/20 text-center font-mono col-span-2 relative overflow-hidden flex flex-col justify-center">
-            <div className="absolute right-1 bottom-1 text-zinc-700 select-none opacity-20">
+          <div className="p-2 border border-surface-800 rounded-xl bg-surface-900/20 text-center font-mono col-span-2 relative overflow-hidden flex flex-col justify-center">
+            <div className="absolute right-1 bottom-1 text-surface-700 select-none opacity-20">
               <AlertTriangle className="w-8 h-8" />
             </div>
-            <span className="block text-[8px] text-zinc-500 uppercase tracking-wider text-left pl-1">Exempt Nulls (POPIA Approved)</span>
+            <span className="block text-[8px] text-surface-500 uppercase tracking-wider text-left pl-1">Exempt Nulls (POPIA Approved)</span>
             <span className="text-left pl-1 text-[10px] font-bold text-amber-500 flex items-center gap-1">
               <CheckCircle className="w-3.5 h-3.5" />
               {compsResult.unmappedCount} Matches missing valuation records
@@ -213,7 +254,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </div>
 
         {/* Spatial Info Strip */}
-        <div className="p-3 border border-cyan-900/40 bg-cyan-950/10 rounded-xl flex items-start gap-2 text-[10px] text-zinc-400 leading-normal">
+        <div className="p-3 border border-cyan-900/40 bg-cyan-950/10 rounded-xl flex items-start gap-2 text-[10px] text-surface-400 leading-normal">
           <Compass className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5 animate-pulse" />
           <p className="text-justify">
             Anchored on <strong>ERF {parcel.erfNumber}</strong> ({compsResult.activeArea}). 
@@ -223,9 +264,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </div>
 
         {/* Filter Sliders */}
-        <div className="p-3 border border-zinc-900 bg-zinc-900/20 rounded-xl space-y-2">
+        <div className="p-3 border border-surface-900 bg-surface-900/20 rounded-xl space-y-2">
           <div className="flex items-center justify-between text-[10px]">
-            <span className="text-zinc-400 flex items-center gap-1 select-none">
+            <span className="text-surface-400 flex items-center gap-1 select-none">
               <Sliders className="w-3.5 h-3.5" /> Minimum Score Limit
             </span>
             <span className="font-mono text-cyan-400 font-bold">{minMatchScore}%</span>
@@ -236,14 +277,14 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             max="85" 
             value={minMatchScore} 
             onChange={(e) => setMinMatchScore(Number(e.target.value))}
-            className="w-full accent-cyan-500 cursor-pointer h-1.5 rounded-lg bg-zinc-800"
+            className="w-full accent-cyan-500 cursor-pointer h-1.5 rounded-lg bg-surface-800"
           />
         </div>
 
         {/* Matches list */}
         <div className="space-y-3">
           {filteredMatches.length === 0 ? (
-            <div className="p-6 border border-zinc-900 bg-zinc-900/10 text-center rounded-xl text-xs text-zinc-500">
+            <div className="p-6 border border-surface-900 bg-surface-900/10 text-center rounded-xl text-xs text-surface-500">
               No results found matching or exceeding the threshold limit.
             </div>
           ) : (
@@ -258,29 +299,29 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   onMouseEnter={() => setHoveredId(comp.id)}
                   onMouseLeave={() => setHoveredId(null)}
                   className={cn(
-                    "p-3.5 border rounded-xl flex flex-col justify-between transition-all duration-200 cursor-pointer text-left bg-zinc-900/50",
+                    "p-3.5 border rounded-xl flex flex-col justify-between transition-all duration-200 cursor-pointer text-left bg-surface-900/50",
                     isSelected 
-                      ? "border-cyan-500 bg-slate-900/60 shadow-[0_0_15px_-3px_rgba(6,182,212,0.18)]" 
-                      : (hoveredId === comp.id ? "border-zinc-700 bg-zinc-900/80" : "border-zinc-850 hover:border-zinc-800")
+                      ? "border-cyan-500 bg-surface-900/60 shadow-[0_0_15px_-3px_rgba(6,182,212,0.18)]" 
+                      : (hoveredId === comp.id ? "border-surface-700 bg-surface-900/80" : "border-surface-800 hover:border-surface-800")
                   )}
                 >
                   <div className="flex justify-between items-start gap-2">
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-black text-zinc-200">ERF {comp.erfNumber}</span>
-                        <span className="text-[9px] text-zinc-500 truncate max-w-[125px]">({comp.address.split(',')[0]})</span>
+                        <span className="text-[11px] font-black text-surface-200">ERF {comp.erfNumber}</span>
+                        <span className="text-[9px] text-surface-500 truncate max-w-[125px]">({comp.address.split(',')[0]})</span>
                       </div>
                       
-                      <p className="text-[10px] text-zinc-400 flex items-center gap-1 select-none">
-                        <MapPin className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
+                      <p className="text-[10px] text-surface-400 flex items-center gap-1 select-none">
+                        <MapPin className="w-3.5 h-3.5 text-surface-600 shrink-0" />
                         <span className="truncate">{comp.address}</span>
                       </p>
 
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5 select-none">
-                        <span className="px-1.5 py-0.5 text-[8px] font-mono font-bold uppercase bg-zinc-850 border border-zinc-800 rounded text-zinc-400">
+                        <span className="px-1.5 py-0.5 text-[8px] font-mono font-bold uppercase bg-surface-800 border border-surface-800 rounded text-surface-400">
                           {comp.zoning}
                         </span>
-                        <span className="px-1.5 py-0.5 text-[8px] font-mono font-bold bg-zinc-850 border border-zinc-800 rounded text-zinc-400">
+                        <span className="px-1.5 py-0.5 text-[8px] font-mono font-bold bg-surface-800 border border-surface-800 rounded text-surface-400">
                           {comp.areaSqm} m²
                         </span>
                         {hasMissingVal && (
@@ -295,11 +336,11 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                     <div className="text-right shrink-0 flex flex-col items-end gap-1 font-mono">
                       <span className={cn(
                         "text-xs font-black",
-                        hasMissingVal ? "text-zinc-600 font-sans italic text-[9px]" : "text-cyan-400"
+                        hasMissingVal ? "text-surface-600 font-sans italic text-[9px]" : "text-cyan-400"
                       )}>
                         {formatZar(comp.valuationZar)}
                       </span>
-                      <span className="text-[8px] text-zinc-500 block tracking-tight">{comp.distanceMeters}m away</span>
+                      <span className="text-[8px] text-surface-500 block tracking-tight">{comp.distanceMeters}m away</span>
                       
                       <div className="mt-1 flex items-center gap-1 bg-cyan-950/50 border border-cyan-800/40 text-cyan-400 px-1.5 py-0.5 rounded text-[9px] font-black">
                         <Target className="w-2.5 h-2.5 shrink-0 text-cyan-400" />
@@ -309,7 +350,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   </div>
 
                   {/* Similarity analysis breakdown */}
-                  <div className="mt-3 pt-2.5 border-t border-zinc-850 flex items-center justify-between text-[9px] text-zinc-500 font-mono select-none">
+                  <div className="mt-3 pt-2.5 border-t border-surface-800 flex items-center justify-between text-[9px] text-surface-500 font-mono select-none">
                     <span className="flex items-center gap-1">
                       <span>Size delta: {comp.metrics.areaDeltaPercent > 0 ? `+${comp.metrics.areaDeltaPercent}%` : `${comp.metrics.areaDeltaPercent}%`}</span>
                       <span>•</span>
@@ -334,9 +375,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </div>
 
         {/* Explanatory Disclaimers */}
-        <div className="pt-3 border-t border-zinc-850 flex gap-1 bg-zinc-950/20 p-2.5 rounded-xl">
-          <Info className="w-3.5 h-3.5 text-zinc-600 shrink-0 mt-0.5" />
-          <p className="text-[9px] text-zinc-500 leading-normal text-justify select-none leading-relaxed">
+        <div className="pt-3 border-t border-surface-800 flex gap-1 bg-surface-950/20 p-2.5 rounded-xl">
+          <Info className="w-3.5 h-3.5 text-surface-600 shrink-0 mt-0.5" />
+          <p className="text-[9px] text-surface-500 leading-normal text-justify select-none leading-relaxed">
             * <strong>Data Safeguards:</strong> Valuation mismatches in selected comparables reflect standard POPIA restrictions. Gaps are neutralized in matching matrices internally to protect user intelligence queries. EPSG:3857 coordinates are mapped to client layout canvases.
           </p>
         </div>

@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/backend/algolia.ts
+ * PURPOSE:
+ *   Server-side Algolia integration: client factory, index
+ *   configuration (properties + autocomplete), and search-prefix
+ *   generation for the property index.
+ *
+ * RESPONSIBILITIES:
+ *   - Create the Algolia client from env credentials (getAlgoliaClient)
+ *   - Initialize property indices with settings (initializeAlgoliaIndices)
+ *   - Generate prefix variants for autocomplete matching (generateSearchPrefixes)
+ *
+ * ARCHITECTURE ROLE:
+ *   Backend service layer used by search handlers and the indexing
+ *   Firestore trigger.
+ *
+ * KEY ELEMENTS:
+ *   - getAlgoliaClient
+ *   - initializeAlgoliaIndices
+ *   - PROPERTIES_INDEX, PROPERTIES_AUTOCOMPLETE
+ *   - generateSearchPrefixes
+ *
+ * DEPENDENCIES:
+ *   - algoliasearch
+ *   - env: ALGOLIA_APP_ID, ALGOLIA_ADMIN_KEY
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Env credentials, property records to index
+ *   Output:
+ *     Configured indices, search prefixes for autocomplete
+ *
+ * CHANGE NOTES:
+ *   - Requires valid Algolia app credentials at runtime
+ *
+ * AI AGENT NOTES:
+ *   - Keep index names env-driven; callers should not hardcode them
+ * ============================================================
+ */
 import { algoliasearch } from 'algoliasearch';
 
 let algoliaClient: ReturnType<typeof algoliasearch> | null = null;

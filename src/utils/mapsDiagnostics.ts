@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/utils/mapsDiagnostics.ts
+ * PURPOSE:
+ *   Instruments the map loading and network stack to record diagnostics events —
+ *   Google Maps auth failures, HTTP errors, and XHR failures — into sessionStorage,
+ *   and wraps fetch to log request status and latency.
+ *
+ * RESPONSIBILITIES:
+ *   - Wrap global fetch with HTTP status/latency logging (bounded to 100 entries)
+ *   - Store and emit MapsDiagnosticEvent entries (max 50) in sessionStorage
+ *   - Intercept gm_authFailure and console.error for Google Maps API error codes
+ *   - Monkey-patch XMLHttpRequest.open to flag googleapis 400/403/network errors
+ *
+ * ARCHITECTURE ROLE:
+ *   Diagnostics/monitoring layer for the map rendering stack, exposing a fetch
+ *   wrapper and an event store for the UI and console debugging.
+ *
+ * KEY ELEMENTS:
+ *   - MapsDiagnosticEvent, HttpDiagnosticLog interfaces
+ *   - MapsDiagnostics class (getEvents, addEvent, clearEvents)
+ *   - wrappedDiagnosticFetch(), initializeMapsDiagnosticMonitor()
+ *
+ * DEPENDENCIES:
+ *   - globalThis.fetch, sessionStorage, window, XMLHttpRequest
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Fetch calls, XHR requests, console.error calls
+ *   Output:
+ *     sessionStorage event log; 'maps-diagnostic-update' CustomEvents
+ *
+ * CHANGE NOTES:
+ *   - STORAGE_KEY is 'capewise_maps_diagnostics_v1'.
+ *   - globalThis.__mapsDiagnosticsFetch exposes the wrapped fetch.
+ *   - console.error is monkey-patched; initialization runs once (guarded flag).
+ *
+ * AI AGENT NOTES:
+ *   - window.fetch is NOT overridden (read-only in some environments) — only the
+ *     module-level wrapped wrapper and XHR are patched.
+ * ============================================================
+ */
 export interface MapsDiagnosticEvent {
   id: string;
   timestamp: string;
@@ -118,14 +160,20 @@ export class MapsDiagnostics {
     } catch (e) {
       console.warn("sessionStorage failed for maps diagnostics:", e);
     }
-    // Dispatch event to allow real-time UI listening
-    window.dispatchEvent(new CustomEvent('maps-diagnostic-update', { detail: newEvent }));
+    // Dispatch event asynchronously via macrotask to avoid synchronous React state updates during render/mount
+    if (typeof window !== 'undefined') {
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('maps-diagnostic-update', { detail: newEvent }));
+      }, 0);
+    }
   }
 
   static clearEvents() {
     try {
       sessionStorage.removeItem(STORAGE_KEY);
-      window.dispatchEvent(new CustomEvent('maps-diagnostic-update'));
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('maps-diagnostic-update'));
+      }, 0);
     } catch (e) {
       console.warn("Failed to clear sessionStorage diagnostics", e);
     }

@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/layouts/PublicLayout.tsx
+ * PURPOSE:
+ *   Public-facing layout shell for unauthenticated routes (landing, sources,
+ *   sign-in/sign-up). Renders a sticky header with brand, nav, and
+ *   auth-state-dependent CTAs, plus a footer, around an Outlet.
+ *
+ * RESPONSIBILITIES:
+ *   - Render the public header with brand, nav links, and auth actions
+ *   - Render the public footer with provenance and copyright info
+ *   - Mount child route content via <Outlet/>
+ *
+ * ARCHITECTURE ROLE:
+ *   Public layout complementing AppLayout; wraps marketing/auth/catalog routes
+ *   for visitors who are not yet signed in.
+ *
+ * KEY ELEMENTS:
+ *   - PublicLayout (exported functional component)
+ *
+ * DEPENDENCIES:
+ *   - react, react-router (Outlet, Link)
+ *   - @/contexts/AuthContext (useAuth)
+ *   - @/components/ui/Button
+ *
+ * DATA FLOW:
+ *   Input:
+ *     current auth user and logout action from useAuth()
+ *   Output:
+ *     rendered public header/footer with routed child content via <Outlet/>
+ *
+ * CHANGE NOTES:
+ *   - No leading directive; header inserted at top of file
+ *
+ * AI AGENT NOTES:
+ *   - Uses surface-* and primary-* design tokens only
+ * ============================================================
+ */
 import React from 'react';
 import { Outlet, Link } from 'react-router';
 import { MapPin } from 'lucide-react';
@@ -9,6 +47,12 @@ export const PublicLayout = () => {
   
   return (
     <div className="min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-50 w-full border-b border-white/5 bg-surface-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-4 hover:opacity-80 transition-opacity">
@@ -25,7 +69,7 @@ export const PublicLayout = () => {
           <div className="flex items-center gap-6">
             {user ? (
               <div className="flex items-center gap-3">
-                <Button asChild className="rounded-full bg-white text-surface-950 hover:bg-surface-200 font-bold px-8 shadow-xl">
+                <Button asChild className="rounded-full bg-surface-50 text-surface-950 hover:bg-surface-200 font-bold px-8 shadow-xl">
                   <Link to="/app/map">Platform</Link>
                 </Button>
                 <Button 
@@ -56,7 +100,7 @@ export const PublicLayout = () => {
         </div>
       </header>
       
-      <main className="flex-1 flex flex-col">
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col">
         <Outlet />
       </main>
       

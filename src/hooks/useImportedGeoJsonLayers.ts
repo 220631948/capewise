@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useImportedGeoJsonLayers.ts
+ * PURPOSE:
+ *   Subscribes to tenant-scoped imported GeoJSON layer documents in Firestore
+ *   and reconstructs each layer's FeatureCollection from its `features`
+ *   subcollection.
+ *   Exposes the assembled layers with a loading flag.
+ *
+ * RESPONSIBILITIES:
+ *   - Listen for changes to imported_geojson documents for a tenant
+ *   - Fetch each layer's features subcollection and rebuild GeoJSON
+ *   - Surface layersLoading state
+ *
+ * ARCHITECTURE ROLE:
+ *   Feeds imported GeoJSON layers into the map rendering pipeline.
+ *
+ * KEY ELEMENTS:
+ *   - ImportedGeoJsonFeature interface
+ *   - useImportedGeoJsonLayers(tenantId?)
+ *   - returned { importedLayers, layersLoading }
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (collection, query, where, onSnapshot)
+ *   - @/lib/safeFirestore (getDocs)
+ *   - ../lib/firebase (db)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     tenantId
+ *   Output:
+ *     importedLayers with reconstructed FeatureCollection GeoJSON
+ *
+ * CHANGE NOTES:
+ *   - Loads the full features subcollection per layer on each snapshot
+ *   - Subscription errors are logged as warnings and treated gracefully
+ *
+ * AI AGENT NOTES:
+ *   - Layer features live in a subcollection, not inline on the layer doc.
+ * ============================================================
+ */
 import { getDocs } from '@/lib/safeFirestore';
 import { useState, useEffect } from 'react';
 import { db } from '../lib/firebase';

@@ -1,3 +1,50 @@
+/**
+ * ============================================================
+ * FILE: src/store/mapFilterStore.ts
+ * PURPOSE:
+ *   Lightweight module-level external store for the municipality filter
+ *   used to scope map layers. Implements a getState/subscribe interface
+ *   compatible with React's useSyncExternalStore, avoiding a Zustand
+ *   dependency for this single concern.
+ *
+ * RESPONSIBILITIES:
+ *   - Hold selectedMunicipality, availableMunicipalities, and isLoading.
+ *   - setMunicipality / clearMunicipality mutate selection and notify listeners.
+ *   - fetchMunicipalities loads the Western Cape municipality list (currently
+ *     a hardcoded fallback array) once.
+ *   - Provide the useMapFilterStore() hook bound to the external store.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by src/components/map/FilterPanel.tsx and
+ *   src/hooks/useMunicipalityFilter.ts to drive municipality-scoped filtering.
+ *
+ * KEY ELEMENTS:
+ *   - StoreType (state shape)
+ *   - mapFilterStore object (getState, subscribe, setMunicipality,
+ *     clearMunicipality, fetchMunicipalities)
+ *   - useMapFilterStore() hook (useSyncExternalStore wrapper)
+ *
+ * DEPENDENCIES:
+ *   - react (useSyncExternalStore)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     FilterPanel / useMunicipalityFilter call setMunicipality or
+ *     clearMunicipality; fetchMunicipalities is invoked to populate the list.
+ *   Output:
+ *     The hook re-renders subscribers with the latest state snapshot.
+ *
+ * CHANGE NOTES:
+ *   - fetchMunicipalities returns a static list with no live network source;
+ *     the try/catch is vestigial and both branches return the same array.
+ *   - subscribe returns a cleanup that removes the listener from the Set.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the external-store API; do not convert casually to Zustand.
+ *   - The municipality list is hardcoded — coordinate with any real data
+ *     source before changing it.
+ * ============================================================
+ */
 import { useSyncExternalStore } from 'react';
 
 type StoreType = {

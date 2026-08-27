@@ -1,8 +1,57 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/DealsPage.tsx
+ * PURPOSE:
+ *   Deal pipeline page for tracking acquisitions, parcel options, and client
+ *   transactions. Supports creating deals, advancing them through pipeline
+ *   stages, and editing/deleting records via the useDeals hook.
+ *
+ * RESPONSIBILITIES:
+ *   - Render pipeline metrics (total value, average deal, stage counts)
+ *   - Provide add-deal modal with form validation
+ *   - Update deal stage and edit/delete existing deals
+ *   - Format monetary values in ZAR
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page in the /app section; thin UI over the useDeals hook.
+ *
+ * KEY ELEMENTS:
+ *   - DealsPage component (default export, function declaration)
+ *   - stages stage-configuration array
+ *   - handleAddDeal / updateDealStage / updateDeal / deleteDeal usage
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useDeals (Deal type)
+ *   - @/components/ui (Button, Input, Textarea, Dialog)
+ *   - lucide-react icons; react-router Link
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Form fields (parcelId, projectName, address, stage, value, notes)
+ *   Output:
+ *     Deal CRUD Firestore operations via useDeals; metrics UI
+ *
+ * CHANGE NOTES:
+ *   - Deal stages are prospect/contacted/offer/closed
+ *   - Accessibility: hierarchical h1->h2->h3 heading order, text contrast tokens updated to text-surface-600, and aria-labels on stage buttons.
+ *
+ * AI AGENT NOTES:
+ *   - Preserve the Deal['stage'] union when adding new stages
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { useDeals, Deal } from '@/hooks/useDeals';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/Dialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useToast } from '@/components/ui/useToast';
 import { 
   FolderKanban, 
   TrendingUp, 
@@ -15,14 +64,18 @@ import {
   DollarSign, 
   Map, 
   Loader2, 
-  CheckCircle2
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw
 } from 'lucide-react';
 import { Link } from 'react-router';
 
 export default function DealsPage() {
-  const { deals, isLoading, createDeal, updateDealStage, updateDeal, deleteDeal } = useDeals();
+  const { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal, deleteDeal } = useDeals();
+  const { toast } = useToast();
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
+  const [dealToDelete, setDealToDelete] = useState<Deal | null>(null);
 
   // Form states
   const [parcelId, setParcelId] = useState('');
@@ -46,22 +99,52 @@ export default function DealsPage() {
   const handleAddDeal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!parcelId || !projectName) return;
-    await createDeal({
-      parcelId,
-      projectName,
-      address,
-      stage,
-      value: parseFloat(value) || 0,
-      notes
-    });
-    // Reset
-    setParcelId('');
-    setProjectName('');
-    setAddress('');
-    setStage('prospect');
-    setValue('');
-    setNotes('');
-    setShowAddModal(false);
+    try {
+      await createDeal({
+        parcelId,
+        projectName,
+        address,
+        stage,
+        value: parseFloat(value) || 0,
+        notes
+      });
+      toast({
+        title: "Listing Added",
+        description: `Successfully added listing "${projectName}".`,
+        variant: "default",
+      });
+      // Reset
+      setParcelId('');
+      setProjectName('');
+      setAddress('');
+      setStage('prospect');
+      setValue('');
+      setNotes('');
+      setShowAddModal(false);
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: "Failed to create deal listing. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleUpdateStage = async (id: string, newStage: Deal['stage'], name: string) => {
+    try {
+      await updateDealStage(id, newStage);
+      toast({
+        title: "Stage Updated",
+        description: `Listing "${name}" moved to stage.`,
+        variant: "default",
+      });
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: "Failed to update listing stage.",
+        variant: "destructive",
+      });
+    }
   };
 
   // Metrics
@@ -81,7 +164,7 @@ export default function DealsPage() {
             <FolderKanban className="h-6 w-6 text-primary-500" />
             CapeWise Deal Pipeline
           </h1>
-          <p className="text-xs text-surface-500 mt-1">
+          <p className="text-xs text-surface-600 mt-1">
             Track acquisitions, strategic parcel options, and client transactions across Cape Town.
           </p>
         </div>
@@ -96,48 +179,62 @@ export default function DealsPage() {
 
       {/* METRIC RIBBONS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
+        <div className="bg-surface-50 border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
           <div className="w-10 h-10 rounded-lg bg-primary-50 flex items-center justify-center text-primary-600">
             <TrendingUp className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Total Pipeline Value</p>
+            <p className="text-[10px] uppercase font-bold text-surface-600 tracking-wider">Total Pipeline Value</p>
             <p className="text-lg font-bold text-surface-900 mt-0.5">{formatZar(totalVolume)}</p>
           </div>
         </div>
 
-        <div className="bg-white border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
+        <div className="bg-surface-50 border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
           <div className="w-10 h-10 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
             <DollarSign className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Average Deal Price</p>
+            <p className="text-[10px] uppercase font-bold text-surface-600 tracking-wider">Average Deal Price</p>
             <p className="text-lg font-bold text-surface-900 mt-0.5">{formatZar(averageDeal)}</p>
           </div>
         </div>
 
-        <div className="bg-white border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
+        <div className="bg-surface-50 border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
           <div className="w-10 h-10 rounded-lg bg-orange-50 flex items-center justify-center text-orange-600">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Active Offer Phase</p>
+            <p className="text-[10px] uppercase font-bold text-surface-600 tracking-wider">Active Offer Phase</p>
             <p className="text-lg font-bold text-surface-900 mt-0.5">{stageCounts.offer || 0} Listed</p>
           </div>
         </div>
 
-        <div className="bg-white border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
+        <div className="bg-surface-50 border border-surface-200 rounded-xl p-4 flex items-center gap-4 shadow-sm">
           <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
             <Layers className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Active Deals</p>
+            <p className="text-[10px] uppercase font-bold text-surface-600 tracking-wider">Active Deals</p>
             <p className="text-lg font-bold text-surface-900 mt-0.5">{deals.length} Opportunities</p>
           </div>
         </div>
       </div>
 
-      {isLoading ? (
+      {error ? (
+        <div className="rounded-xl border border-state-error/30 bg-state-error/5 p-4 text-sm text-state-error flex items-start gap-3">
+          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Deals unavailable</p>
+            <p className="mt-0.5">{error}</p>
+            <button
+              onClick={fetchDeals}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-transparent px-2.5 py-1 text-xs font-semibold hover:bg-state-error/10"
+            >
+              <RefreshCw className="h-3 w-3" /> Retry
+            </button>
+          </div>
+        </div>
+      ) : isLoading ? (
         <div className="h-64 flex flex-col items-center justify-center gap-2">
           <Loader2 className="h-8 w-8 text-primary-500 animate-spin" />
           <p className="text-xs text-surface-500">Loading pipeline deals database...</p>
@@ -157,10 +254,10 @@ export default function DealsPage() {
                 {/* Stage Header */}
                 <div className="p-3 border-b border-surface-200 flex items-center justify-between">
                   <div>
-                    <h3 className={`text-xs font-extrabold uppercase tracking-widest ${stg.text}`}>
+                    <h2 className={`text-xs font-extrabold uppercase tracking-widest ${stg.text}`}>
                       {stg.label}
-                    </h3>
-                    <p className="text-[10px] text-surface-500 font-medium mt-0.5">
+                    </h2>
+                    <p className="text-[10px] text-surface-600 font-medium mt-0.5">
                       {stageDeals.length} Deals · {formatZar(totalStageValue)}
                     </p>
                   </div>
@@ -169,7 +266,7 @@ export default function DealsPage() {
                 {/* Stage Body - Column cards list with scrollability */}
                 <div className="p-2 space-y-3 overflow-y-auto max-h-[60vh] custom-scrollbar min-h-[200px]">
                   {stageDeals.length === 0 ? (
-                    <div className="p-6 text-center border border-dashed border-surface-200 rounded-lg text-surface-400 text-[11px] font-medium">
+                    <div className="p-6 text-center border border-dashed border-surface-200 rounded-lg text-surface-600 text-[11px] font-medium">
                       No deals in this stage
                     </div>
                   ) : (
@@ -179,25 +276,26 @@ export default function DealsPage() {
                       return (
                         <div 
                           key={deal.id} 
-                          className="bg-white border border-surface-200 rounded-lg p-3 shadow-xs hover:shadow-md transition-shadow relative group"
+                          className="bg-surface-50 border border-surface-200 rounded-lg p-3 shadow-xs hover:shadow-md transition-shadow relative group"
                         >
                           {/* Card header */}
                           <div className="flex items-start justify-between">
                             <div>
-                              <h4 className="text-xs font-bold text-surface-800 leading-tight">
+                              <h3 className="text-xs font-bold text-surface-800 leading-tight">
                                 {deal.projectName}
-                              </h4>
+                              </h3>
                               {deal.address && (
-                                <p className="text-[10px] text-surface-400 font-medium mt-0.5 flex items-center gap-1">
-                                  <MapPin className="h-3 w-3 inline text-surface-400" />
+                                <p className="text-[10px] text-surface-600 font-medium mt-0.5 flex items-center gap-1">
+                                  <MapPin className="h-3 w-3 inline text-surface-600" />
                                   {deal.address}
                                 </p>
                               )}
                             </div>
                             <button 
-                              onClick={() => deleteDeal(deal.id)}
+                              onClick={() => setDealToDelete(deal)}
                               className="text-surface-300 hover:text-red-500 p-0.5 rounded transition-colors opacity-0 group-hover:opacity-100 absolute top-2 right-2"
                               title="Delete Deal"
+                              aria-label={`Delete deal ${deal.projectName}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -208,7 +306,7 @@ export default function DealsPage() {
                             {formatZar(deal.value)}
                           </p>
 
-                          <div className="mt-2 bg-surface-50 rounded p-1.5 border border-surface-150">
+                          <div className="mt-2 bg-surface-50 rounded p-1.5 border border-surface-100">
                             <p className="text-[10px] text-surface-600 line-clamp-3 leading-relaxed">
                               {deal.notes}
                             </p>
@@ -229,6 +327,7 @@ export default function DealsPage() {
                                 <Button 
                                   variant="ghost" 
                                   size="icon" 
+                                  aria-label="Move deal to previous stage"
                                   className="h-5 w-5 rounded p-0 text-surface-400 hover:text-surface-700 hover:bg-surface-100"
                                   onClick={() => updateDealStage(deal.id, stages[stageIndex - 1].id)}
                                 >
@@ -239,6 +338,7 @@ export default function DealsPage() {
                                 <Button 
                                   variant="ghost" 
                                   size="icon" 
+                                  aria-label="Move deal to next stage"
                                   className="h-5 w-5 rounded p-0 text-surface-400 hover:text-surface-700 hover:bg-surface-100"
                                   onClick={() => updateDealStage(deal.id, stages[stageIndex + 1].id)}
                                 >
@@ -259,25 +359,16 @@ export default function DealsPage() {
       )}
 
       {/* ADD DEAL MODAL */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50 backdrop-blur-xs">
-          <div className="bg-white border border-surface-200 rounded-xl p-5 shadow-2xl w-full max-w-md animate-in fade-in zoom-in duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-surface-200">
-              <h3 className="text-sm font-extrabold uppercase tracking-wider text-surface-900 flex items-center gap-2">
-                <FolderKanban className="w-4 h-4 text-primary-500" />
-                Add Pipeline Listing
-              </h3>
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className="h-6 w-6" 
-                onClick={() => setShowAddModal(false)}
-              >
-                ×
-              </Button>
-            </div>
+      <Dialog open={showAddModal} onOpenChange={setShowAddModal}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider">
+              <FolderKanban className="w-4 h-4 text-primary-500" />
+              Add Pipeline Listing
+            </DialogTitle>
+          </DialogHeader>
 
-            <form onSubmit={handleAddDeal} className="space-y-4 pt-4">
+            <form onSubmit={handleAddDeal} className="space-y-4 pt-2">
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Project Reference / ERF Name</label>
                 <Input 
@@ -360,9 +451,40 @@ export default function DealsPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={dealToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setDealToDelete(null);
+        }}
+        title="Delete Deal Card"
+        description="Are you sure you want to delete this deal? This action cannot be undone."
+        confirmText="Delete"
+        cancelText="Cancel"
+        variant="destructive"
+        onConfirm={async () => {
+          if (dealToDelete) {
+            try {
+              await deleteDeal(dealToDelete.id);
+              toast({
+                title: "Deal Deleted",
+                description: "The deal card was successfully removed from the pipeline.",
+                variant: "success"
+              });
+            } catch (err: any) {
+              toast({
+                title: "Error",
+                description: err.message || "Failed to delete deal.",
+                variant: "destructive"
+              });
+            } finally {
+              setDealToDelete(null);
+            }
+          }
+        }}
+      />
     </div>
   );
 }

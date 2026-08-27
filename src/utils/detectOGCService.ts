@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/utils/detectOGCService.ts
+ * PURPOSE:
+ *   Detects the type of an external map service URL (WMS, WMTS, vector tile, or
+ *   raster tile) and returns a corresponding MapLibre source/layer configuration
+ *   for injecting external OGC layers into the map.
+ *
+ * RESPONSIBILITIES:
+ *   - Heuristically classify XYZ / vector / raster tile URL patterns
+ *   - Probe WMS / WMTS GetCapabilities endpoints with a 10s timeout
+ *   - Build MapLibre source objects (vector or raster) with tile templates
+ *
+ * ARCHITECTURE ROLE:
+ *   Service adapter that converts external OGC service endpoints into MapLibre-ready
+ *   source definitions for the map rendering stack.
+ *
+ * KEY ELEMENTS:
+ *   - OGCServiceInfo interface
+ *   - detectOGCService()
+ *
+ * DEPENDENCIES:
+ *   - fetch / AbortController (browser)
+ *   - MapLibre source object shapes
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Service URL string
+ *   Output:
+ *     OGCServiceInfo or null; throws on unsupported service or timeout.
+ *
+ * CHANGE NOTES:
+ *   - WMS layer names extracted via a <Name> regex over the capabilities XML.
+ *   - WMTS tilematrixset is hardcoded to EPSG:3857.
+ *
+ * AI AGENT NOTES:
+ *   - Vector tiles are detected by '.pbf'/'.mvt' in URLs containing {z}/{x}/{y}.
+ * ============================================================
+ */
 export interface OGCServiceInfo {
   type: 'WMS' | 'WMTS' | 'VectorTile' | 'RasterTile';
   layers?: string[];

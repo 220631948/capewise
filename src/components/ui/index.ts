@@ -1,3 +1,36 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/index.ts
+ * PURPOSE:
+ *   Barrel re-export module that aggregates every UI component from
+ *   this directory into a single public import surface.
+ *
+ * RESPONSIBILITIES:
+ *   - Re-export all UI components/subcomponents by name
+ *
+ * ARCHITECTURE ROLE:
+ *   Central import hub for src/components/ui consumers; avoids deep
+ *   relative imports elsewhere in the app.
+ *
+ * KEY ELEMENTS:
+ *   - Named re-exports for every component in this folder
+ *
+ * DEPENDENCIES:
+ *   - All sibling .tsx modules in src/components/ui
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Named import requests
+ *   Output:
+ *     Re-exports the requested component from its source module (passthrough)
+ *
+ * CHANGE NOTES:
+ *   - Keep sorted/grouped by source module for readability
+ *
+ * AI AGENT NOTES:
+ *   - Add any new UI component here so it is available app-wide
+ * ============================================================
+ */
 export { ScrollScene, SceneSection } from './ScrollScene';
 export { MapFlythrough } from './MapFlythrough';
 export { SkeletonBlock } from './SkeletonBlock';
@@ -24,3 +57,17 @@ export { DepthCard } from './DepthCard';
 export { TiltCard } from './TiltCard';
 export { Textarea } from './Textarea';
 export { PermissionToggle } from './PermissionToggle';
+export { AlertDialog, AlertDialogTrigger, AlertDialogPortal, AlertDialogOverlay, AlertDialogContent, AlertDialogHeader, AlertDialogFooter, AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel } from './AlertDialog';
+export { ConfirmDialog } from './ConfirmDialog';
+export { Label } from './Label';
+export { Separator } from './Separator';
+export { Switch } from './Switch';
+export { Checkbox } from './Checkbox';
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tooltip';
+export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuGroup, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuRadioGroup } from './DropdownMenu';
+export { Spinner } from './Spinner';
+export { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator, BreadcrumbEllipsis } from './Breadcrumb';
+export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption } from './Table';
+export { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose, ToastAction, toastIconMap } from './Toast';
+export { Toaster } from './Toaster';
+export { useToast, toast } from './useToast';

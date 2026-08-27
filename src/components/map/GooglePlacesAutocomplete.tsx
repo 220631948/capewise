@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/GooglePlacesAutocomplete.tsx
+ * PURPOSE:
+ *   Address/place autocomplete input backed by the Google Places proxy. Users
+ *   type a query and pick a suggestion to recenter the map on that place.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch place predictions as the user types
+ *   - Render a suggestion dropdown with loading/empty states
+ *   - Emit the selected place to map navigation
+ *
+ * ARCHITECTURE ROLE:
+ *   Place-based search input feeding the shared map search flow.
+ *
+ * KEY ELEMENTS:
+ *   - GooglePlacesAutocomplete component
+ *   - Predictions list state
+ *   - onSelect callback
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - Google Places proxy API client
+ *   - UI primitives (Input)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Free-text query.
+ *   Output:
+ *     Selected place (coords + label) via onSelect.
+ *
+ * CHANGE NOTES:
+ *   - Debounce keystrokes to limit proxy calls.
+ *
+ * AI AGENT NOTES:
+ *   - Keep dropdown keyboard-navigable (arrow keys + enter).
+ * ============================================================
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Loader2, MapPin } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -117,17 +155,17 @@ export const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> =
                     }}
                     onFocus={() => setIsOpen(true)}
                     placeholder={placeholder}
-                    className="w-full pl-9 pr-4 py-2.5 bg-white border border-surface-200 rounded-lg text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-medium"
+                    className="w-full pl-9 pr-4 py-2.5 bg-surface-50 border border-surface-200 rounded-lg text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all font-medium"
                 />
                 {isLoading && (
                     <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                        <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
+                        <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
                     </div>
                 )}
             </div>
 
             {isOpen && suggestions.length > 0 && (
-                <div className="absolute top-full mt-2 w-full bg-white border border-surface-200 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div className="absolute top-full mt-2 w-full bg-surface-50 border border-surface-200 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
                     <div className="p-2 border-b border-surface-100 bg-surface-50">
                         <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest pl-2">Google Maps Autocomplete</span>
                     </div>
@@ -138,10 +176,10 @@ export const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> =
                             onMouseEnter={() => setHighlightedIndex(index)}
                             className={cn(
                                 "w-full text-left p-3 flex items-start gap-3 transition-colors border-b last:border-0 border-surface-50",
-                                index === highlightedIndex ? "bg-indigo-50" : "hover:bg-surface-50"
+                                index === highlightedIndex ? "bg-primary-50" : "hover:bg-surface-50"
                             )}
                         >
-                            <div className="bg-white p-1.5 rounded border border-surface-200 text-indigo-500 mt-0.5">
+                            <div className="bg-surface-50 p-1.5 rounded border border-surface-200 text-primary-500 mt-0.5">
                                 <MapPin className="w-3.5 h-3.5" />
                             </div>
                             <div className="flex-1 min-w-0">

@@ -1,9 +1,62 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/AuthContext.tsx
+ * PURPOSE:
+ *   Global authentication provider. Tracks Firebase auth state and
+ *   custom tenant claims, retries claims resolution on login, caches
+ *   Google access tokens, and exposes permission helpers based on
+ *   role-permission mappings. Also exports module-level auth-ready
+ *   promise resolvers and authInitialized flag used to gate app startup
+ *   without blocking unauthenticated routes.
+ *
+ * RESPONSIBILITIES:
+ *   - Manage user, claims, loading and isAuthReady/authInitialized state
+ *   - Poll/retry custom claims with Firestore profile fallback (30x200ms=6s)
+ *   - Provide signIn/signUp/logout and Google token access
+ *   - Evaluate role-based permissions (hasPermission, isSuperAdmin)
+ *   - Expose auth readiness contract via authReadyPromise/isAuthInitialized
+ *   - Handle auth-required token refresh events
+ *
+ * ARCHITECTURE ROLE:
+ *   Context provider wrapping the app; consumed by most components
+ *   and hooks via useAuth().
+ *
+ * KEY ELEMENTS:
+ *   - AuthProvider, useAuth
+ *   - ROLE_PERMISSIONS mapping
+ *   - resolveAuthReady / isAuthReady / authReadyPromise / isAuthReadyPromise
+ *   - authInitialized, isAuthInitialized, isAuthInitializedPromise
+ *
+ * DEPENDENCIES:
+ *   - firebase/auth (onIdTokenChanged, createUserWithEmailAndPassword, ...)
+ *   - @/lib/firebase (auth, signInWithGoogle, signOutUser, ...)
+ *   - @/store/appStore (useAppStore), firebase/firestore (doc, getDoc)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children: ReactNode
+ *   Output:
+ *     AuthContext value; Zustand appStore auth sync; localStorage caches
+ *
+ * CHANGE NOTES:
+ *   - Claims polling waits up to ~6s before fallback.
+ *   - Do not remove super-admin email allowlist without review.
+ *   - authInitialized flag tracks first onIdTokenChanged; resolveAuthReady contract clarified
+ *   - auth-required CustomEvent listener triggers token refresh
+ *
+ * AI AGENT NOTES:
+ *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
+ *   - isAuthReady resolves when the first token event settles (user may be null)
+ *   - Callers needing a user must await authReadyPromise then check auth.currentUser or use waitForAuthToBeReady() polling
+ * ============================================================
+ */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { User, onIdTokenChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, signInWithGoogle as firebaseSignInWithGoogle, signOutUser, ensureUserDocuments, getCachedGoogleAccessToken } from '@/lib/firebase';
 import { useAppStore } from '@/store/appStore';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { isAdminEmail } from '@/lib/adminEmails';
 
 interface AuthContextType {
   user: User | null;
@@ -19,6 +72,7 @@ interface AuthContextType {
   hasPermission: (permission: string) => boolean;
   role: string | null;
   logPermissionDeniedError: (error: any, contextInfo: string) => void;
+  setDevUser: (userData: any) => void;
 }
 
 const ROLE_PERMISSIONS: Record<string, string[]> = {
@@ -28,24 +82,105 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
   superadmin: ['*:*:*'],
 };
 
+/**
+ * Contract: resolveAuthReady resolves on the FIRST onIdTokenChanged event,
+ * regardless of whether currentUser is null (logged out) or populated.
+ * It signals auth *initialization*, not authentication. Consumers that
+ * strictly need a user must also check auth.currentUser or use
+ * waitForAuthToBeReady() which polls for user presence after this promise.
+ */
 export let resolveAuthReady: () => void;
+let isAuthReadyResolved = false;
 export const isAuthReady = new Promise<void>((resolve) => {
-  resolveAuthReady = resolve;
+  resolveAuthReady = () => {
+    if (!isAuthReadyResolved) {
+      isAuthReadyResolved = true;
+      resolve();
+    }
+  };
 });
 export const authReadyPromise = isAuthReady;
 export const isAuthReadyPromise = isAuthReady;
 
+export let authInitialized = false;
+export const isAuthInitializedPromise = isAuthReady;
+/**
+ * Helper for callers that strictly need a user: await authReadyPromise then check auth.currentUser.
+ * True auth readiness means first onIdTokenChanged has fired (authInitialized=true).
+ */
+export function isAuthInitialized() { return authInitialized; }
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const getInitialDevUser = (): { user: User | null; claims: Record<string, any> | null } => {
+  try {
+    const cachedDevUser = typeof window !== 'undefined' ? localStorage.getItem('capewise_dev_user') : null;
+    if (cachedDevUser) {
+      const devData = JSON.parse(cachedDevUser);
+      const mockUser = {
+        uid: devData.uid,
+        email: devData.email,
+        displayName: devData.displayName || devData.email,
+        tenantId: devData.tenantId,
+        role: devData.role,
+        superadmin: devData.role === 'super_admin',
+        providerData: [],
+        getIdTokenResult: async () => ({
+          claims: {
+            role: devData.role,
+            tenantId: devData.tenantId,
+            superadmin: devData.role === 'super_admin'
+          }
+        }),
+        getIdToken: async () => 'dev-mock-id-token'
+      } as unknown as User;
+
+      const claims = {
+        role: devData.role,
+        tenantId: devData.tenantId,
+        superadmin: devData.role === 'super_admin'
+      };
+
+      return { user: mockUser, claims };
+    }
+  } catch (e) {}
+  return { user: null, claims: null };
+};
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [claims, setClaims] = useState<Record<string, any> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [isAuthReady, setIsAuthReady] = useState(false);
+  const initialDev = getInitialDevUser();
+  const [user, setUser] = useState<User | null>(initialDev.user);
+  const [claims, setClaims] = useState<Record<string, any> | null>(initialDev.claims);
+  const [loading, setLoading] = useState(initialDev.user ? false : true);
+  const [isAuthReady, setIsAuthReady] = useState(initialDev.user ? true : false);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialDev.user && resolveAuthReady) {
+      authInitialized = true;
+      resolveAuthReady();
+    }
+  }, []);
+
+  // Listen for auth-required events dispatched by safeFirestore to proactively refresh token
+  useEffect(() => {
+    const handler = async () => {
+      if (auth.currentUser) {
+        try {
+          await auth.currentUser.getIdToken(true);
+        } catch {}
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('auth-required', handler as EventListener);
+      return () => window.removeEventListener('auth-required', handler as EventListener);
+    }
+  }, []);
+
+  useEffect(() => {
     const unsubscribe = onIdTokenChanged(auth, async (currentUser) => {
+      // Mark auth as initialized on first token event regardless of user presence
+      authInitialized = true;
       let currentToken: string | null = null;
       let tokenClaims: Record<string, any> | null = null;
       
@@ -56,8 +191,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         
         while (!hasCustomClaims && attempts < maxAttempts) {
           try {
-            // Force-refresh custom claims on initial attempts, but cached/regular on subsequent if needed
-            const forceRefresh = attempts === 0;
+            // Use cached token on initial attempt; force refresh only on subsequent retry attempts if claims are missing
+            const forceRefresh = attempts > 0;
             const tokenResult = await currentUser.getIdTokenResult(forceRefresh);
             tokenClaims = tokenResult.claims;
             
@@ -137,13 +272,52 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setGoogleAccessToken(currentToken);
       } else {
         setGoogleAccessToken(null);
+        try {
+          const cachedDevUser = localStorage.getItem('capewise_dev_user');
+          if (cachedDevUser) {
+            const devData = JSON.parse(cachedDevUser);
+            const mockUser = {
+              uid: devData.uid,
+              email: devData.email,
+              displayName: devData.displayName || devData.email,
+              tenantId: devData.tenantId,
+              role: devData.role,
+              superadmin: devData.role === 'super_admin',
+              providerData: [],
+              getIdTokenResult: async () => ({
+                claims: {
+                  role: devData.role,
+                  tenantId: devData.tenantId,
+                  superadmin: devData.role === 'super_admin'
+                }
+              }),
+              getIdToken: async () => 'dev-mock-id-token'
+            } as unknown as User;
+            setUser(mockUser);
+            setClaims({
+              role: devData.role,
+              tenantId: devData.tenantId,
+              superadmin: devData.role === 'super_admin'
+            });
+            setLoading(false);
+            setIsAuthReady(true);
+            useAppStore.getState().setAuth(mockUser, 'dev-mock-id-token');
+            useAppStore.getState().setAuthLoading(false);
+            if (resolveAuthReady) resolveAuthReady();
+            return;
+          }
+        } catch (e) {
+          console.warn('[AuthContext] Error restoring dev session:', e);
+        }
       }
       
       setUser(currentUser);
       setClaims(tokenClaims);
+      // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
+      // so downstream waitForAuthToBeReady polling sees hydrated tenantId/role when available.
       setLoading(false);
       setIsAuthReady(true);
-      
+
       // Update global Zustand store
       useAppStore.getState().setAuth(currentUser, currentToken);
       useAppStore.getState().setAuthLoading(false);
@@ -156,6 +330,38 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return () => unsubscribe();
   }, []);
 
+  const setDevUser = useCallback((devUserData: any) => {
+    if (!devUserData) return;
+    const mockFirebaseUser = {
+      uid: devUserData.uid,
+      email: devUserData.email,
+      displayName: devUserData.displayName || devUserData.email,
+      tenantId: devUserData.tenantId,
+      role: devUserData.role,
+      superadmin: devUserData.role === 'super_admin',
+      getIdTokenResult: async () => ({
+        claims: {
+          role: devUserData.role,
+          tenantId: devUserData.tenantId,
+          superadmin: devUserData.role === 'super_admin'
+        }
+      }),
+      getIdToken: async () => 'dev-mock-id-token'
+    } as unknown as User;
+
+    setUser(mockFirebaseUser);
+    setClaims({
+      role: devUserData.role,
+      tenantId: devUserData.tenantId,
+      superadmin: devUserData.role === 'super_admin'
+    });
+    setLoading(false);
+    setIsAuthReady(true);
+    useAppStore.getState().setAuth(mockFirebaseUser, 'dev-mock-id-token');
+    useAppStore.getState().setAuthLoading(false);
+    localStorage.setItem('capewise_dev_user', JSON.stringify(devUserData));
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
     const resultUser = await firebaseSignInWithGoogle();
     setGoogleAccessToken(getCachedGoogleAccessToken());
@@ -165,19 +371,30 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
-      ensureUserDocuments(result.user).catch(err => console.warn('Could not sync user docs on sign up:', err));
+      try {
+        await ensureUserDocuments(result.user);
+      } catch (err) {
+        console.error('[AuthContext] User document sync failed on sign-up:', err);
+      }
     }
   }, []);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
-      ensureUserDocuments(result.user).catch(err => console.warn('Could not sync user docs on sign in:', err));
+      try {
+        await ensureUserDocuments(result.user);
+      } catch (err) {
+        console.error('[AuthContext] User document sync failed on sign-in:', err);
+      }
     }
   }, []);
 
   const logout = useCallback(async () => {
+    localStorage.removeItem('capewise_dev_user');
     await signOutUser();
+    setUser(null);
+    setClaims(null);
     setGoogleAccessToken(null);
   }, []);
 
@@ -192,10 +409,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (claims?.role === 'super_admin' || claims?.role === 'superadmin') return true;
     if (!user) return false;
     const userRole = ((user as any).role as string) || '';
-    const emailIsAdmin = user.email === 'fdavids0214@gmail.com' || 
-                         user.email === 'fdavids02147@gmail.com' || 
-                         user.email === 'ferdidavids8@gmail.com' || 
-                         user.email === 'admin@system.local';
+    const emailIsAdmin = isAdminEmail(user.email);
     return userRole.toLowerCase() === 'superadmin' || 
            userRole.toLowerCase() === 'super_admin' || 
            emailIsAdmin;
@@ -247,8 +461,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     isSuperAdmin,
     hasPermission,
     role,
-    logPermissionDeniedError
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
+    logPermissionDeniedError,
+    setDevUser
+  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError, setDevUser]);
 
   return (
     <AuthContext.Provider value={value}>

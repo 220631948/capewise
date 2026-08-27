@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/compare/CompareTray.tsx
+ * PURPOSE:
+ *   Floating bottom tray that surfaces the current compare selection
+ *   (up to 4 items) and lets users clear items or navigate to the
+ *   dedicated compare view.
+ *
+ * RESPONSIBILITIES:
+ *   - Display compare items with per-type icons and remove/clear controls.
+ *   - Hide entirely when the compare list is empty or on the /app/compare route.
+ *   - Navigate to /app/compare when "Compare Now" is clicked.
+ *
+ * ARCHITECTURE ROLE:
+ *   Persistent compare-cart UI driven by CompareContext state, shown across
+ *   map workspace screens.
+ *
+ * KEY ELEMENTS:
+ *   - CompareTray (exported React.FC).
+ *   - getIcon(): maps CompareItemType to lucide icons.
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/CompareContext (useCompareState, CompareItemType).
+ *   - react-router (useNavigate, useLocation); lucide-react; ../ui/Button.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     compareItems from context.
+ *   Output:
+ *     removeFromCompare/clearCompare context mutations; navigation.
+ *
+ * CHANGE NOTES:
+ *   - Layout assumes a 280px left sidebar (bottom-left offset).
+ *   - Max 4 items enforced by the context.
+ *
+ * AI AGENT NOTES:
+ *   - Pure UI layer; no data fetching.
+ * ============================================================
+ */
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { Layers, X, Component, Map, LayoutDashboard, Bookmark, ArrowRight, Activity } from 'lucide-react';
@@ -14,7 +53,7 @@ export const CompareTray = () => {
 
   const getIcon = (type: CompareItemType) => {
     switch (type) {
-      case 'parcel': return <Component className="w-4 h-4 text-indigo-500" />;
+      case 'parcel': return <Component className="w-4 h-4 text-primary-500" />;
       case 'area': return <Map className="w-4 h-4 text-emerald-500" />;
       case 'saved-map': return <LayoutDashboard className="w-4 h-4 text-blue-500" />;
       case 'bookmark': return <Bookmark className="w-4 h-4 text-amber-500" />;

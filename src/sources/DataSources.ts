@@ -1,3 +1,55 @@
+/**
+ * ============================================================
+ * FILE: src/sources/DataSources.ts
+ * PURPOSE:
+ *   Source descriptors for non-spatial (registry / market) data
+ *   sources in the CapeWise catalog. Defines the SA Deeds
+ *   Registration registry reference (Department of Agriculture, Land
+ *   Reform and Rural Development) and the Property24 commercial market
+ *   source. Both are currently declared failed/offline with error user
+ *   messages, so they surface as integrations that are not yet live.
+ *
+ * RESPONSIBILITIES:
+ *   - Declare SaDeedsSource as a RegistryReferenceContract
+ *   - Declare Property24Source as a CommercialMarketContract
+ *     (waitlisted commercial API tier)
+ *   - Declare status/health/capabilities and user-facing messaging for
+ *     the sources UI
+ *
+ * ARCHITECTURE ROLE:
+ *   Part of the map data-source catalog aggregated by
+ *   src/sources/index.ts (ALL_SOURCES) and displayed on SourcesPage /
+ *   SourceDetailPage and data-status components. These sources are
+ *   queryable-only markers today; no live connector feeds them yet.
+ *
+ * KEY ELEMENTS:
+ *   - SaDeedsSource: id 'deeds-registration', category
+ *     'authoritative-registry', status 'failed', user message
+ *     "Integration offline."
+ *   - Property24Source: id 'property24', category 'commercial-market',
+ *     status 'failed', user message "Waitlisted commercial API."
+ *
+ * DEPENDENCIES:
+ *   - ../contracts/SourceExtensions (RegistryReferenceContract,
+ *     CommercialMarketContract)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (static catalog constants)
+ *   Output:
+ *     MapSourceContract descriptors consumed by the sources registry
+ *     and the sources/data-status UI (isQueryable true, no tiles)
+ *
+ * CHANGE NOTES:
+ *   - Both sources carry isRenderable false and null MapLibre config
+ *   - Property24 is a 'commercial-market' source with a pending API;
+ *     flip status to 'live' only when a connector is implemented
+ *
+ * AI AGENT NOTES:
+ *   - Keep registry/market sources typed via SourceExtensions; do not
+ *     use the base MapSourceContract directly for these two
+ * ============================================================
+ */
 import { RegistryReferenceContract, CommercialMarketContract } from '../contracts/SourceExtensions';
 
 export const SaDeedsSource: RegistryReferenceContract = {

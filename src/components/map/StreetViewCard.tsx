@@ -1,3 +1,56 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/StreetViewCard.tsx
+ * PURPOSE:
+ *   Ground-level Street View preview card for a single coordinate.
+ *   Checks panorama availability through a server endpoint, renders the
+ *   proxied static image, and supports click-to-expand into a fullscreen
+ *   lightbox with an upgraded-resolution capture.
+ *
+ * RESPONSIBILITIES:
+ *   - Probe /api/property/streetview-availability?lat&lng on coordinate
+ *     change
+ *   - Build the static image URL (/api/streetview/static?lat&lng&heading&
+ *     pitch&fov[&propertyId]) when available
+ *   - Show loading ("Scanning Frontage"), unavailable, and image-error
+ *     states
+ *   - Expand into a 1024x768 immersive modal (motion transitions)
+ *
+ * ARCHITECTURE ROLE:
+ *   Embedded in property/parcel detail views (map + property pages).
+ *   Delegates all Street View access to the server proxy so API keys and
+ *   CORS are handled server-side. The parent supplies lat/lng plus
+ *   optional camera orientation.
+ *
+ * KEY ELEMENTS:
+ *   - StreetViewCard (exported React.FC<StreetViewCardProps>)
+ *   - StreetViewCardProps { lat, lng, propertyId?, heading?, pitch?,
+ *     fov?, className? }
+ *
+ * DEPENDENCIES:
+ *   - @/components/ui/Button; @/lib/utils (cn)
+ *   - motion/react (motion, AnimatePresence)
+ *   - lucide-react (Loader2, Camera, MapPin, Maximize2)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     lat/lng (+ heading/pitch/fov, propertyId) props.
+ *   Output:
+ *     GET /api/property/streetview-availability then GET the static
+ *     image; renders img + optional lightbox. No DB writes.
+ *
+ * CHANGE NOTES:
+ *   - The availability check runs on every deps change (lat/lng/heading/
+ *     pitch/fov/propertyId).
+ *   - Image load/error handlers drive the available-state transitions.
+ *   - The expanded view appends &size=1024x768 to the same static URL.
+ *   - The unavailable state is a Camera-icon card, not an error toast.
+ *
+ * AI AGENT NOTES:
+ *   - Keep all Google Street View key handling on the server proxy.
+ *   - Alt text / fallback copy is user-facing - keep it accurate.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Loader2, Camera, MapPin, Maximize2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -136,21 +189,21 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             initial={{ scale: 0.95, y: 15 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.95, y: 15 }}
-            className="relative max-w-4xl w-full bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl p-2"
+            className="relative max-w-4xl w-full bg-surface-950 border border-surface-800 rounded-2xl overflow-hidden shadow-2xl p-2"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between p-4 border-b border-zinc-800 text-white">
+            <div className="flex items-center justify-between p-4 border-b border-surface-800 text-white">
               <div className="flex items-center gap-2">
-                <Camera className="w-5 h-5 text-indigo-400" />
+                <Camera className="w-5 h-5 text-primary-400" />
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-widest text-zinc-100">Ground-Level Visual Reference</h3>
-                  <p className="text-[10.5px] text-zinc-400 font-mono">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
+                  <h3 className="text-xs font-bold uppercase tracking-widest text-surface-100">Ground-Level Visual Reference</h3>
+                  <p className="text-[10.5px] text-surface-400 font-mono">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
                 </div>
               </div>
               <button 
                 onClick={() => setExpanded(false)}
-                className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 hover:text-white rounded-lg transition-colors text-xs font-bold text-zinc-300"
+                className="px-3 py-1 bg-surface-800 hover:bg-surface-700 hover:text-white rounded-lg transition-colors text-xs font-bold text-surface-300"
               >
                 ✕ Close Preview
               </button>
@@ -166,7 +219,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             </div>
 
             {/* Footer detail */}
-            <div className="p-3 bg-zinc-900 text-center text-[10px] text-zinc-500 border-t border-zinc-800 uppercase tracking-wider font-semibold">
+            <div className="p-3 bg-surface-900 text-center text-[10px] text-surface-500 border-t border-surface-800 uppercase tracking-wider font-semibold">
               🛰️ Authorized static panoramas proxied securely via CoCT municipal registries
             </div>
           </motion.div>

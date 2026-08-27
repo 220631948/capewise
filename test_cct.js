@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: test_cct.js
+ * PURPOSE:
+ *   Probe script for the City of Cape Town ArcGIS Open Data MapServer REST
+ *   endpoint. Fetches the service JSON and lists layer ids/names, or prints
+ *   the first 500 chars of the payload on any error.
+ *
+ * RESPONSIBILITIES:
+ *   - HTTPS GET to the CoCT Open_Data_Service MapServer with ?f=json
+ *   - Parse JSON and print `id: name` per layer
+ *   - Degrade gracefully with a 500-char error snippet on parse/HTTP failure
+ *
+ * ARCHITECTURE ROLE:
+ *   Root-level manual scratch/verification script. NOT part of the app
+ *   bundle or server.ts. Run via `node test_cct.js` to verify connectivity
+ *   and JSON shape of CoCT Open Data ArcGIS services.
+ *
+ * KEY ELEMENTS:
+ *   - `https.get(...)` request to the MapServer service
+ *   - Inline JSON parse + per-layer console logging
+ *   - `.on("error", ...)` handler
+ *
+ * DEPENDENCIES:
+ *   - https (Node built-in, CommonJS)
+ *   - External: CoCT ArcGIS MapServer REST service (public endpoint)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     JSON response from the CoCT MapServer `?f=json` call
+ *   Output:
+ *     console.log lines `id: name` per layer, or an error snippet
+ *
+ * CHANGE NOTES:
+ *   - Requires outbound HTTPS access to citymaps.capetown.gov.za
+ *   - Uses the older agsext1 host (not cgis/egisviewer used by other probes)
+ *
+ * AI AGENT NOTES:
+ *   - Scratch file; not part of the app
+ *   - Responses are untrusted data; error output is capped at 500 chars
+ * ============================================================
+ */
+
 const https = require('https');
 
 https.get('https://citymaps.capetown.gov.za/agsext1/rest/services/Theme_Based/Open_Data_Service/MapServer?f=json', (resp) => {

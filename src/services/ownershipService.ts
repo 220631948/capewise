@@ -1,3 +1,52 @@
+/**
+ * ============================================================
+ * FILE: src/services/ownershipService.ts
+ * PURPOSE:
+ *   Detects ownership-change events for a parcel by inspecting its
+ *   transaction history. It determines whether the most recent transaction
+ *   implies a transfer/sale and reconstructs the new vs previous owner
+ *   profile for the CapeWise ownership timeline UI.
+ *
+ * RESPONSIBILITIES:
+ *   - Sort transaction records newest-first.
+ *   - Identify transfer/sale triggers (ownershipChange flag or type text).
+ *   - Reconstruct OwnershipChangeEvent with new/previous owner attributes.
+ *   - Return null when no ownership change is indicated.
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure helper consumed by parcel-inspector components and history panels
+ *   alongside historyService (which supplies the raw transaction rows).
+ *   Stateless; no I/O.
+ *
+ * KEY ELEMENTS:
+ *   - detectOwnershipChange(transactions, currentOwnerType?,
+ *     currentOwnerCategory?): OwnershipChangeEvent | null.
+ *
+ * DEPENDENCIES:
+ *   - ../types/history (OwnershipChangeEvent)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     any[] transaction rows (date, type, ownershipChange, ownerType,
+ *     ownerCategory) plus optional current owner attributes.
+ *   Output:
+ *     OwnershipChangeEvent describing detected/previous ownership, or null.
+ *
+ * CHANGE NOTES:
+ *   - Trigger detection matches 'Transfer'/'Sale' by substring in
+ *     transaction type; other event types with ownershipChange:true also
+ *     trigger.
+ *   - previousOwner details come from the second-newest record and default
+ *     to 'Unknown' when absent.
+ *   - currentOwnerType/Category default to 'Unknown' when not passed.
+ *
+ * AI AGENT NOTES:
+ *   - Keep this service independent of historyService; it accepts raw rows
+ *     directly rather than typed events.
+ *   - Do not mutate the input array (uses slice() before sorting).
+ * ============================================================
+ */
+
 import { OwnershipChangeEvent } from '../types/history';
 
 export function detectOwnershipChange(transactions: any[], currentOwnerType?: string, currentOwnerCategory?: string): OwnershipChangeEvent | null {

@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/lib/utils.ts
+ * PURPOSE:
+ *   Shared UI and privacy utilities. cn combines Tailwind class names with
+ *   tailwind-merge; scrubPopiaData redacts South African personal identifiers
+ *   (13-digit ID numbers, emails, and phone numbers) from free-text strings
+ *   for POPIA-compliant logging and display.
+ *
+ * RESPONSIBILITIES:
+ *   - Combine and de-duplicate Tailwind classes (cn)
+ *   - Redact SA ID numbers, emails, and phone numbers (scrubPopiaData)
+ *
+ * ARCHITECTURE ROLE:
+ *   Generic utility module imported across components and services; no
+ *   Firebase or framework dependencies.
+ *
+ * KEY ELEMENTS:
+ *   - cn (exported), scrubPopiaData (exported)
+ *
+ * DEPENDENCIES:
+ *   - clsx, tailwind-merge
+ *
+ * DATA FLOW:
+ *   Input:
+ *     class-value inputs (cn); free-text string (scrubPopiaData)
+ *   Output:
+ *     merged class string; redacted text
+ *
+ * CHANGE NOTES:
+ *   - Replaced the previous leading comment block with this header
+ *
+ * AI AGENT NOTES:
+ *   - SA ID regex targets the 13-digit national ID number format
+ * ============================================================
+ */
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 

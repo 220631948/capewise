@@ -1,3 +1,51 @@
+/**
+ * ============================================================
+ * FILE: src/components/ai/AIStreamingText.tsx
+ * PURPOSE:
+ *   Presentational component that consumes an async generator of text
+ *   chunks and incrementally renders streamed AI output as Markdown,
+ *   with a streaming indicator and an attribution footer on completion.
+ *
+ * RESPONSIBILITIES:
+ *   - Drains `streamGenerator` chunk-by-chunk, appending to local text
+ *     state and re-rendering the Markdown as data arrives.
+ *   - Shows a loader while streaming and a completion footer when done;
+ *     calls `onComplete` on finish or error.
+ *   - Guards against setState after unmount via an `isMounted` flag.
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared rendering primitive used by AI surfaces (e.g. InsightPanel)
+ *   to display Gemini or heuristic streaming insights uniformly.
+ *
+ * KEY ELEMENTS:
+ *   - `AIStreamingTextProps` (interface) — `streamGenerator:
+ *     AsyncGenerator<string, void, unknown> | null`, `className?`,
+ *     `onComplete?: () => void`.
+ *   - `AIStreamingText` — React.FC<AIStreamingTextProps> (named export).
+ *
+ * DEPENDENCIES:
+ *   - react (useEffect, useRef, useState)
+ *   - react-markdown
+ *   - lucide-react (Loader2, Sparkles)
+ *   - `cn` from '@/lib/utils'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     An async generator yielding string chunks.
+ *   Output:
+ *     Rendered Markdown block + status indicators; `onComplete` callback.
+ *
+ * CHANGE NOTES:
+ *   - Retriggers only when a NEW generator reference is passed; callers
+ *     must create a fresh generator to replay a stream.
+ *   - Returns null when there is no generator and no accumulated text.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the unmount guard; leaking setState here causes React warnings.
+ *   - Do not inject raw HTML — render through ReactMarkdown only.
+ * ============================================================
+ */
+
 import React, { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { cn } from '@/lib/utils';
@@ -53,7 +101,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
     <div className={cn("markdown-body text-sm text-surface-700 leading-relaxed", className)}>
       <ReactMarkdown>{text}</ReactMarkdown>
       {isStreaming && (
-        <div className="flex items-center gap-2 mt-3 text-indigo-500">
+        <div className="flex items-center gap-2 mt-3 text-primary-500">
           <Loader2 className="w-3 h-3 animate-spin" />
           <span className="text-[10px] font-medium tracking-wide uppercase italic">Generating Insight...</span>
         </div>

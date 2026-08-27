@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useGooglePlaces.ts
+ * PURPOSE:
+ *   Wraps the Google Places backend proxy endpoints for text search, place
+ *   details, and autocomplete, applying a Cape Town location bias.
+ *   Normalizes raw API payloads into a compact GooglePlaceResult shape.
+ *
+ * RESPONSIBILITIES:
+ *   - Search places by free-text query
+ *   - Fetch place details by place id
+ *   - Autocomplete suggestions with optional session token
+ *   - Track results and isSearching state
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side gateway to server-proxied Google Places API for POI lookup and
+ *   address autocomplete.
+ *
+ * KEY ELEMENTS:
+ *   - GooglePlaceResult interface
+ *   - useGooglePlaces()
+ *   - searchPlaces, getPlaceDetails, autocompletePlaces
+ *
+ * DEPENDENCIES:
+ *   - react (useState, useCallback)
+ *   - fetch to /api/maps/places, /api/maps/places/:id, /api/maps/autocomplete
+ *
+ * DATA FLOW:
+ *   Input:
+ *     query text / placeId / sessionToken
+ *   Output:
+ *     normalized GooglePlaceResult[] or raw details payload
+ *
+ * CHANGE NOTES:
+ *   - Location bias circle centers on Cape Town (-33.9249, 18.4241), 50km radius
+ *   - Queries shorter than 3 characters return empty results
+ *
+ * AI AGENT NOTES:
+ *   - All Google API calls are proxied; no client-side API key is used.
+ * ============================================================
+ */
 import { useState, useCallback } from 'react';
 
 export interface GooglePlaceResult {

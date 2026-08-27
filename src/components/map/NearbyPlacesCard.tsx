@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/NearbyPlacesCard.tsx
+ * PURPOSE:
+ *   Card that lists nearby places around a property, grouped by category chips
+ *   (schools, health, transit, etc.). Each entry is rendered as a PlaceChip and
+ *   can recenter the map.
+ *
+ * RESPONSIBILITIES:
+ *   - Display category-filtered nearby places
+ *   - Render category chips (CATEGORIES list)
+ *   - Emit selection of a nearby place
+ *
+ * ARCHITECTURE ROLE:
+ *   Neighborhood-context UI within the property intelligence flow.
+ *
+ * KEY ELEMENTS:
+ *   - NearbyPlacesCard component
+ *   - CATEGORIES (nearby place categories)
+ *   - PlaceChip sub-component
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - PlaceChip
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Nearby places + active category.
+ *   Output:
+ *     Selected place event (recenter map / open detail).
+ *
+ * CHANGE NOTES:
+ *   - Categories are mutually exclusive chips.
+ *
+ * AI AGENT NOTES:
+ *   - Place data originates from the Google Places proxy.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { 
   ShoppingBag, 
@@ -101,16 +140,16 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
       <div className="space-y-2 min-h-[200px]">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-12 opacity-50">
-             <Loader2 className="w-6 h-6 text-indigo-500 animate-spin mb-2" />
-             <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Identifying local POIs...</p>
+             <Loader2 className="w-6 h-6 text-primary-500 animate-spin mb-2" />
+             <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">Identifying local POIs...</p>
           </div>
         ) : error ? (
-           <div className="p-4 rounded-lg bg-red-50 border border-red-100 text-center">
-              <p className="text-xs text-red-600 font-medium">{error}</p>
+           <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/20 text-center">
+              <p className="text-xs text-rose-500 font-medium">{error}</p>
            </div>
         ) : filteredPlaces.length === 0 ? (
-           <div className="p-12 border-2 border-dashed border-surface-100 rounded-xl flex flex-col items-center justify-center text-center">
-              <Activity className="w-8 h-8 text-surface-200 mb-2" />
+           <div className="p-12 border-2 border-dashed border-surface-200 dark:border-surface-800 rounded-xl flex flex-col items-center justify-center text-center">
+              <Activity className="w-8 h-8 text-surface-400 mb-2" />
               <p className="text-xs text-surface-400 font-medium">No {activeCategory === 'all' ? '' : activeCategory} results found nearby.</p>
            </div>
         ) : (
@@ -120,10 +159,10 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
               const CatIcon = CATEGORIES.find(c => c.types.includes(mainType))?.icon || MapPin;
               
               return (
-                <Card key={place.id || idx} className="p-3 border-surface-100 hover:border-indigo-200 hover:shadow-md transition-all cursor-pointer group bg-white/50 backdrop-blur-sm">
+                <Card key={place.id || idx} className="p-3 border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:shadow-md transition-all cursor-pointer group bg-surface-50/50 dark:bg-surface-900/50 backdrop-blur-sm">
                   <div className="flex items-start gap-3">
-                    <div className="h-9 w-9 rounded-lg bg-surface-50 border border-surface-100 flex items-center justify-center shrink-0 group-hover:bg-indigo-50 group-hover:border-indigo-100 transition-colors">
-                      <CatIcon className="w-4 h-4 text-surface-400 group-hover:text-indigo-500" />
+                    <div className="h-9 w-9 rounded-lg bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center shrink-0 group-hover:bg-primary-500/10 group-hover:border-primary-500/20 transition-colors">
+                      <CatIcon className="w-4 h-4 text-surface-400 group-hover:text-primary-500" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">

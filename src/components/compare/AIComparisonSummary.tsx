@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/compare/AIComparisonSummary.tsx
+ * PURPOSE:
+ *   Generates an AI-authored comparison summary of two or more selected
+ *   compare items. Fetches live parcel data via the CCT open-data client,
+ *   builds a prompt, and calls the Gemini service for a written insight.
+ *
+ * RESPONSIBILITIES:
+ *   - Gather parcel details (area, zoning, last valuation) for each compare item.
+ *   - Compose a comparison prompt and request Gemini text via geminiService.generateText.
+ *   - Render loading, error, and final insight states.
+ *
+ * ARCHITECTURE ROLE:
+ *   Optional AI enhancement panel in the property comparison workflow.
+ *
+ * KEY ELEMENTS:
+ *   - AIComparisonSummary (exported React.FC) taking items: CompareItem[].
+ *   - fetchInsights(): data gathering + Gemini invocation.
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/CompareContext (CompareItem type).
+ *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById).
+ *   - @/services/geminiService; lucide-react; ../ui/Button.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     items array from the compare tray/context.
+ *   Output:
+ *     Rendered insight card; hidden when fewer than 2 items.
+ *
+ * CHANGE NOTES:
+ *   - Returns null when items.length < 2.
+ *   - Per-parcel lookup failures degrade to "Basic details unavailable" rather than aborting.
+ *
+ * AI AGENT NOTES:
+ *   - Uses client-side Gemini calls; check service for key handling.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { Sparkles, Loader2 } from 'lucide-react';
 import { CompareItem } from '@/contexts/CompareContext';
@@ -46,21 +85,21 @@ export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
   }
 
   return (
-    <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-5 mb-6 shadow-sm">
+    <div className="bg-primary-50 border border-primary-200 rounded-lg p-5 mb-6 shadow-sm">
        <div className="flex items-center justify-between mb-2">
-         <h3 className="text-sm font-semibold text-indigo-900 flex items-center gap-2">
-           <Sparkles className="w-4 h-4 text-indigo-500" />
+         <h3 className="text-sm font-semibold text-primary-900 flex items-center gap-2">
+           <Sparkles className="w-4 h-4 text-primary-500" />
            AI Comparison Insights
          </h3>
          {!insight && !loading && (
-           <Button size="sm" onClick={fetchInsights} className="bg-indigo-600 hover:bg-indigo-700">
+           <Button size="sm" onClick={fetchInsights} className="bg-primary-600 hover:bg-primary-700">
              Generate Insight
            </Button>
          )}
        </div>
        
        {loading && (
-         <div className="flex items-center gap-2 text-indigo-600 text-sm py-4">
+         <div className="flex items-center gap-2 text-primary-600 text-sm py-4">
            <Loader2 className="w-4 h-4 animate-spin" /> Analyzing property data...
          </div>
        )}
@@ -70,7 +109,7 @@ export const AIComparisonSummary = ({ items }: { items: CompareItem[] }) => {
        )}
 
        {insight && !loading && (
-         <div className="prose prose-sm prose-indigo max-w-none text-indigo-800 bg-white p-4 rounded border border-indigo-100 shadow-sm mt-3">
+         <div className="prose prose-sm prose-indigo max-w-none text-primary-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm mt-3">
            {insight}
          </div>
        )}

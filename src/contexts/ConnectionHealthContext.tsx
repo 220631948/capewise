@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/ConnectionHealthContext.tsx
+ * PURPOSE:
+ *   Monitors connectivity of external data services used by the
+ *   platform (Firestore, CCT open-data parcel/zoning endpoints and
+ *   Google Earth Engine). Runs checks on mount and every three
+ *   minutes, exposing per-service status for UI indicators.
+ *
+ * RESPONSIBILITIES:
+ *   - Maintain the list of monitored services and their status
+ *   - Check Firestore via getDocFromServer with retry logic
+ *   - Check REST endpoints with GET requests
+ *
+ * ARCHITECTURE ROLE:
+ *   Global provider feeding connection/health status to banners and
+ *   status components.
+ *
+ * KEY ELEMENTS:
+ *   - ConnectionHealthProvider, useConnectionHealth
+ *   - ServiceHealth / ServiceStatus types (exported)
+ *   - INITIAL_SERVICES registry
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (doc, getDocFromServer)
+ *   - @/lib/firebase (db)
+ *   - @/source_connectors/cctOpenDataClient (CCT_OPEN_DATA_CONFIG)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children: ReactNode
+ *   Output:
+ *     services array; periodic checkAllServices() calls
+ *
+ * CHANGE NOTES:
+ *   - Checks run on mount and on a 3-minute interval.
+ *
+ * AI AGENT NOTES:
+ *   - Firestore reachability treats permission-denied as operational.
+ * ============================================================
+ */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '@/lib/firebase';

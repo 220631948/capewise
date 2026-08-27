@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useBBoxLoader.ts
+ * PURPOSE:
+ *   Regenerates a bounding-box-templated data URL whenever the MapLibre map
+ *   viewport changes, so vector/raster sources can be fetched per viewport.
+ *   Debounces on moveend, aborts stale in-flight requests, and avoids
+ *   redundant updates when the bbox has not changed.
+ *
+ * RESPONSIBILITIES:
+ *   - Read the current viewport bbox from the map
+ *   - Substitute {minLng}/{minLat}/{maxLng}/{maxLat} placeholders or append ?bbox=
+ *   - Abort previous requests and debounce updates by 500ms
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared URL-building hook feeding viewport-scoped data fetchers.
+ *
+ * KEY ELEMENTS:
+ *   - useBBoxLoader(baseUrl)
+ *   - returned { url, abortController }
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre (useMap, MapRef)
+ *   - ../utils/getViewportBBox
+ *
+ * DATA FLOW:
+ *   Input:
+ *     baseUrl with optional bbox placeholders
+ *   Output:
+ *     updated url string carrying the current viewport bbox
+ *
+ * CHANGE NOTES:
+ *   - Empty bbox results are ignored (updateUrl returns early)
+ *   - Cleanup aborts in-flight requests and removes moveend listener
+ *
+ * AI AGENT NOTES:
+ *   - Dependents consume the returned url to trigger their own data loads.
+ * ============================================================
+ */
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useMap, MapRef } from 'react-map-gl/maplibre';
 import { getViewportBBox } from '../utils/getViewportBBox';

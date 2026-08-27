@@ -1,3 +1,57 @@
+/**
+ * ============================================================
+ * FILE: functions/src/watchlistAlerts.ts
+ * PURPOSE:
+ *   Firestore-triggered functions that watch the `erfs/{erfId}`
+ *   collection and, whenever an erf (property) is created or updated,
+ *   evaluate every stored watchlist filter and write matching alerts
+ *   into the `match_logs` collection for the watchlist owners.
+ *
+ * RESPONSIBILITIES:
+ *   - onPropertyCreated / onPropertyUpdated triggers on erfs/{erfId}
+ *   - Load all watchlists and evaluate each against the new property
+ *     state (allotmentArea, zoning, price band)
+ *   - Deduplicate: skip a match when a match_logs entry already exists
+ *     for that watchlistId + erfNumber pair
+ *   - Batch-write new match_logs docs (unread by default)
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumer of the property (erf) dataset; produces the alert feed
+ *   that surfaces in the client's watchlist UI. Re-exported from
+ *   functions/src/index.ts for deployment.
+ *
+ * KEY ELEMENTS:
+ *   - onPropertyCreated — onDocumentCreated('erfs/{erfId}')
+ *   - onPropertyUpdated — onDocumentUpdated('erfs/{erfId}')
+ *   - checkWatchlists — internal matcher over the `watchlists` collection
+ *   - `match_logs` collection (alert output)
+ *
+ * DEPENDENCIES:
+ *   - firebase-functions/v2/firestore (onDocumentCreated/Updated)
+ *   - firebase-admin (Firestore, batch writes)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore change event on erfs/{erfId} (created or updated snapshot)
+ *   Output:
+ *     Zero or more match_logs docs (watchlistId, ownerUid, erfNumber,
+ *     allotmentArea, matchedAt, read:false) committed in one batch.
+ *
+ * CHANGE NOTES:
+ *   - Price comparison falls back through askingPrice -> lastValuation
+ *     -> landValue; filters min/max price gate on that value.
+ *   - Matcher is deliberately O(N) over all watchlists (documented MVP
+ *     trade-off; scaling would need a local/inverted index).
+ *   - onPropertyUpdated re-evaluates on every write even when watched
+ *     fields did not change (a TODO is noted in the code).
+ *
+ * AI AGENT NOTES:
+ *   - Keep the erfNumber used for dedup consistent with what the client
+ *     writes, or duplicate alerts will appear.
+ *   - Do not remove the match_logs existence check — it is the only
+ *     guard against alert spam on repeated updates.
+ * ============================================================
+ */
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import * as admin from 'firebase-admin';
 

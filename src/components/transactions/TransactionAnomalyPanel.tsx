@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/transactions/TransactionAnomalyPanel.tsx
+ * PURPOSE:
+ *   Displays an automated transaction-screening result for a
+ *   property from a TransactionAnomalyResult. Renders severity,
+ *   flagged reasons, confidence, and a manual-review disclaimer.
+ *
+ * RESPONSIBILITIES:
+ *   - Render anomaly severity with icon and styling
+ *   - List flagged reasons with codes and descriptions
+ *   - Show confidence badge, score, and evaluation timestamp
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational panel in the property insight stack; surfaces
+ *   statistical/temporal anomaly flags for manual file review.
+ *
+ * KEY ELEMENTS:
+ *   - TransactionAnomalyPanel component (props: anomaly, className)
+ *   - getSeverityStyles / getSeverityIcon helpers for AnomalySeverity
+ *
+ * DEPENDENCIES:
+ *   - TransactionAnomalyResult, AnomalySeverity types (../../types/anomaly)
+ *   - ConfidenceScoreBadge (../valuation/ConfidenceScoreBadge)
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     TransactionAnomalyResult (severity, reasons, confidence, score, evaluatedAt)
+ *   Output:
+ *     Rendered screening card with flags and metadata
+ *
+ * CHANGE NOTES:
+ *   - Flags indicate anomalies only; they do not prove irregularity
+ *     or fraud
+ * ============================================================
+ */
 import React from 'react';
 import { TransactionAnomalyResult, AnomalySeverity } from '../../types/anomaly';
 import { ActivitySquare, AlertOctagon, HelpCircle } from 'lucide-react';
@@ -53,7 +90,7 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
 
       <div className="space-y-2 mb-3">
         {anomaly.reasons.map((r) => (
-          <div key={r.code} className="bg-white border border-surface-200 rounded p-2.5 flex items-start gap-2 shadow-sm">
+          <div key={r.code} className="bg-surface-50 border border-surface-200 rounded p-2.5 flex items-start gap-2 shadow-sm">
             <div className="mt-0.5">
               <div className="h-2 w-2 rounded-full bg-amber-400" />
             </div>
@@ -65,10 +102,10 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
         ))}
       </div>
 
-      <div className="mt-3 p-2.5 bg-slate-50 border border-slate-200 rounded flex gap-2">
-        <HelpCircle className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-        <p className="text-[10px] text-slate-500 leading-relaxed">
-          <strong className="block text-slate-600 mb-0.5">Automated Screening Notification</strong>
+      <div className="mt-3 p-2.5 bg-surface-50 border border-surface-200 rounded flex gap-2">
+        <HelpCircle className="w-3.5 h-3.5 text-surface-400 mt-0.5 shrink-0" />
+        <p className="text-[10px] text-surface-500 leading-relaxed">
+          <strong className="block text-surface-600 mb-0.5">Automated Screening Notification</strong>
           These flags indicate statistical or temporal anomalies in the cadastral/transaction dataset. They do not constitute proof of irregularity or fraud, and are intended solely to assist in prioritizing manual file reviews.
         </p>
       </div>

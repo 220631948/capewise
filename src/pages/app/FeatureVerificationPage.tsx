@@ -1,3 +1,48 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/FeatureVerificationPage.tsx
+ * PURPOSE:
+ *   In-app feature verification dashboard that runs interactive assertion
+ *   tests for RBAC bitmask permissions, tenant boundary isolation, secure
+ *   impersonation, AI OSINT checks, collaboration, analytics modes, and
+ *   state-sync checks against Firestore.
+ *
+ * RESPONSIBILITIES:
+ *   - Present tabbed feature tests (rbac, analytics, osint)
+ *   - Simulate bitmask permission token compilation
+ *   - Run tenant isolation assertions and AI OSINT queries
+ *   - Render predictive survey charts via recharts
+ *   - Log test output to an in-page console
+ *
+ * ARCHITECTURE ROLE:
+ *   Diagnostic/verification surface for the app; reads current user/profile
+ *   and queries Firestore but performs no production writes.
+ *
+ * KEY ELEMENTS:
+ *   - FeatureVerificationPage component (named export)
+ *   - PERMISSION_BITS constant (bitmask permission definitions)
+ *   - PREDICTIVE_SURVEYS constant (forecast chart data)
+ *   - appendLog console-log utility
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/AuthContext, @/contexts/useProfile
+ *   - @/lib/firebase (db), firebase/firestore (collection, getDocs, query, where)
+ *   - recharts (LineChart, ResponsiveContainer, ReferenceArea)
+ *   - motion/react animations
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Current user claims/profile; Firestore reads for verification checks
+ *   Output:
+ *     Test result UI, in-page console logs, predictive charts
+ *
+ * CHANGE NOTES:
+ *   - Test data (PERMISSION_BITS, PREDICTIVE_SURVEYS) is static/simulated
+ *
+ * AI AGENT NOTES:
+ *   - Console log array is stateful; avoid unbounded growth on repeated runs
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { 
   ShieldCheck, 
@@ -288,20 +333,20 @@ export const FeatureVerificationPage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-slate-950/20 rounded-3xl border border-surface-200/50 backdrop-blur-md">
+    <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-surface-950/20 rounded-3xl border border-surface-200/50 backdrop-blur-md">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-indigo-900 via-indigo-950 to-slate-950 text-white rounded-2xl p-6 sm:p-10 border border-indigo-500/20 shadow-2xl relative overflow-hidden">
+      <div className="bg-gradient-to-r from-primary-900 via-primary-950 to-surface-950 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
         <div className="absolute inset-x-0 bottom-0 top-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none" />
         
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2">
-            <span className="flex items-center gap-1.5 text-xs text-indigo-300 font-bold uppercase tracking-wider bg-indigo-500/15 py-1 px-3 rounded-full border border-indigo-400/20 fits-content">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-300 animate-pulse" /> Diagnostic Matrix v1.4
+            <span className="flex items-center gap-1.5 text-xs text-primary-300 font-bold uppercase tracking-wider bg-primary-500/15 py-1 px-3 rounded-full border border-primary-400/20 fits-content">
+              <Sparkles className="w-3.5 h-3.5 text-primary-300 animate-pulse" /> Diagnostic Matrix v1.4
             </span>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-display mb-1">
               Organization Feature Verification Hub
             </h1>
-            <p className="text-slate-300 text-sm max-w-2xl leading-relaxed">
+            <p className="text-surface-300 text-sm max-w-2xl leading-relaxed">
               Verify compliance on secure Multi-Tenant Workspaces, cryptographically signed RBAC shields, zero-touch impersonation boundaries, AI OSINT, and predictive spatial analysis directly.
             </p>
           </div>
@@ -311,7 +356,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 setConsoleLogs(['[SYSTEM] Logs cleared. Matrix initialized.']);
                 appendLog("All spatial system parameters normal.");
               }}
-              className="text-xs bg-slate-900 border border-indigo-500/20 hover:border-indigo-400/30 px-3 py-2 rounded-lg text-slate-300 flex items-center gap-2 hover:bg-slate-850 active:scale-95 transition-all cursor-pointer"
+              className="text-xs bg-surface-900 border border-primary-500/20 hover:border-primary-400/30 px-3 py-2 rounded-lg text-surface-300 flex items-center gap-2 hover:bg-surface-800 active:scale-95 transition-all cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Clear Console
             </button>
@@ -327,25 +372,25 @@ export const FeatureVerificationPage: React.FC = () => {
           <div className="flex border-b border-surface-200 pb-2 overflow-x-auto gap-2">
             <button 
               onClick={() => setActiveTab('all')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'all' ? 'bg-indigo-600 text-white shadow' : 'text-surface-600 hover:text-indigo-600 hover:bg-indigo-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'all' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               All Integrations
             </button>
             <button 
               onClick={() => setActiveTab('rbac')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'rbac' ? 'bg-indigo-600 text-white shadow' : 'text-surface-600 hover:text-indigo-600 hover:bg-indigo-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'rbac' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               Workspace & Security
             </button>
             <button 
               onClick={() => setActiveTab('osint')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'osint' ? 'bg-indigo-600 text-white shadow' : 'text-surface-600 hover:text-indigo-600 hover:bg-indigo-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'osint' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               Automated OSINT & Validation
             </button>
             <button 
               onClick={() => setActiveTab('analytics')} 
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'analytics' ? 'bg-indigo-600 text-white shadow' : 'text-surface-600 hover:text-indigo-600 hover:bg-indigo-50'}`}
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === 'analytics' ? 'bg-primary-700 text-white shadow' : 'text-surface-700 hover:text-primary-700 hover:bg-primary-50'}`}
             >
               Predictive Models
             </button>
@@ -360,18 +405,18 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-white rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex gap-3">
-                    <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                       <Database className="w-6 h-6" />
                     </div>
                     <div>
                       <h2 className="text-lg font-bold text-surface-950 flex items-center gap-2">
                         1 & 2. Tenant Workspace Isolation
                       </h2>
-                      <p className="text-xs text-surface-500 leading-relaxed mt-1">
+                      <p className="text-xs text-surface-600 leading-relaxed mt-1">
                         Create an isolated workspace for your organisation's spatial data. Enforce zero-leak boundaries.
                       </p>
                     </div>
@@ -383,26 +428,26 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50 p-4 rounded-xl border border-surface-200 text-xs font-mono text-surface-700">
                   <div>
-                    <p className="text-surface-400 uppercase tracking-widest text-[9px] font-bold mb-1">WORKSPACE PROFILE</p>
-                    <p><span className="text-surface-500">Name:</span> <strong className="text-surface-900 capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
-                    <p><span className="text-surface-500">Tenant Hash:</span> <strong className="text-indigo-600">{profile?.tenantId || 'tenant-cct-enterprise'}</strong></p>
+                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">WORKSPACE PROFILE</p>
+                    <p><span className="text-surface-600">Name:</span> <strong className="text-surface-900 capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
+                    <p><span className="text-surface-600">Tenant Hash:</span> <strong className="text-primary-700">{profile?.tenantId || 'tenant-cct-enterprise'}</strong></p>
                   </div>
                   <div>
-                    <p className="text-surface-400 uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICES</p>
-                    <p><span className="text-surface-500">Isolation Standard:</span> <strong>RFC 7946 Tenant Isolation</strong></p>
-                    <p><span className="text-surface-500">Local Residency:</span> <strong className="text-surface-900">Cape Town Cloud District</strong></p>
+                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICES</p>
+                    <p><span className="text-surface-600">Isolation Standard:</span> <strong>RFC 7946 Tenant Isolation</strong></p>
+                    <p><span className="text-surface-600">Local Residency:</span> <strong className="text-surface-900">Cape Town Cloud District</strong></p>
                   </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-surface-100 pt-4">
-                  <span className="text-xs text-surface-500">
+                  <span className="text-xs text-surface-600">
                     Runs safety rules assert over direct Firestore boundaries.
                   </span>
                   <div className="flex gap-2">
                     <button 
                       onClick={runTenantIsolationTest}
                       disabled={tenantTestRunning}
-                      className="bg-indigo-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-indigo-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-50"
+                      className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-50"
                     >
                       {tenantTestRunning ? (
                         <>
@@ -439,10 +484,10 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-white rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <Key className="w-6 h-6" />
                   </div>
                   <div>
@@ -467,15 +512,15 @@ export const FeatureVerificationPage: React.FC = () => {
                         <button
                           key={p.bit}
                           onClick={() => toggleBit(p.value)}
-                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-indigo-50 border-indigo-400 shadow-sm' : 'hover:bg-slate-50 border-surface-200'}`}
+                          className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-50 border-primary-400 shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
                         >
-                          <span className="text-[10px] font-mono font-bold text-indigo-600 mb-1">
+                          <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
                             BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
                           </span>
                           <span className="text-xs font-bold text-surface-900 truncate">
                             {p.name}
                           </span>
-                          <span className="text-[9px] text-surface-500 leading-tight block mt-1 line-clamp-1">
+                          <span className="text-[9px] text-surface-600 leading-tight block mt-1 line-clamp-1">
                             {p.desc}
                           </span>
                         </button>
@@ -484,23 +529,23 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-900 p-4 rounded-xl text-white font-mono text-xs border border-indigo-500/25">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-900 p-4 rounded-xl text-white font-mono text-xs border border-primary-500/25">
                   <div className="space-y-1">
-                    <p className="text-indigo-400 text-[10px] tracking-widest uppercase font-bold">BIT REPRESENTATION</p>
+                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">BIT REPRESENTATION</p>
                     <div className="flex gap-2 items-center text-base font-bold py-1 text-cyan-400">
-                      <Binary className="w-5 h-5 opacity-60 text-indigo-400" />
+                      <Binary className="w-5 h-5 opacity-60 text-primary-400" />
                       <span>0b{currentMaskValue.toString(2).padStart(8, '0')}</span>
                     </div>
-                    <p className="text-[10px] text-slate-400">Total Dec: <strong className="text-white">{currentMaskValue}</strong> • Total Hex: <strong className="text-white">0x{currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}</strong></p>
+                    <p className="text-[10px] text-surface-400">Total Dec: <strong className="text-white">{currentMaskValue}</strong> • Total Hex: <strong className="text-white">0x{currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}</strong></p>
                   </div>
                   <div className="flex flex-col justify-between items-start pt-2 md:pt-0">
-                    <p className="text-indigo-400 text-[10px] tracking-widest uppercase font-bold">Z-TRUST ROLE MASK</p>
+                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">Z-TRUST ROLE MASK</p>
                     {compiledToken ? (
-                      <span className="bg-slate-800 text-emerald-400 px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-emerald-500/10">
+                      <span className="bg-surface-800 text-emerald-400 px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-emerald-500/10">
                         {compiledToken}
                       </span>
                     ) : (
-                      <span className="text-slate-500 italic block text-[10px] mt-1">
+                      <span className="text-surface-500 italic block text-[10px] mt-1">
                         Token uncompiled. Click calculate to encrypt bitwise mask.
                       </span>
                     )}
@@ -510,7 +555,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
                   <button 
                     onClick={handleCompileRole}
-                    className="bg-indigo-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-indigo-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
+                    className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
                   >
                     <Calculator className="w-3.5 h-3.5" /> Compile & Handoff Cryptographic Role Token
                   </button>
@@ -525,17 +570,17 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-white rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <UserCheck className="w-6 h-6" />
                   </div>
                   <div>
                     <h2 className="text-lg font-bold text-surface-950 flex items-center gap-2">
                       4. Secure Zero-Trust Impersonation auditing
                     </h2>
-                    <p className="text-xs text-surface-500 leading-relaxed mt-1">
+                    <p className="text-xs text-surface-600 leading-relaxed mt-1">
                       Verify that administrator access to other team member's workspace is strictly logged and audited cryptographically by security function triggers.
                     </p>
                   </div>
@@ -543,15 +588,15 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 {auditLogs.length > 0 && (
                   <div className="border border-surface-200 rounded-xl overflow-hidden divide-y divide-surface-100 text-xs">
-                    {auditLogs.map(log => (
-                      <div key={log.id} className="p-4 bg-slate-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
+                    {auditLogs.map((log, i) => (
+                      <div key={log.id || `audit-log-${i}`} className="p-4 bg-surface-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-indigo-600 font-bold">{log.adminEmail}</span>
-                            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                            <span className="text-slate-700 font-extrabold">{log.targetEmail}</span>
+                            <span className="text-primary-600 font-bold">{log.adminEmail}</span>
+                            <ChevronRight className="w-3.5 h-3.5 text-surface-400" />
+                            <span className="text-surface-700 font-extrabold">{log.targetEmail}</span>
                           </div>
-                          <span className="text-[10px] text-slate-500 block mt-1">Action: &quot;{log.action}&quot; ({log.time})</span>
+                          <span className="text-[10px] text-surface-600 block mt-1">Action: &quot;{log.action}&quot; ({log.time})</span>
                         </div>
                         <span className="bg-emerald-50 text-emerald-700 py-1 px-2.5 rounded-full border border-emerald-200 text-[10px] font-bold self-start sm:self-center">
                           {log.status}
@@ -565,7 +610,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   <button 
                     onClick={runImpersonationAudit}
                     disabled={isAuditing}
-                    className="bg-white border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-slate-50 hover:border-slate-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
+                    className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
                   >
                     {isAuditing ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -584,10 +629,10 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-white rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <Compass className="w-6 h-6" />
                   </div>
                   <div>
@@ -601,14 +646,16 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 <div className="space-y-3">
-                  <label className="text-[10px] uppercase tracking-wider font-bold text-surface-500 block">
+                  <label htmlFor="osint-query-input" className="text-[10px] uppercase tracking-wider font-bold text-surface-600 block">
                     RAW COORDINATES NARRATIVE OR POINT STRING
                   </label>
                   <textarea
+                    id="osint-query-input"
+                    aria-label="Raw coordinates narrative or point string"
                     value={osintQuery}
                     onChange={(e) => setOsintQuery(e.target.value)}
                     rows={2}
-                    className="w-full text-xs font-mono p-3 border border-surface-250 bg-slate-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 resize-none font-bold text-surface-900"
+                    className="w-full text-xs font-mono p-3 border border-surface-200 bg-surface-50/50 rounded-xl focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 resize-none font-bold text-surface-900"
                   />
                 </div>
 
@@ -616,7 +663,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   <button 
                     onClick={runAiOsintTest}
                     disabled={osintLoading}
-                    className="bg-indigo-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-indigo-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer disabled:opacity-50"
+                    className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer disabled:opacity-50"
                   >
                     {osintLoading ? (
                       <>
@@ -634,9 +681,9 @@ export const FeatureVerificationPage: React.FC = () => {
                   <motion.div 
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className="p-5 bg-indigo-950 text-indigo-100 rounded-xl font-mono text-xs border border-indigo-500/20 space-y-3"
+                    className="p-5 bg-primary-950 text-primary-100 rounded-xl font-mono text-xs border border-primary-500/20 space-y-3"
                   >
-                    <div className="flex items-center justify-between border-b border-indigo-500/20 pb-2">
+                    <div className="flex items-center justify-between border-b border-primary-500/20 pb-2">
                       <span className="text-[10px] text-cyan-400 font-extrabold tracking-widest uppercase">
                         AI GEOGRAPHIC PARSER OUTCOME
                       </span>
@@ -647,23 +694,23 @@ export const FeatureVerificationPage: React.FC = () => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
                       <div>
-                        <p className="text-[9px] text-indigo-300 font-bold uppercase tracking-widest">RESOLVED LOCATION</p>
+                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">RESOLVED LOCATION</p>
                         <p className="font-extrabold text-white">{osintResponse.locationName}</p>
                       </div>
                       <div>
-                        <p className="text-[9px] text-indigo-300 font-bold uppercase tracking-widest">RESOLVED LAT/LNG</p>
+                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">RESOLVED LAT/LNG</p>
                         <p className="font-extrabold text-white">Lat: {osintResponse.coordinates?.lat} • Lng: {osintResponse.coordinates?.lng}</p>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-indigo-500/10 space-y-2">
+                    <div className="pt-2 border-t border-primary-500/10 space-y-2">
                       <div>
-                        <p className="text-[9px] text-indigo-300 font-extrabold uppercase tracking-widest">SPATIAL CRITICAL INTERFERENCE ASSESSMENT</p>
-                        <p className="text-slate-300 leading-relaxed text-[11px] mt-0.5">{osintResponse.findings}</p>
+                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">SPATIAL CRITICAL INTERFERENCE ASSESSMENT</p>
+                        <p className="text-surface-300 leading-relaxed text-[11px] mt-0.5">{osintResponse.findings}</p>
                       </div>
                       <div>
-                        <p className="text-[9px] text-indigo-300 font-extrabold uppercase tracking-widest">INTELLIGENCE RECOMMENDATION</p>
-                        <p className="text-indigo-200 leading-relaxed text-[11px] mt-0.5">{osintResponse.recommendation}</p>
+                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">INTELLIGENCE RECOMMENDATION</p>
+                        <p className="text-primary-200 leading-relaxed text-[11px] mt-0.5">{osintResponse.recommendation}</p>
                       </div>
                     </div>
                   </motion.div>
@@ -678,11 +725,11 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-white rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
+                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-6"
               >
                 <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
                   <div className="flex gap-3">
-                    <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                    <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                       <TrendingUp className="w-6 h-6" />
                     </div>
                     <div>
@@ -695,16 +742,16 @@ export const FeatureVerificationPage: React.FC = () => {
                     </div>
                   </div>
                   
-                  <div className="flex bg-slate-900 text-white rounded-lg p-0.5 border border-indigo-500/10 shrink-0">
+                  <div className="flex bg-surface-900 text-white rounded-lg p-0.5 border border-primary-500/10 shrink-0">
                     <button 
                       onClick={() => setAnalyticMode('precinct')}
-                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'precinct' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >
                       Precinct Valuation
                     </button>
                     <button 
                       onClick={() => setAnalyticMode('commercial')}
-                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                      className={`text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${analyticMode === 'commercial' ? 'bg-primary-600 text-white' : 'text-surface-400 hover:text-white'}`}
                     >
                       Commercial Logs
                     </button>
@@ -712,8 +759,8 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 {/* CHART INJECTIONS */}
-                <div className="h-64 border border-surface-250 bg-slate-950/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs" style={{ width: '100%', height: '256px', minHeight: '256px' }}>
-                  <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={100}>
+                <div className="h-64 border border-surface-200 bg-surface-950/20 rounded-xl overflow-hidden p-4 relative font-mono text-xs">
+                  <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
                     <LineChart data={PREDICTIVE_SURVEYS} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.6} />
                       <XAxis dataKey="year" stroke="#64748b" fontSize={10} fontStyle="bold" />
@@ -725,9 +772,9 @@ export const FeatureVerificationPage: React.FC = () => {
                       <ReferenceArea 
                         x1="2026" 
                         x2="2030" 
-                        fill="#6366f1" 
+                        fill="#0e98d9" 
                         fillOpacity={0.06} 
-                        label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: '#6366f1', fontSize: 8, fontWeight: 'bold' }} 
+                        label={{ value: 'PREDICTED MODELING WINDOW', position: 'top', fill: '#0e98d9', fontSize: 8, fontWeight: 'bold' }} 
                       />
                       <Line 
                         type="monotone" 
@@ -740,7 +787,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       <Line 
                         type="monotone" 
                         dataKey={analyticMode === 'precinct' ? 'precinct' : 'commercial'} 
-                        stroke="#6366f1" 
+                        stroke="#0e98d9" 
                         strokeWidth={2.5} 
                         name={analyticMode === 'precinct' ? 'Precinct Alpha Forecast' : 'Logistics Sector Index'} 
                       />
@@ -748,8 +795,8 @@ export const FeatureVerificationPage: React.FC = () => {
                   </ResponsiveContainer>
                 </div>
 
-                <div className="bg-slate-50 rounded-xl p-4 border border-surface-225 text-xs text-surface-601 flex gap-3">
-                  <Info className="w-5 h-5 text-indigo-500 shrink-0 mt-0.5" />
+                <div className="bg-surface-50 rounded-xl p-4 border border-surface-200 text-xs text-surface-600 flex gap-3">
+                  <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-bold text-surface-900 leading-none mb-1">Decadal Prediction (2020 - 2030)</p>
                     <p className="leading-relaxed">Forecasting utilizes a spatial auto-regressive (SAR) framework calculating localized Capetonian property appreciation rate variables offset by municipal planning pipelines.</p>
@@ -765,10 +812,10 @@ export const FeatureVerificationPage: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="bg-white rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
+                className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4"
               >
                 <div className="flex gap-3">
-                  <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                  <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
                     <Layers className="w-6 h-6" />
                   </div>
                   <div>
@@ -782,7 +829,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl text-xs flex justify-between items-center border border-emerald-250 font-mono">
+                  <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl text-xs flex justify-between items-center border border-emerald-200 font-mono">
                     <span className="font-bold flex items-center gap-2">
                       <Lock className="w-4 h-4 text-emerald-600" /> Organization Data Sovereignty Lock
                     </span>
@@ -791,14 +838,14 @@ export const FeatureVerificationPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <p className="text-[10px] uppercase font-bold tracking-wider text-surface-400 mt-4 block">
+                  <p className="text-[10px] uppercase font-bold tracking-wider text-surface-600 mt-4 block">
                     ORGANIZATION SYNC FEED
                   </p>
-                  <div className="border border-surface-200 divide-y divide-surface-150 rounded-xl bg-white text-xs">
+                  <div className="border border-surface-200 divide-y divide-surface-100 rounded-xl bg-surface-50 text-xs">
                     {collabFeed.map((feed, i) => (
                       <div key={`collab-feed-${feed}-${i}`} className="p-3 flex items-center justify-between font-mono">
                         <span className="text-surface-700 font-medium">{feed}</span>
-                        <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase shrink-0">
+                        <span className="text-[10px] bg-surface-100 text-surface-500 px-2 py-0.5 rounded-full font-bold uppercase shrink-0">
                           SYNCED
                         </span>
                       </div>
@@ -815,7 +862,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       ]);
                       appendLog("Collaboration feed broadcast success.");
                     }}
-                    className="bg-indigo-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-indigo-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
+                    className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
                   >
                     Publish Collaboration Feed Update
                   </button>
@@ -830,13 +877,13 @@ export const FeatureVerificationPage: React.FC = () => {
         <div className="lg:col-span-4 space-y-8">
           
           {/* Subsystem State Checklist */}
-          <div className="bg-white rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4">
+          <div className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm p-6 space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center justify-between">
               State Synchronisation
-              <Activity className="w-4 h-4 text-indigo-500" />
+              <Activity className="w-4 h-4 text-primary-500" />
             </h3>
             
-            <p className="text-xs text-surface-601 leading-relaxed">
+            <p className="text-xs text-surface-600 leading-relaxed">
               Seamlessly save drawing layers, custom geometries, annotations, and layer preferences locally and in Firestore.
             </p>
 
@@ -844,11 +891,11 @@ export const FeatureVerificationPage: React.FC = () => {
               {Object.keys(checklist).map(key => {
                 const status = checklist[key];
                 return (
-                  <div key={key} className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200/60 rounded-xl">
-                    <span className="text-slate-600 capitalize text-[11px] font-bold">
+                  <div key={key} className="flex items-center justify-between p-3 bg-surface-50 border border-surface-200/60 rounded-xl">
+                    <span className="text-surface-600 capitalize text-[11px] font-bold">
                       {key.replace(/_/g, ' ')}
                     </span>
-                    <span className={`text-[10px] font-bold uppercase tracking-widest ${status === 'success' ? 'text-emerald-600' : 'text-slate-400'}`}>
+                    <span className={`text-[10px] font-bold uppercase tracking-widest ${status === 'success' ? 'text-emerald-700' : 'text-surface-600'}`}>
                       {status === 'success' ? '● Sync Match' : status === 'pending' ? 'Syncing...' : '● Standby'}
                     </span>
                   </div>
@@ -859,24 +906,24 @@ export const FeatureVerificationPage: React.FC = () => {
             <button 
               onClick={runSyncChecks}
               disabled={isSyncing}
-              className="w-full mt-2 bg-indigo-600 text-white font-bold text-xs py-2.5 rounded-lg hover:bg-indigo-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-70"
+              className="w-full mt-2 bg-primary-600 text-white font-bold text-xs py-2.5 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-70"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} /> Audit & Synchronize Map State
             </button>
           </div>
 
           {/* Interactive Console Screen */}
-          <div className="bg-slate-950 text-slate-100 rounded-2xl shadow-2xl p-6 space-y-4 border border-indigo-500/25 max-h-96 flex flex-col relative overflow-hidden">
-            <div className="flex items-center justify-between border-b border-indigo-500/25 pb-2 shrink-0">
+          <div className="bg-surface-950 text-surface-100 rounded-2xl shadow-2xl p-6 space-y-4 border border-primary-500/25 max-h-96 flex flex-col relative overflow-hidden">
+            <div className="flex items-center justify-between border-b border-primary-500/25 pb-2 shrink-0">
                <span className="flex items-center gap-2 text-[10px] text-cyan-400 font-extrabold tracking-widest uppercase">
                  <Terminal className="w-4 h-4 text-cyan-400 animate-pulse" /> COMPLIANCE ASSURE LOGS
                </span>
                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-2 font-mono text-[10px] text-slate-300 leading-relaxed pr-1 max-h-64 min-h-64">
+            <div className="flex-1 overflow-y-auto space-y-2 font-mono text-[10px] text-surface-300 leading-relaxed pr-1 max-h-64 min-h-64">
               {consoleLogs.map((log, i) => (
-                <div key={`console-log-${log}-${i}`} className="border-l-2 border-indigo-500/20 pl-2">
+                <div key={`console-log-${log}-${i}`} className="border-l-2 border-primary-500/20 pl-2">
                   {log}
                 </div>
               ))}
@@ -884,12 +931,12 @@ export const FeatureVerificationPage: React.FC = () => {
           </div>
 
           {/* Proportional Overview card */}
-          <div className="bg-gradient-to-br from-indigo-900 to-slate-900 text-indigo-50 rounded-2xl p-6 border border-indigo-500/10 shadow-xl space-y-3 font-sans">
-             <div className="w-8 h-8 bg-indigo-500/20 text-indigo-300 rounded-lg flex items-center justify-center">
+          <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-primary-50 rounded-2xl p-6 border border-primary-500/10 shadow-xl space-y-3 font-sans">
+             <div className="w-8 h-8 bg-primary-500/20 text-primary-300 rounded-lg flex items-center justify-center">
                 <ShieldCheck className="w-4 h-4" />
              </div>
              <h4 className="font-bold text-sm text-white">Direct Auditing Sign-Off</h4>
-             <p className="text-[11px] text-indigo-200 leading-relaxed">
+             <p className="text-[11px] text-primary-200 leading-relaxed">
                All mock transactions, verification checks, role masking, and OSINT cross-referencing completed in this terminal conform strictly to CCT tenant controls.
              </p>
           </div>

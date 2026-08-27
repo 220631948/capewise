@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/AreaIndexPage.tsx
+ * PURPOSE:
+ *   Landing page for exploring Cape Town planning areas and precincts.
+ *   Provides a search autocomplete entry point and a placeholder state until
+ *   verified area datasets are connected.
+ *
+ * RESPONSIBILITIES:
+ *   - Render the Areas & Precincts header with data status banner
+ *   - Provide SearchAutocomplete for area lookup
+ *   - Show an empty/placeholder state with links into the map workspace
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level index page under /app/areas; minimal logic, primarily a
+ *   navigation shell.
+ *
+ * KEY ELEMENTS:
+ *   - AreaIndexPage component (named export)
+ *   - SearchAutocomplete integration
+ *
+ * DEPENDENCIES:
+ *   - @/components/SearchAutocomplete
+ *   - @/components/ui (Button, DataStatusBanner)
+ *   - lucide-react icons; react-router Link
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Search selection events; navigation clicks
+ *   Output:
+ *     Rendered index page; navigation to map/area detail routes
+ *
+ * CHANGE NOTES:
+ *   - Area datasets intentionally not yet wired (placeholder state)
+ *
+ * AI AGENT NOTES:
+ *   - SearchAutocomplete onSelect currently only logs the selected hit
+ * ============================================================
+ */
 import React from 'react';
 import { Link } from 'react-router';
 import { Map as MapIcon, Filter } from 'lucide-react';
@@ -7,7 +46,7 @@ import { SearchAutocomplete } from '@/components/SearchAutocomplete';
 export const AreaIndexPage = () => {
   return (
     <div className="flex flex-col h-full bg-surface-50">
-      <header className="bg-white border-b border-surface-200 shrink-0">
+      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center justify-between">
             <div>
@@ -29,7 +68,7 @@ export const AreaIndexPage = () => {
             status="Dataset status: Live CCT Open Data is available for selected areas. Certain features remain analytical."
           />
 
-           <div className="bg-white p-4 border border-surface-200 rounded-lg shadow-sm flex items-center gap-4">
+           <div className="bg-surface-50 p-4 border border-surface-200 rounded-lg shadow-sm flex items-center gap-4">
              <div className="relative flex-1">
                <SearchAutocomplete 
                   onSelect={(hit) => {

@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/EnvironmentalIntelligencePanel.tsx
+ * PURPOSE:
+ *   Panel that surfaces environmental insights for the current parcel or
+ *   viewport, including solar potential, elevation, and related Earth Engine
+ *   derived analytics.
+ *
+ * RESPONSIBILITIES:
+ *   - Render environmental intelligence cards/metrics
+ *   - Drive Earth Engine layer interactions for the context
+ *   - Compose panel from EnvironmentalContext data
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumer of the environmental context and Earth Engine access layer within
+ *   the intelligence dashboard.
+ *
+ * KEY ELEMENTS:
+ *   - EnvironmentalIntelligencePanel component
+ *   - EnvironmentalContext (state provider)
+ *   - SolarPotentialPanel / ElevationPanel sub-panels
+ *   - useEarthEngineAccess
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - EnvironmentalContext
+ *   - useEarthEngineAccess hook
+ *   - EE_LAYERS_CATALOG
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Parcel/viewport context from EnvironmentalContext.
+ *   Output:
+ *     Environmental analytics UI + EE layer toggles.
+ *
+ * CHANGE NOTES:
+ *   - Earth Engine data depends on service quota availability.
+ *   - Accessibility: added aria-label to layer opacity and time series range inputs for WCAG AA compliance
+ *
+ * AI AGENT NOTES:
+ *   - Guard rendering when Earth Engine access is unavailable.
+ * ============================================================
+ */
 import React from 'react';
 import { useEarthEngineAccess } from '@/hooks/useEarthEngineAccess';
 import { useEnvironmentalContext } from '@/contexts/EnvironmentalContext';
@@ -69,6 +112,7 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
                         <span className="text-[9px] text-emerald-400 w-12 shrink-0">Opacity</span>
                         <input 
                           type="range" 
+                          aria-label={`${layer.name} opacity`}
                           min="0" max="1" step="0.1" 
                           value={opacity}
                           onChange={(e) => updateOpacity(layer.id, parseFloat(e.target.value))}
@@ -93,7 +137,7 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
            <h4 className="text-[10px] font-semibold text-surface-900 uppercase tracking-wider">Time Series Control</h4>
            <div className="px-1 flex items-center gap-3">
              <span className="text-[10px] font-medium text-surface-500">{timeRange[0]}</span>
-             <input type="range" min="2015" max="2024" value={timeRange[1]} onChange={(e) => setTimeRange([timeRange[0], parseInt(e.target.value)])} className="w-full h-1 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-surface-600" />
+             <input type="range" aria-label="Time series end year" min="2015" max="2024" value={timeRange[1]} onChange={(e) => setTimeRange([timeRange[0], parseInt(e.target.value)])} className="w-full h-1 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-surface-600" />
              <span className="text-[10px] font-medium text-surface-500">{timeRange[1]}</span>
            </div>
          </div>

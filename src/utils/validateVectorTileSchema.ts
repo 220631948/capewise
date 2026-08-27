@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/utils/validateVectorTileSchema.ts
+ * PURPOSE:
+ *   Validates that vector tile feature samples expose the required property fields
+ *   (erfnumber, municipality, zoning) before the tile layer is trusted for rendering.
+ *
+ * RESPONSIBILITIES:
+ *   - Inspect a sample (up to 5 features) for required fields, case-insensitively
+ *   - Report missing fields using canonical display casing
+ *
+ * ARCHITECTURE ROLE:
+ *   Data-quality gate for vector tile layers, guarding against layers with
+ *   incomplete attribute schemas.
+ *
+ * KEY ELEMENTS:
+ *   - SchemaValidationResult interface
+ *   - validateVectorTileSchema()
+ *
+ * DEPENDENCIES:
+ *   - None external
+ *
+ * DATA FLOW:
+ *   Input:
+ *     features: any[] (with .properties)
+ *   Output:
+ *     SchemaValidationResult { isValid, missingFields }
+ *
+ * CHANGE NOTES:
+ *   - REQUIRED_FIELDS: erfnumber, municipality, zoning.
+ *   - An empty features array is invalid with all fields reported missing.
+ *
+ * AI AGENT NOTES:
+ *   - Field matching tolerates casing and underscore/number variants.
+ * ============================================================
+ */
 const REQUIRED_FIELDS = ['erfnumber', 'municipality', 'zoning'];
 
 export interface SchemaValidationResult {

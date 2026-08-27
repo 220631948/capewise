@@ -1,3 +1,36 @@
+/**
+ * ============================================================
+ * FILE: src/components/ownership/OwnershipChangeAlert.tsx
+ * PURPOSE:
+ *   Displays a compact alert banner when a detected ownership
+ *   change event is present for a property. Renders transfer
+ *   date, event type, and previous/new owner details.
+ *
+ * RESPONSIBILITIES:
+ *   - Render nothing when event is null or not detected
+ *   - Format and display ownership change metadata
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational component consuming OwnershipChangeEvent from
+ *   src/types/history; used within the property insight stack.
+ *
+ * KEY ELEMENTS:
+ *   - OwnershipChangeAlert component (props: event, className)
+ *
+ * DEPENDENCIES:
+ *   - OwnershipChangeEvent type (../../types/history)
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     OwnershipChangeEvent | null
+ *   Output:
+ *     Rendered alert UI (or null when not detected)
+ *
+ * CHANGE NOTES:
+ *   - Ownership detection is based on title deed transfer records
+ * ============================================================
+ */
 import React from 'react';
 import { OwnershipChangeEvent } from '../../types/history';
 import { AlertCircle } from 'lucide-react';
@@ -25,7 +58,7 @@ export const OwnershipChangeAlert: React.FC<Props> = ({ event, className }) => {
             Ownership changes are detected using title deed transfer records.
           </p>
           
-          <div className="bg-white rounded p-2 border border-blue-100 text-xs text-surface-700 space-y-1">
+          <div className="bg-surface-50 rounded p-2 border border-blue-100 text-xs text-surface-700 space-y-1">
              {event.transferDate && (
                 <div className="flex justify-between">
                    <span className="text-surface-500">Transfer date:</span>

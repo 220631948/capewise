@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useAutoSaveProjectMap.ts
+ * PURPOSE:
+ *   Automatically persists the active map viewport (center, zoom, pitch,
+ *   bearing, map type, 3D flag) to the active project in Firestore.
+ *   Debounces writes by 2 seconds and applies change thresholds to avoid
+ *   redundant saves while the map moves.
+ *
+ * RESPONSIBILITIES:
+ *   - Debounce incoming map state changes
+ *   - Detect meaningful viewport differences vs. the persisted project state
+ *   - Persist via WorkspaceContext.updateProject when changed
+ *
+ * ARCHITECTURE ROLE:
+ *   Viewport-state persistence layer that keeps active project mapState in sync
+ *   with the live map, aligned with the CapeWise map-state persistence contract.
+ *
+ * KEY ELEMENTS:
+ *   - MapState interface
+ *   - useAutoSaveProjectMap(currentMapState)
+ *
+ * DEPENDENCIES:
+ *   - react (useEffect, useRef)
+ *   - use-debounce (useDebounce)
+ *   - @/contexts/WorkspaceContext (activeProject, updateProject)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     currentMapState: MapState from the map component
+ *   Output:
+ *     updateProject(activeProject.id, { mapState }) after debounce + diff
+ *
+ * CHANGE NOTES:
+ *   - Skips the first render to avoid overwriting restored state
+ *   - Debug logging is emitted on every change check
+ *
+ * AI AGENT NOTES:
+ *   - mapState is written via a cast (as any); keep shape aligned with MapState.
+ * ============================================================
+ */
 import { useEffect, useRef } from 'react';
 import { useDebounce } from 'use-debounce';
 import { useWorkspace } from '@/contexts/WorkspaceContext';

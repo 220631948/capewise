@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/lib/onboarding.ts
+ * PURPOSE:
+ *   Provisions a new user's tenant-scoped documents after onboarding.
+ *   Writes users/, user_profiles/, and layer_preferences/ in a single atomic
+ *   batch (with a sequential fallback) so new accounts start correctly
+ *   configured for their tenant.
+ *
+ * RESPONSIBILITIES:
+ *   - Validate the UserOnboardingPayload (UID, tenantId for non-super-admins)
+ *   - Batch-write user mirror, profile, and layer-preference documents
+ *   - Fall back to sequential safe writes if the batch transaction fails
+ *
+ * ARCHITECTURE ROLE:
+ *   Onboarding service used by auth/signup flows to initialize a user's
+ *   Firestore footprint before they enter the workspace.
+ *
+ * KEY ELEMENTS:
+ *   - UserOnboardingPayload (interface)
+ *   - provisionUserTenant (exported async function)
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (doc, writeBatch, serverTimestamp)
+ *   - @/lib/firebase (db), @/lib/safeFirestore (setDoc)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     UserOnboardingPayload (uid, email, displayName, photoURL, tenantId, role, ...)
+ *   Output:
+ *     Firestore writes to users/{uid}, user_profiles/{uid}, layer_preferences/{uid}
+ *
+ * CHANGE NOTES:
+ *   - Super-admin role does not require a tenantId
+ *   - Default map center is Cape Town (-33.9249, 18.4241)
+ *
+ * AI AGENT NOTES:
+ *   - No leading directive; header inserted at top of file
+ * ============================================================
+ */
 import { doc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { setDoc } from '@/lib/safeFirestore';

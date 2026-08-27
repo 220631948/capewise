@@ -1,10 +1,313 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Allow read and write access on all paths and queries
-    match /{document=**} {
-      allow read, write: if true;
+
+    // ─── Helper Functions ────────────────────────────────────────────
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuth() && request.auth.uid == uid;
+    }
+
+    function isSuperAdmin() {
+      return isAuth() && (
+        request.auth.token.get('superadmin', false) == true ||
+        request.auth.token.get('role', '') == 'super_admin' ||
+        request.auth.token.get('email', '') == 'fdavids0214@gmail.com'
+      );
+    }
+
+    function hasRole(role) {
+      return isAuth() && (
+        request.auth.token.get('role', '') == role ||
+        isSuperAdmin()
+      );
+    }
+
+    function hasTenant(tenantId) {
+      return isAuth() && (
+        (request.auth.token.get('tenantId', '') != '' && request.auth.token.get('tenantId', '') == tenantId) ||
+        isSuperAdmin()
+      );
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isAuth() && (
+        isSuperAdmin() ||
+        (
+          request.auth.token.get('tenantId', '') != '' &&
+          request.auth.token.get('tenantId', '') == tenantId &&
+          request.auth.token.get('role', '') in ['tenant_admin', 'super_admin']
+        )
+      );
+    }
+
+    function isTenantMember(tenantId) {
+      return isAuth() && (
+        isSuperAdmin() ||
+        (
+          request.auth.token.get('tenantId', '') != '' &&
+          request.auth.token.get('tenantId', '') == tenantId
+        )
+      );
+    }
+
+    function isDocOwner() {
+      return isAuth() && resource.data.get('ownerUid', '') == request.auth.uid;
+    }
+
+    function isDocTenantMember() {
+      return isAuth() && (
+        isSuperAdmin() ||
+        (
+          request.auth.token.get('tenantId', '') != '' &&
+          resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+        )
+      );
+    }
+
+    function isRequestTenantMatch() {
+      return isAuth() && (
+        isSuperAdmin() ||
+        (
+          request.auth.token.get('tenantId', '') != '' &&
+          request.resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+        )
+      );
+    }
+
+    function isRequestOwnerMatch() {
+      return isAuth() && request.resource.data.get('ownerUid', '') == request.auth.uid;
+    }
+
+    function isRequestUidMatch() {
+      return isAuth() && request.resource.data.get('uid', '') == request.auth.uid;
+    }
+
+    // ─── System Collections (public read) ────────────────────────────
+    match /system/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // ─── Platform Superadmin Audit Logs ──────────────────────────────
+    match /__platform__/superadmin/auditLogs/{logId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // ─── Users Collection (mirror with anti-role-escalation guard) ────
+    match /users/{uid} {
+      allow read: if isAuth();
+      allow create: if isOwner(uid) && isRequestUidMatch();
+      allow update: if isSuperAdmin() || (
+        isOwner(uid) &&
+        request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
+        request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false) &&
+        request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── User Profiles (with anti-role-escalation guard) ──────────────
+    match /user_profiles/{uid} {
+      allow read: if isAuth();
+      allow create: if isOwner(uid) && isRequestUidMatch();
+      allow update: if isSuperAdmin() || (
+        isOwner(uid) &&
+        request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
+        request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false) &&
+        request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── User Preferences ────────────────────────────────────────────
+    match /userPreferences/{uid} {
+      allow read, write: if isOwner(uid) || isSuperAdmin();
+    }
+
+    match /layer_preferences/{uid} {
+      allow read, write: if isOwner(uid) || isSuperAdmin();
+    }
+
+    // ─── Tenants ─────────────────────────────────────────────────────
+    match /tenants/{tenantId} {
+      allow read: if isTenantMember(tenantId);
+      allow create: if isSuperAdmin();
+      allow update: if isTenantAdmin(tenantId) || isSuperAdmin();
+      allow delete: if isSuperAdmin();
+
+      match /roles/{roleId} {
+        allow read: if isTenantMember(tenantId);
+        allow write: if isTenantAdmin(tenantId) || isSuperAdmin();
+      }
+
+      match /config/{configId} {
+        allow read: if isTenantMember(tenantId);
+        allow write: if isTenantAdmin(tenantId) || isSuperAdmin();
+      }
+
+      match /system_internal/{docId} {
+        allow read: if isTenantAdmin(tenantId) || isSuperAdmin();
+        allow write: if false;
+      }
+
+      match /auditLogs/{logId} {
+        allow read: if isTenantAdmin(tenantId) || isSuperAdmin();
+        allow create: if isTenantMember(tenantId);
+        allow update, delete: if false;
+      }
+
+      match /system_internal/auditLogs/{logId} {
+        allow read: if isTenantAdmin(tenantId) || isSuperAdmin();
+        allow create: if isTenantMember(tenantId);
+        allow update, delete: if false;
+      }
+
+      match /system_internal/quotaUsage {
+        allow read, write: if isTenantMember(tenantId) || isSuperAdmin();
+      }
+
+      match /users/{userId}/mapPresets/{presetId} {
+        allow read, write: if isOwner(userId) && isTenantMember(tenantId);
+      }
+    }
+
+    // ─── Saved Projects ──────────────────────────────────────────────
+    match /saved_projects/{projectId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Drawings ────────────────────────────────────────────────────
+    match /drawings/{drawingId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Annotations ─────────────────────────────────────────────────
+    match /annotations/{annotationId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Saved Views ─────────────────────────────────────────────────
+    match /saved_views/{viewId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isDocOwner();
+      allow delete: if isDocTenantMember() && isDocOwner();
+    }
+
+    // ─── Bookmarks ───────────────────────────────────────────────────
+    match /bookmarks/{bookmarkId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isDocOwner();
+      allow delete: if isDocTenantMember() && isDocOwner();
+    }
+
+    // ─── Deals ───────────────────────────────────────────────────────
+    match /deals/{dealId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() || isSuperAdmin();
+      allow update: if (isDocOwner() || isDocTenantMember()) || isSuperAdmin();
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Tasks (user-scoped) ─────────────────────────────────────────
+    match /tasks/{taskId} {
+      allow read, write: if isDocOwner();
+      allow create: if isRequestOwnerMatch();
+    }
+
+    // ─── Watchlists (user-scoped) ────────────────────────────────────
+    match /watchlists/{watchlistId} {
+      allow read, write: if isDocOwner();
+      allow create: if isRequestOwnerMatch();
+    }
+
+    // ─── Match Logs (user-scoped) ────────────────────────────────────
+    match /match_logs/{logId} {
+      allow read: if isDocOwner();
+      allow create: if isRequestOwnerMatch();
+      allow update: if isDocOwner();
+      allow delete: if false;
+    }
+
+    // ─── ERFs / Parcels (global read, admin write) ──────────────────
+    match /erfs/{erfId} {
+      allow read: if isAuth();
+      allow create, update: if isSuperAdmin() || hasRole('tenant_admin');
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Source Catalog (global read, admin write) ──────────────────
+    match /source_catalog/{sourceId} {
+      allow read: if isAuth();
+      allow create, update: if isSuperAdmin() || hasRole('tenant_admin');
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Verified Locations ──────────────────────────────────────────
+    match /verified_locations/{locationId} {
+      allow read: if isAuth();
+      allow create: if isAuth();
+      allow update: if isAuth() && resource.data.verifiedBy == request.auth.uid;
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Imported GeoJSON (tenant-scoped) ───────────────────────────
+    match /imported_geojson/{layerId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
+
+      match /features/{featureId} {
+        allow read: if isDocTenantMember();
+        allow create: if isRequestTenantMatch();
+        allow update, delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
+      }
+    }
+
+    // ─── Project Evidence ────────────────────────────────────────────
+    match /project_evidence/{evidenceId} {
+      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
+      allow create: if isRequestOwnerMatch();
+      allow update, delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Attachments ────────────────────────────────────────
+    match /property_attachments/{attachmentId} {
+      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
+      allow create: if isRequestOwnerMatch();
+      allow update, delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── AI Configurations ───────────────────────────────────────────
+    match /ai_configurations/{docId} {
+      allow read: if isAuth();
+      allow write: if isAuth();
+    }
+
+    // ─── Diagnostics ─────────────────────────────────────────────────
+    match /diagnostics/{docId} {
+      allow read: if isSuperAdmin();
+      allow create: if isAuth();
+      allow update, delete: if false;
     }
   }
 }
-

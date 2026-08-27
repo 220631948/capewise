@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/StreetViewCard.tsx
+ * PURPOSE:
+ *   Card that displays a Google Street View image for a property
+ *   location. Shows a static image initially with the option to
+ *   enter an interactive panorama or open Google Maps directly.
+ *
+ * RESPONSIBILITIES:
+ *   - Render static street view image from /api/streetview/static
+ *   - Swap to interactive GoogleStreetViewWrapper on click
+ *   - Provide "open in Google Maps" link and error fallback state
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational property context widget; consumes the street view
+ *   API proxy and the DynamicStreetView interactive component.
+ *
+ * KEY ELEMENTS:
+ *   - StreetViewCard component (props: location, heading, pitch, className)
+ *   - error / isInteractive state toggles
+ *
+ * DEPENDENCIES:
+ *   - GoogleStreetViewWrapper (./DynamicStreetView)
+ *   - motion/react (motion, AnimatePresence)
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     location, optional heading, pitch
+ *   Output:
+ *     Static image, interactive panorama, or Google Maps link
+ *
+ * CHANGE NOTES:
+ *   - Static URL built client-side with lat/lng query params
+ *   - Image onError triggers the "not available" fallback
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { ExternalLink, ImageOff, MousePointerClick } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -80,7 +117,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between opacity-0 transition-all translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 text-white z-10 p-2">
                  <button 
                    onClick={(e) => { e.stopPropagation(); handleOpenGoogleMaps(); }}
-                   className="rounded-full bg-white/90 p-1.5 text-surface-900 transition-colors hover:bg-white focus:outline-none"
+                   className="rounded-full bg-surface-50/90 p-1.5 text-surface-900 transition-colors hover:bg-surface-50 focus:outline-none"
                    title="Open in Google Maps"
                  >
                    <ExternalLink className="h-3.5 w-3.5" />
@@ -90,7 +127,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         )}
       </div>
       
-      <div className="flex items-center justify-between border-t border-surface-200 bg-white p-3 z-30 relative">
+      <div className="flex items-center justify-between border-t border-surface-200 bg-surface-50 p-3 z-30 relative">
         <div className="flex flex-col">
           <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Context Source</span>
           <span className="text-xs font-semibold text-surface-900">Google Maps Street View</span>

@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/DepthCard.tsx
+ * PURPOSE:
+ *   Mouse-reactive 3D card that tilts toward the cursor to create a
+ *   depth/perspective effect while respecting reduced-motion and
+ *   small-screen preferences.
+ *
+ * RESPONSIBILITIES:
+ *   - Track cursor position and convert to tilt rotation via motion values
+ *   - Apply spring smoothing and 3D perspective transform
+ *   - Disable tilt for reduced-motion users and screens under 768px
+ *
+ * ARCHITECTURE ROLE:
+ *   Decorative presentational component for hero/marketing surfaces.
+ *
+ * KEY ELEMENTS:
+ *   - DepthCard component
+ *   - DepthCardProps interface (children, className)
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion, useMotionValue, useSpring, useTransform)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children + className
+ *   Output:
+ *     motion.div with rotateX/rotateY driven by mouse position
+ *
+ * CHANGE NOTES:
+ *   - Uses prefers-reduced-motion and matchMedia width guard
+ *
+ * AI AGENT NOTES:
+ *   - Tilt ranges are ±7.5deg; keep consistent with TiltCard
+ * ============================================================
+ */
 import React from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { cn } from '@/lib/utils';

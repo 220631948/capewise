@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/DrawingsPage.tsx
+ * PURPOSE:
+ *   List and manage the user's custom spatial drawings. Provides search,
+ *   in-place editing via EditDrawingDialog, drag-and-drop reordering through
+ *   dnd-kit, deletion, and navigation to view a drawing on the map.
+ *
+ * RESPONSIBILITIES:
+ *   - Render sortable drawing cards with project attribution
+ *   - Optimistic reorder via local state and reorderDrawings
+ *   - Edit drawing metadata (title, style, project, image)
+ *   - Navigate to /app/map with a focused drawing
+ *
+ * ARCHITECTURE ROLE:
+ *   /app workspace management page; UI layer over the useDrawings hook.
+ *
+ * KEY ELEMENTS:
+ *   - DrawingsPage component (named export)
+ *   - SortableDrawingCard / EditDrawingDialog components
+ *   - dnd-kit DndContext sortable grid configuration
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useDrawings, @/hooks/useProjects
+ *   - @dnd-kit/core, @dnd-kit/sortable
+ *   - @/components/drawings/EditDrawingDialog, SortableDrawingCard
+ *   - @/components/ui (EmptyState, Skeleton, Button)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore drawings via useDrawings; drag interactions
+ *   Output:
+ *     Drawing update/delete/reorder Firestore writes; map navigation
+ *
+ * CHANGE NOTES:
+ *   - Local drawings state mirrors the hook for optimistic reorder feedback
+ *
+ * AI AGENT NOTES:
+ *   - Keep DrawingStyle and geometryType aligned with useDrawings schema
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useDrawings, Drawing, DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
@@ -70,7 +111,7 @@ export const DrawingsPage = () => {
         const newIndex = items.findIndex(i => i.id === over.id);
         
         const newItems = arrayMove(items, oldIndex, newIndex);
-        reorderDrawings(newItems.map(item => item.id));
+        reorderDrawings(newItems.map((item: any) => item.id));
         return newItems;
       });
     }
@@ -98,14 +139,14 @@ export const DrawingsPage = () => {
             <Pencil className="h-6 w-6 text-surface-400" />
             My Drawings
           </h1>
-          <p className="text-surface-500">Manage your custom spatial shapes, boundaries, and annotations.</p>
+          <p className="text-surface-600">Manage your custom spatial shapes, boundaries, and annotations.</p>
         </div>
         <Button onClick={() => navigate('/app/map')} className="bg-surface-900 border-surface-900 text-white hover:bg-surface-800 h-10 px-6 font-semibold">
            <MapIcon className="h-4 w-4 mr-2" /> Open Map Workspace
         </Button>
       </div>
 
-      <div className="bg-white p-4 rounded-xl border border-surface-200 shadow-sm relative mb-8">
+      <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative mb-8">
         <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
         <input 
            type="text" 
@@ -131,8 +172,8 @@ export const DrawingsPage = () => {
            <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
               <Search className="h-8 w-8 text-surface-300" />
            </div>
-           <h3 className="text-lg font-semibold text-surface-900">No matching drawings</h3>
-           <p className="text-surface-500 max-w-xs mt-1">Try refining your search terms or filters.</p>
+           <h2 className="text-lg font-semibold text-surface-900">No matching drawings</h2>
+           <p className="text-surface-600 max-w-xs mt-1">Try refining your search terms or filters.</p>
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>

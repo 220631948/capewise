@@ -1,3 +1,58 @@
+/**
+ * ============================================================
+ * FILE: src/services/segmentService.ts
+ * PURPOSE:
+ *   Classifies a CapeWise parcel into a residential/commercial market
+ *   segment using heuristic rules over parcel size, zoning, coastal
+ *   proximity, valuation, and municipality.
+ *
+ * RESPONSIBILITIES:
+ *   - Evaluate rule chains (coastal premium, rural/agri, commercial,
+ *     mixed-use, high-density, suburban) in priority order.
+ *   - Emit a MarketSegment label, a 10-100 confidence score, and the
+ *     SegmentDriver features that justify the classification.
+ *   - Derive a human-readable topComparableCluster name (optionally
+ *     suffixed with municipality).
+ *   - Return an explicit 'Uncategorized' result when too little data is
+ *     supplied.
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure analytical utility consumed by parcel-inspector and portfolio
+ *   analysis panels to label property segments. Stateless and
+ *   deterministic; no I/O.
+ *
+ * KEY ELEMENTS:
+ *   - determineMarketSegment(areaSqm?, zoning?, distanceToCoast?,
+ *     valuation?, municipality?): MarketSegmentResult.
+ *
+ * DEPENDENCIES:
+ *   - ../types/segment (MarketSegmentResult, MarketSegment, SegmentDriver)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Optional parcel attributes from feature properties or computed
+ *     analytics.
+ *   Output:
+ *     MarketSegmentResult with segment label, confidence, drivers, cluster
+ *     name, and evaluatedAt timestamp.
+ *
+ * CHANGE NOTES:
+ *   - Coastal threshold is < 1500m; premium segment additionally requires
+ *     valuation > R3m.
+ *   - Confidence is decremented for missing zoning (-20), areaSqm (-20),
+ *     and valuation (-10), then clamped to [10, 100].
+ *   - Default fallback for mid-sized parcels is 'Suburban Family Housing'
+ *     at confidence 40.
+ *   - Empty inputs return 'Uncategorized' at confidence 10.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the rule ordering stable — earlier branches win over later ones
+ *     (coastal > rural > commercial > mixed-use > high-density).
+ *   - Segment strings are UI-facing; renaming requires updating type
+ *     unions in ../types/segment.
+ * ============================================================
+ */
+
 import { MarketSegmentResult, MarketSegment, SegmentDriver } from '../types/segment';
 
 export function determineMarketSegment(

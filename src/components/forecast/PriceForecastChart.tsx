@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/components/forecast/PriceForecastChart.tsx
+ * PURPOSE:
+ *   Renders a dual-series line chart combining historical valuation data
+ *   with projected forecast data, separated by a "Now" reference line.
+ *
+ * RESPONSIBILITIES:
+ *   - Merge historicalData and forecastData into a single yearly series.
+ *   - Deduplicate same-year entries and sort chronologically.
+ *   - Render Historical (solid) and Forecast (dashed) lines with ZAR tooltips.
+ *
+ * ARCHITECTURE ROLE:
+ *   Chart component embedded within ForecastPanel for property forecast views.
+ *
+ * KEY ELEMENTS:
+ *   - PriceForecastChart (exported React.FC) accepting forecast: PriceForecastResult.
+ *   - chartData/uniqueData transformation logic.
+ *   - formatCurrency compact ZAR helper (R1.2m / R850k).
+ *
+ * DEPENDENCIES:
+ *   - ../../types/forecast (PriceForecastResult).
+ *   - recharts (LineChart, Line, ReferenceLine, axes, Tooltip).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     forecast result object with historicalData and forecastData arrays.
+ *   Output:
+ *     Rendered line chart.
+ *
+ * CHANGE NOTES:
+ *   - Uses currentYear as the reference line position.
+ *   - Filters out entries where both series are null.
+ *
+ * AI AGENT NOTES:
+ *   - Distinct from src/components/charts/PriceForecastChart (different props/series).
+ * ============================================================
+ */
 import React from 'react';
 import { PriceForecastResult } from '../../types/forecast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';

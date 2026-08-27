@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/utils/pdfGenerator.ts
+ * PURPOSE:
+ *   Generates and downloads an A4 statutory property dossier PDF containing
+ *   cadastral identifiers, zoning details, valuation trends, and optional street-view
+ *   imagery for a given erf.
+ *
+ * RESPONSIBILITIES:
+ *   - Build the PDF layout with pdf-lib (header, cadastral card, zoning, valuation, imagery)
+ *   - Fetch a Street View static image from /api/streetview/static with a placeholder fallback
+ *   - Trigger a browser download of the generated PDF
+ *
+ * ARCHITECTURE ROLE:
+ *   Reporting utility producing statutory-style property reports from parcel data.
+ *
+ * KEY ELEMENTS:
+ *   - PropertyPDFData interface
+ *   - generatePropertyPDFReport()
+ *
+ * DEPENDENCIES:
+ *   - pdf-lib (PDFDocument, rgb, StandardFonts)
+ *   - getZoningDetails from '@/utils/zoningLookup'
+ *   - backend endpoint /api/streetview/static
+ *
+ * DATA FLOW:
+ *   Input:
+ *     PropertyPDFData (erfNumber, suburb, zoningCode, officialValue, lngLat, ...)
+ *   Output:
+ *     Downloads CapeWise_ERF_<erfNumber>_Property_Report.pdf
+ *
+ * CHANGE NOTES:
+ *   - A4 dimensions 595.28 x 841.89 points.
+ *   - Valuation defaults to 2,500,000 ZAR when officialValue is missing.
+ *   - Image embedding is optional; a placeholder box renders on failure.
+ *
+ * AI AGENT NOTES:
+ *   - Imagery first attempts JPEG embed, falling back to PNG then placeholder.
+ * ============================================================
+ */
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { getZoningDetails } from '@/utils/zoningLookup';
 

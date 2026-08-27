@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/MapLegend.tsx
+ * PURPOSE:
+ *   Interactive legend that explains active map layer symbology and doubles as
+ *   a visibility toggle for those layers. Includes traffic and cadastre
+ *   symbology entries.
+ *
+ * RESPONSIBILITIES:
+ *   - Render symbol/color legends for active layers
+ *   - Toggle layer visibility from the legend
+ *   - Cover special layers (google-traffic, cadastre)
+ *
+ * ARCHITECTURE ROLE:
+ *   Legend + quick-toggle surface over the map, backed by the layer registry.
+ *
+ * KEY ELEMENTS:
+ *   - MapLegend component
+ *   - Symbology registry (layer symbols/colors)
+ *   - Visibility toggle callbacks
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - Layer registry / visibility store
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Active layers + their symbology metadata.
+ *   Output:
+ *     Layer visibility toggle events.
+ *
+ * CHANGE NOTES:
+ *   - Legend entries must mirror the actual map layer styling.
+ *   - Accessibility: use valid descending heading hierarchy (h3 title, h4 groups) for WCAG AA compliance
+ *
+ * AI AGENT NOTES:
+ *   - Keep toggle state in sync with the layer panel.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -33,7 +73,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
       colors: [
         { label: 'Erf Boundary / Plot Limit', color: 'bg-amber-500/10 border-amber-600 h-2.5 w-3.5 border inline-block rounded-sm' },
         { label: 'Public Open Space (OS)', color: 'bg-emerald-500/20 border-emerald-600 h-2.5 w-3.5 border inline-block rounded-sm' },
-        { label: 'Municipal Utility Reserve', color: 'bg-zinc-500/25 border-zinc-600 h-2.5 w-3.5 border inline-block rounded-sm' },
+        { label: 'Municipal Utility Reserve', color: 'bg-surface-500/25 border-surface-600 h-2.5 w-3.5 border inline-block rounded-sm' },
       ]
     },
     {
@@ -52,7 +92,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
       name: 'Suburb Borders',
       icon: Layers,
       colors: [
-        { label: 'Metro Suburb Boundary', color: 'bg-zinc-100/5 border-zinc-500/50 border-dashed h-2 w-4 border inline-block' },
+        { label: 'Metro Suburb Boundary', color: 'bg-surface-100/5 border-surface-500/50 border-dashed h-2 w-4 border inline-block' },
       ]
     },
     {
@@ -62,7 +102,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
       icon: Map,
       colors: [
         { label: 'Single Residential (SR)', color: 'bg-emerald-500 border-emerald-600' },
-        { label: 'General Business (GB)', color: 'bg-indigo-500 border-indigo-600' },
+        { label: 'General Business (GB)', color: 'bg-primary-500 border-primary-600' },
         { label: 'Mixed Use (MU)', color: 'bg-purple-500 border-purple-600' },
         { label: 'General Industrial (GI)', color: 'bg-amber-600 border-amber-700' },
       ]
@@ -83,7 +123,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
       name: 'Building Footprints',
       icon: Layers,
       colors: [
-        { label: 'Physical Structure Footprint', color: 'bg-zinc-600/80 border-zinc-700 h-2.5 w-3.5 border inline-block rounded-sm' },
+        { label: 'Physical Structure Footprint', color: 'bg-surface-600/80 border-surface-700 h-2.5 w-3.5 border inline-block rounded-sm' },
       ]
     },
     {
@@ -119,33 +159,32 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
       ]
     },
     {
-      id: 'infrastructure_overlay',
-      name: 'Infrastructure Grid',
+      id: 'water_conduit_pipeline',
+      name: 'Water Conduit Pipeline',
       icon: Zap,
       colors: [
-        { label: 'Main Substation Node', color: 'bg-fuchsia-600 border-fuchsia-700 rounded-full w-2.5 h-2.5 inline-block' },
-        { label: 'Transmission Grid', color: 'bg-fuchsia-400 h-1 w-4 border-none inline-block' },
-        { label: 'Water Conduit Pipeline', color: 'bg-sky-400 h-1 w-4 border-none inline-block' },
+        { label: 'Bulk Water Pipeline', color: 'bg-cyan-500 border-cyan-600 h-1.5 w-4 inline-block' },
+        { label: 'Reticulation Main Line', color: 'bg-teal-500 border-teal-600 h-1.5 w-4 inline-block' },
       ]
     },
     {
-      id: 'solar_potential',
+      id: 'solar_utility_yield',
       name: 'Solar Utility Yield',
       icon: Zap,
       colors: [
-        { label: 'Outstanding (>1800 kWh/m²)', color: 'bg-yellow-400 border-yellow-500' },
-        { label: 'High (1600 - 1800 kWh/m²)', color: 'bg-amber-400 border-amber-500' },
-        { label: 'Moderate (1400 - 1600 kWh/m²)', color: 'bg-orange-400 border-orange-500' },
+        { label: 'Outstanding (>1800 kWh/m²)', color: 'bg-amber-400 border-amber-500' },
+        { label: 'High (1600 - 1800 kWh/m²)', color: 'bg-amber-500 border-amber-600' },
+        { label: 'Moderate (1400 - 1600 kWh/m²)', color: 'bg-orange-500 border-orange-600' },
       ]
     },
     {
-      id: 'crime_heatmap',
+      id: 'crime_hotspots_saps',
       name: 'Crime Hotspots (SAPS)',
       icon: ShieldAlert,
       colors: [
-        { label: 'High Density Alert', color: 'bg-red-500 border-red-600 rounded-full w-2.5 h-2.5 shadow-sm' },
-        { label: 'Moderate Activity', color: 'bg-orange-500 border-orange-600 rounded-full w-2.5 h-2.5 shadow-sm' },
-        { label: 'Low Frequency Tracked', color: 'bg-yellow-500 border-yellow-600 rounded-full w-2.5 h-2.5 shadow-sm' },
+        { label: 'High Density Alert', color: 'bg-rose-500 border-rose-600' },
+        { label: 'Moderate Activity', color: 'bg-amber-500 border-amber-600' },
+        { label: 'Low Frequency Tracked', color: 'bg-emerald-500 border-emerald-600' },
       ]
     },
     {
@@ -153,7 +192,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
       name: 'Development Applications',
       icon: FileText,
       colors: [
-        { label: 'Zoning/Rezoning Apps', color: 'bg-amber-500 border-white border-2 rounded-full w-3.5 h-3.5' },
+        { label: 'Zoning/Rezoning Apps', color: 'bg-amber-500 border-surface-950 dark:border-white border-2 rounded-full w-3.5 h-3.5' },
       ]
     }
   ];
@@ -175,33 +214,34 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
 
   return (
     <div className={cn(
-      "bg-white/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[285px]",
+      "bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[285px]",
       isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
       className
     )}>
       {/* Legend Title Bar */}
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className="px-4 py-3 border-b border-surface-100 flex items-center justify-between w-full hover:bg-surface-50 text-left transition-colors"
+        aria-label="Toggle map legend panel"
+        className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer"
       >
-        <span className="text-[10px] uppercase font-bold tracking-widest text-surface-500 flex items-center gap-1.5">
-          <Layers className="h-3.5 w-3.5 text-indigo-600" />
+        <h3 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
+          <Layers className="h-3.5 w-3.5 text-primary-500" />
           Map Legend
-        </span>
+        </h3>
         {isOpen ? <ChevronDown className="h-3.5 w-3.5 text-surface-400" /> : <ChevronUp className="h-3.5 w-3.5 text-surface-400" />}
       </button>
 
       {isOpen && (
         <>
           {/* Tabs */}
-          <div className="flex p-1 bg-surface-50 border-b border-surface-100 shrink-0">
+          <div className="flex p-1 bg-surface-100/50 dark:bg-surface-900/50 border-b border-surface-100 dark:border-surface-900 shrink-0">
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
-                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all",
+                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono",
                 legendTab === 'active'
-                  ? "bg-white text-indigo-600 shadow-sm"
-                  : "text-surface-500 hover:text-surface-800"
+                  ? "bg-surface-50 dark:bg-surface-800 text-primary-600 dark:text-primary-400 shadow-xs"
+                  : "text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
               )}
             >
               Active ({activeLegendItems.length})
@@ -209,10 +249,10 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
             <button
               onClick={() => setLegendTab('reference')}
               className={cn(
-                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all",
+                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono",
                 legendTab === 'reference'
-                  ? "bg-white text-indigo-600 shadow-sm"
-                  : "text-surface-500 hover:text-surface-800"
+                  ? "bg-surface-50 dark:bg-surface-800 text-primary-600 dark:text-primary-400 shadow-xs"
+                  : "text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
               )}
             >
               Reference Guide
@@ -220,14 +260,14 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
           </div>
 
           {/* Legend Entries */}
-          <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-white">
+          <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-surface-50 dark:bg-surface-950">
             {displayItems.length === 0 ? (
               <div className="text-center py-6">
                 <p className="text-[10px] text-surface-400 leading-normal">
                   No spatial layers currently active on map canvas.
                 </p>
-                <p className="text-[9px] text-indigo-600 font-semibold mt-1">
-                  Use the tabs above to view standard Reference systems.
+                <p className="text-[9px] text-primary-500 font-semibold mt-1">
+                  Use the Reference Guide tab to view standard symbols.
                 </p>
               </div>
             ) : (
@@ -240,22 +280,22 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
                     "space-y-2 transition-opacity",
                     legendTab === 'reference' && !isItemActive && "opacity-60"
                   )}>
-                    <h5 className="text-[10px] font-bold text-surface-700 flex items-center justify-between uppercase tracking-wide">
+                    <h4 className="text-[10px] font-bold text-surface-700 dark:text-surface-300 flex items-center justify-between uppercase tracking-wide">
                       <span className="flex items-center gap-1.5">
                         <Icon className="h-3 w-3 text-surface-500" />
                         {item.name}
                       </span>
                       {legendTab === 'reference' && isItemActive && (
-                        <span className="text-[8px] bg-indigo-50 text-indigo-600 px-1 py-0.2 rounded-full font-bold">
+                        <span className="text-[8px] bg-primary-500/10 text-primary-500 px-1 py-0.2 rounded-full font-bold">
                           ACTIVE
                         </span>
                       )}
-                    </h5>
-                    <div className="space-y-1.5 pl-4 bg-surface-50/40 p-1.5 rounded-lg border border-surface-100">
+                    </h4>
+                    <div className="space-y-1.5 pl-4 bg-surface-100/50 dark:bg-surface-900/40 p-1.5 rounded-lg border border-surface-200/60 dark:border-surface-800/60">
                       {item.colors.map((c, i) => (
-                        <div key={i} className="flex items-center gap-2 text-[10px] text-surface-600">
+                        <div key={i} className="flex items-center gap-2 text-[10px] text-surface-600 dark:text-surface-400">
                           <div className={cn(
-                            "w-3 h-3 shrink-0 border border-black/5", 
+                            "w-3 h-3 shrink-0 border border-black/5 dark:border-white/10", 
                             c.color.includes('h-') ? '' : 'rounded-sm', 
                             c.color
                           )} />

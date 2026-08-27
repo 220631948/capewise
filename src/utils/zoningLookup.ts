@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/utils/zoningLookup.ts
+ * PURPOSE:
+ *   Provides a comprehensive City of Cape Town statutory zoning database and lookup
+ *   that resolves any zoning code or name into a detailed restriction profile used
+ *   by zoning panels and PDF property reports.
+ *
+ * RESPONSIBILITIES:
+ *   - Define the ZoningRestrictionDetails schema and ZONING_DATABASE for 13+ zoning codes
+ *   - Resolve arbitrary zoning strings via direct code match, then keyword fallbacks
+ *
+ * ARCHITECTURE ROLE:
+ *   Domain data source for zoning intelligence, consumed by info panels, buffers,
+ *   and the PDF report generator.
+ *
+ * KEY ELEMENTS:
+ *   - ZoningRestrictionDetails interface
+ *   - ZONING_DATABASE record
+ *   - getZoningDetails()
+ *
+ * DEPENDENCIES:
+ *   - None external
+ *
+ * DATA FLOW:
+ *   Input:
+ *     zoningRaw: string (code or descriptive name)
+ *   Output:
+ *     ZoningRestrictionDetails (code, name, category, uses, setbacks, FAR, etc.)
+ *
+ * CHANGE NOTES:
+ *   - Unknown codes fall back to SR1 defaults with the raw name preserved.
+ *   - Each entry includes a developmentOpportunityScore (0-100).
+ *
+ * AI AGENT NOTES:
+ *   - Direct match uses includes()/startsWith() so composite strings like
+ *     "SR2-Commercial" still resolve to a base entry.
+ * ============================================================
+ */
 export interface ZoningRestrictionDetails {
   code: string;
   name: string;

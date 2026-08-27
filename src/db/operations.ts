@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/db/operations.ts
+ * PURPOSE:
+ *   SQL-backed data operations that mirror or supplement Firestore
+ *   records: user synchronization, property notes, field observations
+ *   and CRM property-lead intake. Guards all queries behind an
+ *   isSqlActive() flag so the app works without Postgres configured.
+ *
+ * RESPONSIBILITIES:
+ *   - Sync a Firebase user into the users table
+ *   - CRUD for property notes and field observations (SQL + Firestore)
+ *   - CRM/property-lead record creation and queries
+ *   - Graceful no-op fallback when SQL is not active
+ *
+ * ARCHITECTURE ROLE:
+ *   Data-access layer binding Drizzle ORM to feature workflows.
+ *
+ * KEY ELEMENTS:
+ *   - isSqlActive(), syncUser, getPropertyNotes
+ *   - Field observation + property-lead helpers (Firestore mirror)
+ *
+ * DEPENDENCIES:
+ *   - ./index (sqlDb), ./schema (sqlSchema)
+ *   - drizzle-orm (eq, desc), @/lib/firebase (db)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     firestoreDb: any, user/property/lead payloads
+ *   Output:
+ *     Firestore writes + SQL upserts depending on isSqlActive()
+ *
+ * CHANGE NOTES:
+ *   - SQL gated by process.env.SQL_HOST.
+ *
+ * AI AGENT NOTES:
+ *   - Keep fallback paths in sync with SQL behavior.
+ * ============================================================
+ */
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, desc } from 'drizzle-orm';

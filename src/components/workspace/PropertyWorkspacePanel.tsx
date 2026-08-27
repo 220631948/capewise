@@ -1,3 +1,52 @@
+/**
+ * ============================================================
+ * FILE: src/components/workspace/PropertyWorkspacePanel.tsx
+ * PURPOSE:
+ *   Multi-tab workspace panel for a selected property, covering
+ *   overview, valuation, risk, insights, attachments, notes, team
+ *   and history. Integrates Google Workspace actions (Sheets, Docs,
+ *   Slides, Drive, Keep, Chat, Gmail, Forms, Meet, Calendar,
+ *   Tasks, People, Picker) and relational DB notes/observations/CRM
+ *   leads through the /api/db endpoints.
+ *
+ * RESPONSIBILITIES:
+ *   - Render property tabs and tab content for the selected parcel
+ *   - CRUD relational notes, field observations and CRM leads
+ *   - Dispatch Google Workspace exports/actions with OAuth token
+ *   - Manage Google Drive attachments via Google Picker
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side property workspace orchestrator; bridges Firestore/
+ *   Cloud SQL relational data and Google Workspace APIs for the
+ *   property dossier workflow.
+ *
+ * KEY ELEMENTS:
+ *   - PropertyWorkspacePanel (React.FC component)
+ *   - confirmDialog state (ConfirmDialog integration)
+ *   - Relational DB fetch/write helpers (fetchDbData and handlers)
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/AuthContext (useAuth, googleAccessToken)
+ *   - @/hooks/usePropertyAttachments (Google Picker integration)
+ *   - @/components/ui (Button, Badge), ConfirmDialog, useToast
+ *   - lucide-react icons; env VITE_FIREBASE_API_KEY
+ *
+ * DATA FLOW:
+ *   Input:
+ *     parcel, valuation, risk, insights (props)
+ *   Output:
+ *     Rendered tab panel; Firestore/SQL writes via /api/db; Google
+ *     Workspace API calls
+ *
+ * CHANGE NOTES:
+ *   - Migrated from window.confirm()/alert() to ConfirmDialog/useToast.
+ *   - Google Keep API requires Workspace enterprise scopes.
+ *
+ * AI AGENT NOTES:
+ *   - The property ID used for relational lookups is
+ *     parcel.erfNumber || parcel.id || 'unknown'.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
@@ -30,6 +79,8 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { Button, Badge } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useToast } from '@/components/ui/useToast';
 
 interface PropertyWorkspacePanelProps {
   parcel: any;
@@ -42,6 +93,16 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const { user, googleAccessToken, signInWithGoogle, logout } = useAuth();
   const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(parcel?.erfNumber || parcel?.id || 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
+  const { toast } = useToast();
+
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    confirmText?: string;
+    variant?: 'default' | 'destructive';
+    onConfirm: () => void;
+  }>({ open: false, title: '', description: '', onConfirm: () => {} });
   
   // Local state
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
@@ -117,7 +178,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     } catch (err) {
       console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
     } finally {
-      setIsLoadingDbData(false);
+      setLoadingAction(null);
     }
   };
 
@@ -135,7 +196,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     const propId = parcel?.erfNumber || parcel?.id || 'unknown';
     const idToken = await user?.getIdToken();
     if (!idToken) {
-      alert('You must be signed in to add intelligence notes.');
+      toast({ title: 'Authentication Required', description: 'You must be signed in to add intelligence notes.', variant: 'destructive' });
       return;
     }
 
@@ -187,19 +248,25 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
 
   // Handler for deleting notes
   const handleDeleteNote = async (noteId: string | number) => {
-    const value = window.confirm('Are you certain you wish to delete this intelligence note record?');
-    if (!value) return;
-
-    try {
-      const res = await fetch(`/api/db/property-notes/${noteId}`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        fetchDbData();
-      }
-    } catch (err) {
-      console.error('Failed to delete note:', err);
-    }
+    setConfirmDialog({
+      open: true,
+      title: 'Delete Intelligence Note',
+      description: 'Are you certain you wish to delete this intelligence note record? This action cannot be undone.',
+      confirmText: 'Delete',
+      variant: 'destructive',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/db/property-notes/${noteId}`, {
+            method: 'DELETE'
+          });
+          if (res.ok) {
+            fetchDbData();
+          }
+        } catch (err) {
+          console.error('Failed to delete note:', err);
+        }
+      },
+    });
   };
 
   // Handler for recording high-fidelity property observations
@@ -365,97 +432,107 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
 
     const message = chatMessageText.trim() || `🚨 Operational Alert: New property appraisal dossier completed for ERF ${parcel.erfNumber || parcel.id} (${parcel.address || 'Cape Town Allotment'}). Valuation modeling estimate synced to Google Drive.`;
     
-    const value = window.confirm(`Deliver official appraisal status report to selected Google Chat room?`);
-    if (!value) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Send to Google Chat',
+      description: 'Deliver official appraisal status report to selected Google Chat room?',
+      confirmText: 'Send',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
+        try {
+          const postRes = await fetch(`https://chat.googleapis.com/v1/${selectedChatSpaceId}/messages`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${googleAccessToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ text: message })
+          });
 
-    try {
-      const postRes = await fetch(`https://chat.googleapis.com/v1/${selectedChatSpaceId}/messages`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ text: message })
-      });
+          if (!postRes.ok) throw new Error(`Google Chat API post failed: ${postRes.statusText}`);
 
-      if (!postRes.ok) throw new Error(`Google Chat API post failed: ${postRes.statusText}`);
-
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
-          summary: `Cadastral update message successfully dispatched to Google Chat Room!`
+          setActionSuccess(prev => ({
+            ...prev,
+            [actionId]: {
+              summary: `Cadastral update message successfully dispatched to Google Chat Room!`
+            }
+          }));
+        } catch (err: any) {
+          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Chat message failed to send.' }));
+        } finally {
+          setLoadingAction(null);
         }
-      }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Chat message failed to send.' }));
-    } finally {
-      setLoadingAction(null);
-    }
+      },
+    });
   };
 
   const handleCreateKeepNote = async () => {
     const actionId = 'keep';
     
-    const value = window.confirm(`Create a Google Keep note with the context of this property?`);
-    if (!value) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Create Google Keep Note',
+      description: 'Create a Google Keep note with the context of this property?',
+      confirmText: 'Create',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
-
-    try {
-      const noteTitle = `Property Intel: ERF ${parcel.erfNumber || parcel.id}`;
-      const noteText = `Property Address: ${parcel.address || 'Unknown'}
+        try {
+          const noteTitle = `Property Intel: ERF ${parcel.erfNumber || parcel.id}`;
+          const noteText = `Property Address: ${parcel.address || 'Unknown'}
 Total Area: ${parcel.area || 'Unknown'} sqm
 Current Valuation: ZAR ${valuation?.market_value_zar?.toLocaleString() || 'N/A'}
 Risk Score: ${risk?.overall_risk_score || 'N/A'} / 100
 
 ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
-      
-      const postRes = await fetch('https://keep.googleapis.com/v1/notes', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          title: noteTitle,
-          body: {
-            text: {
-              text: noteText
+          
+          const postRes = await fetch('https://keep.googleapis.com/v1/notes', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${googleAccessToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              title: noteTitle,
+              body: {
+                text: {
+                  text: noteText
+                }
+              }
+            })
+          });
+
+          if (!postRes.ok) {
+            if (postRes.status === 403 || postRes.status === 401) {
+              throw new Error('Keep API requires Workspace Enterprise configuration.');
             }
+            throw new Error(`Google Keep API post failed: ${postRes.statusText}`);
           }
-        })
-      });
 
-      if (!postRes.ok) {
-        if (postRes.status === 403 || postRes.status === 401) {
-          throw new Error('Keep API requires Workspace Enterprise configuration.');
+          setActionSuccess(prev => ({
+            ...prev,
+            [actionId]: {
+              summary: `Note successfully created in your Google Keep inbox.`
+            }
+          }));
+        } catch (err: any) {
+          console.warn('Google Keep error:', err);
+          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Note failed to save.' }));
+        } finally {
+          setLoadingAction(null);
         }
-        throw new Error(`Google Keep API post failed: ${postRes.statusText}`);
-      }
-
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
-          summary: `Note successfully created in your Google Keep inbox.`
-        }
-      }));
-    } catch (err: any) {
-      console.warn('Google Keep error:', err);
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Note failed to save.' }));
-    } finally {
-      setLoadingAction(null);
-    }
+      },
+    });
   };
 
   const handlePushExistingNoteToKeep = async (title: string, content: string) => {
     if (!googleAccessToken) {
-      alert("Please connect your Google Workspace account first.");
+      toast({ title: 'Google Workspace Required', description: 'Please connect your Google Workspace account first.', variant: 'destructive' });
       return;
     }
     
@@ -483,10 +560,10 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
         throw new Error(`Google Keep API post failed: ${res.statusText}`);
       }
 
-      alert("Note successfully exported to your Google Keep account.");
+      toast({ title: 'Keep Note Exported', description: 'Note successfully exported to your Google Keep account.', variant: 'success' });
     } catch (kErr: any) {
       console.warn('Google Keep manual push error:', kErr);
-      alert(`Manual Keep Sync status/limitation: ${kErr.message || 'Please check your Keep activation state.'}`);
+      toast({ title: 'Keep Sync Issue', description: `Manual Keep Sync status/limitation: ${kErr.message || 'Please check your Keep activation state.'}`, variant: 'warning' });
     }
   };
 
@@ -524,7 +601,7 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
 
   const handleOpenPicker = async () => {
     if (!googleAccessToken) {
-      alert("Please connect your Google Workspace account first.");
+      toast({ title: 'Google Workspace Required', description: 'Please connect your Google Workspace account first.', variant: 'destructive' });
       return;
     }
 
@@ -570,7 +647,7 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
 
       picker.setVisible(true);
     } catch (err: any) {
-      alert('Error loading Google Picker: ' + err.message);
+      toast({ title: 'Picker Error', description: 'Error loading Google Picker: ' + err.message, variant: 'destructive' });
     }
   };
 
@@ -638,19 +715,22 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
       return;
     }
 
-    const value = window.confirm('Generate and upload an official Property Appraisal dossier manifest file (TXT) to Google Drive?');
-    if (!value) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Upload to Google Drive',
+      description: 'Generate and upload an official Property Appraisal dossier manifest file (TXT) to Google Drive?',
+      confirmText: 'Upload',
+      onConfirm: async () => {
+        setLoadingAction('drive-upload');
+        setActionError(prev => ({ ...prev, drive: null }));
+        try {
+          const metadata = {
+            name: `ERF_${parcel.erfNumber || parcel.id}_Appraisal_Manifest.txt`,
+            parents: [driveFolderId],
+            mimeType: 'text/plain'
+          };
 
-    setLoadingAction('drive-upload');
-    setActionError(prev => ({ ...prev, drive: null }));
-    try {
-      const metadata = {
-        name: `ERF_${parcel.erfNumber || parcel.id}_Appraisal_Manifest.txt`,
-        parents: [driveFolderId],
-        mimeType: 'text/plain'
-      };
-
-      const fileContent = `
+          const fileContent = `
 === CAPE TOWN PROPERTY INTELLIGENCE APPPRAISAL MANIFEST ===
 Date: ${new Date().toISOString()}
 ERF Number: ${parcel.erfNumber || parcel.id}
@@ -661,49 +741,51 @@ Official Value Range: ${valuation?.officialValue || 'N/A'} ZAR
 Model Estimate Valuation: ${valuation?.estimatedValue || 'N/A'} ZAR
 Risk Category: ${risk?.floodRisk || 'Clear'}
 ===========================================================
-      `;
+          `;
 
-      const uploadRes = await fetch('https://www.googleapis.com/drive/v3/files?uploadType=multipart', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'multipart/related; boundary=foo'
-        },
-        body: [
-          '--foo',
-          'Content-Type: application/json; charset=UTF-8',
-          '',
-          JSON.stringify(metadata),
-          '--foo',
-          'Content-Type: text/plain',
-          '',
-          fileContent,
-          '--foo--'
-        ].join('\r\n')
-      });
+          const uploadRes = await fetch('https://www.googleapis.com/drive/v3/files?uploadType=multipart', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${googleAccessToken}`,
+              'Content-Type': 'multipart/related; boundary=foo'
+            },
+            body: [
+              '--foo',
+              'Content-Type: application/json; charset=UTF-8',
+              '',
+              JSON.stringify(metadata),
+              '--foo',
+              'Content-Type: text/plain',
+              '',
+              fileContent,
+              '--foo--'
+            ].join('\r\n')
+          });
 
-      if (!uploadRes.ok) throw new Error(`Drive File Upload failed: ${uploadRes.statusText}`);
-      
-      await handleSyncDriveAssets();
-      
-      setActionSuccess(prev => ({
-        ...prev,
-        drive: {
-          summary: 'Appraisal Manifest txt file successfully uploaded to Google Drive Folder!'
+          if (!uploadRes.ok) throw new Error(`Drive File Upload failed: ${uploadRes.statusText}`);
+          
+          await handleSyncDriveAssets();
+          
+          setActionSuccess(prev => ({
+            ...prev,
+            drive: {
+              summary: 'Appraisal Manifest txt file successfully uploaded to Google Drive Folder!'
+            }
+          }));
+        } catch (err: any) {
+          setActionError(prev => ({ ...prev, drive: err.message || 'Drive Upload Failed' }));
+        } finally {
+          setLoadingAction(null);
         }
-      }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, drive: err.message || 'Drive Upload Failed' }));
-    } finally {
-      setLoadingAction(null);
-    }
+      },
+    });
   };
 
   const handleImportSheetValues = async () => {
     const actionId = 'sheets';
     const sheetId = actionSuccess.sheets?.id;
     if (!sheetId) {
-      alert('Please export the spreadsheet first before attempting to import/sync.');
+      toast({ title: 'Export First', description: 'Please export the spreadsheet first before attempting to import/sync.', variant: 'warning' });
       return;
     }
 
@@ -746,99 +828,103 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
   // 1. Google Sheets Export: Property appraisal tracker
   const handleExportSheet = async () => {
     const actionId = 'sheets';
-    const confirmed = window.confirm(
-      `Compile and export ERF ${parcel.erfNumber || parcel.id} appraisal ledger parameters to Google Sheets? This will create a premium-formatted sheet.`
-    );
-    if (!confirmed) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Export to Google Sheets',
+      description: `Compile and export ERF ${parcel.erfNumber || parcel.id} appraisal ledger parameters to Google Sheets? This will create a premium-formatted sheet.`,
+      confirmText: 'Export',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
+        try {
+          // Create Spreadsheet
+          const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${googleAccessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              properties: {
+                title: `Appraisal Ledger - ERF ${parcel.erfNumber || 'Parcel'} - ${parcel.allotmentArea || 'Cape Town'}`
+              }
+            })
+          });
 
-    try {
-      // Create Spreadsheet
-      const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          properties: {
-            title: `Appraisal Ledger - ERF ${parcel.erfNumber || 'Parcel'} - ${parcel.allotmentArea || 'Cape Town'}`
+          if (!createRes.ok) {
+            throw new Error(`Sheets creation rejected with status ${createRes.status}`);
           }
-        })
-      });
 
-      if (!createRes.ok) {
-        throw new Error(`Sheets creation rejected with status ${createRes.status}`);
-      }
+          const sheetData = await createRes.json();
+          const sheetId = sheetData.spreadsheetId;
+          const sheetUrl = sheetData.spreadsheetUrl;
 
-      const sheetData = await createRes.json();
-      const sheetId = sheetData.spreadsheetId;
-      const sheetUrl = sheetData.spreadsheetUrl;
+          // Prepare Appraisal Data Values
+          const values = [
+            ['PROPERTY APPRAISAL LEDGER', '', 'CITY OF CAPE TOWN METRO', ''],
+            ['ERF Number', parcel.erfNumber || 'N/A', 'Allotment Zone', parcel.allotmentArea || 'N/A'],
+            ['Street Address', parcel.address || 'N/A', 'Zoning Category', parcel.zoning || 'N/A'],
+            ['Land area (SQM)', parcel.properties?.SHAPE_Area ? Math.round(parcel.properties.SHAPE_Area) : 'N/A', 'Source Cadastre ID', parcel.id || 'N/A'],
+            ['', '', '', ''],
+            ['FINANCIAL INDICATOR', 'MUNICIPAL / MODEL VALUE', 'CURRENCY', 'CALCULATED RANGE'],
+            ['Base Valuation', valuation?.officialValue || parcel.properties?.OFFICIAL_VALUE || 0, 'ZAR', 'Official Record'],
+            ['Land Cost AVM Estimate', valuation?.landValue || 0, 'ZAR', `Min: ${Math.round((valuation?.landValue || 0) * 0.9)}`],
+            ['Improvement/Fitted Value', valuation?.improvementValue || 0, 'ZAR', `Max: ${Math.round((valuation?.improvementValue || 0) * 1.1)}`],
+            ['Total Modelled Appraisal', valuation?.estimatedValue || 0, 'ZAR', valuation?.confidence || 'High Confidence'],
+            ['', '', '', ''],
+            ['RISK ASSESSMENTS', 'COMPLIANCE STATE', 'INDICATOR', 'MIGRATION NOTES'],
+            ['Zoning Overlap Compliance', valuation?.zoningCode ? 'Verified Permitted' : 'SubZone Review Needed', 'Green Status', 'No deviations detected'],
+            ['Flood & Hazard Risk', risk?.floodRisk || 'Low Hazard Flag', 'Clearance Level', 'Outside 100-year flood lines'],
+            ['Solar Radiation Suitability', 'Highly Suitable (5+ Hrs Pane Time)', 'Optimal Angle', 'Slope assessment: Nord-Face Optimal']
+          ];
 
-      // Prepare Appraisal Data Values
-      const values = [
-        ['PROPERTY APPRAISAL LEDGER', '', 'CITY OF CAPE TOWN METRO', ''],
-        ['ERF Number', parcel.erfNumber || 'N/A', 'Allotment Zone', parcel.allotmentArea || 'N/A'],
-        ['Street Address', parcel.address || 'N/A', 'Zoning Category', parcel.zoning || 'N/A'],
-        ['Land area (SQM)', parcel.properties?.SHAPE_Area ? Math.round(parcel.properties.SHAPE_Area) : 'N/A', 'Source Cadastre ID', parcel.id || 'N/A'],
-        ['', '', '', ''],
-        ['FINANCIAL INDICATOR', 'MUNICIPAL / MODEL VALUE', 'CURRENCY', 'CALCULATED RANGE'],
-        ['Base Valuation', valuation?.officialValue || parcel.properties?.OFFICIAL_VALUE || 0, 'ZAR', 'Official Record'],
-        ['Land Cost AVM Estimate', valuation?.landValue || 0, 'ZAR', `Min: ${Math.round((valuation?.landValue || 0) * 0.9)}`],
-        ['Improvement/Fitted Value', valuation?.improvementValue || 0, 'ZAR', `Max: ${Math.round((valuation?.improvementValue || 0) * 1.1)}`],
-        ['Total Modelled Appraisal', valuation?.estimatedValue || 0, 'ZAR', valuation?.confidence || 'High Confidence'],
-        ['', '', '', ''],
-        ['RISK ASSESSMENTS', 'COMPLIANCE STATE', 'INDICATOR', 'MIGRATION NOTES'],
-        ['Zoning Overlap Compliance', valuation?.zoningCode ? 'Verified Permitted' : 'SubZone Review Needed', 'Green Status', 'No deviations detected'],
-        ['Flood & Hazard Risk', risk?.floodRisk || 'Low Hazard Flag', 'Clearance Level', 'Outside 100-year flood lines'],
-        ['Solar Radiation Suitability', 'Highly Suitable (5+ Hrs Pane Time)', 'Optimal Angle', 'Slope assessment: Nord-Face Optimal']
-      ];
+          // Insert Row Values
+          const updateRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A1:D15?valueInputOption=USER_ENTERED`, {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${googleAccessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ values })
+          });
 
-      // Insert Row Values
-      const updateRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/Sheet1!A1:D15?valueInputOption=USER_ENTERED`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ values })
-      });
+          if (!updateRes.ok) {
+            throw new Error(`Sheets update grid write rejected: ${updateRes.status}`);
+          }
 
-      if (!updateRes.ok) {
-        throw new Error(`Sheets update grid write rejected: ${updateRes.status}`);
-      }
-
-      setActionSuccess(prev => ({
-        ...prev,
-        [actionId]: {
-          url: sheetUrl,
-          id: sheetId,
-          summary: 'Appraisal Spreadsheet successfully compiled with 15 rows of municipal stats.'
+          setActionSuccess(prev => ({
+            ...prev,
+            [actionId]: {
+              url: sheetUrl,
+              id: sheetId,
+              summary: 'Appraisal Spreadsheet successfully compiled with 15 rows of municipal stats.'
+            }
+          }));
+        } catch (err: any) {
+          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Sheets Export Failed' }));
+        } finally {
+          setLoadingAction(null);
         }
-      }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Sheets Export Failed' }));
-    } finally {
-      setLoadingAction(null);
-    }
+      },
+    });
   };
 
   // 2. Google Docs Summary Appraisal Document Generation
   const handleExportDoc = async () => {
     const actionId = 'docs';
-    const confirmed = window.confirm(
-      `Generate property appraisal report in Google Docs? This writes municipal metrics and the AI parcel insights to the page.`
-    );
-    if (!confirmed) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Export to Google Docs',
+      description: 'Generate property appraisal report in Google Docs? This writes municipal metrics and the AI parcel insights to the page.',
+      confirmText: 'Generate',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
-
-    try {
+        try {
       // 1. Create Empty Doc
       const docRes = await fetch('https://docs.googleapis.com/v1/documents', {
         method: 'POST',
@@ -891,21 +977,24 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     } finally {
       setLoadingAction(null);
     }
+      },
+    });
   };
 
   // 3. Google Slides Agenda/Slide Deck
   const handleExportSlide = async () => {
     const actionId = 'slides';
-    const confirmed = window.confirm(
-      `Assemble client slide presentation in Google Slides? This compiles zoning, risk, and structural assets.`
-    );
-    if (!confirmed) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Export to Google Slides',
+      description: 'Assemble client slide presentation in Google Slides? This compiles zoning, risk, and structural assets.',
+      confirmText: 'Create Presentation',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
-
-    try {
+        try {
       const slideRes = await fetch('https://slides.googleapis.com/v1/presentations', {
         method: 'POST',
         headers: {
@@ -953,23 +1042,26 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     } finally {
       setLoadingAction(null);
     }
+      },
+    });
   };
 
   // Google Meet Instant Video Room Provisioning
   const handleCreateInstantMeet = async () => {
     if (!googleAccessToken) {
-      alert("Please connect your Google Workspace account first.");
+      toast({ title: 'Google Workspace Required', description: 'Please connect your Google Workspace account first.', variant: 'destructive' });
       return;
     }
 
-    const value = window.confirm(
-      `Create a dynamic, secure Google Meet room for ERF ${parcel.erfNumber || parcel?.id}?`
-    );
-    if (!value) return;
-
-    setLoadingAction('meet');
-    setActionSuccess(prev => ({ ...prev, meet: null }));
-    setActionError(prev => ({ ...prev, meet: null }));
+    setConfirmDialog({
+      open: true,
+      title: 'Create Google Meet Room',
+      description: `Create a dynamic, secure Google Meet room for ERF ${parcel.erfNumber || parcel?.id}?`,
+      confirmText: 'Create Room',
+      onConfirm: async () => {
+        setLoadingAction('meet');
+        setActionSuccess(prev => ({ ...prev, meet: null }));
+        setActionError(prev => ({ ...prev, meet: null }));
 
     try {
       const res = await fetch('https://meet.googleapis.com/v2/spaces', {
@@ -1025,21 +1117,24 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     } finally {
       setLoadingAction(null);
     }
+      },
+    });
   };
 
   // 4. Google Calendar Scheduling Event with attached Google Meet
   const handleScheduleInspection = async () => {
     const actionId = 'calendar';
-    const confirmed = window.confirm(
-      `Schedule a site inspection calendar event for ERF ${parcel.erfNumber || parcel.id}? Date: ${inspectionDate} at ${inspectionTime}.`
-    );
-    if (!confirmed) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Schedule Site Inspection',
+      description: `Schedule a site inspection calendar event for ERF ${parcel.erfNumber || parcel.id}? Date: ${inspectionDate} at ${inspectionTime}.`,
+      confirmText: 'Schedule',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
-
-    try {
+        try {
       const startDateTime = `${inspectionDate}T${inspectionTime}:00`;
       const endHour = parseInt(inspectionTime.split(':')[0]) + 1;
       const endDateTime = `${inspectionDate}T${endHour.toString().padStart(2, '0')}:${inspectionTime.split(':')[1]}:00`;
@@ -1093,21 +1188,24 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     } finally {
       setLoadingAction(null);
     }
+      },
+    });
   };
 
   // 5. Google Tasks Follow-up registration
   const handleCreateTask = async () => {
     const actionId = 'tasks';
-    const confirmed = window.confirm(
-      `Register cadastral follow-up task on Google Tasks for ERF ${parcel.erfNumber || parcel.id}?`
-    );
-    if (!confirmed) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Create Google Task',
+      description: `Register cadastral follow-up task on Google Tasks for ERF ${parcel.erfNumber || parcel.id}?`,
+      confirmText: 'Create Task',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
-
-    try {
+        try {
       const taskBody = {
         title: `Cadastre Verify: ERF ${parcel.erfNumber || parcel.id}`,
         notes: `Review property parameters.\nAddress: ${parcel.address || 'N/A'}\nZoning: ${parcel.zoning || 'N/A'}\nFlood Compliance: ${risk?.floodRisk || 'Check necessary'}\nAssigned via Cape Town Urban Spatial Intelligence.`,
@@ -1136,24 +1234,27 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     } finally {
       setLoadingAction(null);
     }
+      },
+    });
   };
 
   // 6. Gmail dispatch
   const handleSendGmail = async () => {
     const actionId = 'gmail';
     if (!selectedContactEmail) {
-      alert('Please select or specify a destination recipient email first.');
+      toast({ title: 'Recipient Required', description: 'Please select or specify a destination recipient email first.', variant: 'warning' });
       return;
     }
 
-    const confirmed = window.confirm(
-      `Send styled appraisal overview email via Gmail to ${selectedContactEmail}?`
-    );
-    if (!confirmed) return;
-
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
+    setConfirmDialog({
+      open: true,
+      title: 'Send via Gmail',
+      description: `Send styled appraisal overview email via Gmail to ${selectedContactEmail}?`,
+      confirmText: 'Send Email',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
     try {
       const subject = `Property Dossier Appraisal: ERF ${parcel.erfNumber || 'Parcel'}`;
@@ -1228,21 +1329,24 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     } finally {
       setLoadingAction(null);
     }
+      },
+    });
   };
 
   // 7. Google Forms inspection survey template creation
   const handleCreateForm = async () => {
     const actionId = 'forms';
-    const confirmed = window.confirm(
-      `Construct a customized site survey form on Google Forms for ERF ${parcel.erfNumber || parcel.id}? This will append physical structural integrity and utility checks.`
-    );
-    if (!confirmed) return;
+    setConfirmDialog({
+      open: true,
+      title: 'Create Google Form',
+      description: `Construct a customized site survey form on Google Forms for ERF ${parcel.erfNumber || parcel.id}? This will append physical structural integrity and utility checks.`,
+      confirmText: 'Create Form',
+      onConfirm: async () => {
+        setLoadingAction(actionId);
+        setActionSuccess(prev => ({ ...prev, [actionId]: null }));
+        setActionError(prev => ({ ...prev, [actionId]: null }));
 
-    setLoadingAction(actionId);
-    setActionSuccess(prev => ({ ...prev, [actionId]: null }));
-    setActionError(prev => ({ ...prev, [actionId]: null }));
-
-    try {
+        try {
       const title = `ERF ${parcel.erfNumber || parcel.id} Site Inspection Survey`;
       const createRes = await fetch('https://forms.googleapis.com/v1/forms', {
         method: 'POST',
@@ -1358,18 +1462,20 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
     } finally {
       setLoadingAction(null);
     }
+      },
+    });
   };
 
   // Connect State Render
   if (!googleAccessToken) {
     return (
       <div id="workspace-connect-panel" className="flex flex-col items-center justify-center p-8 bg-surface-50 border border-dashed border-surface-300 rounded-xl max-w-lg mx-auto text-center space-y-4">
-        <FolderSync className="w-12 h-12 text-indigo-500 animate-pulse" />
+        <FolderSync className="w-12 h-12 text-primary-500 animate-pulse" />
         <h3 className="font-semibold text-lg text-surface-900">Enable Google Workspace Core Tools</h3>
         <p className="text-sm text-surface-500 max-w-sm">
           With your authorization, connect Google Drive, Google Sheets, Google Docs, Gmail, and Google Calendar directly to compile, share, and manage cadastral report elements seamlessly.
         </p>
-        <Button onClick={handleConnect} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg py-2 justify-center gap-2">
+        <Button onClick={handleConnect} className="w-full bg-primary-600 hover:bg-primary-700 text-white rounded-lg py-2 justify-center gap-2">
           <Sparkles className="w-4 h-4" /> Link Google Workspace Accounts
         </Button>
         <span className="text-[10px] text-surface-400">
@@ -1382,9 +1488,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
   return (
     <div id="workspace-active-panel" className="space-y-6">
       {/* Active User Token Banner */}
-      <div className="flex flex-wrap items-center justify-between p-4 bg-indigo-50/60 border border-indigo-100/80 rounded-xl">
+      <div className="flex flex-wrap items-center justify-between p-4 bg-primary-50/60 border border-primary-100/80 rounded-xl">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-indigo-100 rounded-lg text-indigo-600">
+          <div className="p-2 bg-primary-100 rounded-lg text-primary-600">
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
@@ -1403,7 +1509,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         
         {/* Google Sheets Export Card */}
-        <div id="sheets-export-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="sheets-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-emerald-50 rounded-lg text-emerald-600">
@@ -1457,22 +1563,22 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
 
             {importedRows && (
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
-                <span className="font-bold text-slate-700 block text-[9px] uppercase tracking-wider mb-1">Synced Ledger Rows (Cell Grid):</span>
+              <div className="p-2.5 bg-surface-50 border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
+                <span className="font-bold text-surface-700 block text-[9px] uppercase tracking-wider mb-1">Synced Ledger Rows (Cell Grid):</span>
                 {importedRows.slice(0, 8).map((row, idx) => (
-                  <div key={idx} className="flex justify-between border-b border-dashed border-slate-200 pb-0.5 last:border-0 last:pb-0 text-slate-600">
+                  <div key={idx} className="flex justify-between border-b border-dashed border-surface-200 pb-0.5 last:border-0 last:pb-0 text-surface-600">
                     <span className="truncate max-w-[120px]">{row[0] || '-'}</span>
                     <span className="font-semibold truncate max-w-[100px]">{row[1] || '-'}</span>
                   </div>
                 ))}
-                {importedRows.length > 8 && <span className="text-[9px] text-slate-400 italic block">Total synced cells: {importedRows.length * 4}</span>}
+                {importedRows.length > 8 && <span className="text-[9px] text-surface-400 italic block">Total synced cells: {importedRows.length * 4}</span>}
               </div>
             )}
           </div>
         </div>
 
         {/* Google Docs Export Card */}
-        <div id="docs-export-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="docs-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-blue-50 rounded-lg text-blue-600">
@@ -1512,7 +1618,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Slides Presentation Card */}
-        <div id="slides-export-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="slides-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-amber-50 rounded-lg text-amber-600">
@@ -1552,10 +1658,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Calendar Scheduling Card */}
-        <div id="calendar-schedule-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md md:col-span-2 lg:col-span-1">
+        <div id="calendar-schedule-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md md:col-span-2 lg:col-span-1">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="p-2.5 bg-indigo-50 rounded-lg text-indigo-600">
+              <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
                 <Calendar className="w-6 h-6" />
               </div>
               <Badge variant="secondary">Google Calendar</Badge>
@@ -1575,7 +1681,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   type="date" 
                   value={inspectionDate}
                   onChange={(e) => setInspectionDate(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-indigo-500" 
+                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
                 />
               </div>
               <div className="space-y-1">
@@ -1584,7 +1690,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   type="time" 
                   value={inspectionTime}
                   onChange={(e) => setInspectionTime(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-indigo-500" 
+                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
                 />
               </div>
             </div>
@@ -1595,7 +1701,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 id="meet_attach" 
                 checked={attachMeet}
                 onChange={(e) => setAttachMeet(e.target.checked)}
-                className="w-3.5 h-3.5 border-surface-300 rounded text-indigo-600"
+                className="w-3.5 h-3.5 border-surface-300 rounded text-primary-600"
               />
               <label htmlFor="meet_attach" className="text-xs text-surface-600 cursor-pointer">
                 Attach Google Meet Room Code
@@ -1604,9 +1710,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.calendar && (
-              <div className="p-2 bg-indigo-50 text-indigo-800 text-xs rounded border border-indigo-100">
+              <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-100">
                 <p className="font-medium mb-1">Assessment scheduled!</p>
-                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline">
+                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
                   Open Event <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
@@ -1619,7 +1725,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleScheduleInspection} 
               disabled={loadingAction === 'calendar'}
-              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs py-1.5 justify-center"
+              className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
               {loadingAction === 'calendar' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Schedule audit'}
             </Button>
@@ -1627,7 +1733,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Meet Instant Inspection Card */}
-        <div id="meet-session-room-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-emerald-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="meet-session-room-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-emerald-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-emerald-50 rounded-lg text-emerald-600">
@@ -1646,7 +1752,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             {actionSuccess.meet && (
               <div className="p-2 bg-emerald-50 text-emerald-800 text-xs rounded border border-emerald-100 space-y-1.5 animate-in slide-in-from-top-1">
                 <p className="font-bold">Virtual Workspace Room Created</p>
-                <div className="flex items-center justify-between gap-2 p-1.5 bg-white border border-emerald-100 rounded-lg">
+                <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-emerald-100 rounded-lg">
                   <span className="font-mono text-[10px] text-emerald-900 select-all font-bold">{createdMeet?.code}</span>
                   <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
                     Join Call <ExternalLink className="w-2.5 h-2.5" />
@@ -1670,7 +1776,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Tasks Follow-ups */}
-        <div id="tasks-creation-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="tasks-creation-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-violet-50 rounded-lg text-violet-600">
@@ -1707,7 +1813,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Gmail Report Dispatch & Contact Picker */}
-        <div id="gmail-dispatch-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="gmail-dispatch-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-rose-50 rounded-lg text-rose-600">
@@ -1733,7 +1839,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <select 
                     value={selectedContactEmail}
                     onChange={(e) => setSelectedContactEmail(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-indigo-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {contacts.map((c, idx) => (
                       <option key={idx} value={c.email}>{c.name} ({c.email})</option>
@@ -1747,7 +1853,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   placeholder="Enter custom email address..." 
                   value={selectedContactEmail}
                   onChange={(e) => setSelectedContactEmail(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-indigo-500"
+                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
                 />
               )}
             </div>
@@ -1775,7 +1881,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Forms Site Survey Card */}
-        <div id="forms-creation-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="forms-creation-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-purple-50 rounded-lg text-purple-600">
@@ -1815,7 +1921,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Drive Asset Storage Card */}
-        <div id="drive-assets-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="drive-assets-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-cyan-50 rounded-lg text-cyan-600">
@@ -1831,27 +1937,27 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
 
             {driveFolderId && (
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
-                <span className="font-bold text-slate-700 block text-[9px] uppercase tracking-wider mb-1">Backup folder: {`Property_Intelligence_ERF_${parcel.erfNumber || parcel.id}`}</span>
+              <div className="p-2.5 bg-surface-50 border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
+                <span className="font-bold text-surface-700 block text-[9px] uppercase tracking-wider mb-1">Backup folder: {`Property_Intelligence_ERF_${parcel.erfNumber || parcel.id}`}</span>
                 {driveFiles.length > 0 ? (
                   driveFiles.map((f, idx) => (
-                    <div key={idx} className="flex justify-between border-b border-dashed border-slate-200 pb-1 last:border-0 last:pb-0 text-slate-600">
-                      <a href={f.webViewLink} target="_blank" rel="noopener noreferrer" className="truncate max-w-[130px] hover:underline hover:text-indigo-600 inline-flex items-center gap-1 font-medium">
+                    <div key={idx} className="flex justify-between border-b border-dashed border-surface-200 pb-1 last:border-0 last:pb-0 text-surface-600">
+                      <a href={f.webViewLink} target="_blank" rel="noopener noreferrer" className="truncate max-w-[130px] hover:underline hover:text-primary-600 inline-flex items-center gap-1 font-medium">
                         {f.name} <ExternalLink className="w-2.5 h-2.5" />
                       </a>
-                      <span className="text-[9px] text-slate-400">{(f.createdTime || '').split('T')[0]}</span>
+                      <span className="text-[9px] text-surface-400">{(f.createdTime || '').split('T')[0]}</span>
                     </div>
                   ))
                 ) : (
-                  <span className="text-slate-400 italic">No files in folder. Upload appraisal first.</span>
+                  <span className="text-surface-400 italic">No files in folder. Upload appraisal first.</span>
                 )}
               </div>
             )}
 
             {/* Google Picker Integration Section */}
-            <div className="pt-2 border-t border-slate-100">
-              <span className="font-bold text-indigo-800 block text-[9px] uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                <Pin className="w-3 h-3 text-indigo-500 rotate-45 animate-pulse" /> Linked Research Docs (Google Picker)
+            <div className="pt-2 border-t border-surface-100">
+              <span className="font-bold text-primary-800 block text-[9px] uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                <Pin className="w-3 h-3 text-primary-500 rotate-45 animate-pulse" /> Linked Research Docs (Google Picker)
               </span>
               {pickerAttachments && pickerAttachments.length > 0 ? (
                 <div className="space-y-1.5 max-h-28 overflow-y-auto custom-scrollbar">
@@ -1861,35 +1967,40 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     const isSlide = att.mimeType.includes('presentation') || att.fileName.endsWith('.pptx');
 
                     return (
-                      <div key={att.id} className="flex items-center justify-between p-1.5 bg-indigo-50/40 hover:bg-indigo-50 rounded border border-indigo-100/50 transition-colors">
+                      <div key={att.id} className="flex items-center justify-between p-1.5 bg-primary-50/40 hover:bg-primary-50 rounded border border-primary-100/50 transition-colors">
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           {isSheet ? (
                             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           ) : isSlide ? (
                             <Presentation className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                           ) : (
-                            <FileText className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            <FileText className="w-3.5 h-3.5 text-primary-600 shrink-0" />
                           )}
                           <div className="min-w-0">
                             <a 
                               href={att.url} 
                               target="_blank" 
                               rel="noreferrer" 
-                              className="text-[10px] font-medium text-indigo-950 hover:underline truncate block max-w-[150px]"
+                              className="text-[10px] font-medium text-primary-950 hover:underline truncate block max-w-[150px]"
                               title={att.fileName}
                             >
                               {att.fileName}
                             </a>
-                            <span className="text-[8px] text-slate-400 truncate block">by: {att.ownerEmail.split('@')[0]}</span>
+                            <span className="text-[8px] text-surface-400 truncate block">by: {att.ownerEmail.split('@')[0]}</span>
                           </div>
                         </div>
                         <button 
                           onClick={() => {
-                            if (window.confirm(`Unlink document "${att.fileName}"?`)) {
-                              removePickerAttachment(att.id);
-                            }
+                            setConfirmDialog({
+                              open: true,
+                              title: 'Unlink Document',
+                              description: `Unlink document "${att.fileName}"?`,
+                              confirmText: 'Unlink',
+                              variant: 'destructive',
+                              onConfirm: () => { removePickerAttachment(att.id); },
+                            });
                           }}
-                          className="p-1 text-slate-400 hover:text-red-500 transition-colors shrink-0"
+                          className="p-1 text-surface-400 hover:text-red-500 transition-colors shrink-0"
                           title="Unlink file reference"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -1899,7 +2010,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   })}
                 </div>
               ) : (
-                <span className="text-[10px] text-slate-400 italic block">No external files attached. Use Google Picker to link reports, bylaws, or title deeds.</span>
+                <span className="text-[10px] text-surface-400 italic block">No external files attached. Use Google Picker to link reports, bylaws, or title deeds.</span>
               )}
             </div>
 
@@ -1925,7 +2036,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <Button 
                 onClick={handleOpenPicker} 
                 disabled={isPickerLoading || !googleAccessToken}
-                className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] py-1.5 justify-center gap-1"
+                className="flex-1 bg-primary-600 hover:bg-primary-700 text-white text-[11px] py-1.5 justify-center gap-1"
                 title="Attach arbitrary document from Google Drive using Google Picker API"
               >
                 {isPickerLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
@@ -1954,7 +2065,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Chat Operational Alerts Card */}
-        <div id="chat-alerts-card" className="flex flex-col justify-between p-5 bg-white border border-surface-200 hover:border-indigo-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="chat-alerts-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-blue-50 rounded-lg text-blue-600">
@@ -1973,15 +2084,15 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <div className="space-y-1 mt-2">
               <label className="text-[9px] font-bold text-surface-500 uppercase tracking-wider block">Target Channel/Space</label>
               {isSearchingChat ? (
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <Loader2 className="w-3 h-3 animate-spin text-slate-400" /> Finding joined spaces...
+                <div className="flex items-center gap-2 text-xs text-surface-400">
+                  <Loader2 className="w-3 h-3 animate-spin text-surface-400" /> Finding joined spaces...
                 </div>
               ) : chatSpaces.length > 0 ? (
                 <div className="relative">
                   <select 
                     value={selectedChatSpaceId}
                     onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-indigo-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {chatSpaces.map((s, idx) => (
                       <option key={idx} value={s.id}>{s.name}</option>
@@ -1995,7 +2106,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   placeholder="Enter Space ID (e.g., spaces/AAAAa12...)" 
                   value={selectedChatSpaceId}
                   onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-indigo-500"
+                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
                 />
               )}
             </div>
@@ -2008,7 +2119,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 placeholder="Compose a custom notification (or leave empty to dispatch automatic status ledger)..."
                 value={chatMessageText}
                 onChange={(e) => setChatMessageText(e.target.value)}
-                className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-indigo-500 resize-none"
+                className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500 resize-none"
               />
             </div>
           </div>
@@ -2055,7 +2166,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <button
                 onClick={() => setActiveRelationalTab('notes')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
-                  activeRelationalTab === 'notes' ? 'bg-white shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
+                  activeRelationalTab === 'notes' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
                 <StickyNote className="w-3.5 h-3.5" />
@@ -2064,7 +2175,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <button
                 onClick={() => setActiveRelationalTab('observations')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
-                  activeRelationalTab === 'observations' ? 'bg-white shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
+                  activeRelationalTab === 'observations' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
                 <ClipboardList className="w-3.5 h-3.5" />
@@ -2073,7 +2184,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <button
                 onClick={() => setActiveRelationalTab('leads')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
-                  activeRelationalTab === 'leads' ? 'bg-white shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
+                  activeRelationalTab === 'leads' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5" />
@@ -2088,7 +2199,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 {/* Form to add Note */}
-                <form onSubmit={handleAddNote} className="bg-white p-4 rounded-lg border border-surface-200 space-y-3">
+                <form onSubmit={handleAddNote} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">New Intelligence Note</h5>
                   
                   <div className="space-y-1">
@@ -2116,7 +2227,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <span className="text-[10px] text-surface-500 font-medium">Card Color:</span>
                     <div className="flex items-center gap-1">
                       {[
-                        { name: 'white', class: 'bg-white border-surface-300' },
+                        { name: 'white', class: 'bg-surface-50 border-surface-300' },
                         { name: 'yellow', class: 'bg-amber-100 border-amber-300' },
                         { name: 'blue', class: 'bg-sky-100 border-sky-300' },
                         { name: 'green', class: 'bg-emerald-100 border-emerald-300' },
@@ -2176,7 +2287,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   ) : dbNotes.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[280px] overflow-y-auto pr-1">
                       {dbNotes.map((note) => {
-                        let colorClass = 'bg-white border-surface-200';
+                        let colorClass = 'bg-surface-50 border-surface-200';
                         if (note.color === 'yellow') colorClass = 'bg-amber-50/80 border-amber-200 text-amber-900';
                         if (note.color === 'blue') colorClass = 'bg-sky-50/80 border-sky-200 text-sky-900';
                         if (note.color === 'green') colorClass = 'bg-emerald-50/80 border-emerald-200 text-emerald-900';
@@ -2243,7 +2354,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 {/* Form to record Observation */}
-                <form onSubmit={handleAddObservation} className="bg-white p-4 rounded-lg border border-surface-200 space-y-3">
+                <form onSubmit={handleAddObservation} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">Add Land Assessment Log</h5>
                   
                   <div className="space-y-1">
@@ -2262,7 +2373,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <select
                       value={newObservationRisk}
                       onChange={(e) => setNewObservationRisk(e.target.value)}
-                      className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-white"
+                      className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-surface-50"
                     >
                       <option value="low">Low Risk - Compliant State</option>
                       <option value="medium">Medium Risk - Requires Verification</option>
@@ -2270,8 +2381,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     </select>
                   </div>
 
-                  <div className="p-2 bg-slate-50 border border-slate-100 rounded text-[9px] text-surface-500 flex items-center gap-1.5">
-                    <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                  <div className="p-2 bg-surface-50 border border-surface-100 rounded text-[9px] text-surface-500 flex items-center gap-1.5">
+                    <MapPin className="w-3 h-3 text-surface-400 shrink-0" />
                     <span>Auto-tagging current coordinates: <strong>{parcel?.lat || 'N/A'}, {parcel?.lng || 'N/A'}</strong></span>
                   </div>
 
@@ -2294,23 +2405,23 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   ) : dbObservations.length > 0 ? (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                       {dbObservations.map((obs) => {
-                        let riskBadge = <Badge className="bg-slate-100 text-slate-800 font-bold border border-slate-200 px-1.5 text-[9px]">Low Risk</Badge>;
+                        let riskBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-[9px]">Low Risk</Badge>;
                         if (obs.riskRating === 'medium') {
-                          riskBadge = <Badge className="bg-amber-150 text-amber-800 font-bold border border-amber-200 px-1.5 text-[9px]">Medium Risk</Badge>;
+                          riskBadge = <Badge className="bg-amber-100 text-amber-800 font-bold border border-amber-200 px-1.5 text-[9px]">Medium Risk</Badge>;
                         } else if (obs.riskRating === 'high') {
                           riskBadge = <Badge className="bg-red-50 text-red-700 font-bold border border-red-200 px-1.5 text-[9px]">High Risk</Badge>;
                         }
 
                         return (
-                          <div key={obs.id} className="p-3 bg-white border border-surface-200 rounded-lg space-y-1.5 flex flex-col justify-between">
+                          <div key={obs.id} className="p-3 bg-surface-50 border border-surface-200 rounded-lg space-y-1.5 flex flex-col justify-between">
                             <div className="flex items-start justify-between gap-2">
                               <p className="text-xs text-surface-800 leading-normal font-medium flex-1">
                                 {obs.observationText}
                               </p>
                               {riskBadge}
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-50 text-[10px] text-surface-400">
-                              <span className="flex items-center gap-1 font-semibold text-slate-500">
+                            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-surface-50 text-[10px] text-surface-400">
+                              <span className="flex items-center gap-1 font-semibold text-surface-500">
                                 <Clock className="w-3 h-3 shrink-0" />
                                 {new Date(obs.createdAt).toLocaleDateString()} by {obs.userEmail?.split('@')[0]}
                               </span>
@@ -2342,7 +2453,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 {/* Form to record Lead */}
-                <form onSubmit={handleAddLead} className="bg-white p-4 rounded-lg border border-surface-200 space-y-3">
+                <form onSubmit={handleAddLead} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">Register Deal/Lead Link</h5>
                   
                   <div className="space-y-1">
@@ -2384,7 +2495,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       <select
                         value={newLeadInterest}
                         onChange={(e) => setNewLeadInterest(e.target.value)}
-                        className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-white"
+                        className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-surface-50"
                       >
                         <option value="cold">Cold Inquiry</option>
                         <option value="warm">Warm Prospect</option>
@@ -2423,7 +2534,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   ) : dbLeads.length > 0 ? (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                       {dbLeads.map((lead) => {
-                        let interestBadge = <Badge className="bg-slate-100 text-slate-800 font-bold border border-slate-200 px-1.5 text-[9px]">Cold</Badge>;
+                        let interestBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-[9px]">Cold</Badge>;
                         if (lead.interestLevel === 'warm') {
                           interestBadge = <Badge className="bg-amber-50 text-amber-800 font-bold border border-amber-200 px-1.5 text-[9px]">Warm</Badge>;
                         } else if (lead.interestLevel === 'hot') {
@@ -2431,13 +2542,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         }
 
                         return (
-                          <div key={lead.id} className="p-3.5 bg-white border border-surface-200 rounded-lg space-y-2">
+                          <div key={lead.id} className="p-3.5 bg-surface-50 border border-surface-200 rounded-lg space-y-2">
                             <div className="flex items-start justify-between gap-1.5">
                               <div>
                                 <h6 className="font-bold text-xs text-surface-950 flex items-center gap-1.5">
                                   {lead.clientName}
                                 </h6>
-                                <p className="text-[10px] text-slate-500 font-medium">Contact: {lead.clientContact}</p>
+                                <p className="text-[10px] text-surface-500 font-medium">Contact: {lead.clientContact}</p>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 {interestBadge}
@@ -2450,7 +2561,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                             </div>
                             
                             {lead.notes && (
-                              <p className="text-[11px] text-surface-600 bg-slate-50 p-2 rounded leading-relaxed border border-slate-100">
+                              <p className="text-[11px] text-surface-600 bg-surface-50 p-2 rounded leading-relaxed border border-surface-100">
                                 {lead.notes}
                               </p>
                             )}
@@ -2477,7 +2588,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       
       {/* Information footer */}
       <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl flex items-start gap-3">
-        <Info className="w-5 h-5 text-indigo-500 shrink-0 mt-0.5" />
+        <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
         <div className="space-y-1">
           <p className="text-xs font-semibold text-surface-800">Least-Privilege Cadastral Security Integration</p>
           <p className="text-[11px] text-surface-500 leading-normal">
@@ -2485,6 +2596,15 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </p>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmDialog.open}
+        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        title={confirmDialog.title}
+        description={confirmDialog.description}
+        confirmText={confirmDialog.confirmText}
+        variant={confirmDialog.variant}
+        onConfirm={confirmDialog.onConfirm}
+      />
     </div>
   );
 };

@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/ProvenanceCard.tsx
+ * PURPOSE:
+ *   Card that presents a data source's provenance: quality/license,
+ *   coverage/category, verification status, and purpose description,
+ *   with a live-status banner and link to the source website.
+ *
+ * RESPONSIBILITIES:
+ *   - Render source metadata (name, website link, quality, coverage, status)
+ *   - Derive integration labels from verificationStatus / isLive
+ *   - Embed a DataStatusBanner appropriate to the source state
+ *
+ * ARCHITECTURE ROLE:
+ *   Source-registry UI surface; displays SourceRecord data.
+ *
+ * KEY ELEMENTS:
+ *   - ProvenanceCard component
+ *   - ProvenanceCardProps interface (source: SourceRecord, className, isLive)
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useSourceCatalog (SourceRecord type)
+ *   - ./Card, ./SourceBadge, ./DataStatusBanner
+ *   - lucide-react (ExternalLink, ShieldCheck, Database, Calendar)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     SourceRecord + isLive flag
+ *   Output:
+ *     Rendered provenance card with status banner
+ *
+ * CHANGE NOTES:
+ *   - Website link opens in a new tab with rel noopener
+ *
+ * AI AGENT NOTES:
+ *   - Sync integration labels with SourceBadge/DataStatusBanner semantics
+ * ============================================================
+ */
 import React from 'react';
 import { ExternalLink, ShieldCheck, Database, Calendar } from 'lucide-react';
 import { Card } from './Card';
@@ -27,8 +65,8 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
   };
 
   return (
-    <Card className={`overflow-hidden border border-slate-800/80 bg-slate-900/40 hover:bg-slate-900/75 hover:border-rose-500/40 transition-all duration-300 backdrop-blur-md shadow-[0_4px_25px_rgba(0,0,0,0.35)] ${className}`}>
-      <div className="p-5 bg-slate-900/80 border-b border-slate-800/60 flex items-start justify-between">
+    <Card className={`overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-rose-500/40 transition-all duration-300 backdrop-blur-md shadow-[0_4px_25px_rgba(0,0,0,0.35)] ${className}`}>
+      <div className="p-5 bg-surface-900/80 border-b border-surface-800/60 flex items-start justify-between">
         <div>
           <h3 className="font-semibold text-white text-base flex items-center gap-2">
              {source.name}
@@ -54,30 +92,30 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
           <div className="flex items-start gap-3">
              <ShieldCheck className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
              <div>
-                 <p className="text-[10px] font-bold text-slate-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
-                 <p className="text-sm text-slate-100 font-light">{source.qualityBadge} &middot; {source.licenseNote}</p>
+                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
+                 <p className="text-sm text-surface-100 font-light">{source.qualityBadge} &middot; {source.licenseNote}</p>
              </div>
           </div>
           
           <div className="flex items-start gap-3">
              <Database className="h-4 w-4 text-cyan-400 mt-0.5 shrink-0" />
              <div>
-                 <p className="text-[10px] font-bold text-slate-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
-                 <p className="text-sm text-slate-100 font-light truncate">{source.coverage} &middot; {source.category}</p>
+                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
+                 <p className="text-sm text-surface-100 font-light truncate">{source.coverage} &middot; {source.category}</p>
              </div>
           </div>
           
           <div className="flex items-start gap-3">
              <Calendar className="h-4 w-4 text-purple-400 mt-0.5 shrink-0" />
              <div>
-                 <p className="text-[10px] font-bold text-slate-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
-                 <p className="text-sm text-slate-100 font-light">{getIntegrationLabel()}</p>
+                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
+                 <p className="text-sm text-surface-100 font-light">{getIntegrationLabel()}</p>
              </div>
           </div>
         </div>
         
-        <div className="pt-4 border-t border-slate-800/80">
-            <p className="text-xs text-slate-200 leading-relaxed italic font-light">{source.purposeDesc}</p>
+        <div className="pt-4 border-t border-surface-800/80">
+            <p className="text-xs text-surface-200 leading-relaxed italic font-light">{source.purposeDesc}</p>
         </div>
       </div>
     </Card>

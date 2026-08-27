@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/ConnectionDashboard.tsx
+ * PURPOSE:
+ *   Live system diagnostics panel that renders the health/status of
+ *   each connected external GIS service and lets the user re-run
+ *   connection checks.
+ *
+ * RESPONSIBILITIES:
+ *   - Read service statuses from the connection health context
+ *   - Render per-service rows with operational/offline/checking states
+ *   - Trigger checkAllServices via a retry button
+ *
+ * ARCHITECTURE ROLE:
+ *   Status surface for the data-source layer; visualizes state owned by
+ *   ConnectionHealthContext.
+ *
+ * KEY ELEMENTS:
+ *   - ConnectionDashboard component
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/ConnectionHealthContext (useConnectionHealth)
+ *   - lucide-react (Activity, CheckCircle2, XCircle, Clock, RefreshCw)
+ *   - ./Button
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     services + checkAllServices from useConnectionHealth()
+ *   Output:
+ *     Rendered diagnostics card with per-service status badges
+ *
+ * CHANGE NOTES:
+ *   - Display-only; state is owned by the connection health context
+ *
+ * AI AGENT NOTES:
+ *   - Retry button calls checkAllServices; do not duplicate state locally
+ * ============================================================
+ */
 import React from 'react';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { Activity, CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
@@ -8,7 +47,7 @@ export const ConnectionDashboard: React.FC = () => {
    const { services, checkAllServices } = useConnectionHealth();
 
    return (
-      <div className="bg-white border border-surface-200 rounded-lg shadow-sm overflow-hidden mb-8">
+      <div className="bg-surface-50 border border-surface-200 rounded-lg shadow-sm overflow-hidden mb-8">
          <div className="bg-surface-50 border-b border-surface-200 p-4 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-surface-900 flex items-center gap-2">
                <Activity className="h-4 w-4 text-surface-500" />

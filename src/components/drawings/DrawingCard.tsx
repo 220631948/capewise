@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/drawings/DrawingCard.tsx
+ * PURPOSE:
+ *   Card that represents a single spatial drawing (polygon, line, or point)
+ *   in the drawings workspace, showing its style swatch, metadata, linked
+ *   sources, and actions to view on the map, edit, or delete.
+ *
+ * RESPONSIBILITIES:
+ *   - Display drawing geometry icon/color swatch, privacy badge, and updated-at timestamp.
+ *   - Show associated project name and verified-source count.
+ *   - Emit onView, onEdit, and onDelete callbacks.
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational grid item within the drawings list, driven by a parent
+ *   that owns the Drawing collection.
+ *
+ * KEY ELEMENTS:
+ *   - DrawingCard (exported React.FC).
+ *   - DrawingCardProps interface (drawing, onView, onEdit, onDelete, projectName).
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useDrawings (Drawing type).
+ *   - @/components/ui (Card, CardContent, Button); date-fns (format); lucide-react.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     drawing record plus callbacks from the parent.
+ *   Output:
+ *     User actions propagate via callbacks; no direct data writes.
+ *
+ * CHANGE NOTES:
+ *   - Icon selected by drawing.geometryType (Polygon/LineString/other).
+ *   - Timestamp rendered only when drawing.updatedAt.toMillis is available.
+ *
+ * AI AGENT NOTES:
+ *   - Purely presentational; all mutation logic lives in the parent.
+ * ============================================================
+ */
 import React from 'react';
 import { Drawing } from '@/hooks/useDrawings';
 import { Card, CardContent } from '@/components/ui/Card';
@@ -52,7 +91,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
             }} 
           />
           <div className="absolute top-2 right-2">
-             <div className="px-1.5 py-0.5 rounded bg-white/80 border border-surface-200 text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
+             <div className="px-1.5 py-0.5 rounded bg-surface-50/80 border border-surface-200 text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
                 <Lock className="h-2 w-2" /> {drawing.privacy}
              </div>
           </div>

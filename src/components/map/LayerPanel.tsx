@@ -1,3 +1,48 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/LayerPanel.tsx
+ * PURPOSE:
+ *   Draggable, sortable panel that manages the map's data layers: visibility,
+ *   ordering, and composition of drawing, annotation, and external layers.
+ *   Integrates layer search, municipality filtering, and capability controls.
+ *
+ * RESPONSIBILITIES:
+ *   - Render the layer list with drag-to-reorder (dnd-kit)
+ *   - Toggle layer visibility and configure per-layer capabilities
+ *   - Provide layer search and municipality filtering
+ *   - Coordinate verified-location layers
+ *
+ * ARCHITECTURE ROLE:
+ *   Primary layer-management UI driving the map's layer stack and registry.
+ *
+ * KEY ELEMENTS:
+ *   - LayerPanel component
+ *   - dnd-kit sortable list (layer ordering)
+ *   - SearchBar, MunicipalitySelector sub-components
+ *   - layerCapabilityRegistry
+ *   - useVerifiedLocations
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - @dnd-kit (sortable)
+ *   - UI primitives (Panel, Toggle, Input)
+ *   - layerCapabilityRegistry
+ *   - useVerifiedLocations hook
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Layer registry + visibility state.
+ *   Output:
+ *     Layer ordering/visibility updates applied to the map.
+ *
+ * CHANGE NOTES:
+ *   - Reordering updates z-order; capabilities gate per-layer tooling.
+ *   - Added ARIA accessible labels to drag handles, toggle buttons, panel actions, and search inputs for WCAG AA compliance.
+ *
+ * AI AGENT NOTES:
+ *   - Keep layer ids stable across reorders for MapLibre layer refs.
+ * ============================================================
+ */
 import React, { useState, useEffect } from "react";
 import {
   Search,
@@ -24,6 +69,9 @@ import {
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
+import { useToast } from "@/components/ui/useToast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Input";
 import { SearchBar } from "./SearchBar";
 import { MunicipalitySelector } from "./MunicipalitySelector";
 import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
@@ -72,16 +120,17 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       style={style}
       className={cn(
         "flex items-center gap-3 p-1.5 rounded-md transition-colors cursor-pointer",
-        "bg-surface-50 text-surface-900",
-        isSelected && "ring-2 ring-indigo-500/50 bg-indigo-50"
+        "bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100",
+        isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
       )}
       onClick={() => onSelect(id)}
     >
-      <div {...attributes} {...listeners} className="cursor-grab hover:bg-surface-200 p-1 rounded">
+      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 p-1 rounded">
         <GripVertical className="h-3.5 w-3.5 text-surface-400" />
       </div>
       <button
         onClick={(e) => { e.stopPropagation(); onToggle(id); }}
+        aria-label={`Toggle visibility for ${name}`}
         title="Hide layer"
         className={cn("shrink-0 p-1 rounded-sm transition-colors", layerInfo?.color || "text-surface-700")}
       >
@@ -113,6 +162,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
         className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-surface-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
         title="Adjust opacity"
+        aria-label={`Adjust opacity for ${name}`}
       />
       {id !== 'user_drawings' && (
         <button
@@ -195,8 +245,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const [layerStatus, setLayerStatus] = useState<Record<string, { loading: boolean; error: string | null; loaded?: number; total?: number | null }>>({});
   const [isAddLayerOpen, setIsAddLayerOpen] = useState(false);
   const { profile } = useProfile();
+  const { toast } = useToast();
   const { importGeoJSON, isImporting } = useTenantData();
   const { verifiedLocations } = useVerifiedLocations();
+  const [showUrlImportModal, setShowUrlImportModal] = useState(false);
+  const [customGeoJsonUrl, setCustomGeoJsonUrl] = useState('');
 
   // Handle adding custom layers from URLs
   const handleAddCustomSource = (source: any) => {
@@ -221,7 +274,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     const w = window as any;
     const layerData = w.vectorActiveLayersData?.[id];
     if (!layerData) {
-      alert(`No active metadata/features loaded for "${name}" in the current viewport yet. Please pan, zoom, or ensure features have loaded on screen before conducting exports.`);
+      toast({
+        title: "Export Failed",
+        description: `No active metadata/features loaded for "${name}" in the current viewport yet. Please pan, zoom, or ensure features have loaded on screen before conducting exports.`,
+        variant: "warning",
+      });
       return;
     }
 
@@ -341,9 +398,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       document.body.appendChild(downloadAnchor);
       downloadAnchor.click();
       downloadAnchor.remove();
-    } catch (err) {
+    } catch (err: any) {
       console.error("Export failed:", err);
-      alert("Failed to compile GeoJSON export file.");
+      toast({
+        title: "Export Failed",
+        description: "Failed to compile GeoJSON export file.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -389,7 +450,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       { id: "wcgp-cadastre-vector", name: "Western Cape Cadastre", color: "text-rose-500" },
       { id: "wcgp-zoning", name: "Western Cape Zoning", color: "text-blue-500" },
       { id: "wcgp-topo", name: "Western Cape Topographic Map", color: "text-emerald-500" },
-      { id: "imported_geojson", name: "Imported GeoJSON", color: "text-indigo-500" },
+      { id: "imported_geojson", name: "Imported GeoJSON", color: "text-primary-500" },
+      { id: "building_heights", name: "3D Building Heights", color: "text-cyan-500" },
+      { id: "drone_ortho", name: "Drone Orthophoto Mosaic", color: "text-teal-500" },
+      { id: "shared_annotations", name: "Shared Annotation Layers", color: "text-primary-500" },
       { id: "schools", name: "Schools", color: "text-blue-500" },
       { id: "health_care", name: "Health Care", color: "text-red-500" },
       { id: "train_stations", name: "Train Stations", color: "text-orange-500" },
@@ -397,8 +461,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       { id: "user_drawings", name: "My Drawings", color: "text-purple-500" },
       { id: "development_applications", name: "Development Applications", color: "text-amber-500" },
       { id: "crime_heatmap", name: "Crime Heatmap", color: "text-red-500" },
-      { id: "solar_potential", name: "Solar Potential Overlay", color: "text-yellow-500" },
-      { id: "shared_annotations", name: "Shared Annotation Layers", color: "text-indigo-500" }
+      { id: "shared_annotations", name: "Shared Annotation Layers", color: "text-primary-500" }
     ];
     return allLayers.find(l => l.id === id) || { id, name: id, color: "text-surface-700" };
   };
@@ -455,19 +518,31 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       }
     };
 
+    const groupIsOpen = searchTerm ? true : isGroupOpen;
+
     return (
-      <details className={cn("group", searchTerm && "open")} open={searchTerm ? true : isGroupOpen}>
-        <summary 
+      <div className="group">
+        <div
+          role="button"
+          tabIndex={0}
           onClick={handleToggleGroup}
-          className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 flex items-center gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:text-surface-700 transition-colors" 
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleToggleGroup(e as unknown as React.MouseEvent);
+            }
+          }}
+          aria-expanded={groupIsOpen}
           title={helperText}
+          className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 flex items-center gap-2 cursor-pointer select-none hover:text-surface-700 transition-colors"
         >
           <div className="flex items-center gap-2 flex-1">
             {icon}
             <span>{groupName}</span>
             <span className={cn(
-              "text-[10px] font-semibold px-1.5 py-0.2 rounded-full",
-              activeInGroupCount > 0 ? "bg-indigo-100 text-indigo-700 font-bold" : "text-surface-400 bg-surface-100"
+              "text-[10px] font-semibold px-1.5 py-0.2 rounded-full font-mono",
+              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-400 bg-surface-100 dark:bg-surface-800"
             )}>
               {activeInGroupCount}/{layersToRender.length}
             </span>
@@ -476,17 +551,19 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             type="button"
             onClick={handleBatchToggleGroup}
             title={isAllActive ? "Hide all layers in category" : "Enable all layers in category"}
-            className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-surface-200 hover:border-indigo-300 hover:text-indigo-600 bg-white shadow-2xs transition-colors shrink-0"
+            aria-label={`${isAllActive ? "Hide" : "Enable"} all layers in ${groupName}`}
+            className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:text-primary-600 dark:text-primary-400 bg-surface-50 dark:bg-surface-900 shadow-2xs transition-colors shrink-0 cursor-pointer font-mono"
           >
             {isAllActive ? "Disable All" : "Enable All"}
           </button>
-          <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-1", (searchTerm ? true : isGroupOpen) && "rotate-90")} />
-        </summary>
+          <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-1", groupIsOpen && "rotate-90")} />
+        </div>
         {!searchTerm && (
           <p className="text-[10px] text-surface-400 mb-2 leading-tight px-1 ml-5">
             {helperText}
           </p>
         )}
+        {groupIsOpen && (
         <div className="space-y-0.5 ml-1">
           {layersToRender.map((layer) => {
             const isActive = activeLayers.includes(layer.id);
@@ -498,9 +575,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 className={cn(
                   "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
                   isActive
-                    ? "bg-surface-50 text-surface-900 border-surface-200/50"
-                    : "hover:bg-surface-50 text-surface-600",
-                  isSelected && "ring-2 ring-indigo-500/50 bg-indigo-50"
+                    ? "bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 border-surface-200/50 dark:border-surface-800/50"
+                    : "hover:bg-surface-50 dark:hover:bg-surface-900 text-surface-600 dark:text-surface-400",
+                  isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
                 )}
                 onClick={() => onSelectLayer(layer.id)}
               >
@@ -558,15 +635,17 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     value={layerOpacities[layer.id] ?? 1}
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => { e.stopPropagation(); onOpacityChange(layer.id, parseFloat(e.target.value));}}
-                    className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-surface-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
-                    title="Adjust opacity"
-                  />
+className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-surface-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
+                      title="Adjust opacity"
+                      aria-label={`Adjust opacity for ${layer.id}`}
+                    />
                 )}
               </div>
             );
           })}
         </div>
-      </details>
+        )}
+      </div>
     );
   };
 
@@ -574,7 +653,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     return (
       <div
         className={cn(
-          "bg-white border-r border-surface-200 shadow-sm flex flex-col p-2",
+          "bg-surface-50 border-r border-surface-200 shadow-sm flex flex-col p-2",
           className,
         )}
       >
@@ -594,7 +673,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   return (
     <div
       className={cn(
-        "w-72 bg-white border-r border-surface-200 shadow-sm flex flex-col h-full z-10 transition-all",
+        "w-72 bg-surface-50 border-r border-surface-200 shadow-sm flex flex-col h-full z-10 transition-all",
         className,
       )}
     >
@@ -607,7 +686,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           variant="ghost"
           size="icon"
           onClick={() => setIsAddLayerOpen(true)}
-          className="text-surface-400 hover:text-indigo-600 transition-colors"
+          className="text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+          aria-label="Add custom layer"
           title="Add custom layer"
         >
           <Plus className="h-5 w-5" />
@@ -616,6 +696,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           variant="ghost"
           size="icon"
           onClick={() => setIsOpen(false)}
+          aria-label="Collapse layer panel"
           className="-mr-2 text-surface-400 hover:text-surface-900"
         >
           <ChevronLeft className="h-5 w-5" />
@@ -630,8 +711,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       )}
 
       {onPropertySelect && (
-        <div className="px-4 py-3 border-b border-surface-100 bg-gradient-to-b from-indigo-50/20 to-transparent flex flex-col gap-1.5 shrink-0 z-30">
-          <span className="text-[10px] font-extrabold tracking-wider uppercase text-indigo-500">Property & Cadastre Search</span>
+        <div className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 bg-gradient-to-b from-primary-500/10 to-transparent flex flex-col gap-1.5 shrink-0 z-30">
+          <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400 font-mono">Property & Cadastre Search</span>
           <SearchBar 
             onSelect={onPropertySelect} 
             className="w-full relative z-30"
@@ -639,19 +720,22 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         </div>
       )}
 
-      <div className="px-4 py-2 border-b border-surface-100 flex items-center gap-2 bg-surface-50">
+      <div className="px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50 dark:bg-surface-950">
         <div className="relative flex-1 group">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-indigo-500 transition-colors" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
           <input
+            id="layer-panel-search"
             type="text"
             placeholder="Search layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-1.5 bg-white border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500/30 focus:border-indigo-500/50 transition-all font-medium placeholder:text-surface-400"
+            className="w-full pl-8 pr-8 py-1.5 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
+            aria-label="Search layers"
           />
           {searchTerm && (
             <button 
               onClick={() => setSearchTerm("")}
+              aria-label="Clear search query"
               className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 hover:bg-surface-100 rounded-full transition-colors"
             >
               <X className="h-3 w-3 text-surface-400 hover:text-surface-600" />
@@ -690,9 +774,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                            </div>
                            <button
                              onClick={() => setShowProjectPulse(!showProjectPulse)}
+                             aria-label="Toggle Spatial Project Pulse"
                              className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors", showProjectPulse ? "bg-primary-500" : "bg-surface-300")}
                            >
-                             <div className={cn("w-3 h-3 rounded-full bg-white shadow-sm transition-transform", showProjectPulse ? "translate-x-4" : "translate-x-0")} />
+                             <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showProjectPulse ? "translate-x-4" : "translate-x-0")} />
                            </button>
                         </div>
                        {activeLayers.map((id) => {
@@ -774,7 +859,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                      <div className="aspect-video bg-surface-100 flex items-center justify-center bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
                        <LayoutTemplate className="h-4 w-4 text-surface-400" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-white/90 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Roadmap
                      </div>
                    </button>
@@ -787,7 +872,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
                        <LayoutTemplate className="h-4 w-4 text-emerald-600 relative z-10" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-white/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Terrain
                      </div>
                    </button>
@@ -826,7 +911,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         onClick={() => setShowHillshade(!showHillshade)}
                         className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", showHillshade ? "bg-primary-500" : "bg-surface-300")}
                       >
-                        <div className={cn("w-4 h-4 rounded-full bg-white shadow-sm transition-transform", showHillshade ? "translate-x-4" : "translate-x-0")} />
+                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", showHillshade ? "translate-x-4" : "translate-x-0")} />
                       </button>
                     </div>
                     <div className="flex items-center justify-between">
@@ -835,7 +920,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         onClick={() => setIs3DMap(!is3DMap)}
                         className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-purple-500" : "bg-surface-300")}
                       >
-                        <div className={cn("w-4 h-4 rounded-full bg-white shadow-sm transition-transform", is3DMap ? "translate-x-4" : "translate-x-0")} />
+                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", is3DMap ? "translate-x-4" : "translate-x-0")} />
                       </button>
                     </div>
                  </div>
@@ -869,7 +954,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         onClick={() => setHistoricalYear(historicalYear ? null : 2020)}
                         className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", historicalYear ? "bg-primary-500" : "bg-surface-300")}
                       >
-                        <div className={cn("w-4 h-4 rounded-full bg-white shadow-sm transition-transform", historicalYear ? "translate-x-4" : "translate-x-0")} />
+                        <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", historicalYear ? "translate-x-4" : "translate-x-0")} />
                       </button>
                     </div>
                     {historicalYear && (
@@ -939,7 +1024,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             {
               id: "zonation_overlay",
               name: "Zonation Scheme Audits",
-              color: "text-indigo-500",
+              color: "text-primary-500",
             },
             {
               id: "land_use_overlay",
@@ -989,7 +1074,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
 
         {renderLayerGroup(
           "Public Facilities & Amenities",
-          <Building2 className="h-3.5 w-3.5 text-indigo-500" />,
+          <Building2 className="h-3.5 w-3.5 text-primary-500" />,
           "Civic institutions, schools, clinics, libraries, and parks.",
           [
             {
@@ -1022,13 +1107,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
 
         {renderLayerGroup(
           "Spatial Intelligence & Risk",
-          <Globe className="h-3.5 w-3.5 text-indigo-600" />,
+          <Globe className="h-3.5 w-3.5 text-primary-500" />,
           "Live planning applications, risk heatmaps, and solar potential.",
           [
             {
               id: "zoning_intensity",
               name: "Zoning Intensity (D3 Heatmap)",
-              color: "text-indigo-500 animate-pulse",
+              color: "text-primary-500 animate-pulse",
             },
             {
               id: "development_applications",
@@ -1048,7 +1133,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             {
               id: "shared_annotations",
               name: "Shared Annotation Layers",
-              color: "text-indigo-500",
+              color: "text-primary-500",
             }
           ]
         )}
@@ -1071,7 +1156,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             {
               id: "osm_geofabrik_sa",
               name: "OSM South Africa Base Features",
-              color: "text-slate-500",
+              color: "text-surface-500",
             },
           ],
         )}
@@ -1101,19 +1186,19 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
 
         {/* Private Data Import Section (Tenant Only) */}
         {profile?.tenantId && (
-          <section className="bg-indigo-50/50 -mx-4 px-4 py-4 border-y border-indigo-100">
+          <section className="bg-primary-500/10 -mx-4 px-4 py-4 border-y border-primary-500/20">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[10px] font-bold uppercase tracking-widest text-indigo-700 flex items-center gap-2">
+              <h3 className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-2 font-mono">
                 <FileStack className="h-3.5 w-3.5" />
                 Private Tenant Data
               </h3>
-              <div className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[9px] font-bold">
-                TENANT SC OPED
+              <div className="px-1.5 py-0.5 rounded-full bg-primary-500/20 text-primary-700 dark:text-primary-300 text-[9px] font-bold font-mono">
+                TENANT SCOPED
               </div>
             </div>
             
             <div className="space-y-3">
-              <div className="text-[9px] text-indigo-600/70 leading-relaxed">
+              <div className="text-[9px] text-primary-700/80 dark:text-primary-300/80 leading-relaxed font-sans">
                 Imported GeoJSON layers are isolated to <strong>{profile.fullName || 'Organization'}</strong>.
               </div>
 
@@ -1125,7 +1210,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   {
                     id: "imported_geojson",
                     name: "Imported GeoJSON",
-                    color: "text-indigo-500",
+                    color: "text-primary-500",
                   },
                 ],
               )}
@@ -1134,7 +1219,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-600 font-bold border-dashed"
+                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 dark:bg-surface-900 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => document.getElementById('geojson-import-input')?.click()}
                  >
                    <Plus className="w-3 h-3 mr-1" /> File
@@ -1142,17 +1227,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-600 font-bold border-dashed"
+                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 dark:bg-surface-900 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => {
-                      const url = prompt('Enter GeoJSON URL:');
-                      if (url) {
-                        handleAddCustomSource({
-                           id: `custom-url-${Date.now()}`,
-                           name: url.split('/').pop() || 'Remote Source',
-                           url: url,
-                           type: 'geojson'
-                        });
-                      }
+                      setCustomGeoJsonUrl('');
+                      setShowUrlImportModal(true);
                    }}
                  >
                    <Globe className="w-3 h-3 mr-1" /> URL
@@ -1161,6 +1239,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                    id="geojson-import-input"
                    type="file" 
                    accept=".geojson,application/geo+json"
+                   aria-label="Import GeoJSON file"
                    className="hidden"
                    onChange={async (e) => {
                       const file = e.target.files?.[0];
@@ -1181,7 +1260,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               </div>
 
               {isImporting && (
-                <div className="flex items-center gap-2 text-[10px] text-indigo-600 animate-pulse font-medium">
+                <div className="flex items-center gap-2 text-[10px] text-primary-600 dark:text-primary-400 animate-pulse font-medium">
                   <Loader2 className="w-3 h-3 animate-spin" /> Processing geometry...
                 </div>
               )}
@@ -1230,6 +1309,53 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           ]
         )}
       </div>
+
+      <Dialog open={showUrlImportModal} onOpenChange={setShowUrlImportModal}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Import GeoJSON from URL</DialogTitle>
+          </DialogHeader>
+          <form 
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (customGeoJsonUrl) {
+                handleAddCustomSource({
+                  id: `custom-url-${Date.now()}`,
+                  name: customGeoJsonUrl.split('/').pop() || 'Remote Source',
+                  url: customGeoJsonUrl,
+                  type: 'geojson'
+                });
+                setShowUrlImportModal(false);
+              }
+            }} 
+            className="space-y-4 text-xs"
+          >
+            <div className="space-y-1">
+              <label className="text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+                GeoJSON URL
+              </label>
+              <Input
+                type="url"
+                required
+                placeholder="https://example.com/data.geojson"
+                value={customGeoJsonUrl}
+                onChange={e => setCustomGeoJsonUrl(e.target.value)}
+                className="w-full text-xs"
+              />
+            </div>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" size="sm">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-white" disabled={!customGeoJsonUrl.trim()}>
+                Import URL
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

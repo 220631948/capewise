@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useMapFilters.ts
+ * PURPOSE:
+ *   Synchronizes map/list filters with the URL search params so filter state is
+ *   shareable and deep-linkable.
+ *   Handles locations, price bounds, property types, bedrooms, features, and
+ *   listing status as multi-value params.
+ *
+ * RESPONSIBILITIES:
+ *   - Read filters from search params
+ *   - Write filters back to search params (with replace semantics)
+ *   - Clear all filters and report an active filter count
+ *
+ * ARCHITECTURE ROLE:
+ *   URL-as-state layer for property filtering, shared between map and list views.
+ *
+ * KEY ELEMENTS:
+ *   - MapFilters interface
+ *   - useMapFilters(), getFilters, setFilters, clearFilters, activeCount
+ *
+ * DEPENDENCIES:
+ *   - react (useCallback)
+ *   - react-router (useSearchParams)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     search params (location, priceMin, priceMax, type, bedrooms, feature, status)
+ *   Output:
+ *     MapFilters object; search-param mutations
+ *
+ * CHANGE NOTES:
+ *   - 'view' param is excluded from the activeCount tally
+ *   - null/NaN price values are deleted rather than stored
+ *
+ * AI AGENT NOTES:
+ *   - Multi-value params use repeated keys (getAll/append).
+ * ============================================================
+ */
 import { useSearchParams } from 'react-router';
 import { useCallback } from 'react';
 

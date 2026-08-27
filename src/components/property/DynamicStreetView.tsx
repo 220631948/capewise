@@ -1,3 +1,37 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/DynamicStreetView.tsx
+ * PURPOSE:
+ *   Embeds a Google Maps Street View panorama at a given location
+ *   using the @vis.gl/react-google-maps streetView library. Creates
+ *   the panorama once and updates its position/pov on prop changes.
+ *
+ * RESPONSIBILITIES:
+ *   - Instantiate a StreetViewPanorama in a container div
+ *   - Update position and heading/pitch when location props change
+ *   - Expose GoogleStreetViewWrapper passthrough alias
+ *
+ * ARCHITECTURE ROLE:
+ *   Thin integration layer between react-google-maps and the
+ *   StreetView UI card; provides interactive panorama rendering.
+ *
+ * KEY ELEMENTS:
+ *   - DynamicStreetView component (props: location, heading, pitch)
+ *   - GoogleStreetViewWrapper component (passthrough)
+ *
+ * DEPENDENCIES:
+ *   - @vis.gl/react-google-maps useMapsLibrary('streetView')
+ *
+ * DATA FLOW:
+ *   Input:
+ *     location ({lat, lng}), optional heading, pitch
+ *   Output:
+ *     Rendered StreetViewPanorama container
+ *
+ * CHANGE NOTES:
+ *   - panorama created once; subsequent updates via setPosition/setPov
+ * ============================================================
+ */
 import React, { useEffect, useRef } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 

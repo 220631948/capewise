@@ -1,3 +1,61 @@
+/**
+ * ============================================================
+ * FILE: src/backend/vectorTiles.ts
+ * PURPOSE:
+ *   Vector-tile generation utilities for the CapeWise map viewport.
+ *   `generateVectorTiles` loads a tenant's property points from
+ *   Firestore, aggregates them with supercluster, and `getTilePbf`
+ *   encodes a given z/x/y tile as a Mapbox Vector Tile (PBF) payload
+ *   suitable for a tile server or direct client consumption.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch property location/price/propertyType for a tenant
+ *   - Build EPSG:4326 GeoJSON point features ([lng, lat]) from the
+ *     {lat, lng} document fields
+ *   - Cluster points via supercluster, aggregating count, sum_price,
+ *     and distinct property types per cluster
+ *   - getTilePbf: reformat cluster properties (point_count, avg_price,
+ *     dominant_type), then encode the tile through geojson-vt + vt-pbf
+ *
+ * ARCHITECTURE ROLE:
+ *   Supplies clustered point geometry for the map layer. Queued by the
+ *   indexing trigger (`_jobs` tile_recompute) and consumed by the tile
+ *   serving path; exported via the src/backend barrel.
+ *
+ * KEY ELEMENTS:
+ *   - generateVectorTiles(tenantId) — returns a loaded supercluster index
+ *   - getTilePbf(clusterIndex, z, x, y) — returns PBF buffer or null
+ *
+ * DEPENDENCIES:
+ *   - geojson-vt (geojsonvt)
+ *   - vt-pbf (vtpbf.fromGeojsonVt)
+ *   - supercluster
+ *   - ./firebase (getDb)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     tenantId; Firestore docs (location, price, propertyType)
+ *   Output:
+ *     A supercluster index, and per-tile PBF buffers (or null when the
+ *     tile has no features).
+ *
+ * CHANGE NOTES:
+ *   - Coordinates are intentionally emitted as [lng, lat] (EPSG:4326)
+ *     from the {lat, lng} doc shape — keep this order for the spatial
+ *     invariant.
+ *   - The geojson-vt + getTile(0,0,0) re-encode step in getTilePbf is
+ *     provisional; the code comments note that supercluster has already
+ *     sliced the tile and only vt-pbf encoding is strictly required.
+ *   - Scaling note in code: datasets near/over 1M points should move
+ *     geometry extraction to Dataflow/BigQuery instead.
+ *
+ * AI AGENT NOTES:
+ *   - Never feed [lat, lng]; the pipeline expects [longitude, latitude].
+ *   - Guard against the Null-Island case: points at exactly [0,0] are
+ *     valid lat/lng values here but must be validated upstream per the
+ *     platform spatial invariants.
+ * ============================================================
+ */
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import supercluster from 'supercluster';

@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/auth/OnboardStepper.tsx
+ * PURPOSE:
+ *   Renders the visual 3-step onboarding progress indicator
+ *   (Authentication, Workspace Selection, Profile Finalization) that
+ *   communicates the current onboarding phase to the user.
+ *
+ * RESPONSIBILITIES:
+ *   - Display completed, active, and upcoming step states with animated indicators.
+ *   - Connect step items with gradient connector lines on desktop layouts.
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational header component inside the onboarding flow; purely
+ *   driven by the currentStep prop from the parent wizard.
+ *
+ * KEY ELEMENTS:
+ *   - OnboardStepper (exported React.FC) accepting currentStep: 1 | 2 | 3.
+ *   - Static steps array with id, name, icon, and description.
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion), lucide-react icons.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     currentStep number prop.
+ *   Output:
+ *     Rendered stepper UI (no external side effects).
+ *
+ * CHANGE NOTES:
+ *   - State is derived from currentStep; no internal mutable state.
+ *
+ * AI AGENT NOTES:
+ *   - Step completion is inferred as currentStep > step.id; active as equality.
+ * ============================================================
+ */
 import React from 'react';
 import { motion } from 'motion/react';
 import { KeyRound, Building2, UserCog, Check } from 'lucide-react';
@@ -29,7 +65,7 @@ export const OnboardStepper: React.FC<OnboardStepperProps> = ({ currentStep }) =
   ];
 
   return (
-    <div className="w-full bg-slate-950/40 border-b border-white/5 py-4.5 px-6 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs select-none" id="onboard-stepper-container">
+    <div className="w-full bg-surface-950/40 border-b border-white/5 py-4.5 px-6 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs select-none" id="onboard-stepper-container">
       {steps.map((step, idx) => {
         const StepIcon = step.icon;
         const isCompleted = currentStep > step.id;
@@ -70,7 +106,7 @@ export const OnboardStepper: React.FC<OnboardStepperProps> = ({ currentStep }) =
                     </motion.div>
                   ) : (
                     <StepIcon className={`w-4 h-4 ${
-                      isActive ? 'text-emerald-400' : 'text-slate-500'
+                      isActive ? 'text-emerald-400' : 'text-surface-500'
                     }`} />
                   )}
                 </motion.div>
@@ -84,12 +120,12 @@ export const OnboardStepper: React.FC<OnboardStepperProps> = ({ currentStep }) =
               {/* Step Labels */}
               <div className="space-y-0.5">
                 <span className={`text-[9.5px] uppercase font-black tracking-widest block ${
-                  isActive ? 'text-emerald-400' : isCompleted ? 'text-slate-300' : 'text-slate-500'
+                  isActive ? 'text-emerald-400' : isCompleted ? 'text-surface-300' : 'text-surface-500'
                 }`}>
                   {step.id}. {step.name}
                 </span>
                 <span className={`text-[8px] font-medium block leading-none ${
-                  isActive ? 'text-slate-300' : 'text-slate-500'
+                  isActive ? 'text-surface-300' : 'text-surface-500'
                 }`}>
                   {step.description}
                 </span>
@@ -98,7 +134,7 @@ export const OnboardStepper: React.FC<OnboardStepperProps> = ({ currentStep }) =
 
             {/* Step Connector Line */}
             {idx < steps.length - 1 && (
-              <div className="hidden md:block h-[1px] w-8 xl:w-12 bg-gradient-to-r from-white/5 via-slate-800 to-white/5 shrink-0" />
+              <div className="hidden md:block h-[1px] w-8 xl:w-12 bg-gradient-to-r from-white/5 via-surface-800 to-white/5 shrink-0" />
             )}
           </React.Fragment>
         );

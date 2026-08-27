@@ -1,3 +1,56 @@
+/**
+ * ============================================================
+ * FILE: src/components/annotations/AnnotationEditor.tsx
+ * PURPOSE:
+ *   Provides a form for creating and editing analyst annotations
+ *   attached to map features, drawings, or parcels. Supports optional
+ *   image upload, geometry capture, and a target-type selector, and
+ *   commits the result through a parent-provided save handler.
+ *
+ * RESPONSIBILITIES:
+ *   - Collect title, body, target type, optional image, and geometry
+ *   - Upload an optional image via the workspace storage hook
+ *   - Emit the map:center-on-feature event to focus the map on a point
+ *   - Call onSave with the assembled payload; notify parent on close
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by AnnotationsPage.tsx (create new) and by
+ *   RightDetailDrawer.tsx (notes tab inline editor overlay). Requires an
+ *   active project/workspace context for storage-backed uploads.
+ *
+ * KEY ELEMENTS:
+ *   - AnnotationEditor (default component)
+ *   - Props: targetType ('drawing' | 'map' | 'saved-map' |
+ *     'placeholder-feature' | 'parcel'), targetId, initialTitle/Body/
+ *     ImageUrl/Style/Geometry, projectId?, sourceRefs?, onSave, onClose,
+ *     isSaving?
+ *
+ * DEPENDENCIES:
+ *   - useNavigate from 'react-router'
+ *   - Card/Input/Textarea and Button from '@/components/ui'
+ *   - useProjects, useWorkspace, useStorage (image upload)
+ *   - lucide-react icons (X, MessageSquare, Building2, ShieldAlert,
+ *     Upload, Image, Loader2)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     targetType/targetId identify the object being annotated; initial*
+ *     props prefill an edit; projectId selects the owning project.
+ *   Output:
+ *     onSave({ title, body, imageUrl, geometry, ... }) commits the
+ *     annotation; onClose dismisses the editor.
+ *
+ * CHANGE NOTES:
+ *   - targetType drives the geometry preview and labels; new targets
+ *     must be handled here.
+ *   - Storage upload is optional and only runs when an image is chosen.
+ *
+ * AI AGENT NOTES:
+ *   - Preserve the map:center-on-feature CustomEvent contract; MapPage
+ *     listens for it.
+ *   - Do not mutate the annotation store directly; go through onSave.
+ * ============================================================
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/Card';
@@ -191,7 +244,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="w-full h-8 px-2 bg-white border border-surface-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
+              className="w-full h-8 px-2 bg-surface-50 border border-surface-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
             >
               <option value="">None</option>
               {projects.map(p => (

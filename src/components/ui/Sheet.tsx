@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/Sheet.tsx
+ * PURPOSE:
+ *   Side sheet primitives built on Radix UI's dialog, providing a
+ *   sliding panel from any edge (top/bottom/left/right) with overlay,
+ *   header, footer, title, description, and close button.
+ *
+ * RESPONSIBILITIES:
+ *   - Re-export Radix Dialog Root/Trigger/Close/Portal as Sheet pieces
+ *   - Style a side-anchored Content with per-side enter/exit animations
+ *   - Compose header/footer/title/description sections
+ *
+ * ARCHITECTURE ROLE:
+ *   Common side-panel primitive; shares Radix dialog plumbing with Dialog/Drawer.
+ *
+ * KEY ELEMENTS:
+ *   - Sheet, SheetTrigger, SheetClose, SheetPortal
+ *   - SheetOverlay, SheetContent (side prop), SheetHeader, SheetFooter
+ *   - SheetTitle, SheetDescription
+ *
+ * DEPENDENCIES:
+ *   - @radix-ui/react-dialog
+ *   - lucide-react (X)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Standard Radix dialog props + side + className + children
+ *   Output:
+ *     Themed side sheet markup
+ *
+ * CHANGE NOTES:
+ *   - Side defaults to right; mobile width is w-3/4 / sm:max-w-sm
+ *
+ * AI AGENT NOTES:
+ *   - Keep per-side slide classes in sideClasses map
+ * ============================================================
+ */
 import React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/utils';
@@ -44,14 +83,14 @@ export const SheetContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed z-50 gap-4 bg-white p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 border-surface-200",
+          "fixed z-50 gap-4 bg-surface-50 dark:bg-surface-900 p-5 sm:p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-surface-50",
           sideClasses[side],
           className
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-white transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-surface-400 focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-surface-100 data-[state=open]:text-surface-500">
+        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500">
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

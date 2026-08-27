@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/ObservedChartContainer.tsx
+ * PURPOSE:
+ *   Render-prop container that measures its own dimensions via a
+ *   ResizeObserver and passes the observed width/height to a child
+ *   chart renderer so charts can size responsively.
+ *
+ * RESPONSIBILITIES:
+ *   - Observe container size with ResizeObserver (plus immediate fallback)
+ *   - Invoke children(width, height) once dimensions are known
+ *   - Show a placeholder while geometry is being measured
+ *
+ * ARCHITECTURE ROLE:
+ *   Sizing bridge between responsive layout and fixed-canvas chart renderers.
+ *
+ * KEY ELEMENTS:
+ *   - ObservedChartContainer component
+ *   - ObservedChartContainerProps interface (children render prop, defaultHeight, className)
+ *
+ * DEPENDENCIES:
+ *   - React (refs, state, ResizeObserver)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children(width, height) render function, defaultHeight
+ *   Output:
+ *     children called with integer width/height, or a measuring placeholder
+ *
+ * CHANGE NOTES:
+ *   - Uses floor() on measured dimensions to keep canvas crisp
+ *
+ * AI AGENT NOTES:
+ *   - Guard against zero-size measurements before invoking children
+ * ============================================================
+ */
 import React, { useState, useEffect, useRef } from 'react';
 
 interface ObservedChartContainerProps {

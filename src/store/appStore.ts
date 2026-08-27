@@ -1,3 +1,53 @@
+/**
+ * ============================================================
+ * FILE: src/store/appStore.ts
+ * PURPOSE:
+ *   Global application-level Zustand store for CapeWise. Holds the
+ *   authenticated Firebase user session, the UI theme, and the map
+ *   fullscreen flag in a single client-side singleton that lives
+ *   outside the React component tree.
+ *
+ * RESPONSIBILITIES:
+ *   - Track auth session (user, isAuthenticated, googleAccessToken) and
+ *     the authLoading boot flag.
+ *   - Persist the light/dark/system theme to localStorage under
+ *     'vite-ui-theme' and expose a setter that keeps storage in sync.
+ *   - Track whether the map viewport is fullscreen.
+ *   - Provide logout that clears the session and access token.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by AuthContext (feeds setAuth/logout), ThemeContext
+ *   (reads/writes theme), and TenantSwitcher. Components call
+ *   useAppStore.getState() imperatively outside render for auth writes.
+ *
+ * KEY ELEMENTS:
+ *   - Theme type ('light' | 'dark' | 'system')
+ *   - AppState interface (state shape + action signatures)
+ *   - useAppStore: the exported Zustand store hook
+ *
+ * DEPENDENCIES:
+ *   - zustand (create)
+ *   - firebase/auth (User type)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     setAuth(user, token) called by AuthContext on auth state changes;
+ *     setTheme(theme) called by ThemeContext.
+ *   Output:
+ *     Components read user / isAuthenticated / theme / isMapFullscreen /
+ *     googleAccessToken reactively via the hook.
+ *
+ * CHANGE NOTES:
+ *   - setAuth also resets authLoading to false and stores the token.
+ *   - Theme is persisted synchronously to localStorage on set.
+ *   - Changing the AppState shape breaks AuthContext/ThemeContext/TenantSwitcher.
+ *
+ * AI AGENT NOTES:
+ *   - Prefer useAppStore.getState() for imperative reads in event handlers.
+ *   - Do not store Firestore documents here; this store is client session
+ *     state only.
+ * ============================================================
+ */
 import { create } from 'zustand';
 import { User } from 'firebase/auth';
 

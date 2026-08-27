@@ -1,3 +1,48 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/ProfilePage.tsx
+ * PURPOSE:
+ *   User profile management page. Edits Firebase Auth identity (display name,
+ *   avatar photo), updates the users Firestore document, and manages default
+ *   map preferences, preferred layers, notification settings, and theme.
+ *
+ * RESPONSIBILITIES:
+ *   - Edit and persist display name and avatar (Firebase Auth + Storage upload)
+ *   - Update users Firestore doc with serverTimestamp
+ *   - Manage default map center/zoom and preferred layers
+ *   - Toggle notification preferences and app theme
+ *   - Support sign-out
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app; coordinates Auth, Firestore, Storage, and
+ *   preference contexts.
+ *
+ * KEY ELEMENTS:
+ *   - ProfilePage component (named export)
+ *   - handleAvatarSelect (Storage upload + Auth photoURL + Firestore update)
+ *   - handleSaveIdentity (Auth updateProfile + Firestore update)
+ *   - layer/notification/theme preference editors
+ *
+ * DEPENDENCIES:
+ *   - firebase/auth (updateProfile), firebase/storage (ref, uploadBytes, getDownloadURL)
+ *   - @/lib/firebase (db, storage), @/lib/safeFirestore (updateDoc)
+ *   - @/contexts/AuthContext, useProfile, useLayerPreferences, ThemeContext
+ *   - @/hooks/useSourceCatalog (VERIFIED_SOURCES)
+ *   - @/components/ui (Card, Button, Input, Badge)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     User form inputs; avatar file selection
+ *   Output:
+ *     Auth profile updates; Firestore user doc writes; Storage uploads; UI state
+ *
+ * CHANGE NOTES:
+ *   - Avatar upload validated to image type and 2MB size
+ *
+ * AI AGENT NOTES:
+ *   - Firestore writes use safeFirestore wrapper for updateDoc
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -278,7 +323,7 @@ export const ProfilePage = () => {
                    {user?.emailVerified ? 'Email Verified' : 'Unverified'}
                 </Badge>
                 {profile?.role && (
-                  <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 uppercase text-[10px] font-bold">
+                  <Badge variant="outline" className="bg-primary-50 text-primary-700 border-primary-200 uppercase text-[10px] font-bold">
                     Role: {profile.role}
                   </Badge>
                 )}
@@ -287,7 +332,7 @@ export const ProfilePage = () => {
                     Tenant ID: {profile.tenantId}
                   </Badge>
                 )}
-                <div className="text-xs text-surface-400 font-mono bg-white px-2 py-1 rounded border border-surface-200">
+                <div className="text-xs text-surface-400 font-mono bg-surface-50 px-2 py-1 rounded border border-surface-200">
                    UID: {user?.uid.substring(0, 8)}...
                 </div>
               </div>
@@ -473,21 +518,21 @@ export const ProfilePage = () => {
            <div className="flex flex-col sm:flex-row gap-4">
               <button 
                 onClick={() => setTheme('light')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'light' ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400 ring-2 ring-emerald-500/20 font-bold' : 'border-zinc-800 bg-zinc-900/40 text-zinc-500 hover:text-zinc-350'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'light' ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400 ring-2 ring-emerald-500/20 font-bold' : 'border-surface-800 bg-surface-900/40 text-surface-500 hover:text-surface-300'}`}
               >
                 <Sun className="h-6 w-6 mb-2" />
                 <span className="text-sm font-medium">Light</span>
               </button>
               <button 
                 onClick={() => setTheme('dark')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'dark' ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400 ring-2 ring-cyan-500/20 font-bold' : 'border-zinc-800 bg-zinc-900/40 text-zinc-500 hover:text-zinc-350'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'dark' ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400 ring-2 ring-cyan-500/20 font-bold' : 'border-surface-800 bg-surface-900/40 text-surface-500 hover:text-surface-300'}`}
               >
                 <Moon className="h-6 w-6 mb-2" />
                 <span className="text-sm font-medium">Dark</span>
               </button>
               <button 
                 onClick={() => setTheme('system')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'system' ? 'border-indigo-500 bg-indigo-500/10 text-indigo-400 ring-2 ring-indigo-500/20 font-bold' : 'border-zinc-800 bg-zinc-900/40 text-zinc-500 hover:text-zinc-350'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'system' ? 'border-primary-500 bg-primary-500/10 text-primary-400 ring-2 ring-primary-500/20 font-bold' : 'border-surface-800 bg-surface-900/40 text-surface-500 hover:text-surface-300'}`}
               >
                 <Monitor className="h-6 w-6 mb-2" />
                 <span className="text-sm font-medium">System</span>

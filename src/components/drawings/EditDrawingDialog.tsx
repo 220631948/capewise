@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/drawings/EditDrawingDialog.tsx
+ * PURPOSE:
+ *   Modal dialog for editing an existing drawing's title, associated
+ *   project, annotation image, and style (stroke/fill/opacity).
+ *
+ * RESPONSIBILITIES:
+ *   - Hydrate form state from the provided Drawing object.
+ *   - Allow associating the drawing with a project or creating a new one.
+ *   - Support image annotation via URL or storage upload (useStorage).
+ *   - Commit changes through the onSave callback.
+ *
+ * ARCHITECTURE ROLE:
+ *   Editing surface within the drawings workspace; orchestrates projects
+ *   and storage hooks before saving.
+ *
+ * KEY ELEMENTS:
+ *   - EditDrawingDialog (exported React.FC).
+ *   - handleSave(): resolves optional new-project creation then calls onSave.
+ *   - handleFileUpload(): uploads an image to storage under 'drawings'.
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useDrawings (Drawing, DrawingStyle), @/hooks/useProjects, @/hooks/useStorage.
+ *   - @/components/ui (Dialog, Button, Input); motion/react; lucide-react.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     drawing, isOpen, onClose, onSave props.
+ *   Output:
+ *     onSave(id, title, style, projectId, imageUrl) on commit.
+ *
+ * CHANGE NOTES:
+ *   - Returns null when no drawing is provided.
+ *   - projectId 'new' triggers project creation before save.
+ *
+ * AI AGENT NOTES:
+ *   - Style fields use loose `any` typing in handleChange.
+ * ============================================================
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
@@ -85,12 +125,12 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[450px] bg-white rounded-[2rem] border-none shadow-2xl p-0 overflow-hidden">
+      <DialogContent className="sm:max-w-[450px] bg-surface-50 rounded-[2rem] border-none shadow-2xl p-0 overflow-hidden">
         <div className="p-8 space-y-6">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3 text-2xl font-bold tracking-tight text-surface-900">
-              <div className="w-10 h-10 bg-indigo-50 rounded-xl flex items-center justify-center">
-                <Palette className="w-5 h-5 text-indigo-600" />
+              <div className="w-10 h-10 bg-primary-50 rounded-xl flex items-center justify-center">
+                <Palette className="w-5 h-5 text-primary-600" />
               </div>
               Edit Drawing
             </DialogTitle>
@@ -113,7 +153,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                 <select 
                   value={projectId || ''} 
                   onChange={(e) => setProjectId(e.target.value || null)}
-                  className="w-full h-12 px-4 text-sm bg-surface-50 border border-surface-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all font-medium appearance-none"
+                  className="w-full h-12 px-4 text-sm bg-surface-50 border border-surface-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
                 >
                   <option value="">No Project (Loose Drawing)</option>
                   <option value="new">+ Create New Project...</option>
@@ -149,7 +189,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     className="h-12 text-sm bg-surface-50 border-surface-100 rounded-xl pl-11"
                     placeholder="https://example.com/image.jpg"
                   />
-                  <ImageIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400 transition-colors group-focus-within:text-indigo-600" />
+                  <ImageIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400 transition-colors group-focus-within:text-primary-600" />
                 </div>
                 
                 <input
@@ -167,7 +207,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   className="h-12 w-12 p-0 flex items-center justify-center rounded-xl border-surface-200"
                 >
                   {isUploadingImage ? (
-                    <Loader2 className="w-5 h-5 text-indigo-600 animate-spin" />
+                    <Loader2 className="w-5 h-5 text-primary-600 animate-spin" />
                   ) : (
                     <Upload className="w-5 h-5 text-surface-400" />
                   )}
@@ -246,7 +286,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
           <Button 
             onClick={handleSave} 
             disabled={isCreatingProject}
-            className="h-12 bg-indigo-600 hover:bg-indigo-700 text-white px-8 rounded-xl font-bold shadow-lg shadow-indigo-600/20 active:scale-[0.98] transition-all"
+            className="h-12 bg-primary-600 hover:bg-primary-700 text-white px-8 rounded-xl font-bold shadow-lg shadow-primary-600/20 active:scale-[0.98] transition-all"
           >
             {isCreatingProject ? 'Creating Project...' : 'Commit Changes'}
           </Button>

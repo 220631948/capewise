@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/risk/PropertyRiskPanel.tsx
+ * PURPOSE:
+ *   Renders a risk intelligence profile for a property from a
+ *   computed PropertyRiskResult. Visualizes the total score as a
+ *   semicircle gauge, lists sub-scores and factors, and flags
+ *   missing data and elevated-risk warnings.
+ *
+ * RESPONSIBILITIES:
+ *   - Render score gauge with band-colored styling
+ *   - List per-category sub-scores and contributing factors
+ *   - Surface missing-data gaps and high/critical risk warnings
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational panel in the property insight stack; consumes
+ *   risk scoring results produced by the risk analysis layer.
+ *
+ * KEY ELEMENTS:
+ *   - PropertyRiskPanel component (props: risk, className)
+ *   - getBandStyles / getBandColor helpers for RiskBand mapping
+ *   - Recharts PieChart used as a semicircle gauge
+ *
+ * DEPENDENCIES:
+ *   - PropertyRiskResult, RiskBand types (../../types/risk)
+ *   - ConfidenceScoreBadge (../valuation/ConfidenceScoreBadge)
+ *   - recharts (PieChart, Pie, Cell, ResponsiveContainer)
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     PropertyRiskResult (totalScore, band, subScores, missingData)
+ *   Output:
+ *     Rendered gauge, sub-score list, and warnings
+ *
+ * CHANGE NOTES:
+ *   - Automated score based on available spatial data; not a
+ *     substitute for professional assessments
+ * ============================================================
+ */
 import React from 'react';
 import { PropertyRiskResult, RiskBand } from '../../types/risk';
 import { ShieldAlert, Info, AlertTriangle } from 'lucide-react';
@@ -39,7 +79,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
   ];
 
   return (
-    <div className={cn("bg-white p-6 rounded-xl border border-surface-200 shadow-sm transition-all hover:shadow-md", className)}>
+    <div className={cn("bg-surface-50 p-6 rounded-xl border border-surface-200 shadow-sm transition-all hover:shadow-md", className)}>
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-[10px] uppercase font-black text-surface-400 tracking-[0.15em] flex items-center gap-2">
           <ShieldAlert className="h-3.5 w-3.5 text-primary-500" /> 
@@ -86,7 +126,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
 
       <div className="space-y-3 mt-6">
         {risk.subScores.map(sub => (
-          <div key={sub.category} className="bg-white border border-surface-100 rounded p-2">
+          <div key={sub.category} className="bg-surface-50 border border-surface-100 rounded p-2">
             <div className="flex justify-between items-center mb-1">
               <span className="text-xs font-semibold text-surface-800">{sub.category}</span>
               <span className={cn("text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase", getBandStyles(sub.label))}>

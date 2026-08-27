@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useMapSessionPersistence.ts
+ * PURPOSE:
+ *   Persists and restores map session state (center, zoom, pitch, bearing,
+ *   active layers, base map) to localStorage with debounce and schema
+ *   validation.
+ *   Provides a helper to read saved state and a way to clear it.
+ *
+ * RESPONSIBILITIES:
+ *   - Debounce-save current map state to localStorage
+ *   - Read + validate persisted state with graceful fallback to defaults
+ *   - Clear the persisted session
+ *
+ * ARCHITECTURE ROLE:
+ *   Cross-session map-state persistence aligned with the CapeWise map-state
+ *   contract, complementing Firestore-based user preference sync.
+ *
+ * KEY ELEMENTS:
+ *   - MapSessionState interface
+ *   - getSavedMapSessionState()
+ *   - useMapSessionPersistence(currentState) -> { clearSession }
+ *
+ * DEPENDENCIES:
+ *   - react (useEffect, useCallback, useRef)
+ *   - use-debounce (useDebounce)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     currentState: MapSessionState from the map
+ *   Output:
+ *     localStorage writes under 'capewise_map_session_state'; clearSession
+ *
+ * CHANGE NOTES:
+ *   - Storage key: 'capewise_map_session_state'
+ *   - Skips the first render so restored state is not immediately overwritten
+ *   - Default viewport is a South African national view (lat -33.5, lng 19, zoom 6)
+ *
+ * AI AGENT NOTES:
+ *   - localStorage guards for SSR/undefined-window environments.
+ * ============================================================
+ */
 import { useEffect, useCallback, useRef } from 'react';
 import { useDebounce } from 'use-debounce';
 

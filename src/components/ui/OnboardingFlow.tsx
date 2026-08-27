@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/OnboardingFlow.tsx
+ * PURPOSE:
+ *   Multi-step onboarding modal that introduces new users to the
+ *   CapeWise GIS platform, its core capabilities, and access modes
+ *   (guest exploration vs. sign-in).
+ *
+ * RESPONSIBILITIES:
+ *   - Present a 3-step welcome/features/access onboarding sequence
+ *   - Support step navigation with progress indicators and animated transitions
+ *   - Offer guest exploration and sign-in entry points
+ *
+ * ARCHITECTURE ROLE:
+ *   Onboarding UX overlay; a richer alternative to the GuidedTour.
+ *
+ * KEY ELEMENTS:
+ *   - OnboardingFlow component
+ *   - OnboardingFlowProps interface (isOpen, onClose, onStartExploration)
+ *   - Internal STEPS array with per-step content/features
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion, AnimatePresence)
+ *   - lucide-react (Map, ShieldCheck, Building, BarChart3, Layers, etc.)
+ *   - @/components/ui/Button
+ *   - react-router (Link)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     isOpen/onClose/onStartExploration props
+ *   Output:
+ *     Animated onboarding modal; may navigate to /auth/signin
+ *
+ * CHANGE NOTES:
+ *   - Returns null when closed; modal is controlled externally
+ *
+ * AI AGENT NOTES:
+ *   - Edit the STEPS array to change onboarding content
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -87,23 +127,23 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/80 backdrop-blur-md">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-2xl rounded-3xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+          className="relative w-full max-w-2xl rounded-3xl bg-surface-900 border border-surface-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         >
           {/* Header Ambient Glow Banner */}
           <div className={`h-28 bg-gradient-to-r ${step.accentColor} p-6 flex items-end justify-between relative overflow-hidden`}>
             {/* Background grid lines effect */}
             <div className="absolute inset-0 opacity-20 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
             <div className="relative z-10 flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-slate-950/40 backdrop-blur-md text-white border border-white/20">
+              <div className="p-2.5 rounded-2xl bg-surface-950/40 backdrop-blur-md text-white border border-white/20">
                 <step.icon className="w-6 h-6" />
               </div>
               <div>
-                <span className="text-[10px] uppercase tracking-widest font-semibold text-white/80 bg-slate-950/30 px-2.5 py-0.5 rounded-full border border-white/10">
+                <span className="text-[10px] uppercase tracking-widest font-semibold text-white/80 bg-surface-950/30 px-2.5 py-0.5 rounded-full border border-white/10">
                   {step.badge || `Step ${currentStep + 1} of ${STEPS.length}`}
                 </span>
                 <h3 className="text-xl font-bold text-white mt-0.5">{step.title}</h3>
@@ -112,39 +152,39 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
             <button
               onClick={onClose}
-              className="relative z-10 p-2 rounded-full bg-slate-950/30 hover:bg-slate-950/60 text-white/80 hover:text-white transition-colors"
+              className="relative z-10 p-2 rounded-full bg-surface-950/30 hover:bg-surface-950/60 text-white/80 hover:text-white transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Body Content */}
-          <div className="p-6 md:p-8 flex-1 overflow-y-auto space-y-6 text-slate-200">
+          <div className="p-6 md:p-8 flex-1 overflow-y-auto space-y-6 text-surface-200">
             {step.id === 'welcome' && (
               <div className="space-y-4">
                 <div className="text-sm font-medium text-cyan-400">{step.subtitle}</div>
-                <p className="text-base text-slate-300 leading-relaxed font-light">
+                <p className="text-base text-surface-300 leading-relaxed font-light">
                   {step.description}
                 </p>
 
                 {/* Aesthetic Hero Preview Card */}
-                <div className="p-5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
+                <div className="p-5 rounded-2xl bg-surface-950/60 border border-surface-800 space-y-3">
+                  <div className="flex items-center justify-between text-xs text-surface-400">
                     <span className="flex items-center gap-1.5"><Compass className="w-4 h-4 text-cyan-400" /> EPSG:4326 / EPSG:3857 Standardized</span>
                     <span className="text-emerald-400 font-mono text-[11px]">CoCT GIS Active</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                    <div className="p-2.5 rounded-xl bg-surface-900 border border-surface-800">
                       <div className="text-lg font-bold text-white">850K+</div>
-                      <div className="text-[10px] text-slate-400">CoCT Parcels</div>
+                      <div className="text-[10px] text-surface-400">CoCT Parcels</div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                    <div className="p-2.5 rounded-xl bg-surface-900 border border-surface-800">
                       <div className="text-lg font-bold text-cyan-400">2023 GV</div>
-                      <div className="text-[10px] text-slate-400">Valuation Roll</div>
+                      <div className="text-[10px] text-surface-400">Valuation Roll</div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                    <div className="p-2.5 rounded-xl bg-surface-900 border border-surface-800">
                       <div className="text-lg font-bold text-rose-400">100%</div>
-                      <div className="text-[10px] text-slate-400">Spatial Accuracy</div>
+                      <div className="text-[10px] text-surface-400">Spatial Accuracy</div>
                     </div>
                   </div>
                 </div>
@@ -156,13 +196,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <div className="text-sm font-medium text-cyan-400">{step.subtitle}</div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {step.features?.map((feat, i) => (
-                    <div key={i} className="p-4 rounded-2xl bg-slate-950/50 border border-slate-800 hover:border-slate-700 transition-all flex items-start gap-3">
+                    <div key={i} className="p-4 rounded-2xl bg-surface-950/50 border border-surface-800 hover:border-surface-700 transition-all flex items-start gap-3">
                       <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 shrink-0 mt-0.5">
                         <feat.icon className="w-4 h-4" />
                       </div>
                       <div>
                         <h4 className="text-sm font-semibold text-white mb-0.5">{feat.title}</h4>
-                        <p className="text-xs text-slate-400 leading-normal">{feat.desc}</p>
+                        <p className="text-xs text-surface-400 leading-normal">{feat.desc}</p>
                       </div>
                     </div>
                   ))}
@@ -173,18 +213,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             {step.id === 'access' && (
               <div className="space-y-5">
                 <div className="text-sm font-medium text-cyan-400">{step.subtitle}</div>
-                <p className="text-sm text-slate-300 leading-relaxed font-light">
+                <p className="text-sm text-surface-300 leading-relaxed font-light">
                   {step.description}
                 </p>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                  <div className="p-5 rounded-2xl bg-slate-950/80 border border-cyan-500/30 flex flex-col justify-between space-y-4">
+                  <div className="p-5 rounded-2xl bg-surface-950/80 border border-cyan-500/30 flex flex-col justify-between space-y-4">
                     <div>
                       <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold uppercase tracking-wider mb-1">
                         <Search className="w-4 h-4" /> Guest Exploration
                       </div>
                       <h4 className="text-base font-bold text-white">Public Map Access</h4>
-                      <p className="text-xs text-slate-400 mt-1">
+                      <p className="text-xs text-surface-400 mt-1">
                         Explore Cape Town cadastral boundaries, Erf search, valuation heatmaps, and measuring tools right away.
                       </p>
                     </div>
@@ -193,19 +233,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                         onClose();
                         onStartExploration?.();
                       }}
-                      className="w-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold rounded-xl"
+                      className="w-full bg-cyan-500 hover:bg-cyan-400 text-surface-950 font-semibold rounded-xl"
                     >
                       Explore Public Features
                     </Button>
                   </div>
 
-                  <div className="p-5 rounded-2xl bg-slate-950/80 border border-emerald-500/30 flex flex-col justify-between space-y-4">
+                  <div className="p-5 rounded-2xl bg-surface-950/80 border border-emerald-500/30 flex flex-col justify-between space-y-4">
                     <div>
                       <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-1">
                         <Lock className="w-4 h-4" /> Full Analyst Account
                       </div>
                       <h4 className="text-base font-bold text-white">Sign In / Register</h4>
-                      <p className="text-xs text-slate-400 mt-1">
+                      <p className="text-xs text-surface-400 mt-1">
                         Save custom project workspaces, export GeoJSON reports, and access tenant team collaboration tools.
                       </p>
                     </div>
@@ -223,7 +263,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           </div>
 
           {/* Footer Controls */}
-          <div className="p-5 bg-slate-950 border-t border-slate-800 flex items-center justify-between">
+          <div className="p-5 bg-surface-950 border-t border-surface-800 flex items-center justify-between">
             {/* Step Indicators */}
             <div className="flex items-center gap-1.5">
               {STEPS.map((_, idx) => (
@@ -231,7 +271,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   key={idx}
                   onClick={() => setCurrentStep(idx)}
                   className={`h-2 rounded-full transition-all ${
-                    idx === currentStep ? 'w-6 bg-cyan-400' : 'w-2 bg-slate-700 hover:bg-slate-600'
+                    idx === currentStep ? 'w-6 bg-cyan-400' : 'w-2 bg-surface-700 hover:bg-surface-600'
                   }`}
                   aria-label={`Go to step ${idx + 1}`}
                 />
@@ -244,7 +284,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <Button
                   variant="ghost"
                   onClick={() => setCurrentStep(currentStep - 1)}
-                  className="text-slate-400 hover:text-white"
+                  className="text-surface-400 hover:text-white"
                 >
                   Back
                 </Button>
@@ -253,7 +293,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               {currentStep < STEPS.length - 1 ? (
                 <Button
                   onClick={() => setCurrentStep(currentStep + 1)}
-                  className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold rounded-xl flex items-center gap-2"
+                  className="bg-cyan-500 hover:bg-cyan-400 text-surface-950 font-semibold rounded-xl flex items-center gap-2"
                 >
                   Next <ArrowRight className="w-4 h-4" />
                 </Button>
@@ -263,7 +303,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     onClose();
                     onStartExploration?.();
                   }}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold rounded-xl flex items-center gap-2"
+                  className="bg-emerald-500 hover:bg-emerald-400 text-surface-950 font-semibold rounded-xl flex items-center gap-2"
                 >
                   Start Map Exploration <CheckCircle2 className="w-4 h-4" />
                 </Button>

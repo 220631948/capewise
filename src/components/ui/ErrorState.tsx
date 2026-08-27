@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/ErrorState.tsx
+ * PURPOSE:
+ *   Reusable error-state panel rendered when data loading fails,
+ *   showing a title, description/error message, and an optional retry
+ *   button.
+ *
+ * RESPONSIBILITIES:
+ *   - Render alert-styled error layout (role="alert")
+ *   - Derive description from props or Error object/message
+ *   - Render optional Retry action wired to onRetry
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared failure surface used across data-dependent pages.
+ *
+ * KEY ELEMENTS:
+ *   - ErrorState component
+ *   - ErrorStateProps interface (title, description, error, onRetry)
+ *
+ * DEPENDENCIES:
+ *   - lucide-react (AlertCircle, RefreshCw)
+ *   - ./Button
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     title/description/error/onRetry props
+ *   Output:
+ *     Rendered red-tinted error card with optional retry button
+ *
+ * CHANGE NOTES:
+ *   - Uses red color family directly (not state-error tokens) in current styling
+ *
+ * AI AGENT NOTES:
+ *   - Extend description to show error details when provided
+ * ============================================================
+ */
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { AlertCircle, RefreshCw } from 'lucide-react';
@@ -24,8 +62,10 @@ export function ErrorState({
 
   return (
     <div
+      role="alert"
+      aria-live="assertive"
       className={cn(
-        "flex flex-col items-center justify-center p-8 text-center rounded-xl bg-red-50 border border-red-100",
+        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-red-50 border border-red-100",
         className
       )}
       {...props}

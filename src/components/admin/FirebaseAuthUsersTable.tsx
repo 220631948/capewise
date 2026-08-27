@@ -1,3 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/components/admin/FirebaseAuthUsersTable.tsx
+ * PURPOSE:
+ *   Super-admin-only table listing Firebase Auth user records with their
+ *   custom claims (role/tenant), disabled status, and creation metadata,
+ *   backed by the admin API.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetches `/api/admin/firebase-auth-users` using the current user's
+ *     token, but only when `profile?.role === 'super_admin'`.
+ *   - Renders a table of UIDs, emails, disabled status, custom-claim
+ *     role/tenant, and created timestamps.
+ *   - Returns null (renders nothing) for non-super-admin viewers.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed on admin identity/RBAC pages alongside RBACDiagnosticView
+ *   and UserAuthSqlMismatchPanel to give a raw Auth-side view.
+ *
+ * KEY ELEMENTS:
+ *   - `FirebaseAuthUsersTable` — React.FC (named export).
+ *
+ * DEPENDENCIES:
+ *   - react (useEffect, useState)
+ *   - lucide-react (Shield, Clock, AlertTriangle)
+ *   - `useProfile` from '@/contexts/useProfile'
+ *   - `auth` from '@/lib/firebase'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     `profile.role` (guard); `auth.currentUser` token for the request.
+ *   Output:
+ *     GET /api/admin/firebase-auth-users; rendered table rows.
+ *
+ * CHANGE NOTES:
+ *   - Fetch is keyed on `profile?.role`, re-fetching only on role change.
+ *   - Guard returns null before any fetch happens for non-super admins.
+ *
+ * AI AGENT NOTES:
+ *   - RBAC guardrail: this panel must only render/fetch for `super_admin`;
+ *     the API must enforce the same check server-side (AGENTS.md §3).
+ * ============================================================
+ */
+
 import React, { useState, useEffect } from 'react';
 import { Shield, Clock, AlertTriangle } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
@@ -46,15 +90,15 @@ export const FirebaseAuthUsersTable: React.FC = () => {
   if (profile?.role !== 'super_admin') return null;
 
   return (
-    <div className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md overflow-hidden mt-6">
-      <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-zinc-900 mb-4">
+    <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden mt-6">
+      <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900 mb-4">
         <div className="flex items-center gap-2">
-          <Shield className="w-5 h-5 text-indigo-500" />
+          <Shield className="w-5 h-5 text-primary-500" />
           <h3 className="font-semibold text-surface-900 dark:text-white">Active Firebase Auth Contexts</h3>
         </div>
         <button 
           onClick={fetchAuthUsers}
-          className="text-xs px-3 py-1.5 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-400 font-semibold rounded-md hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800/50"
+          className="text-xs px-3 py-1.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 font-semibold rounded-md hover:bg-primary-100 border border-primary-200 dark:border-primary-800/50"
         >
           Refresh Auth Store
         </button>
@@ -71,8 +115,8 @@ export const FirebaseAuthUsersTable: React.FC = () => {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-surface-700 dark:text-zinc-400">
-            <thead className="bg-surface-50 dark:bg-zinc-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-150 dark:border-zinc-900">
+          <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
                 <th className="py-3 px-4">UID / Email</th>
                 <th className="py-3 px-4">Status & Login</th>
@@ -81,9 +125,9 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                 <th className="py-3 px-4 text-right">Created</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-150 dark:divide-zinc-900">
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {authUsers.map(user => (
-                <tr key={user.uid} className="hover:bg-surface-50 dark:hover:bg-zinc-900/10 transition-colors">
+                <tr key={user.uid} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
                   <td className="py-3 px-4">
                     <div className="flex flex-col min-w-0">
                       <span className="font-mono font-bold text-surface-900 dark:text-white text-[11px]">{user.uid}</span>
@@ -102,7 +146,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                     </div>
                   </td>
                   <td className="py-3 px-4">
-                    <span className="px-2 py-0.5 bg-surface-100 dark:bg-zinc-800 border border-surface-200 dark:border-zinc-700 rounded text-[10px] font-mono font-bold text-surface-700 dark:text-zinc-300">
+                    <span className="px-2 py-0.5 bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded text-[10px] font-mono font-bold text-surface-700 dark:text-surface-300">
                       {user.customClaims?.role || 'user'}
                     </span>
                   </td>

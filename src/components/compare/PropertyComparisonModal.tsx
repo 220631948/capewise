@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/compare/PropertyComparisonModal.tsx
+ * PURPOSE:
+ *   Full-screen modal for side-by-side "Property Parity Comparison" of
+ *   selected compare items. Auto-minimizes to a floating pill when fewer
+ *   than 2 items are selected so the user can add another property.
+ *
+ * RESPONSIBILITIES:
+ *   - Render per-item columns (rateable value, zoning, cadastral specs, valuation trend chart).
+ *   - Auto-minimize/maximize based on compareItems.length.
+ *   - Support removing items, clearing all, and minimizing the modal.
+ *
+ * ARCHITECTURE ROLE:
+ *   Dedicated compare view layer driven by CompareContext state.
+ *
+ * KEY ELEMENTS:
+ *   - PropertyComparisonModal (exported React.FC).
+ *   - Minimized floating pill state and dual-pane expanded layout.
+ *   - formatCurrency local ZAR helper.
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/CompareContext (useCompareState).
+ *   - @/components/charts/ValuationTrendChart; lucide-react; ../ui/Button.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     compareItems from context.
+ *   Output:
+ *     removeFromCompare/clearCompare mutations; rendered modal/pill.
+ *
+ * CHANGE NOTES:
+ *   - Returns null when the compare list is empty.
+ *   - Cadastral area read from data.properties['SHAPE.STArea()'].
+ *   - Columns are 480px wide with horizontal scroll for >2 items.
+ *
+ * AI AGENT NOTES:
+ *   - data fields are loosely typed; nullable fallbacks are inline defaults.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { X, Scale, MapPin, Building2, Tag, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -21,16 +61,16 @@ export const PropertyComparisonModal: React.FC = () => {
 
   if (isMinimized) {
     return (
-      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-[100] bg-white rounded-full shadow-2xl border border-indigo-200 px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5">
+      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-[100] bg-surface-50 rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5">
         <div className="flex items-center gap-2">
-          <div className="p-1.5 bg-indigo-100 text-indigo-700 rounded-full animate-pulse">
+          <div className="p-1.5 bg-primary-100 text-primary-700 rounded-full animate-pulse">
             <Scale className="w-4 h-4" />
           </div>
           <span className="text-sm font-bold text-surface-900">{compareItems.length} Parcel{compareItems.length > 1 ? 's' : ''} Selected</span>
         </div>
         <p className="text-xs text-surface-500 hidden sm:block">Select another property to compare</p>
         <div className="flex items-center gap-2 pl-4 border-l border-surface-200">
-          <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white rounded-full px-4">
+          <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-600 hover:bg-primary-700 text-white rounded-full px-4">
             Compare
           </Button>
           <button onClick={clearCompare} className="p-1 hover:bg-surface-200 rounded-full text-surface-400 transition-colors">
@@ -44,12 +84,12 @@ export const PropertyComparisonModal: React.FC = () => {
   // Render a dual pane for exactly 2 or more items (up to 4, but we focus on dual for this UX pattern)
   return (
     <div className="fixed inset-0 bg-surface-950/80 backdrop-blur-md flex items-center justify-center z-[100] animate-in fade-in duration-300 p-6">
-      <div className="bg-white border border-surface-200 rounded-3xl shadow-2xl flex flex-col w-full max-w-6xl max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-300">
+      <div className="bg-surface-50 border border-surface-200 rounded-3xl shadow-2xl flex flex-col w-full max-w-6xl max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-300">
         
         {/* Header */}
         <div className="p-5 border-b border-surface-200 flex items-center justify-between bg-surface-50 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-indigo-100 text-indigo-700 rounded-xl">
+            <div className="p-2.5 bg-primary-100 text-primary-700 rounded-xl">
               <Scale className="w-5 h-5" />
             </div>
             <div>
@@ -58,7 +98,7 @@ export const PropertyComparisonModal: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" onClick={() => setIsMinimized(true)} className="text-xs h-8 flex items-center gap-1.5 border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+            <Button variant="outline" size="sm" onClick={() => setIsMinimized(true)} className="text-xs h-8 flex items-center gap-1.5 border-primary-200 text-primary-700 hover:bg-primary-50">
               <Minimize2 className="w-3.5 h-3.5" /> Minimize
             </Button>
             <Button variant="outline" size="sm" onClick={clearCompare} className="text-xs h-8">
@@ -81,11 +121,11 @@ export const PropertyComparisonModal: React.FC = () => {
               };
 
               return (
-                <div key={`${item.id}-${index}`} className="w-[480px] bg-white rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
+                <div key={`${item.id}-${index}`} className="w-[480px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
                   <div className="absolute top-4 right-4 z-10">
                     <button 
                       onClick={() => removeFromCompare(item.id)}
-                      className="p-1.5 bg-white/80 hover:bg-red-50 hover:text-red-600 text-surface-400 rounded-lg shadow-sm backdrop-blur-sm transition-all border border-surface-200"
+                      className="p-1.5 bg-surface-50/80 hover:bg-red-50 hover:text-red-600 text-surface-400 rounded-lg shadow-sm backdrop-blur-sm transition-all border border-surface-200"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -94,7 +134,7 @@ export const PropertyComparisonModal: React.FC = () => {
                   {/* Item Header */}
                   <div className="p-6 border-b border-surface-100 bg-gradient-to-br from-surface-50 to-white">
                     <div className="flex items-center gap-2 mb-2">
-                       <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-indigo-100">
+                       <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
                          Option {index + 1}
                        </span>
                        <span className="text-[10px] text-surface-400 font-medium">{item.type}</span>
@@ -155,7 +195,7 @@ export const PropertyComparisonModal: React.FC = () => {
                     {/* Chart Context */}
                     <div className="space-y-3 pt-2">
                        <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 border-b border-surface-100 pb-2">Historical Trajectory</h4>
-                       <div className="h-[200px] bg-white border border-surface-100 rounded-xl p-2 pb-0">
+                       <div className="h-[200px] bg-surface-50 border border-surface-100 rounded-xl p-2 pb-0">
                          <ValuationTrendChart 
                            data={data?.history || []} 
                          />
@@ -168,7 +208,7 @@ export const PropertyComparisonModal: React.FC = () => {
 
             {compareItems.length === 1 && (
               <div className="w-[480px] bg-surface-50/50 rounded-2xl border-2 border-dashed border-surface-200 flex flex-col items-center justify-center p-8 text-center h-full">
-                <div className="w-16 h-16 bg-white border border-surface-200 rounded-2xl shadow-sm flex items-center justify-center mb-4">
+                <div className="w-16 h-16 bg-surface-50 border border-surface-200 rounded-2xl shadow-sm flex items-center justify-center mb-4">
                   <Scale className="w-8 h-8 text-surface-300" />
                 </div>
                 <h3 className="font-bold text-surface-900 mb-2">Add another property</h3>

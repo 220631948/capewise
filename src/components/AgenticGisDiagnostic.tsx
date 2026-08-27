@@ -1,3 +1,57 @@
+/**
+ * ============================================================
+ * FILE: src/components/AgenticGisDiagnostic.tsx
+ * PURPOSE:
+ *   Presentational card that audits a rendered map against twelve GIS
+ *   quality criteria (scale bar, north arrow, EPSG projection, legend,
+ *   title, attribution, visual hierarchy, WCAG contrast, contextual
+ *   basemap, decluttering, zoom constraints, interactivity) and reports
+ *   an overall compliance percentage.
+ *
+ * RESPONSIBILITIES:
+ *   - Owns a `MapDiagnosticState` checklist of twelve pass/fail booleans.
+ *   - Merges an optional `mapState` prop over built-in defaults and
+ *     re-syncs state whenever the prop changes.
+ *   - Renders each criterion as a pass/fail card and computes a
+ *     twelve-point compliance score rendered as a percentage.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed inside map workspaces / analysis panels that want a
+ *   legibility audit of the current viewport. Purely presentational:
+ *   it fetches nothing, and the host passes the observed map state in.
+ *
+ * KEY ELEMENTS:
+ *   - `MapDiagnosticState` (exported interface) — the 12 boolean criteria.
+ *   - `AgenticGisDiagnostic` — React.FC<AgenticGisDiagnosticProps>;
+ *     props: `mapState?: Partial<MapDiagnosticState>`, `className?: string`.
+ *
+ * DEPENDENCIES:
+ *   - react (useState, useEffect)
+ *   - lucide-react (CheckCircle, AlertTriangle, ShieldCheck)
+ *   - `cn` from '@/lib/utils'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     `mapState` partial override prop; optional `className`.
+ *   Output:
+ *     Rendered score panel (local state only); `score`/`percentage`
+ *     computed from the 12 criteria.
+ *
+ * CHANGE NOTES:
+ *   - `projectionValid` defaults to true because EPSG:3857 viewport /
+ *     EPSG:4326 storage is the platform standard here.
+ *   - Adding a criterion requires touching the interface, the default
+ *     state object, `criteriaList`, and the `/12` divisor.
+ *   - The spread merge means hosts may override a subset of criteria.
+ *
+ * AI AGENT NOTES:
+ *   - Do not add data fetching or Firestore calls; this component is
+ *     intentionally presentational.
+ *   - When editing criterion copy, keep the AGENTS.md spatial invariants
+ *     (EPSG:4326 storage, EPSG:3857 viewport) accurate.
+ * ============================================================
+ */
+
 import React, { useState, useEffect } from 'react';
 import { CheckCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -65,20 +119,20 @@ export const AgenticGisDiagnostic: React.FC<AgenticGisDiagnosticProps> = ({
   const percentage = Math.round((score / 12) * 100);
 
   return (
-    <div className={cn("bg-white border border-slate-200 rounded-xl shadow-sm p-5", className)}>
-      <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
+    <div className={cn("bg-surface-50 border border-surface-200 rounded-xl shadow-sm p-5", className)}>
+      <div className="flex items-center justify-between mb-4 pb-4 border-b border-surface-100">
         <div className="flex items-center gap-2">
-          <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+          <div className="p-2 bg-primary-50 text-primary-600 rounded-lg">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-bold text-slate-900">Agentic GIS Diagnostic</h3>
-            <p className="text-xs text-slate-500">12 Characteristics of a Great Map</p>
+            <h3 className="font-bold text-surface-900">Agentic GIS Diagnostic</h3>
+            <p className="text-xs text-surface-500">12 Characteristics of a Great Map</p>
           </div>
         </div>
         <div className="text-right">
-          <div className="text-2xl font-black text-indigo-600">{percentage}%</div>
-          <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Compliance Score</div>
+          <div className="text-2xl font-black text-primary-600">{percentage}%</div>
+          <div className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Compliance Score</div>
         </div>
       </div>
 

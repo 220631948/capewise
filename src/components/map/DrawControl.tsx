@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/DrawControl.tsx
+ * PURPOSE:
+ *   Wraps Mapbox GL Draw (plus snap and rectangle modes) as a controlled React
+ *   component that exposes drawing lifecycle events to the map application.
+ *
+ * RESPONSIBILITIES:
+ *   - Initialize and configure the MapboxDraw instance with snap/rectangle modes
+ *   - Emit draw lifecycle events (create, update, delete, selection)
+ *   - Sync active drawing mode with the draw toolbar
+ *
+ * ARCHITECTURE ROLE:
+ *   Drawing engine adapter between MapboxDraw and the app's draw state layer.
+ *
+ * KEY ELEMENTS:
+ *   - DrawControl component
+ *   - MapboxDraw instance
+ *   - mapbox-gl-draw-snap-mode, mapbox-gl-draw-rectangle-mode
+ *   - Draw mode/lifecycle event callbacks
+ *
+ * DEPENDENCIES:
+ *   - @mapbox/mapbox-gl-draw
+ *   - mapbox-gl-draw-snap-mode, mapbox-gl-draw-rectangle-mode
+ *   - MapLibre/Mapbox map instance
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Draw mode and style props; map instance.
+ *   Output:
+ *     Draw events (feature creation/update/delete) to parent handlers.
+ *
+ * CHANGE NOTES:
+ *   - Requires the map instance to be loaded before initialization.
+ *   - Mode changes must be applied through the draw API, not directly.
+ *
+ * AI AGENT NOTES:
+ *   - Clean up the draw instance on unmount to avoid listeners leaking.
+ * ============================================================
+ */
 import { forwardRef, useImperativeHandle, useEffect, useRef } from 'react';
 import MapboxDraw from '@mapbox/mapbox-gl-draw';
 import { useMap } from 'react-map-gl/maplibre';

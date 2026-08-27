@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/ThemeContext.tsx
+ * PURPOSE:
+ *   Manages app theming ('light' | 'dark' | 'system'). Persists the
+ *   theme to localStorage, applies classes to the document root,
+ *   syncs to the Zustand store, and persists the choice to the
+ *   user's Firestore profile when signed in. Also tracks map
+ *   fullscreen state.
+ *
+ * RESPONSIBILITIES:
+ *   - Resolve and apply the active theme (incl. system preference)
+ *   - Persist theme locally and to the Firestore profile
+ *   - Provide and persist isMapFullscreen state
+ *
+ * ARCHITECTURE ROLE:
+ *   Global provider consumed via useTheme() for theme/fullscreen
+ *   state across the app.
+ *
+ * KEY ELEMENTS:
+ *   - ThemeProvider, useTheme
+ *   - setTheme, isMapFullscreen / setIsMapFullscreen
+ *
+ * DEPENDENCIES:
+ *   - firebase/auth (onAuthStateChanged), firebase/firestore (doc, getDoc)
+ *   - @/lib/firebase (auth, db), @/lib/safeFirestore (updateDoc)
+ *   - @/store/appStore (useAppStore, Theme)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children, defaultTheme?, storageKey?
+ *   Output:
+ *     ThemeProviderContext value; root class mutation; Firestore writes
+ *
+ * CHANGE NOTES:
+ *   - Storage key defaults to 'vite-ui-theme'.
+ *
+ * AI AGENT NOTES:
+ *   - Firestore theme is only pulled when present in user_profiles.
+ * ============================================================
+ */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';

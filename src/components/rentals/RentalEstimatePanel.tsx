@@ -1,3 +1,38 @@
+/**
+ * ============================================================
+ * FILE: src/components/rentals/RentalEstimatePanel.tsx
+ * PURPOSE:
+ *   Displays an estimated monthly rental figure for a property from
+ *   a computed RentalEstimateResult. Shows confidence, estimation
+ *   method, data sources, and generation timestamp.
+ *
+ * RESPONSIBILITIES:
+ *   - Render the estimated monthly rent (or unavailable fallback)
+ *   - Show confidence badge, method, sources, and timestamp metadata
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational panel inside the property insight stack; renders
+ *   rental estimation results computed elsewhere.
+ *
+ * KEY ELEMENTS:
+ *   - RentalEstimatePanel component (props: estimate)
+ *   - ConfidenceScoreBadge child component
+ *
+ * DEPENDENCIES:
+ *   - RentalEstimateResult type (../../types/rental)
+ *   - ConfidenceScoreBadge (../valuation/ConfidenceScoreBadge)
+ *   - lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     RentalEstimateResult (rent, confidence, method, sources, timestamp)
+ *   Output:
+ *     Rendered estimate card with metadata
+ *
+ * CHANGE NOTES:
+ *   - Indicative estimate only, not an official or guaranteed value
+ * ============================================================
+ */
 import React from 'react';
 import { RentalEstimateResult } from '../../types/rental';
 import { ConfidenceScoreBadge } from '../valuation/ConfidenceScoreBadge';

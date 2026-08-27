@@ -1,3 +1,60 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/SiteMeasurementHUD.tsx
+ * PURPOSE:
+ *   Floating Heads-Up Display (HUD) that visualizes live site dimensions
+ *   while an analyst draws on the map. Shows distance / perimeter and
+ *   enclosed area in metric or imperial units, computes an erf coverage
+ *   ratio when the parcel area is known, and can copy the metrics block
+ *   to the clipboard or clear the current drawing.
+ *
+ * RESPONSIBILITIES:
+ *   - Display live length (m/km/ft/mi) and area (m²/ha/sqft/acre)
+ *   - Provide Line / Polygon / Rectangle mode-switcher tabs that call
+ *     onModeChange to switch the DrawToolbar tool
+ *   - Metric/imperial unit toggle with inline conversion math
+ *   - Erf coverage ratio vs the selected parcel's known area
+ *   - Copy a plain-text CapeWise measurement summary via the clipboard
+ *   - Clear the active drawing and close the HUD
+ *
+ * ARCHITECTURE ROLE:
+ *   Overlay panel mounted on the map page next to the DrawToolbar;
+ *   DrawToolbar supplies the DrawMode enum and the parent computes the
+ *   LiveMeasurementData passed in via `measurement`. Purely presentational
+ *   - all geometry math lives upstream in the drawing/geometry layer.
+ *
+ * KEY ELEMENTS:
+ *   - SiteMeasurementHUD (exported React.FC<SiteMeasurementHUDProps>)
+ *   - LiveMeasurementData { length?, area?, featureType?, segments? }
+ *   - SiteMeasurementHUDProps { activeMode, onModeChange, measurement,
+ *     selectedErfArea, onClear, onClose, className }
+ *
+ * DEPENDENCIES:
+ *   - ./DrawToolbar (DrawMode type)
+ *   - @/lib/utils (cn)
+ *   - lucide-react (Ruler, Square, Hexagon, Route, X, Copy, Check,
+ *     Trash2, Layers)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     measurement (meters / sqm), selectedErfArea (sqm) and the active
+ *     draw mode from the parent.
+ *   Output:
+ *     onModeChange(mode), onClear(), onClose() callbacks; clipboard text;
+ *     formatted display strings.
+ *
+ * CHANGE NOTES:
+ *   - Hard-coded conversion factors (3.28084, 10.7639, 43560, 5280).
+ *   - Empty state shows instructions until a measurement arrives.
+ *   - Copy output only includes the coverage line when both values exist.
+ *
+ * AI AGENT NOTES:
+ *   - Units are display-only; the source measurement is always m / m².
+ *   - Do not compute geometry here - consume upstream LiveMeasurementData.
+ *   - Matches the dark HUD styling (surface-950/emerald) used across
+ *     map overlays.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { 
   Ruler, 
@@ -94,11 +151,11 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
   return (
     <div className={cn(
-      "bg-slate-950/95 border border-slate-800 text-slate-100 rounded-2xl shadow-2xl backdrop-blur-md p-4 w-[320px] sm:w-[350px] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
+      "bg-surface-950/95 border border-surface-800 text-surface-100 rounded-2xl shadow-2xl backdrop-blur-md p-4 w-[320px] sm:w-[350px] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
       className
     )}>
       {/* HUD Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+      <div className="flex items-center justify-between border-b border-surface-800 pb-3 mb-3">
         <div className="flex items-center gap-2">
           <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl">
             <Ruler className="w-4 h-4 text-emerald-400" />
@@ -110,12 +167,12 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
                 LIVE GIS
               </span>
             </h4>
-            <p className="text-[10px] text-slate-400">Draw on canvas to measure real-time site dimensions</p>
+            <p className="text-[10px] text-surface-400">Draw on canvas to measure real-time site dimensions</p>
           </div>
         </div>
         <button
           onClick={onClose}
-          className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+          className="text-surface-400 hover:text-white p-1 rounded-lg hover:bg-surface-800 transition-colors"
           title="Close Measurement Tool"
         >
           <X className="w-4 h-4" />
@@ -123,14 +180,14 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       </div>
 
       {/* Mode Switcher Tabs */}
-      <div className="grid grid-cols-3 gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-800/80 mb-3">
+      <div className="grid grid-cols-3 gap-1 bg-surface-900/80 p-1 rounded-xl border border-surface-800/80 mb-3">
         <button
           onClick={() => onModeChange('line')}
           className={cn(
             "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all",
             activeMode === 'line'
-              ? "bg-emerald-500 text-slate-950 shadow-md font-bold"
-              : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+              ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
+              : "text-surface-400 hover:text-white hover:bg-surface-800/50"
           )}
           title="Draw Line Distance"
         >
@@ -142,8 +199,8 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all",
             activeMode === 'polygon'
-              ? "bg-emerald-500 text-slate-950 shadow-md font-bold"
-              : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+              ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
+              : "text-surface-400 hover:text-white hover:bg-surface-800/50"
           )}
           title="Draw Freeform Site Polygon"
         >
@@ -155,8 +212,8 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all",
             activeMode === 'square'
-              ? "bg-emerald-500 text-slate-950 shadow-md font-bold"
-              : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+              ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
+              : "text-surface-400 hover:text-white hover:bg-surface-800/50"
           )}
           title="Draw Rectangular Site Boundary"
         >
@@ -166,18 +223,18 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       </div>
 
       {/* Units Switcher */}
-      <div className="flex items-center justify-between text-[10px] text-slate-400 mb-2 px-1">
-        <span className="uppercase font-mono font-semibold tracking-wider text-slate-500">Units</span>
-        <div className="flex gap-1 bg-slate-900 rounded-md p-0.5 border border-slate-800">
+      <div className="flex items-center justify-between text-[10px] text-surface-400 mb-2 px-1">
+        <span className="uppercase font-mono font-semibold tracking-wider text-surface-500">Units</span>
+        <div className="flex gap-1 bg-surface-900 rounded-md p-0.5 border border-surface-800">
           <button
             onClick={() => setUnitSystem('metric')}
-            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors", unitSystem === 'metric' ? "bg-slate-700 text-white font-bold" : "text-slate-400 hover:text-slate-200")}
+            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors", unitSystem === 'metric' ? "bg-surface-700 text-white font-bold" : "text-surface-400 hover:text-surface-200")}
           >
             Metric (m / m²)
           </button>
           <button
             onClick={() => setUnitSystem('imperial')}
-            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors", unitSystem === 'imperial' ? "bg-slate-700 text-white font-bold" : "text-slate-400 hover:text-slate-200")}
+            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors", unitSystem === 'imperial' ? "bg-surface-700 text-white font-bold" : "text-surface-400 hover:text-surface-200")}
           >
             Imperial (ft / sq ft)
           </button>
@@ -186,11 +243,11 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
       {/* Real-Time Measurement Results Display */}
       {measurement && (lengthMeters !== undefined || areaSqm !== undefined) ? (
-        <div className="space-y-2 bg-slate-900/90 rounded-xl p-3 border border-slate-800">
+        <div className="space-y-2 bg-surface-900/90 rounded-xl p-3 border border-surface-800">
           {/* Distance / Perimeter */}
           {lengthMeters !== undefined && (
             <div className="flex items-center justify-between text-xs py-1">
-              <span className="text-slate-400 font-medium flex items-center gap-1.5">
+              <span className="text-surface-400 font-medium flex items-center gap-1.5">
                 <Route className="w-3.5 h-3.5 text-emerald-400" />
                 {activeMode === 'line' ? 'Total Line Distance:' : 'Perimeter Length:'}
               </span>
@@ -202,12 +259,12 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
           {/* Land Area */}
           {areaSqm !== undefined && (
-            <div className="flex items-center justify-between text-xs py-1 border-t border-slate-800/80">
-              <span className="text-slate-400 font-medium flex items-center gap-1.5">
-                <Hexagon className="w-3.5 h-3.5 text-indigo-400" />
+            <div className="flex items-center justify-between text-xs py-1 border-t border-surface-800/80">
+              <span className="text-surface-400 font-medium flex items-center gap-1.5">
+                <Hexagon className="w-3.5 h-3.5 text-primary-400" />
                 Total Site Area:
               </span>
-              <span className="font-mono font-bold text-indigo-300 text-sm">
+              <span className="font-mono font-bold text-primary-300 text-sm">
                 {formatArea(areaSqm)}
               </span>
             </div>
@@ -215,8 +272,8 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
           {/* Coverage Ratio vs Erf */}
           {areaSqm !== undefined && selectedErfArea && selectedErfArea > 0 && (
-            <div className="flex items-center justify-between text-xs py-1 border-t border-slate-800/80">
-              <span className="text-slate-400 font-medium flex items-center gap-1.5">
+            <div className="flex items-center justify-between text-xs py-1 border-t border-surface-800/80">
+              <span className="text-surface-400 font-medium flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-amber-400" />
                 Erf Coverage Ratio:
               </span>
@@ -227,21 +284,21 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           )}
         </div>
       ) : (
-        <div className="bg-slate-900/40 rounded-xl p-4 text-center border border-slate-800/50 border-dashed">
-          <p className="text-xs text-slate-400 leading-relaxed">
+        <div className="bg-surface-900/40 rounded-xl p-4 text-center border border-surface-800/50 border-dashed">
+          <p className="text-xs text-surface-400 leading-relaxed">
             Click on the map to start plotting vertices. Real-time site perimeter and land area metrics will compute automatically.
           </p>
         </div>
       )}
 
       {/* Action Footer */}
-      <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-800">
+      <div className="flex items-center gap-2 mt-3 pt-3 border-t border-surface-800">
         <button
           onClick={handleCopy}
           disabled={!measurement}
-          className="flex-1 flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-slate-200 font-medium py-2 rounded-xl border border-slate-700 transition-colors"
+          className="flex-1 flex items-center justify-center gap-1.5 bg-surface-800 hover:bg-surface-700 disabled:opacity-40 text-xs text-surface-200 font-medium py-2 rounded-xl border border-surface-700 transition-colors"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-surface-400" />}
           {copied ? 'Copied!' : 'Copy Metrics'}
         </button>
         <button

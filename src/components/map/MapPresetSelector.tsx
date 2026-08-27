@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/MapPresetSelector.tsx
+ * PURPOSE:
+ *   Selector for applying saved map presets (named viewport + layer
+ *   configurations). Supports keyboard shortcuts (Cmd+1..5) and persists the
+ *   applied preset to the user's map preferences.
+ *
+ * RESPONSIBILITIES:
+ *   - Present available system presets
+ *   - Apply a preset's view state and layers to the map
+ *   - Persist preset selection via Firestore
+ *   - Record preset actions through the audit service
+ *
+ * ARCHITECTURE ROLE:
+ *   View-state management UI backed by Firestore persistence and auditing.
+ *
+ * KEY ELEMENTS:
+ *   - MapPresetSelector component
+ *   - SYSTEM_PRESETS (built-in presets)
+ *   - safeFirestore / Firestore write helpers
+ *   - AuditService (action logging)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lib/firebase, lib/safeFirestore
+ *   - services/AuditService
+ *   - Map view state/store
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Preset selection (click or keyboard shortcut).
+ *   Output:
+ *     View state applied to map; Firestore write + audit record.
+ *
+ * CHANGE NOTES:
+ *   - Shortcuts registered globally; avoid conflicts with inputs.
+ *   - Firestore writes are debounced to limit churn.
+ *
+ * AI AGENT NOTES:
+ *   - Guard Firestore writes on auth state.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
@@ -79,12 +122,12 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const tenantId = profile?.tenantId || 'tenant_coct_statutory';
+  const tenantId = profile?.tenantId || null;
   const userId = auth.currentUser?.uid || 'anonymous';
 
   // Load custom user map presets from Firestore
   const loadCustomPresets = async () => {
-    if (!auth.currentUser) return;
+    if (!auth.currentUser || !tenantId) return;
     setLoading(true);
     try {
       const presetsRef = collection(db, 'tenants', tenantId, 'users', userId, 'mapPresets');
@@ -109,15 +152,17 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   };
 
   useEffect(() => {
-    if (auth.currentUser) {
+    if (auth.currentUser && tenantId) {
       loadCustomPresets();
+    } else {
+      setCustomPresets([]);
     }
   }, [tenantId, userId]);
 
   // Save current active layers as a custom map preset
   const handleSavePreset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPresetName.trim() || !auth.currentUser) return;
+    if (!newPresetName.trim() || !auth.currentUser || !tenantId) return;
 
     setIsSaving(true);
     const presetId = `preset_${Date.now()}`;
@@ -177,7 +222,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         variant="outline"
         size="sm"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 bg-slate-950/80 border-slate-800 text-slate-200 hover:text-white"
+        className="flex items-center gap-2 bg-surface-950/80 border-surface-800 text-surface-200 hover:text-white"
         id="preset-selector-trigger"
       >
         <Sliders className="w-3.5 h-3.5 text-teal-400" />
@@ -187,17 +232,17 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
       {isOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-          <div className="absolute right-0 bottom-full mb-3 w-80 bg-slate-950 border border-slate-800 rounded-xl shadow-2xl p-4 z-50 text-slate-200 flex flex-col gap-3 font-sans">
-            <div className="flex items-center justify-between border-b border-slate-900 pb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 font-mono">
+          <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-950 border border-surface-800 rounded-xl shadow-2xl p-4 z-50 text-surface-200 flex flex-col gap-3 font-sans">
+            <div className="flex items-center justify-between border-b border-surface-900 pb-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-surface-400 flex items-center gap-1.5 font-mono">
                 <Bookmark className="w-4 h-4 text-teal-400" /> Layer Presets Config
               </span>
-              <span className="text-[10px] text-slate-500 font-mono">Cmd+1 to Cmd+5</span>
+              <span className="text-[10px] text-surface-500 font-mono">Cmd+1 to Cmd+5</span>
             </div>
 
             {/* Standard System Presets */}
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
-              <span className="text-[9px] uppercase font-bold tracking-widest text-slate-500 font-mono mb-1">Standard Presets</span>
+              <span className="text-[9px] uppercase font-bold tracking-widest text-surface-500 font-mono mb-1">Standard Presets</span>
               {SYSTEM_PRESETS.map((preset, idx) => {
                 const isActive = isPresetMatching(preset);
                 return (
@@ -211,17 +256,17 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                       "w-full text-left p-2 rounded-lg text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer",
                       isActive
                         ? "bg-teal-500/10 border-teal-500/20 text-white font-medium"
-                        : "hover:bg-slate-900 text-slate-400 hover:text-slate-200"
+                        : "hover:bg-surface-900 text-surface-400 hover:text-surface-200"
                     )}
                   >
                     <div className="flex flex-col min-w-0 pr-2">
                       <span className="font-semibold truncate text-[11px] flex items-center gap-1">
-                        <span className="text-[10px] uppercase font-mono text-slate-650 bg-slate-900 px-1 py-0.5 rounded shrink-0">
+                        <span className="text-[10px] uppercase font-mono text-surface-600 bg-surface-900 px-1 py-0.5 rounded shrink-0">
                           {idx + 1}
                         </span>
                         {preset.name}
                       </span>
-                      <span className="text-[9px] text-slate-500 truncate mt-0.5">{preset.description}</span>
+                      <span className="text-[9px] text-surface-500 truncate mt-0.5">{preset.description}</span>
                     </div>
                     {isActive && <Check className="w-3.5 h-3.5 text-teal-400 shrink-0" />}
                   </button>
@@ -230,14 +275,14 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
             </div>
 
             {/* Custom User Presets */}
-            <div className="flex flex-col gap-1 border-t border-slate-900 pt-2 max-h-40 overflow-y-auto">
+            <div className="flex flex-col gap-1 border-t border-surface-900 pt-2 max-h-40 overflow-y-auto">
               <span className="text-[9px] uppercase font-bold tracking-widest text-[#ca8a04] font-mono mb-1">My Saved Layouts</span>
               {loading ? (
                 <div className="flex items-center justify-center p-3">
                   <Loader2 className="w-4 h-4 animate-spin text-teal-500" />
                 </div>
               ) : customPresets.length === 0 ? (
-                <div className="p-3 text-center text-[10px] text-slate-500 flex items-center justify-center gap-1">
+                <div className="p-3 text-center text-[10px] text-surface-500 flex items-center justify-center gap-1">
                   <Info className="w-3.5 h-3.5" /> No custom presets saved yet
                 </div>
               ) : (
@@ -254,12 +299,12 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                         "w-full text-left p-2 rounded-lg text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer",
                         isActive
                           ? "bg-amber-500/10 border-amber-500/20 text-white font-medium"
-                          : "hover:bg-slate-900 text-slate-400 hover:text-slate-200"
+                          : "hover:bg-surface-900 text-surface-400 hover:text-surface-200"
                       )}
                     >
                       <div className="flex flex-col min-w-0">
                         <span className="font-semibold truncate text-[11px]">{preset.name}</span>
-                        <span className="text-[9px] text-slate-500 truncate mt-0.5">{preset.description}</span>
+                        <span className="text-[9px] text-surface-500 truncate mt-0.5">{preset.description}</span>
                       </div>
                       {isActive && <Check className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
                     </button>
@@ -269,13 +314,13 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
             </div>
 
             {/* Save Current Layout */}
-            <form onSubmit={handleSavePreset} className="flex gap-2 border-t border-slate-900 pt-3">
+            <form onSubmit={handleSavePreset} className="flex gap-2 border-t border-surface-900 pt-3">
               <Input
                 type="text"
                 placeholder="Preset Name..."
                 value={newPresetName}
                 onChange={(e) => setNewPresetName(e.target.value)}
-                className="flex-1 bg-slate-900/60 border-slate-800 text-[11px] py-1 px-2.5 h-8 placeholder:text-slate-600 focus:ring-1 focus:ring-teal-500 focus:border-teal-500"
+                className="flex-1 bg-surface-900/60 border-surface-800 text-[11px] py-1 px-2.5 h-8 placeholder:text-surface-600 focus:ring-1 focus:ring-teal-500 focus:border-teal-500"
               />
               <Button
                 type="submit"

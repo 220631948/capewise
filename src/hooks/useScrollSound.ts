@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useScrollSound.ts
+ * PURPOSE:
+ *   Plays short oscillator ticks as the user scrolls the page, using the Web
+ *   Audio API and Framer Motion's scroll tracking.
+ *   Emits a tick roughly every 50px of scroll for subtle scroll feedback.
+ *
+ * RESPONSIBILITIES:
+ *   - Track scroll position via motion's useScroll
+ *   - Synthesize and play a short sine tick via AudioContext
+ *   - Ignore audio errors and browser autoplay restrictions
+ *
+ * ARCHITECTURE ROLE:
+ *   UI enhancement hook for scroll-sound feedback on marketing/landing pages.
+ *
+ * KEY ELEMENTS:
+ *   - useScrollSound()
+ *   - playTick(frequency?, volume?, duration?)
+ *
+ * DEPENDENCIES:
+ *   - react (useRef)
+ *   - motion/react (useScroll, useMotionValueEvent)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     page scroll position
+ *   Output:
+ *     Web Audio oscillator ticks; exposes playTick for manual triggering
+ *
+ * CHANGE NOTES:
+ *   - AudioContext is created lazily on first tick
+ *   - Audio errors are silently swallowed
+ *
+ * AI AGENT NOTES:
+ *   - Browsers require a user gesture before audio is audible.
+ * ============================================================
+ */
 import { useRef } from 'react';
 import { useScroll, useMotionValueEvent } from 'motion/react';
 

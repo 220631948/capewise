@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/drawings/SortableDrawingCard.tsx
+ * PURPOSE:
+ *   Thin wrapper around DrawingCard that adds drag-and-drop sorting
+ *   behavior via @dnd-kit's useSortable hook.
+ *
+ * RESPONSIBILITIES:
+ *   - Register the drawing card as a sortable node with @dnd-kit.
+ *   - Apply transform/transition styles and drag opacity.
+ *   - Forward all DrawingCard props unchanged.
+ *
+ * ARCHITECTURE ROLE:
+ *   Middleware layer between the sortable container (DndContext) and the
+ *   presentational DrawingCard.
+ *
+ * KEY ELEMENTS:
+ *   - SortableDrawingCard (exported React.FC).
+ *   - useSortable({ id: drawing.id }) integration.
+ *
+ * DEPENDENCIES:
+ *   - @dnd-kit/sortable, @dnd-kit/utilities (CSS.Transform).
+ *   - ./DrawingCard; @/hooks/useDrawings (Drawing type).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     DrawingCardProps passthrough.
+ *   Output:
+ *     Same props forwarded to DrawingCard within a sortable node.
+ *
+ * CHANGE NOTES:
+ *   - Dims the card to 40% opacity while dragging.
+ *
+ * AI AGENT NOTES:
+ *   - No state or data logic; sorting concerns only.
+ * ============================================================
+ */
 import React from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';

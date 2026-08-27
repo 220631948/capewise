@@ -1,4 +1,47 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+/**
+ * ============================================================
+ * FILE: src/contexts/WorkspaceContext.tsx
+ * PURPOSE:
+ *   Manages the active project and tenant for the workspace. Auto-
+ *   creates a default project when none exists, persists the active
+ *   project/tenant ids to localStorage, seeds the database on mount,
+ *   and provides GeoJSON export of drawings, annotations and selected
+ *   parcels.
+ *
+ * RESPONSIBILITIES:
+ *   - Track activeProject / activeTenantId state
+ *   - Ensure a default project exists for signed-in users (via useProjects)
+ *   - Export project content as downloadable GeoJSON
+ *   - Respect auth readiness (guards via useProjects waitForAuthToBeReady)
+ *
+ * ARCHITECTURE ROLE:
+ *   Global provider bridging project selection and project data
+ *   export across the workspace pages.
+ *
+ * KEY ELEMENTS:
+ *   - WorkspaceProvider, useWorkspace
+ *   - exportProjectGeoJSON, setActiveProjectId
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useProjects (useProjects, SavedProject) — now auth-guarded
+ *   - ./AuthContext (useAuth), @/utils/dataSeeding (checkAndSeedDatabase)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children: ReactNode
+ *   Output:
+ *     WorkspaceContext value; GeoJSON download via data: URI
+ *
+ * CHANGE NOTES:
+ *   - ensureWorkspace respects auth readiness via useProjects (no direct wait needed)
+ *   - Guarded by !user and projectsLoading to avoid premature default creation
+ *
+ * AI AGENT NOTES:
+ *   - Do not add direct waitForAuthToBeReady here; useProjects already gates queries
+ *   - ensureWorkspace try/catch must remain to handle transient permission errors
+ * ============================================================
+ */
+import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
 import { useProjects, SavedProject } from '@/hooks/useProjects';
 import { useAuth } from './AuthContext';
 import { checkAndSeedDatabase } from '@/utils/dataSeeding';
@@ -17,7 +60,7 @@ const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefin
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const { projects, isLoading: projectsLoading, createProject, fetchProjects, updateProject } = useProjects();
+  const { projects, isLoading: projectsLoading, createProject, updateProject } = useProjects();
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
     return localStorage.getItem('workspace_active_project_id');
   });
@@ -26,18 +69,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return localStorage.getItem('workspace_active_tenant_id');
   });
 
-  const setActiveTenantId = (id: string) => {
+  const setActiveTenantId = useCallback((id: string) => {
     setActiveTenantIdState(id);
     localStorage.setItem('workspace_active_tenant_id', id);
-    // Whenever tenant switches, we should ideally refetch things.
-    // That can be handled by listeners that depend on activeTenantId
-  };
+  }, []);
 
   useEffect(() => {
     if (user && (user as any).tenantId && !activeTenantId) {
       setActiveTenantId((user as any).tenantId);
     }
-  }, [user, activeTenantId]);
+  }, [user, activeTenantId, setActiveTenantId]);
 
   useEffect(() => {
     checkAndSeedDatabase();
@@ -73,14 +114,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     ensureWorkspace();
   }, [user, projectsLoading, projects, createProject, activeProjectId]);
 
-  const activeProject = activeProjectId ? projects.find(p => p.id === activeProjectId) || null : null;
+  const activeProject = useMemo(() => {
+    return activeProjectId ? projects.find(p => p.id === activeProjectId) || null : null;
+  }, [activeProjectId, projects]);
 
-  const handleSetActive = (id: string) => {
+  const handleSetActive = useCallback((id: string) => {
     setActiveProjectId(id);
     localStorage.setItem('workspace_active_project_id', id);
-  };
+  }, []);
 
-  const exportProjectGeoJSON = (drawings: any[], annotations: any[], selectedParcels: any[]) => {
+  const exportProjectGeoJSON = useCallback((drawings: any[], annotations: any[], selectedParcels: any[]) => {
     const features: any[] = [];
 
     // Add drawings
@@ -189,18 +232,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
-  };
+  }, [activeProject]);
+
+  const value = useMemo(() => ({
+    activeProject,
+    setActiveProjectId: handleSetActive,
+    isLoading: projectsLoading,
+    exportProjectGeoJSON,
+    activeTenantId,
+    setActiveTenantId,
+    updateProject
+  }), [activeProject, handleSetActive, projectsLoading, exportProjectGeoJSON, activeTenantId, setActiveTenantId, updateProject]);
 
   return (
-    <WorkspaceContext.Provider value={{ 
-      activeProject, 
-      setActiveProjectId: handleSetActive, 
-      isLoading: projectsLoading,
-      exportProjectGeoJSON,
-      activeTenantId,
-      setActiveTenantId,
-      updateProject
-    }}>
+    <WorkspaceContext.Provider value={value}>
       {children}
     </WorkspaceContext.Provider>
   );

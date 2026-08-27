@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/valuation/EstimatedValuePanel.tsx
+ * PURPOSE:
+ *   Displays a property valuation summary card: estimated value,
+ *   estimated monthly rental, market segment and key drivers,
+ *   valuation method and generation timestamp. Warns that the
+ *   figure is an indicative estimate, not an official valuation.
+ *
+ * RESPONSIBILITIES:
+ *   - Render estimated value (ZAR) or a fallback message
+ *   - Render rental estimate and market segment details
+ *   - Render valuation method and generation timestamp
+ *
+ * ARCHITECTURE ROLE:
+ *   Read-only presentation component fed a ValuationResult,
+ *   typically inside the property workspace valuation tab.
+ *
+ * KEY ELEMENTS:
+ *   - EstimatedValuePanel (React.FC component)
+ *   - ConfidenceScoreBadge (used for the confidence score)
+ *
+ * DEPENDENCIES:
+ *   - ./ConfidenceScoreBadge
+ *   - src/types/valuation (ValuationResult)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     valuation: ValuationResult
+ *   Output:
+ *     Rendered valuation card UI
+ *
+ * CHANGE NOTES:
+ *   - Sections render conditionally on nullable fields.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the "not an official valuation" disclaimer text intact.
+ * ============================================================
+ */
 import React from 'react';
 import { ConfidenceScoreBadge } from './ConfidenceScoreBadge';
 import { ValuationResult } from '../../types/valuation';
@@ -34,7 +73,7 @@ export const EstimatedValuePanel: React.FC<Props> = ({ valuation }) => {
          <div className="pt-3 border-t border-surface-200">
             <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Market Segment</span>
             <div className="mt-1">
-               <span className="px-2 py-1 bg-indigo-100 text-indigo-700 text-xs font-bold rounded">
+               <span className="px-2 py-1 bg-primary-100 text-primary-700 text-xs font-bold rounded">
                  {valuation.marketSegment}
                </span>
             </div>

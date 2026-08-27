@@ -1,3 +1,38 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/AccessibilityScoreCard.tsx
+ * PURPOSE:
+ *   Card that renders an accessibility score (0-100) for a given
+ *   property location, with a loading state while the score is
+ *   computed upstream.
+ *
+ * RESPONSIBILITIES:
+ *   - Render nothing when location is null
+ *   - Display score with /100 scale and a short rationale line
+ *   - Show a spinner while loading is true
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational component within the property insight stack;
+ *   receives an already-computed score rather than deriving it.
+ *
+ * KEY ELEMENTS:
+ *   - AccessibilityScoreCard component (props: location, score, loading)
+ *
+ * DEPENDENCIES:
+ *   - Card UI component
+ *   - lucide-react icons (Accessibility, Loader2)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     location, optional score, loading flag
+ *   Output:
+ *     Rendered score card or spinner
+ *
+ * CHANGE NOTES:
+ *   - Score is based on proximity to transit, parks, and essential
+ *     services within 1km
+ * ============================================================
+ */
 import React from 'react';
 import { Accessibility, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';

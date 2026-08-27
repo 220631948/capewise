@@ -1,6 +1,37 @@
 /**
- * Spatial analytical utility for flattening nested GeoJSON features into tabular standards
- * for industrial CAD/GIS software or general spreadsheet editors like Microsoft Excel.
+ * ============================================================
+ * FILE: src/utils/geoExport.ts
+ * PURPOSE:
+ *   Converts nested GeoJSON features into tabular CSV and KML export strings for
+ *   use in industrial CAD/GIS software or spreadsheet editors like Excel.
+ *
+ * RESPONSIBILITIES:
+ *   - Flatten GeoJSON FeatureCollections into CSV with computed lat/lng and property columns
+ *   - Serialize points, lines, polygons, and multipolygons into KML Placemarks
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side export utility for property boundaries and drawings.
+ *
+ * KEY ELEMENTS:
+ *   - convertGeoJsonToCsv()
+ *   - convertGeoJsonToKml()
+ *
+ * DEPENDENCIES:
+ *   - None external (pure string building)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     GeoJSON object (FeatureCollection or single Feature)
+ *   Output:
+ *     CSV string or KML XML string
+ *
+ * CHANGE NOTES:
+ *   - CSV lat/lng for polygons use the first ring's first coordinate (approximate).
+ *   - CSV string values are double-quoted with escaped quotes.
+ *
+ * AI AGENT NOTES:
+ *   - KML feature naming prefers properties.title / erfNumber / name, then feature id.
+ * ============================================================
  */
 export function convertGeoJsonToCsv(geojson: any): string {
   if (!geojson || !geojson.features || geojson.features.length === 0) {

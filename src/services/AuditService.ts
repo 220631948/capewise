@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/services/AuditService.ts
+ * PURPOSE:
+ *   Records critical administrative and platform actions to Firestore, ensuring multi-tenant isolation
+ *   and global traceability of sensitive operations.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch current user profile details to authenticate identity and determine actor roles.
+ *   - Write detailed audit entries into tenant-scoped sub-collections (/tenants/{tenantId}/system_internal/auditLogs/{logId}).
+ *   - Write synchronized audit logs globally into the superadmin platform space (/__platform__/superadmin/auditLogs/{logId}).
+ *
+ * ARCHITECTURE ROLE:
+ *   Security, audit, and compliance service operating on the database layer to satisfy security logging invariants.
+ *
+ * KEY ELEMENTS:
+ *   - AuditService: Singleton class managing administrative logging.
+ *   - auditService: Exported shared instance of AuditService.
+ *   - AuditLogPayload: Interface defining properties needed for audit records.
+ *
+ * DEPENDENCIES:
+ *   - @/lib/firebase (db, auth)
+ *   - firebase/firestore (doc, serverTimestamp, getDoc)
+ *   - @/lib/safeFirestore (setDoc)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     - payload: Omit<AuditLogPayload, 'actorId' | 'actorRole' | 'timestamp'> (action details, target, justification, etc.)
+ *   Output:
+ *     - Asynchronous Firestore write operations writing twin logs to tenant-scoped and platform-scoped paths.
+ *
+ * CHANGE NOTES:
+ *   - Fails silently with console warnings if invoked without an authenticated Firebase Auth session.
+ *   - Includes try-catch wrappers around profile-fetching to fall back safely to standard user roles.
+ *
+ * AI AGENT NOTES:
+ *   - Mandatory for all destructive user-management, impersonation, or data-export operations to call this service.
+ * ============================================================
+ */
 import { db, auth } from '@/lib/firebase';
 import { doc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
@@ -64,14 +103,13 @@ export class AuditService {
         timestamp,
       };
 
-      // Write to tenant-scoped logs: /tenants/{tenantId}/__system__/auditLogs/{logId}
-      if (payload.targetTenant) {
+      // Write to tenant-scoped logs: /tenants/{tenantId}/auditLogs/{logId}
+      if (payload.targetTenant && payload.targetTenant !== 'system' && payload.targetTenant !== 'none') {
         // Safe check to avoid empty tenant id or routing issues
         const tenantLogRef = doc(
           db,
           'tenants',
           payload.targetTenant,
-          'system_internal',
           'auditLogs',
           logId
         );

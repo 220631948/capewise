@@ -1,3 +1,63 @@
+/**
+ * ============================================================
+ * FILE: src/services/tileCacheService.ts
+ * PURPOSE:
+ *   Browser-side IndexedDB cache for raster/vector tile payloads. It
+ *   persists fetched tile ArrayBuffers keyed by URL, enforces a 500MB size
+ *   ceiling via timestamp-based (LRU) eviction, and refreshes access
+ *   timestamps on reads to keep hot tiles resident.
+ *
+ * RESPONSIBILITIES:
+ *   - Open/upgrade the 'tile-cache-db' IndexedDB database and 'tiles'
+ *     object store with a timestamp index.
+ *   - Get a cached tile by URL, bumping its timestamp for LRU ordering.
+ *   - Put a tile with its size, enforcing the total-size cap first.
+ *   - Evict oldest-access records until the incoming write fits under
+ *     MAX_SIZE.
+ *   - Clear the entire cache on demand.
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side persistence layer for the map's tile fetching pipeline,
+ *   reducing repeat network fetches when basemaps are panned/re-visited.
+ *   Operates entirely in-browser (IndexedDB); no server involvement. Pure
+ *   module of exported constants/functions — no classes.
+ *
+ * KEY ELEMENTS:
+ *   - DB_NAME / DB_VERSION / STORE_NAME / MAX_SIZE (500MB) constants.
+ *   - TileRecord: { url, data: ArrayBuffer, timestamp, size }.
+ *   - openDB(): Promise<IDBDatabase> with onupgradeneeded store creation.
+ *   - getTile(url) / putTile(url, data) / clearCache(): public API.
+ *   - enforceSizeLimit(db, incomingSize): internal LRU eviction routine.
+ *
+ * DEPENDENCIES:
+ *   - Browser IndexedDB API only (no package imports).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Tile URL strings and ArrayBuffer tile bodies from the fetch layer.
+ *   Output:
+ *     Cached ArrayBuffer | null on reads; persisted IndexedDB records on
+ *     writes; void on clears. Failures resolve to null/no-op rather than
+ *     throwing.
+ *
+ * CHANGE NOTES:
+ *   - getTile opens a readwrite transaction to refresh the timestamp for
+ *     LRU ordering.
+ *   - Eviction deletes oldest-timestamp records until totalSize +
+ *     incomingSize <= MAX_SIZE.
+ *   - All public functions swallow errors and resolve gracefully so map
+ *     rendering never blocks on cache failures.
+ *
+ * AI AGENT NOTES:
+ *   - Bumping DB_VERSION requires an onupgradeneeded migration for
+ *     existing stores; do not change schema without it.
+ *   - Storing very large ArrayBuffers can exhaust quota on low-memory
+ *     devices — keep MAX_SIZE conservative.
+ *   - If a MapLibre integration switches to cache.put-style semantics,
+ *     verify keyPath 'url' uniqueness still holds.
+ * ============================================================
+ */
+
 export const DB_NAME = 'tile-cache-db';
 export const DB_VERSION = 1;
 export const STORE_NAME = 'tiles';

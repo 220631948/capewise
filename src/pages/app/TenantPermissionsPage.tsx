@@ -1,3 +1,38 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/TenantPermissionsPage.tsx
+ * PURPOSE:
+ *   Static reference page documenting the full catalog of platform
+ *   permissions grouped by category (Map & Data, Analytical Tools,
+ *   Administration). Read-only display with no data layer.
+ *
+ * RESPONSIBILITIES:
+ *   - Render categorized permission list with ids and descriptions
+ *   - Highlight system-level tier restrictions
+ *
+ * ARCHITECTURE ROLE:
+ *   Tenant workspace informational page; no external dependencies.
+ *
+ * KEY ELEMENTS:
+ *   - TenantPermissionsPage component (named export)
+ *   - categories constant array (permission catalog)
+ *
+ * DEPENDENCIES:
+ *   - lucide-react icons only
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Static categories constant
+ *   Output:
+ *     Rendered permission catalog UI
+ *
+ * CHANGE NOTES:
+ *   - Permission list is documentation; keep in sync with role definitions
+ *
+ * AI AGENT NOTES:
+ *   - Update whenever new system permissions are introduced
+ * ============================================================
+ */
 import React from 'react';
 import { Check, ShieldAlert } from 'lucide-react';
 
@@ -36,7 +71,7 @@ export const TenantPermissionsPage: React.FC = () => {
 
       <div className="space-y-6">
         {categories.map(cat => (
-          <div key={cat.group} className="bg-white rounded-2xl border border-surface-200 overflow-hidden">
+          <div key={cat.group} className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden">
             <h3 className="px-6 py-4 bg-surface-50 border-b border-surface-200 text-xs font-bold uppercase tracking-widest text-surface-500">
               {cat.group}
             </h3>

@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/AlgoliaFloatingSearch.tsx
+ * PURPOSE:
+ *   Floating search widget backed by Algolia that lets users search places and
+ *   properties from anywhere over the map. Provides an instant-search dropdown
+ *   and fires a selection event to recenter the map.
+ *
+ * RESPONSIBILITIES:
+ *   - Instant search over the configured Algolia index
+ *   - Render a floating results dropdown with loading/empty states
+ *   - Emit the selected place to the map viewport
+ *
+ * ARCHITECTURE ROLE:
+ *   Alternative search entry point alongside the top search bar, both resolving
+ *   to map recentering actions.
+ *
+ * KEY ELEMENTS:
+ *   - AlgoliaFloatingSearch component
+ *   - lib/algolia (Algolia client + index)
+ *   - VITE_ALGOLIA_INDEX_NAME env var (index name)
+ *   - onSelect callback
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - Algolia search client (lib/algolia)
+ *   - VITE_ALGOLIA_INDEX_NAME (environment variable)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Free-text query from the floating input.
+ *   Output:
+ *     Selected place (coords + label) via onSelect; recenters map.
+ *
+ * CHANGE NOTES:
+ *   - Requires valid Algolia credentials configured via environment.
+ *   - Index name is read from VITE_ALGOLIA_INDEX_NAME.
+ *
+ * AI AGENT NOTES:
+ *   - Results are untyped hits; map them to the shared place shape on emit.
+ * ============================================================
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { searchClient } from '../../lib/algolia';
 import { Search, MapPin, X, Loader2, ChevronRight, Hash, Compass } from 'lucide-react';
@@ -102,22 +144,22 @@ export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ on
       id="algolia-floating-search-container"
       className="fixed top-20 right-4 z-30 flex flex-col items-end pointer-events-auto"
     >
-      <div className="flex items-center gap-1.5 bg-white/95 dark:bg-zinc-950/95 border border-surface-250 dark:border-zinc-805 shadow-xl rounded-xl p-1.5 transition-all duration-300">
+      <div className="flex items-center gap-1.5 bg-surface-50/95 dark:bg-surface-950/95 border border-surface-200 dark:border-surface-800 shadow-xl rounded-xl p-1.5 transition-all duration-300">
         {isOpen ? (
           <div className="flex items-center gap-2 w-64 md:w-80 px-2">
-            <Search className="w-3.5 h-3.5 text-indigo-500 animate-pulse shrink-0" />
+            <Search className="w-3.5 h-3.5 text-primary-500 animate-pulse shrink-0" />
             <input
               type="text"
               placeholder="Query Address, Erf No, or Parcel ID..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="bg-transparent text-xs w-full text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-zinc-650"
+              className="bg-transparent text-xs w-full text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600"
               autoFocus
             />
             {query && (
               <button
                 onClick={() => setQuery('')}
-                className="text-surface-400 dark:text-zinc-500 hover:text-surface-900 dark:hover:text-[#ff3e3e]"
+                className="text-surface-400 dark:text-surface-500 hover:text-surface-900 dark:hover:text-[#ff3e3e]"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -128,7 +170,7 @@ export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ on
                 setQuery('');
                 setResults([]);
               }}
-              className="p-1 text-surface-440 font-mono text-[10px] uppercase hover:text-surface-900 dark:hover:text-white shrink-0 border border-surface-200 dark:border-zinc-800 rounded-md bg-surface-50 dark:bg-zinc-900"
+              className="p-1 text-surface-400 font-mono text-[10px] uppercase hover:text-surface-900 dark:hover:text-white shrink-0 border border-surface-200 dark:border-surface-800 rounded-md bg-surface-50 dark:bg-surface-900"
             >
               Close
             </button>
@@ -137,9 +179,9 @@ export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ on
           <button
             id="expand-algolia-search-btn"
             onClick={() => setIsOpen(true)}
-            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-surface-700 dark:text-zinc-350 hover:text-indigo-600 dark:hover:text-[#42f59e] cursor-pointer"
+            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-primary-600 dark:hover:text-[#42f59e] cursor-pointer"
           >
-            <Compass className="w-4 h-4 text-indigo-505 dark:text-emerald-400 shrink-0" />
+            <Compass className="w-4 h-4 text-primary-500 dark:text-emerald-400 shrink-0" />
             <span>Algolia Property Register</span>
           </button>
         )}
@@ -147,12 +189,12 @@ export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ on
 
       {/* Results Dropdown */}
       {results.length > 0 && (
-        <div className="mt-2 w-72 md:w-96 rounded-xl bg-white/95 dark:bg-zinc-950/95 border border-surface-250 dark:border-zinc-850 shadow-2xl overflow-hidden max-h-80 overflow-y-auto text-xs animate-slide-up">
-          <div className="px-3 py-1.5 border-b border-surface-150 dark:border-zinc-900 bg-surface-50 dark:bg-zinc-900/40 text-[9px] font-mono text-surface-400 dark:text-zinc-500 uppercase tracking-wider flex justify-between">
+        <div className="mt-2 w-72 md:w-96 rounded-xl bg-surface-50/95 dark:bg-surface-950/95 border border-surface-200 dark:border-surface-800 shadow-2xl overflow-hidden max-h-80 overflow-y-auto text-xs animate-slide-up">
+          <div className="px-3 py-1.5 border-b border-surface-100 dark:border-surface-900 bg-surface-50 dark:bg-surface-900/40 text-[9px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider flex justify-between">
             <span>Algolia Index matches</span>
             {isSearching && <Loader2 className="w-2.5 h-2.5 animate-spin" />}
           </div>
-          <ul className="divide-y divide-surface-150 dark:divide-zinc-900">
+          <ul className="divide-y divide-surface-100 dark:divide-surface-900">
             {results.map((hit) => {
               const street = hit.address?.street || hit.name || 'Unknown Address';
               const suburb = hit.address?.suburb || hit.address?.city || 'Cape Town District';
@@ -164,18 +206,18 @@ export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ on
                 <li
                   key={hit.objectID || hit.id}
                   onClick={() => handleItemSelect(hit)}
-                  className="p-3 hover:bg-surface-50 dark:hover:bg-zinc-900/50 cursor-pointer flex items-start gap-2.5 transition-all text-xs text-surface-800 dark:text-zinc-300"
+                  className="p-3 hover:bg-surface-50 dark:hover:bg-surface-900/50 cursor-pointer flex items-start gap-2.5 transition-all text-xs text-surface-800 dark:text-surface-300"
                 >
-                  <MapPin className="w-3.5 h-3.5 text-indigo-500 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <MapPin className="w-3.5 h-3.5 text-primary-500 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0 space-y-0.5">
                     <p className="font-semibold text-surface-900 dark:text-white truncate">
                       {street}
                     </p>
-                    <p className="text-[10px] text-surface-500 dark:text-zinc-500 truncate">
+                    <p className="text-[10px] text-surface-500 dark:text-surface-500 truncate">
                       {suburb} • <span className="font-semibold">{formattedVal}</span>
                     </p>
                     <div className="flex items-center gap-1.5 pt-0.5">
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-mono bg-indigo-50 dark:bg-zinc-900 text-indigo-700 dark:text-zinc-400 border border-indigo-100 dark:border-zinc-800">
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-mono bg-primary-50 dark:bg-surface-900 text-primary-700 dark:text-surface-400 border border-primary-100 dark:border-surface-800">
                         <Hash className="w-2 h-2" />
                         Erf: {erf}
                       </span>
@@ -195,7 +237,7 @@ export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ on
       )}
 
       {query && results.length === 0 && !isSearching && (
-        <div className="mt-2 w-72 rounded-xl bg-white/95 dark:bg-zinc-950/95 border border-surface-200 dark:border-zinc-850 shadow-2xl p-4 text-center text-surface-500 font-mono text-[10px]">
+        <div className="mt-2 w-72 rounded-xl bg-surface-50/95 dark:bg-surface-950/95 border border-surface-200 dark:border-surface-800 shadow-2xl p-4 text-center text-surface-500 font-mono text-[10px]">
           No recorded matches for "{query}".
         </div>
       )}

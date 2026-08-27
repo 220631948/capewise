@@ -103,3 +103,77 @@ export interface MunicipalValuationBand {
 *   **Full Handover Guide**: See `HANDOVER.md` in root for detailed component lists, spatial invariants, CoCT tax equations, Gemini proxy endpoints, and step-by-step Antigravity developer procedures.
 
 ---
+
+## 9. Design System & Token Contract
+
+The single source of truth for the design system is **`src/index.css`** (Tailwind CSS 4 `@theme` + `:root`/`.dark` CSS variables). Do not create parallel theme/color files.
+
+*   **Canonical primary blue**: `primary-500` = `#0e98d9` (ocean blue). `indigo-*` is aliased to the same scale. Use `primary-*` tokens, not raw hex, not `indigo-*`.
+*   **Surfaces**: use `surface-*` (50–900) ONLY — they flip automatically in dark mode. Do not use `white`/`black`/`slate-*`/`zinc-*` for surfaces or borders.
+*   **Semantic status**: use `state-success`/`state-warning`/`state-error`/`state-info` and `focus-ring` CSS variables (defined in `:root`, overridden in `.dark`).
+*   **Valid shades**: only `50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950` are valid for any color family. Non-standard shades (e.g. `surface-150`, `zinc-850`) do not exist and silently no-op — never introduce them.
+*   **Fynbos accents**: `fynbos-green` / `fynbos-gold` are the two named botanical accents.
+*   **Archived dead theme files**: `src/theme/colors.ts` and `src/theme/capeTownPalette.ts` were dead code and were removed (2026-08-04). Do not restore them.
+
+---
+
+## 10. Mandatory File Documentation Headers (MUST for Every File Edit/Create)
+
+Every source file in this repository **MUST carry a detailed `FILE:` documentation header block** as its first code comment. This is a hard, non-negotiable rule for ALL AI agents (and humans) — **applies to every file create and every file edit**:
+
+*   **On file creation**: The header block MUST be written as part of the first commit of the file. Never commit a new source file without its header.
+*   **On file edit**: If the file already has a header, you MUST update the affected sections (`PURPOSE`/`KEY ELEMENTS`/`DEPENDENCIES`/`DATA FLOW`/`CHANGE NOTES`/`AI AGENT NOTES`) to remain truthful to the file's current state. Never edit a file's code and leave its header stale or lying.
+*   **If a file is missing its header entirely** (or the header is stale), adding/refreshing the header is a required part of that edit — not optional cleanup.
+
+### Header skeleton (exact)
+
+```
+/**
+ * ============================================================
+ * FILE: <path relative to repo root>
+ * PURPOSE:
+ *   <2-4 sentence purpose statement. What is this file, why does it exist?>
+ *
+ * RESPONSIBILITIES:
+ *   - <bullet>
+ *
+ * ARCHITECTURE ROLE:
+ *   <Where this sits in the app; who consumes it; what consumes it.>
+ *
+ * KEY ELEMENTS:
+ *   - <named exports / components / functions / types>
+ *
+ * DEPENDENCIES:
+ *   - <real import names from this file's imports, grouped>
+ *   - <env vars / external services if relevant>
+ *
+ * DATA FLOW:
+ *   Input:
+ *     <what comes in: props, args, collections, API responses>
+ *   Output:
+ *     <what goes out: render, return values, Firestore writes, HTTP responses>
+ *
+ * CHANGE NOTES:
+ *   - <2-4 behaviors that are non-obvious or easy to break>
+ *
+ * AI AGENT NOTES:
+ *   - <2-4 guardrails: invariants, contracts, pitfalls, conventions to respect>
+ * ============================================================
+ */
+```
+
+### Header rules
+
+*   **Skeleton is mandatory**: section names and the `* ============` border must match exactly. Prose may vary; the block skeleton may not.
+*   **Size**: ~35–60 lines for components/services; 25–45 for types/config; 20–35 for scratch/test scripts.
+*   **Truthful & specific**: read the whole file before writing. Describe ACTUAL exports, ACTUAL imports, ACTUAL data flows. No copied boilerplate.
+*   **Prepend-only discipline**: you only prepend/update the comment block. Never modify, delete, reorder, or reformat existing code as part of a doc-header change.
+*   **Pragma placement**: if the first lines are `/// <reference ...>`, `// @ts-...`, a shebang (`#!`), or `"use strict";`, keep those at the very top and insert the header AFTER them.
+*   **Never document**: `functions/lib/*.js` (compiled build output), `node_modules/`, `dist/`.
+*   **No emojis, no trailing whitespace, no tabs** inside the block.
+*   **Domain facts** (EPSG invariants, tenancy roles, CoCT rates, design tokens, etc.) must be accurate to AGENTS.md — only include when actually relevant to the file.
+*   **Verification**: after any edit, read the first 12 lines to confirm header placement, and run `git diff -- <file>` to confirm the header diff is additions only (or updates only to the header block).
+
+Reference implementation: `src/components/ui/Button.tsx`.
+
+---

@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/AreaDetailPage.tsx
+ * PURPOSE:
+ *   Detailed multi-tab analysis view for a planning area/precinct in Cape
+ *   Town. Aggregates overview, planning & policy, market signals,
+ *   environmental, infrastructure, project, and provenance information for
+ *   one area identifier from the URL.
+ *
+ * RESPONSIBILITIES:
+ *   - Render area-specific tabbed analysis content
+ *   - Support adding/removing the area to the compare tray
+ *   - Open bookmark dialog for the area
+ *   - Show data status banner and provenance card
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app/areas/:areaId; consumes compare state and
+ *   shared map components rather than owning its own data layer.
+ *
+ * KEY ELEMENTS:
+ *   - AreaDetailPage component (named export)
+ *   - tabs state switching between analysis sections
+ *   - handleCompareClick / AddBookmarkDialog integration
+ *
+ * DEPENDENCIES:
+ *   - react-router useParams/Link
+ *   - @/contexts/CompareContext (useCompareState)
+ *   - @/components/ui (DataStatusBanner, Button, ProvenanceCard)
+ *   - @/components/map/AddBookmarkDialog, EnvironmentalSummaryCard
+ *
+ * DATA FLOW:
+ *   Input:
+ *     areaId route parameter; compare state; bookmark dialog actions
+ *   Output:
+ *     Tabbed area analysis UI; compare tray updates; bookmark creation
+ *
+ * CHANGE NOTES:
+ *   - Area identifier is used directly as display title (hyphens to spaces)
+ *
+ * AI AGENT NOTES:
+ *   - Data shown is largely placeholder/static until live area sources are connected
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router';
 import { Map as MapIcon, ChevronRight, Activity, BookOpen, Layers, Info, FolderPlus, Bookmark } from 'lucide-react';
@@ -39,7 +82,7 @@ export const AreaDetailPage = () => {
 
   return (
     <div className="flex flex-col h-full bg-surface-50">
-      <header className="bg-white border-b border-surface-200 shrink-0">
+      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -101,7 +144,7 @@ export const AreaDetailPage = () => {
           />
 
           {activeTab === 'overview' && (
-             <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                  <Info className="w-5 h-5 text-surface-400" />
                  Area Overview
@@ -128,7 +171,7 @@ export const AreaDetailPage = () => {
           )}
 
           {activeTab === 'planning' && (
-            <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
               <BookOpen className="w-12 h-12 text-surface-300 mb-4" />
               <h3 className="text-lg font-semibold text-surface-900">Planning & Policy</h3>
               <p className="text-surface-500 max-w-md">
@@ -138,7 +181,7 @@ export const AreaDetailPage = () => {
           )}
 
           {activeTab === 'market' && (
-             <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
                <Activity className="w-12 h-12 text-surface-300 mb-4" />
                <h3 className="text-lg font-semibold text-surface-900">Market Signals</h3>
                <p className="text-surface-500 max-w-md">
@@ -148,13 +191,13 @@ export const AreaDetailPage = () => {
           )}
 
           {activeTab === 'env' && (
-             <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <EnvironmentalSummaryCard featureId={areaId} />
              </div>
           )}
 
           {activeTab === 'infrastructure' && (
-             <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                   <Layers className="w-5 h-5 text-surface-400" />
                   Infrastructure & Services
@@ -181,7 +224,7 @@ export const AreaDetailPage = () => {
           )}
 
           {activeTab === 'projects' && (
-             <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
+             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
                 <FolderPlus className="w-12 h-12 text-surface-300 mb-4" />
                 <h3 className="text-lg font-semibold text-surface-900">Projects & Activity</h3>
                 <p className="text-surface-500 max-w-md">

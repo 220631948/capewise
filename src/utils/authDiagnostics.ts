@@ -1,10 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/utils/authDiagnostics.ts
+ * PURPOSE:
+ *   Runs a localized security and database sync audit on client initialization,
+ *   verifying that deployed Firebase Auth records match statutory seed profiles.
+ *   If discrepancies are found, compiles console-delivered analytics logs with
+ *   remediation guidance.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch and parse the /api/admin/auth-diagnostics result
+ *   - Detect mismatched or absent auth seed records and log a structured alert
+ *   - Capture current session, connectivity, and topology context for debugging
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side diagnostic utility that bridges live Firebase auth state with the
+ *   backend admin diagnostics endpoint; invoked during app initialization.
+ *
+ * KEY ELEMENTS:
+ *   - runAuthDiagnostics()
+ *
+ * DEPENDENCIES:
+ *   - firebase/auth (auth from '@/lib/firebase')
+ *   - backend endpoint /api/admin/auth-diagnostics
+ *
+ * DATA FLOW:
+ *   Input:
+ *     None (reads current Firebase auth session)
+ *   Output:
+ *     Console warn/error logs; returns the diagnostic result object or undefined
+ *     when the request fails.
+ *
+ * CHANGE NOTES:
+ *   - Console-only diagnostics; no UI surface.
+ *   - Mismatch detection filters records where !d.authExists || !d.match.
+ *
+ * AI AGENT NOTES:
+ *   - Records flagged as mismatched reference the /api/auth/seed-if-empty endpoint
+ *     as the suggested remediation action.
+ * ============================================================
+ */
 import { auth } from '@/lib/firebase';
 
-/**
- * Runs a localized security and database sync audit on client initialization.
- * Verifies that the deployed Firebase Auth records match statutory seeds.
- * If discrepancies are present, compiles clear console-delivered analytics logs.
- */
 export async function runAuthDiagnostics() {
   try {
     const response = await fetch('/api/admin/auth-diagnostics');

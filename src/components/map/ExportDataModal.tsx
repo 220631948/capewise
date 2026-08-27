@@ -1,10 +1,54 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/ExportDataModal.tsx
+ * PURPOSE:
+ *   Modal that exports the user's drawings, parcels, and map layers to common
+ *   geo formats (GeoJSON, KML, CSV). Prepares export payloads, drives the
+ *   download, and confirms completion to the user.
+ *
+ * RESPONSIBILITIES:
+ *   - Select export scope (drawings / parcels / layers) and format
+ *   - Serialize geometry + attributes via the geo export utility
+ *   - Trigger file download and report success/failure
+ *
+ * ARCHITECTURE ROLE:
+ *   Data egress point converting in-app spatial data into shareable formats.
+ *
+ * KEY ELEMENTS:
+ *   - ExportDataModal component
+ *   - utils/geoExport (GeoJSON/KML/CSV serializers)
+ *   - Export scope/format selection state
+ *   - useToast (feedback)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - Radix Dialog primitive
+ *   - utils/geoExport
+ *   - useToast
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Drawings, parcels, and layer collections to export.
+ *   Output:
+ *     Downloaded file; toast feedback.
+ *
+ * CHANGE NOTES:
+ *   - Coordinates are serialized in EPSG:4326 (WGS84).
+ *   - Requires at least one data source to be selected.
+ *
+ * AI AGENT NOTES:
+ *   - Large exports should be chunked to avoid blocking the UI thread.
+ * ============================================================
+ */
 import React, { useState } from 'react';
-import { X, Download, FileJson, FileSpreadsheet, FileCode, MapPin, Layers, Info, CheckCircle2 } from 'lucide-react';
+import { Download, FileJson, FileSpreadsheet, FileCode, Layers, Info, CheckCircle2, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { Drawing } from '@/hooks/useDrawings';
 import { Annotation } from '@/hooks/useAnnotations';
 import { convertGeoJsonToCsv, convertGeoJsonToKml } from '@/utils/geoExport';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
+import { useToast } from '@/components/ui/useToast';
 
 interface ExportDataModalProps {
   isOpen: boolean;
@@ -27,6 +71,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv'>('geojson');
   const [isExporting, setIsExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const { toast } = useToast();
 
   if (!isOpen) return null;
 
@@ -74,7 +119,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           };
         } else if (exportScope === 'selected-parcel') {
           if (!selectedErf) {
-            alert('No parcel currently selected. Please click an Erf on the map first.');
+            toast({ title: 'No Parcel Selected', description: 'Please click an Erf on the map first.', variant: 'warning' });
             setIsExporting(false);
             return;
           }
@@ -151,7 +196,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             );
           }
           if (features.length === 0) {
-            alert('No active statutory GIS layers (Land Use, Infrastructure) toggled on. Overlay is empty.');
+            toast({ title: 'No Active Layers', description: 'No active statutory GIS layers toggled on. Overlay is empty.', variant: 'warning' });
             setIsExporting(false);
             return;
           }
@@ -192,7 +237,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         setSuccessMsg(`Successfully exported ${exportScope.replace('-', ' ')} as ${exportFormat.toUpperCase()}`);
       } catch (err: any) {
         console.error('Export Error:', err);
-        alert(`Failed to complete compilation of file: ${err.message}`);
+        toast({ title: 'Export Failed', description: `Failed to complete compilation of file: ${err.message}`, variant: 'destructive' });
       } finally {
         setIsExporting(false);
       }
@@ -200,21 +245,18 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-surface-950/40 backdrop-blur-sm flex items-center justify-center z-[90] animate-in fade-in duration-200">
-      <div className="w-[440px] bg-white border border-surface-200 rounded-3xl shadow-2xl flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-200 overflow-hidden">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-[440px] p-0 gap-0 overflow-hidden">
         {/* Header */}
-        <div className="p-5 border-b border-surface-100 flex items-center justify-between bg-surface-50">
-          <div className="flex items-center gap-2.5">
+        <DialogHeader className="p-5 border-b border-surface-100 bg-surface-50">
+          <DialogTitle className="flex items-center gap-2.5">
             <Download className="h-5 w-5 text-emerald-600" />
             <div>
-              <h3 className="font-bold text-surface-900 text-sm">Spatial Data Export</h3>
-              <p className="text-[10px] text-surface-500">CapeWise GIS intelligence package generator</p>
+              <span className="font-bold text-surface-900 text-sm">Spatial Data Export</span>
+              <span className="block text-[10px] text-surface-500 font-normal">CapeWise GIS intelligence package generator</span>
             </div>
-          </div>
-          <button onClick={onClose} className="p-1 hover:bg-surface-200/50 rounded-lg text-surface-400 transition-colors">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+          </DialogTitle>
+        </DialogHeader>
 
         {/* Content */}
         <div className="p-6 space-y-5 overflow-y-auto">
@@ -329,7 +371,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             </div>
           </div>
 
-          <div className="bg-surface-50 border border-surface-150 p-3.5 rounded-2xl flex gap-2.5 items-start">
+          <div className="bg-surface-50 border border-surface-100 p-3.5 rounded-2xl flex gap-2.5 items-start">
             <Info className="h-3.5 w-3.5 text-surface-400 shrink-0 mt-0.5" />
             <p className="text-[9px] text-surface-500 leading-normal">
               Exports run client-side to preserve corporate spatial secrecy. Values conform precisely to <strong>WGS84 (EPSG:4326)</strong> coordinate projection specifications.
@@ -338,7 +380,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-5 border-t border-surface-100 bg-surface-50 flex gap-2.5">
+        <DialogFooter className="p-5 border-t border-surface-100 bg-surface-50">
           <Button variant="outline" className="flex-1 text-[11px]" onClick={onClose}>
             Cancel
           </Button>
@@ -349,8 +391,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           >
             {isExporting ? 'Generating...' : 'Download Export file'}
           </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

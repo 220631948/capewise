@@ -1,5 +1,43 @@
 'use client';
-
+/**
+ * ============================================================
+ * FILE: src/components/property/RatesScorecard.tsx
+ * PURPOSE:
+ *   Computes an estimated monthly municipal rates and services
+ *   scorecard for the active parcel. Maps the property valuation to
+ *   a Cape Town valuation band and applies residential/commercial
+ *   rate factors plus fixed water, electricity, and refuse charges.
+ *
+ * RESPONSIBILITIES:
+ *   - Resolve valuation and commercial status from the parcel
+ *   - Map valuation to a ValuationBand (A-D) and compute monthly rates
+ *   - Render 4-tile breakdown, band summary, and aggregate bill
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side CoCT tariff estimator in the property report stack;
+ *   produces advisory monthly cost breakdowns from parcel attributes.
+ *
+ * KEY ELEMENTS:
+ *   - ValuationBand interface
+ *   - RatesScorecard component (props: className)
+ *   - scorecardReport useMemo: band lookup + rate/service math
+ *
+ * DEPENDENCIES:
+ *   - useSiteReport hook for the active parcel
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     parcel from useSiteReport (OFC_VAL / OFFICIAL_VALUE, zoning)
+ *   Output:
+ *     breakdown items, activeBand, totalBill (ZAR per month)
+ *
+ * CHANGE NOTES:
+ *   - Applies R300,000 residential exemption and standard rate factors
+ *     (0.0063 residential, 0.0126 commercial)
+ *   - Estimates are advisory; POPIA disclaimer shown in UI
+ * ============================================================
+ */
 import React, { useMemo } from 'react';
 import { 
   CircleDollarSign, 
@@ -139,7 +177,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
     return (
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 animate-pulse">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 h-32"></div>
+          <div key={i} className="bg-surface-900 border border-surface-800 rounded-xl p-4 h-32"></div>
         ))}
       </div>
     );
@@ -147,7 +185,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
 
   if (!scorecardReport) {
     return (
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 text-center text-zinc-500">
+      <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 text-center text-surface-500">
         Rates calculations require active property Context.
       </div>
     );
@@ -163,21 +201,21 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
             <div 
               key={item.id} 
               className={cn(
-                "p-4 border rounded-xl flex flex-col justify-between transition-all duration-300 bg-zinc-900/60 shadow-lg hover:translate-y-[-2px]",
+                "p-4 border rounded-xl flex flex-col justify-between transition-all duration-300 bg-surface-900/60 shadow-lg hover:translate-y-[-2px]",
                 item.bgColor
               )}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-zinc-400 tracking-tight">{item.name}</span>
+                <span className="text-[11px] font-medium text-surface-400 tracking-tight">{item.name}</span>
                 <IconComponent className={cn("w-4 h-4", item.color)} />
               </div>
               
               <div className="mt-4 space-y-1">
-                <span className="text-xl md:text-2xl font-mono font-bold tracking-tight text-zinc-100">
+                <span className="text-xl md:text-2xl font-mono font-bold tracking-tight text-surface-100">
                   {formatZar(item.value)}
-                  <span className="text-xs font-normal text-zinc-500 font-sans"> /mo</span>
+                  <span className="text-xs font-normal text-surface-500 font-sans"> /mo</span>
                 </span>
-                <span className="block text-[8px] font-mono text-zinc-500 truncate" title={item.formula}>
+                <span className="block text-[8px] font-mono text-surface-500 truncate" title={item.formula}>
                   {item.formula}
                 </span>
               </div>
@@ -187,10 +225,10 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
       </div>
 
       {/* Aggregate Valuation Band Summary Panel */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+      <div className="bg-surface-900 border border-surface-800 rounded-xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
         <div className="space-y-1.5 flex-1 select-none">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold text-zinc-100 flex items-center gap-1.5">
+            <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-cyan-400" />
               {scorecardReport.activeBand.name}
             </span>
@@ -198,19 +236,19 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
               Tier: {scorecardReport.activeBand.tier}
             </span>
           </div>
-          <p className="text-xs text-zinc-400 tracking-normal leading-relaxed text-justify">
+          <p className="text-xs text-surface-400 tracking-normal leading-relaxed text-justify">
             {scorecardReport.activeBand.desc} Rates are grounded on CoCT Valuation Roll metrics.
             Exclusion: {formatZar(scorecardReport.exemptValue)} exempt, net taxable: {formatZar(scorecardReport.taxableValue)}.
           </p>
         </div>
 
         {/* Aggregated Bill Card */}
-        <div className="w-full lg:w-auto shrink-0 bg-zinc-950/60 border border-zinc-850 p-3 rounded-lg flex items-center justify-between lg:justify-end gap-6">
+        <div className="w-full lg:w-auto shrink-0 bg-surface-950/60 border border-surface-800 p-3 rounded-lg flex items-center justify-between lg:justify-end gap-6">
           <div className="text-left lg:text-right">
-            <span className="text-[9px] text-zinc-500 uppercase tracking-widest font-mono select-none">Est Monthly Charges</span>
+            <span className="text-[9px] text-surface-500 uppercase tracking-widest font-mono select-none">Est Monthly Charges</span>
             <span className="block text-lg font-mono font-black text-cyan-400 mt-0.5">
               {formatZar(scorecardReport.totalBill)}
-              <span className="text-xs font-normal text-zinc-500 font-sans">/mo</span>
+              <span className="text-xs font-normal text-surface-500 font-sans">/mo</span>
             </span>
           </div>
 
@@ -218,7 +256,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
             href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges" 
             target="_blank" 
             rel="noopener noreferrer"
-            className="px-3 py-1.5 bg-zinc-850 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white rounded-md text-[10px] flex items-center gap-1 font-semibold transition-all"
+            className="px-3 py-1.5 bg-surface-800 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-white rounded-md text-[10px] flex items-center gap-1 font-semibold transition-all"
           >
             <span>Official Tariffs</span>
             <ExternalLink className="w-3 h-3" />
@@ -227,8 +265,8 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
       </div>
 
       {/* POPIA Privacy Notification Shield */}
-      <div className="p-3 bg-zinc-950/45 border border-zinc-900 rounded-lg flex items-start gap-2 text-[10px] text-zinc-500 leading-normal select-none">
-        <ShieldAlert className="w-4 h-4 text-zinc-600 shrink-0 mt-0.5" />
+      <div className="p-3 bg-surface-950/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-surface-500 leading-normal select-none">
+        <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership ledger indicators are fully scrubbed under Section 18 of the South African Protection of Personal Information Act. Estimates are strictly advisory and reflect standardized CoCT spatial planning tariffs. Actual charges depend on functional consumption and sub-metering configurations.
         </p>

@@ -1,3 +1,60 @@
+/**
+ * ============================================================
+ * FILE: src/services/spatialAnalysisBus.ts
+ * PURPOSE:
+ *   Lightweight spatial-query helpers for CapeWise map analysis. It
+ *   buckets loaded map features into categories based on proximity to a
+ *   center point or containment in a custom polygon, and exposes a buffer
+ *   geometry builder — all backed by Turf.js.
+ *
+ * RESPONSIBILITIES:
+ *   - Query features within a radial distance of a center coordinate,
+ *     grouped by category (property.category or layer.id).
+ *   - Query features whose centroid falls inside a given polygon.
+ *   - Generate a GeoJSON buffer circle around a center point.
+ *   - Tolerate invalid geometries by skipping them silently per feature.
+ *
+ * ARCHITECTURE ROLE:
+ *   Spatial query bus between the rendered map's feature set and the
+ *   analysis UI (e.g., "what's around this point" and polygon-selection
+ *   tools). Coordinates are handled in GeoJSON [longitude, latitude]
+ *   order, matching the EPSG:4326 platform boundary. Stateless.
+ *
+ * KEY ELEMENTS:
+ *   - SpatialQueryResult: { category, count, features } grouping contract.
+ *   - queryNearbyFeatures(center, radiusInMeters, allFeatures):
+ *     category-bucketed nearby features.
+ *   - queryFeaturesInPolygon(polygon, allFeatures): contained features.
+ *   - getBufferPolygon(center, radiusInMeters): turf.buffer circle.
+ *
+ * DEPENDENCIES:
+ *   - @turf/turf (point, centroid, distance, booleanPointInPolygon, buffer)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     A center [lng, lat] or polygon GeoJSON plus the full in-memory
+ *     allFeatures array from the map store.
+ *   Output:
+ *     SpatialQueryResult[] grouped by category with per-feature payloads,
+ *     or a buffered GeoJSON Polygon Feature.
+ *
+ * CHANGE NOTES:
+ *   - Distance queries use turf.distance in kilometers (radiusInMeters is
+ *     divided by 1000 internally).
+ *   - Polygon queries test feature centroids, not full geometry
+ *     intersection.
+ *   - Non-Point geometries are reduced to their centroid before both
+ *     distance and containment checks.
+ *   - A feature is dropped (not thrown) when its geometry is malformed.
+ *
+ * AI AGENT NOTES:
+ *   - Callers must pass coordinates as [lng, lat]; swapping order silently
+ *     produces wrong distance/containment results.
+ *   - The `category` bucket derives from feature.properties.category or
+ *     feature.layer.id, falling back to 'General'.
+ * ============================================================
+ */
+
 import * as turf from '@turf/turf';
 
 export interface SpatialQueryResult {

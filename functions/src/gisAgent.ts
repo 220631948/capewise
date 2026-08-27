@@ -1,3 +1,59 @@
+/**
+ * ============================================================
+ * FILE: functions/src/gisAgent.ts
+ * PURPOSE:
+ *   HTTP-triggered Firebase Cloud Function ("GIS Agent") that
+ *   accepts a natural-language analysis query, immediately creates
+ *   a pending report document in the `gis_reports` collection, and
+ *   then asynchronously invokes the Gemini model to produce spatial
+ *   recommendations that are written back to that report.
+ *
+ * RESPONSIBILITIES:
+ *   - Expose a POST-only HTTPS endpoint (firebase-functions v1 style)
+ *   - Validate the request body (query required; userId/phase optional)
+ *   - Create `gis_reports/{id}` docs with a `pending` status and return
+ *     the new report id to the caller before heavy AI work starts
+ *   - Run Gemini content generation out-of-band (fire-and-forget IIFE)
+ *   - Update the report doc to `complete` (with result text) or `error`
+ *     (with error message) when generation finishes
+ *
+ * ARCHITECTURE ROLE:
+ *   One of the functions re-exported from `functions/src/index.ts`
+ *   (the Cloud Functions package entry point). Consumed by the CapeWise
+ *   client as an HTTPS endpoint for the AI GIS assistant; the polling
+ *   client reads the report doc to observe progress.
+ *
+ * KEY ELEMENTS:
+ *   - gisAgent — exported HTTPS onRequest function
+ *   - `gis_reports` Firestore collection (report lifecycle: pending -> processing -> complete|error)
+ *
+ * DEPENDENCIES:
+ *   - firebase-functions (`https.onRequest`)
+ *   - firebase-admin (Firestore, FieldValue.serverTimestamp)
+ *   - @google/genai (`GoogleGenAI`, `ai.models.generateContent`)
+ *   - env: GEMINI_API_KEY
+ *
+ * DATA FLOW:
+ *   Input:
+ *     POST body: { query: string, userId?: string, phase?: string }
+ *   Output:
+ *     Immediate JSON response { reportId }, then an async Firestore
+ *     update on `gis_reports/{reportId}` carrying status/result/error.
+ *
+ * CHANGE NOTES:
+ *   - The heavy Gemini call is intentionally not awaited so the HTTP
+ *     response returns instantly; failures surface only via the doc.
+ *   - Model is hardcoded to `gemini-3-flash-preview` and the request
+ *     sets an `aistudio-build` User-Agent header.
+ *   - Uses the v1 (`functions.https.onRequest`) API rather than v2.
+ *
+ * AI AGENT NOTES:
+ *   - Requires GEMINI_API_KEY at runtime; throws and marks the report
+ *     `error` when it is missing.
+ *   - Do not convert this handler to synchronous processing without
+ *     updating the client polling contract.
+ * ============================================================
+ */
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 import { GoogleGenAI } from '@google/genai';

@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/auth/InviteTokenField.tsx
+ * PURPOSE:
+ *   Lets an onboarding user claim a CapeWise workspace invite by entering
+ *   an invitation code. The code is validated through the Firebase Callable
+ *   function validateInviteCode, with a local simulated fallback for
+ *   emulator/review environments.
+ *
+ * RESPONSIBILITIES:
+ *   - Submit invite codes to the validateInviteCode Callable function.
+ *   - Map Firebase error codes (not-found, failed-precondition, resource-exhausted, already-exists, unauthenticated) to user-friendly messages.
+ *   - Simulate CoCT test invite codes (COCT-MEM-998, COCT-ADM-112, EXPIRED-777, EXHAUSTED-888) when functions are unavailable.
+ *   - Notify the parent via onSuccess(tenantId, role) after a successful claim.
+ *
+ * ARCHITECTURE ROLE:
+ *   Onboarding UI step for binding a user to a tenant workspace before role
+ *   and profile finalization.
+ *
+ * KEY ELEMENTS:
+ *   - InviteTokenField (exported React.FC) with onSuccess, addLog, showToast props.
+ *   - handleClaimInvite(): validation + fallback logic.
+ *   - simulatedInvites record of local sandbox codes.
+ *
+ * DEPENDENCIES:
+ *   - firebase/functions (getFunctions, httpsCallable), @/lib/firebase (auth).
+ *   - lucide-react icons.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Invite code string; callback props from the onboarding parent.
+ *   Output:
+ *     Calls onSuccess(tenantId, role); logs via addLog and toasts via showToast.
+ *
+ * CHANGE NOTES:
+ *   - Invite codes are trimmed and uppercased before validation.
+ *   - Simulated codes exist only for local review testing and are clearly labeled.
+ *
+ * AI AGENT NOTES:
+ *   - Uses a 1200ms setTimeout delay before invoking onSuccess to let the success toast render.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { 
   Loader2, 
@@ -8,7 +50,7 @@ import {
   Clock, 
   ArrowRight
 } from 'lucide-react';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
 import { auth } from '@/lib/firebase';
 
 interface InviteTokenFieldProps {
@@ -42,8 +84,14 @@ export const InviteTokenField: React.FC<InviteTokenFieldProps> = ({
       
       // If we are on local development, direct to standard emulator port if available
       if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-        // connectFunctionsEmulator is safely called if not already set, 
-        // but since we want maximum robustness we can let Firebase SDK handle defaults or catch errors
+        try {
+          connectFunctionsEmulator(functionsInstance, '127.0.0.1', 5001);
+        } catch (e: any) {
+          // ignore already connected error
+          if (e.code !== 'failed-precondition') {
+            console.warn('[Firebase] Failed to connect to Functions emulator:', e);
+          }
+        }
       }
 
       const validateInviteFn = httpsCallable<{ inviteCode: string }, { success: boolean; tenantId: string; role: string; message: string }>(
@@ -127,23 +175,23 @@ export const InviteTokenField: React.FC<InviteTokenFieldProps> = ({
   };
 
   return (
-    <div className="bg-slate-950/40 border border-white/5 rounded-2xl p-5 space-y-3" id="invite-token-field-container">
+    <div className="bg-surface-950/40 border border-white/5 rounded-2xl p-5 space-y-3" id="invite-token-field-container">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-5 h-5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center">
             <Ticket className="w-3 h-3 text-emerald-400" />
           </div>
-          <span className="text-[10px] uppercase font-black tracking-widest text-slate-300">
+          <span className="text-[10px] uppercase font-black tracking-widest text-surface-300">
             Secure Invitation Credentials
           </span>
         </div>
-        <div className="text-[8px] font-mono font-semibold text-slate-500 uppercase tracking-widest flex items-center gap-1">
-          <Clock className="w-2.5 h-2.5 text-slate-500" />
+        <div className="text-[8px] font-mono font-semibold text-surface-500 uppercase tracking-widest flex items-center gap-1">
+          <Clock className="w-2.5 h-2.5 text-surface-500" />
           Real-time check
         </div>
       </div>
 
-      <p className="text-[9.5px] text-slate-400 leading-normal">
+      <p className="text-[9.5px] text-surface-400 leading-normal">
         Enter your designated CapeWise invite token below to securely link your workspace profile and receive authentic rbac privileges.
       </p>
 
@@ -159,7 +207,7 @@ export const InviteTokenField: React.FC<InviteTokenFieldProps> = ({
               if (validationSuccess) setValidationSuccess(null);
             }}
             placeholder="Enter token (e.g. COCT-MEM-998)"
-            className="w-full bg-slate-950/80 border border-white/5 text-xs text-white font-mono rounded-xl pl-3.5 pr-4 py-2.5 placeholder:text-slate-600 focus:border-emerald-500/40 focus:ring-1 focus:ring-emerald-500/40 focus:outline-none transition-all uppercase"
+            className="w-full bg-surface-950/80 border border-white/5 text-xs text-white font-mono rounded-xl pl-3.5 pr-4 py-2.5 placeholder:text-surface-600 focus:border-emerald-500/40 focus:ring-1 focus:ring-emerald-500/40 focus:outline-none transition-all uppercase"
           />
         </div>
         <button
@@ -199,9 +247,9 @@ export const InviteTokenField: React.FC<InviteTokenFieldProps> = ({
       )}
 
       {/* Helpful Hint */}
-      <div className="flex items-center gap-1.5 text-[8px] font-sans text-slate-500 px-1 select-none">
-        <HelpCircle className="w-3.5 h-3.5 text-slate-600" />
-        <span>For review testing, use codes <strong className="text-slate-400 font-bold font-mono">COCT-MEM-998</strong> (active) or <strong className="text-slate-400 font-bold font-mono">EXPIRED-777</strong> (expired)</span>
+      <div className="flex items-center gap-1.5 text-[8px] font-sans text-surface-500 px-1 select-none">
+        <HelpCircle className="w-3.5 h-3.5 text-surface-600" />
+        <span>For review testing, use codes <strong className="text-surface-400 font-bold font-mono">COCT-MEM-998</strong> (active) or <strong className="text-surface-400 font-bold font-mono">EXPIRED-777</strong> (expired)</span>
       </div>
     </div>
   );

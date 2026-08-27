@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/ImpersonationContext.tsx
+ * PURPOSE:
+ *   Enables super-admins to impersonate other users. Calls backend
+ *   /api/auth endpoints to validate and mint custom tokens, signs
+ *   in with the token, tracks impersonation claims, enforces
+ *   read-only mode and writes audit log entries.
+ *
+ * RESPONSIBILITIES:
+ *   - Detect active impersonation from ID token claims
+ *   - Start/stop impersonation via backend endpoints
+ *   - Render an impersonation error/toast UI
+ *
+ * ARCHITECTURE ROLE:
+ *   Global provider gating admin-to-user impersonation flows.
+ *
+ * KEY ELEMENTS:
+ *   - ImpersonationProvider, useImpersonation
+ *   - impersonateUser / stopImpersonation
+ *   - fetchSecureJson response guard
+ *
+ * DEPENDENCIES:
+ *   - @/lib/firebase (auth), firebase/auth (signInWithCustomToken)
+ *   - @/services/AuditService (auditService)
+ *   - lucide-react (AlertTriangle)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children: ReactNode
+ *   Output:
+ *     Impersonation context; backend POSTs to /api/auth/*; audit logs
+ *
+ * CHANGE NOTES:
+ *   - Read-only mode applies when impersonator role is super_admin.
+ *
+ * AI AGENT NOTES:
+ *   - Server must return strict JSON; HTML responses are rejected.
+ * ============================================================
+ */
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { auth } from '../lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';

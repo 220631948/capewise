@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/components/landing/InteractiveGlobe.tsx
+ * PURPOSE:
+ *   Interactive 3D globe (powered by cobe) centered on Cape Town that
+ *   auto-rotates and can be dragged via pointer/touch events to change
+ *   viewing angles.
+ *
+ * RESPONSIBILITIES:
+ *   - Initialize and destroy the cobe globe instance.
+ *   - Center the globe on Cape Town coordinates (-33.9249, 18.4241) with a marker.
+ *   - Handle pointer/touch drag with spring-smoothed rotation and theta clamping.
+ *
+ * ARCHITECTURE ROLE:
+ *   Landing-page visual element embedded by GlobeSection.
+ *
+ * KEY ELEMENTS:
+ *   - InteractiveGlobe (exported React.FC).
+ *   - cobe onRender callback with auto-rotation and interaction logic.
+ *   - react-spring rotation spring (r).
+ *
+ * DEPENDENCIES:
+ *   - cobe (createGlobe); react-spring (useSpring).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Pointer/touch events.
+ *   Output:
+ *     Canvas-rendered rotating globe.
+ *
+ * CHANGE NOTES:
+ *   - Uses @ts-expect-error for cobe onRender typing.
+ *   - Theta clamped to [-PI/2, PI/2] to prevent flipping.
+ *
+ * AI AGENT NOTES:
+ *   - Auto-rotation pauses while the pointer is interacting.
+ * ============================================================
+ */
 import { useEffect, useRef } from 'react';
 import createGlobe from 'cobe';
 import { useSpring } from 'react-spring';

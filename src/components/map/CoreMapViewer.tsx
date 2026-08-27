@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/CoreMapViewer.tsx
+ * PURPOSE:
+ *   Core interactive map viewport that hosts the MapLibre GL instance and
+ *   coordinates basemap rendering, view state, and overlay composition for the
+ *   whole application.
+ *
+ * RESPONSIBILITIES:
+ *   - Initialize and own the MapLibre GL map instance
+ *   - Drive view state (center, zoom, pitch, bearing) and user navigation
+ *   - Mount basemap tiles and the global map chrome/overlays
+ *
+ * ARCHITECTURE ROLE:
+ *   Central map host shared by the app shell; all map layers and tools compose
+ *   onto this instance.
+ *
+ * KEY ELEMENTS:
+ *   - CoreMapViewer component
+ *   - MapLibre GL / react-map-gl map instance
+ *   - View state model
+ *   - Basemap source configuration
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl / maplibre-gl
+ *   - @vis.gl/react-google-maps (google map overlays where used)
+ *   - Map state store/context
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Initial view state, base style, child overlay layers.
+ *   Output:
+ *     Map instance events (move, click, load) to the rest of the app.
+ *
+ * CHANGE NOTES:
+ *   - Single shared instance; avoid re-initialization on re-render.
+ *   - Layer ordering must keep raster basemaps under vector overlays.
+ *
+ * AI AGENT NOTES:
+ *   - Use the map context to access the instance rather than re-creating it.
+ * ============================================================
+ */
 import React, { useEffect, useState } from 'react';
 import { Map, Map3D, useMap } from '@vis.gl/react-google-maps';
 import { isWebGL2Available } from '@/utils/webgl';

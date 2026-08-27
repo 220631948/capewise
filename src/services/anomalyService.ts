@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/services/anomalyService.ts
+ * PURPOSE:
+ *   Provides transaction anomaly detection logic for property transfers. It identifies
+ *   suspicious activities such as rapid flips, rapid markup spikes, and same-day transfers.
+ *
+ * RESPONSIBILITIES:
+ *   - Sort property transactions by date ascending.
+ *   - Detect rapid transaction flips occurring under 180 days.
+ *   - Evaluate extreme high/low outlier transaction prices relative to local median pricing.
+ *   - Compute aggregate anomaly scores, severity ratings, and descriptive reason codes.
+ *
+ * ARCHITECTURE ROLE:
+ *   A pure utility service in the business logic layer, consumed by valuation and spatial workflows.
+ *
+ * KEY ELEMENTS:
+ *   - detectTransactionAnomalies: The main export function running the detection algorithms.
+ *   - getUniqueReasons: Internal helper to deduplicate anomaly reason objects.
+ *
+ * DEPENDENCIES:
+ *   - ../types/anomaly (TransactionAnomalyResult, AnomalySeverity, AnomalyReason types)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     - transactions: Transaction[]
+ *     - localComparableMedianPrice?: number
+ *   Output:
+ *     - TransactionAnomalyResult | null (containing score, severity, reasons, confidence, evaluatedAt)
+ *
+ * CHANGE NOTES:
+ *   - Relies on pure mathematical and rules-based logic with no side effects.
+ *   - Lowers confidence score by 20 if no local comparable median price is supplied.
+ *
+ * AI AGENT NOTES:
+ *   - To add new rules (e.g., suspicious buyer/seller relationships), extend the Transaction interface and getUniqueReasons logic.
+ * ============================================================
+ */
 import { TransactionAnomalyResult, AnomalySeverity, AnomalyReason } from '../types/anomaly';
 
 interface Transaction {

@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/landing/ThreeDMapBackground.tsx
+ * PURPOSE:
+ *   Full-screen fixed background for the landing page: a stylized 3D GIS
+ *   "map" with grid, contour lines, a Table Mountain silhouette, animated
+ *   route lines, layer chips, and coordinate HUD, all tilted/scaled via
+ *   scroll-linked transforms.
+ *
+ * RESPONSIBILITIES:
+ *   - Build a perspective-tilted 3D map scene with scroll parallax.
+ *   - Render animated SVG contour/route paths and a pulsing Cape Town marker.
+ *   - Provide layer chips and Western Cape geographic labels.
+ *   - Respect prefers-reduced-motion for all animations.
+ *
+ * ARCHITECTURE ROLE:
+ *   Decorative backdrop (z-0, pointer-events-none) behind landing content.
+ *
+ * KEY ELEMENTS:
+ *   - ThreeDMapBackground (exported React.FC) accepting optional className.
+ *   - Scroll-driven MotionValues (mapY, mapScale, mapRotateX/Z, gridOpacity).
+ *   - Inline keyframe animations (pulse-glow, dash, pulse-ring).
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion, useScroll, useTransform, useReducedMotion); @/lib/utils (cn).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Window scroll progress.
+ *   Output:
+ *     Rendered animated background (no data).
+ *
+ * CHANGE NOTES:
+ *   - Fixed inset-0 behind content; aria-hidden.
+ *   - Reduced-motion collapses transforms and disables animations.
+ *
+ * AI AGENT NOTES:
+ *   - Large presentational component; uses tailwind arbitrary SVG styles.
+ * ============================================================
+ */
 import React from 'react';
 import { motion, useScroll, useTransform, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -13,9 +53,9 @@ export const ThreeDMapBackground: React.FC<{ className?: string }> = ({ classNam
   const gridOpacity = useTransform(scrollYProgress, [0, 0.4, 0.8, 1], [0.1, 0.6, 0.6, 0.1]);
 
   return (
-    <div className={cn("fixed inset-0 bg-slate-950 overflow-hidden pointer-events-none z-0", className)} aria-hidden="true" style={{ perspective: '1200px' }}>
+    <div className={cn("fixed inset-0 bg-surface-950 overflow-hidden pointer-events-none z-0", className)} aria-hidden="true" style={{ perspective: '1200px' }}>
       {/* Dark radial gradient base */}
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-slate-800/40 via-slate-950 to-slate-950/80 z-0" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-surface-800/40 via-surface-950 to-surface-950/80 z-0" />
 
       {/* Perspective wrapper */}
       <div className="absolute inset-0 flex flex-col items-center justify-center z-10">
@@ -87,7 +127,7 @@ export const ThreeDMapBackground: React.FC<{ className?: string }> = ({ classNam
               }
             `}</style>
             <path d="M 400 600 Q 500 500 600 500 T 800 600" fill="none" className="stroke-cyan-400/40 animated-route drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" strokeWidth="4" />
-            <path d="M 300 500 Q 400 400 550 450 T 700 700" fill="none" className="stroke-indigo-400/30 animated-route" strokeWidth="2" style={{ animationDuration: '40s' }} />
+            <path d="M 300 500 Q 400 400 550 450 T 700 700" fill="none" className="stroke-primary-400/30 animated-route" strokeWidth="2" style={{ animationDuration: '40s' }} />
           </svg>
 
           {/* Floating elements & markers */}
@@ -120,7 +160,7 @@ export const ThreeDMapBackground: React.FC<{ className?: string }> = ({ classNam
               <div className="absolute top-[48%] left-[46%] text-[10px] uppercase tracking-widest text-white/70 font-mono font-bold translate-z-[60px] drop-shadow-md">Cape Town</div>
               <div className="absolute top-[42%] left-[48%] text-[8px] uppercase tracking-widest text-emerald-400/60 font-mono translate-z-[30px]">Table Mountain</div>
               <div className="absolute top-[60%] left-[55%] text-[10px] italic text-blue-300/40 font-serif translate-z-[10px]">False Bay</div>
-              <div className="absolute top-[48%] left-[58%] text-[8px] uppercase tracking-widest text-slate-300/50 font-mono">Cape Flats</div>
+              <div className="absolute top-[48%] left-[58%] text-[8px] uppercase tracking-widest text-surface-300/50 font-mono">Cape Flats</div>
               <div className="absolute top-[35%] left-[65%] text-[9px] uppercase tracking-widest text-amber-300/40 font-mono">Winelands</div>
               <div className="absolute top-[20%] left-[40%] text-[12px] uppercase tracking-[0.3em] font-bold text-white/20 font-mono">Western Cape</div>
             </div>
@@ -152,7 +192,7 @@ export const ThreeDMapBackground: React.FC<{ className?: string }> = ({ classNam
 
       {/* Depth fog and soft vignette */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_30%,rgba(2,6,23,0.85)_100%)] z-20 pointer-events-none" />
-      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-slate-950 to-transparent z-20 pointer-events-none" />
+      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-surface-950 to-transparent z-20 pointer-events-none" />
     </div>
   );
 };

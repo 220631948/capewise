@@ -1,4 +1,48 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * ============================================================
+ * FILE: src/hooks/useVectorLayer.ts
+ * PURPOSE:
+ *   Loads ArcGIS REST vector layers as GeoJSON for the current viewport,
+ *   merging analyst-verified coordinate overrides into the features.
+ *   Dispatches progress/status events and debounces reloads on map moves.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch layer features for the viewport bbox via fetchArcGISLayerAsGeoJSON
+ *   - Merge verified-location overrides (with ghost point/override line extras)
+ *   - Attach _osint provenance metadata to each feature
+ *   - Dispatch 'vector-layer-status' custom events for progress tracking
+ *   - Debounce reloads on moveend and respect minzoom
+ *
+ * ARCHITECTURE ROLE:
+ *   Core data loader for configurable vector map layers over CoCT ArcGIS
+ *   services, augmented by the OSINT verification pipeline.
+ *
+ * KEY ELEMENTS:
+ *   - VectorLayerConfig interface
+ *   - VECTOR_LAYERS registry (erf boundaries, zoning, schools, healthcare...)
+ *   - useVectorLayer(layerConfig, isActive) -> { data, loading, error }
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre (useMap, MapRef)
+ *   - ../lib/arcgis (fetchArcGISLayerAsGeoJSON)
+ *   - ./useVerifiedLocations, ../utils/getViewportBBox
+ *
+ * DATA FLOW:
+ *   Input:
+ *     layerConfig, isActive; viewport bbox
+ *   Output:
+ *     GeoJSON FeatureCollection with merged overrides + OSINT provenance
+ *
+ * CHANGE NOTES:
+ *   - Starts with an eslint-disable directive (preserved by tooling)
+ *   - Aborts in-flight requests on new loads and unmount
+ *   - Verified point overrides add 'line-<id>' and 'ghost-<id>' extra features
+ *
+ * AI AGENT NOTES:
+ *   - Loading also reflects verified-locations loading state.
+ * ============================================================
+ */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useMap, MapRef } from 'react-map-gl/maplibre';
 import { fetchArcGISLayerAsGeoJSON } from '../lib/arcgis';

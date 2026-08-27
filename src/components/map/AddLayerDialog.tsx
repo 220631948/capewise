@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/AddLayerDialog.tsx
+ * PURPOSE:
+ *   Modal dialog for adding new map layers via URL (WMS/WFS/XYZ with OGC
+ *   auto-detection) or local GeoJSON file upload. Lets tenants bring their own
+ *   external spatial data into the active project.
+ *
+ * RESPONSIBILITIES:
+ *   - Tabbed flow for URL-based and file-based layer import
+ *   - OGC service auto-detection and capability parsing for URLs
+ *   - GeoJSON upload validation and import into the tenant workspace
+ *
+ * ARCHITECTURE ROLE:
+ *   Ingestion UI that converts external spatial data sources into map layers
+ *   stored on the tenant's workspace.
+ *
+ * KEY ELEMENTS:
+ *   - AddLayerDialog component
+ *   - useOGCAutoDetection hook (URL parsing)
+ *   - useTenantData.importGeoJSON (file import)
+ *   - Layer type/format selection
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - UI primitives (Dialog, Tabs, Input, Button)
+ *   - useOGCAutoDetection, useTenantData hooks
+ *
+ * DATA FLOW:
+ *   Input:
+ *     User-provided service URL or selected GeoJSON file.
+ *   Output:
+ *     Imported layer persisted to the tenant workspace / layer registry.
+ *
+ * CHANGE NOTES:
+ *   - URL import requires the remote service to support OGC capabilities.
+ *   - File import only supports GeoJSON payloads.
+ *
+ * AI AGENT NOTES:
+ *   - Validate URL protocols before auto-detection to avoid SSRF-style requests.
+ * ============================================================
+ */
 import React, { useState, useRef } from 'react';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
@@ -84,19 +126,19 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 border-none relative overflow-hidden">
+      <div className="bg-surface-50 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 border-none relative overflow-hidden">
         <h2 className="text-xl font-bold mb-1 tracking-tight">Add Map Layer</h2>
         <p className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">Import data via URL or upload a GeoJSON file.</p>
         
         <div className="flex bg-surface-100 p-1 rounded-xl mb-6">
           <button 
-            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'url' ? "bg-white shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
+            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'url' ? "bg-surface-50 shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
             onClick={() => setTab('url')}
           >
             <LinkIcon className="w-3.5 h-3.5" /> Web Link
           </button>
           <button 
-            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'upload' ? "bg-white shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
+            className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'upload' ? "bg-surface-50 shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
             onClick={() => setTab('upload')}
           >
             <FolderUp className="w-3.5 h-3.5" /> Upload File
@@ -126,27 +168,27 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-indigo-600 hover:bg-indigo-700 h-11 font-bold text-xs rounded-lg shadow-lg shadow-indigo-600/10 transition-all active:scale-95">
+              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-all active:scale-95 text-white">
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
-              <div className="bg-indigo-50/50 p-4 rounded-xl text-xs border border-indigo-100/50 animate-in slide-in-from-bottom-2">
-                 <p className="font-bold text-indigo-900 border-b border-indigo-200/50 pb-2 mb-3 flex justify-between">
+              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 animate-in slide-in-from-bottom-2">
+                 <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
                    <span>Protocol Isolated</span>
-                   <span className="uppercase text-[9px] bg-indigo-100 px-1.5 py-0.5 rounded tracking-tighter">{detectedService.type}</span>
+                   <span className="uppercase text-[9px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
                  </p>
                  {detectedService.layers && detectedService.layers.length > 0 && (
-                    <p className="text-[10px] font-bold text-indigo-700/70 uppercase mb-3 text-center">
+                    <p className="text-[10px] font-bold text-primary-400/80 uppercase mb-3 text-center">
                       Manifest contains {detectedService.layers.length} sub-layers
                     </p>
                  )}
-                 <Button onClick={handleAddUrl} className="w-full bg-indigo-600 hover:bg-indigo-700 h-10 font-bold text-white rounded-lg">
+                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-white rounded-lg">
                     Confirm Pipeline Integration
                  </Button>
               </div>
             )}
 
-            {ogcError && <div className="text-[10px] text-rose-600 bg-rose-50 p-3 rounded-lg border border-rose-100 font-medium animate-in shake-in-1">{ogcError}</div>}
+            {ogcError && <div className="text-[10px] text-rose-600 bg-rose-50 dark:bg-rose-950/40 p-3 rounded-lg border border-rose-100 dark:border-rose-900 font-medium animate-in shake-in-1">{ogcError}</div>}
           </div>
         )}
 
@@ -154,27 +196,27 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
           <div className="space-y-4 animate-in fade-in-50 slide-in-from-right-2">
             {!uploadFile ? (
               <div 
-                className="border-2 border-dashed border-surface-200 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/50 transition-colors"
+                className="border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <FolderUp className="w-8 h-8 text-surface-400 mb-3" />
-                <p className="text-xs font-medium text-surface-700">Click to browse or drag file here</p>
+                <p className="text-xs font-medium text-surface-700 dark:text-surface-300">Click to browse or drag file here</p>
                 <p className="text-[10px] text-surface-400 mt-1">Supports .geojson up to 10MB</p>
               </div>
             ) : (
-              <div className="bg-surface-50 border border-surface-200 p-4 rounded-xl relative">
+              <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
                 <button 
                   onClick={() => setUploadFile(null)}
-                  className="absolute top-2 right-2 p-1 bg-white rounded-full text-surface-400 hover:text-rose-500 shadow-sm border border-surface-100"
+                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-rose-500 shadow-sm border border-surface-100 dark:border-surface-600"
                 >
                   <X className="w-3 h-3" />
                 </button>
                 <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-lg flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 bg-primary-500/10 text-primary-500 rounded-lg flex items-center justify-center shrink-0">
                     <FolderUp className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 pr-6">
-                    <p className="text-xs font-bold text-surface-900 truncate" title={uploadFile.name}>{uploadFile.name}</p>
+                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate" title={uploadFile.name}>{uploadFile.name}</p>
                     <p className="text-[10px] text-surface-500 font-mono mt-0.5">{(uploadFile.size / 1024).toFixed(1)} KB</p>
                   </div>
                 </div>
@@ -184,7 +226,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                    <Input 
                      value={uploadName} 
                      onChange={e => setUploadName(e.target.value)}
-                     className="h-10 bg-white border-surface-200 text-xs rounded-lg font-medium"
+                     className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-xs rounded-lg font-medium text-surface-900 dark:text-surface-100"
                    />
                 </div>
               </div>
@@ -202,7 +244,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <Button 
                 onClick={handleUploadSubmit} 
                 disabled={!uploadFile || isImporting || !uploadName.trim() || !profile} 
-                className="w-full bg-indigo-600 hover:bg-indigo-700 h-11 font-bold text-xs rounded-lg shadow-lg shadow-indigo-600/10 transition-all active:scale-95"
+                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-all active:scale-95 text-white"
               >
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>

@@ -1,4 +1,78 @@
+/**
+ * ============================================================
+ * FILE: src/services/geminiService.ts
+ * PURPOSE:
+ *   Client-side wrapper around the Gemini urban-intelligence engine. It
+ *   provides natural-language -> spatial-filter parsing, market-chat
+ *   streaming, parcel insight generation, and report generation, routing
+ *   requests through the /api/gemini server proxy (server.ts) with a
+ *   local deterministic engine and Firebase AI Logic SDK as alternates.
+ *
+ * RESPONSIBILITIES:
+ *   - Scrub PII (owner name/type/category/id) from parcels before any
+ *     payload reaches an LLM.
+ *   - Parse natural-language spatial queries into strict SpatialQueryFilters.
+ *   - Stream conversational market-analysis responses (proxy and local
+ *     deterministic fallback variants).
+ *   - Generate generic text insights and advanced executive reports.
+ *   - Stream parcel investment-insight summaries, optionally via the
+ *     on-device Firebase AI Logic SDK with proxy fallback.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by the analyst UI (search bars, chat panels, parcel
+ *   inspectors) as the single gateway to AI capabilities. It never talks
+ *   to Gemini directly; all provider calls go through the /api/gemini
+ *   Express endpoint served by server.ts, except the optional
+ *   firebase-ai path which uses the Firebase AI Logic SDK from
+ *   src/lib/firebaseAi.ts.
+ *
+ * KEY ELEMENTS:
+ *   - SpatialQueryFilters: typed output contract for parseSpatialQuery.
+ *   - geminiService.scrubParcelData: PII stripping guard.
+ *   - geminiService.parseSpatialQuery: NL -> JSON filter parsing.
+ *   - geminiService.streamMarketChat / streamLocalMarketChat: market
+ *     chatter with proxy vs local-engine backends.
+ *   - geminiService.generateText / generateAdvancedReport: one-shot text.
+ *   - geminiService.streamParcelInsights / streamLocalParcelInsights:
+ *     parcel insight streaming (firebase-ai or proxy path).
+ *
+ * DEPENDENCIES:
+ *   - ../hooks/useErfSearch (ErfRecord type)
+ *   - @/lib/firebaseAi (firebaseAi, AiProvider)
+ *   - /api/gemini server proxy endpoint (server.ts) via fetch
+ *
+ * DATA FLOW:
+ *   Input:
+ *     User queries, viewportStats, scrubbed ErfRecord parcels, valuation/
+ *     risk/solar/elevation context objects, provider option flags.
+ *   Output:
+ *     Promise<string | null> texts, async-generator token streams, or
+ *     SpatialQueryFilters | null; quota exhaustion surfaces as null or a
+ *     quota-warning message.
+ *
+ * CHANGE NOTES:
+ *   - HTTP 429 or isQuotaExceeded is treated as a silent/null failure for
+ *     the parser but a user-facing quota warning for chat/insights.
+ *   - streamParcelInsights tries firebase-ai first only when
+ *     opts.provider === 'firebase-ai', then falls through to the proxy.
+ *   - All fetch payloads are keyed by `action` ('parseQuery' | 'chat' |
+ *     'insights') — the server routes on this field.
+ *
+ * AI AGENT NOTES:
+ *   - Never send raw owner fields to the proxy: always run scrubParcelData
+ *     first.
+ *   - Add new actions in lockstep with server.ts; the two sides share the
+ *     `action` protocol contract.
+ *   - streamLocal* generators are deterministic offline fallbacks — keep
+ *     them dependency-free (no external calls).
+ *   - Do not log full prompt payloads; they may contain derived context
+ *     that is still sensitive.
+ * ============================================================
+ */
+
 import { ErfRecord } from "../hooks/useErfSearch";
+import { firebaseAi } from '@/lib/firebaseAi';
+import type { AiProvider } from '@/lib/firebaseAi';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
 
@@ -199,9 +273,21 @@ export const geminiService = {
   },
 
   /**
-   * Streams a parcel insights summary via server proxy.
+   * Streams a parcel insights summary.
+   * When opts.provider === 'firebase-ai', routes through the Firebase AI Logic SDK
+   * (on-device preferred). Otherwise uses the existing /api/gemini server proxy.
    */
-  async *streamParcelInsights(parcel: Partial<ErfRecord>, context?: { valuationResult?: any, riskAssessment?: any, solarPotential?: any, nearbyPlaces?: any, elevation?: number | null }) {
+  async *streamParcelInsights(
+    parcel: Partial<ErfRecord>,
+    context?: {
+      valuationResult?: any;
+      riskAssessment?: any;
+      solarPotential?: any;
+      nearbyPlaces?: any;
+      elevation?: number | null;
+    },
+    opts?: { provider?: AiProvider },
+  ) {
     const safeData = this.scrubParcelData(parcel);
     const contextPrompt = context ? `
 Calculated Valuation Context: ${JSON.stringify(context.valuationResult)}
@@ -211,42 +297,64 @@ Nearby Places (500m): ${JSON.stringify(context.nearbyPlaces)}
 Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
 ` : '';
 
+    const prompt = `
+            Analyze this property for investment potential and market context.
+            Property Data: ${JSON.stringify(safeData)}
+            ${contextPrompt}
+
+            Focus on:
+            1. Investment Yield Potential.
+            2. Local Area Trends & Amenities (highlight the nearby places).
+            3. Environmental, Topography & Energy (highlight solar potential and elevation ${context?.elevation ? `at ${context.elevation}m` : ''}).
+            4. Development Constraints or Risks.
+
+            Use Markdown formatting with bold headers.
+            `;
+
+    // PATH A — Firebase AI Logic SDK (on-device preferred)
+    if (opts?.provider === 'firebase-ai') {
+      try {
+        console.log('[GeminiService] Routing parcel insights via Firebase AI Logic SDK...');
+        yield* firebaseAi.streamContent(prompt, {
+          provider: 'firebase-ai',
+          systemInstruction: SYSTEM_INSTRUCTION,
+        });
+        return;
+      } catch (sdkErr: any) {
+        console.warn(`[GeminiService] Firebase AI SDK stream failed (${sdkErr?.message}). Falling back to proxy...`);
+        // falls through to proxy
+      }
+    }
+
+    // PATH B — /api/gemini server proxy (with graceful local heuristic fallback)
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'insights',
-          payload: {
-            prompt: `
-            Analyze this property for investment potential and market context. 
-            Property Data: ${JSON.stringify(safeData)}
-            ${contextPrompt}
-            
-            Focus on:
-            1. Investment Yield Potential.
-            2. Local Area Trends & Amenities (highlight the nearby places).
-            3. Environmental, Topography & Energy (highlight solar potential and elevation ${context?.elevation ? `at ${context.elevation}m` : ''}).
-            4. Development Constraints or Risks.
-            
-            Use Markdown formatting with bold headers.
-            `,
-            systemInstruction: SYSTEM_INSTRUCTION,
-          }
-        })
+          payload: { prompt, systemInstruction: SYSTEM_INSTRUCTION },
+        }),
       });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data.isQuotaExceeded || response.status === 429) {
+          yield "### ⚠️ Quota Limit Reached\nThe urban intelligence engine has exceeded its current request limit (20 RPM for the free tier). Regular analysis will resume in approximately 60 seconds.";
+          return;
+        }
+        if (data.text) {
+          yield data.text;
+          return;
+        }
+      }
       
-      const data = await response.json();
-      if (response.status === 429 || data.isQuotaExceeded) {
-        yield "### ⚠️ Quota Limit Reached\nThe urban intelligence engine has exceeded its current request limit (20 RPM for the free tier). Regular analysis will resume in approximately 60 seconds.";
-        return;
-      }
-      if (data.text) {
-        yield data.text;
-      }
+      // If proxy response was not ok or returned empty text, trigger deterministic local engine
+      console.info("[GeminiService] Upstream proxy unavailable, falling back to local deterministic spatial intelligence engine.");
+      yield* this.streamLocalParcelInsights(parcel, context);
     } catch (e: any) {
-      console.error("Failed to extract parcel insights:", e);
-      yield "Error generating insights: " + e.message;
+      console.warn("[GeminiService] Network failure reaching AI proxy, using local engine fallback:", e?.message);
+      yield* this.streamLocalParcelInsights(parcel, context);
     }
   }
 };

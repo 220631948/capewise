@@ -1,3 +1,52 @@
+/**
+ * ============================================================
+ * FILE: src/components/admin/RBACDiagnosticView.tsx
+ * PURPOSE:
+ *   Admin diagnostics grid that surfaces active impersonation sessions
+ *   (from `audit_logs`) and recent failed/blocked RBAC events (from the
+ *   `diagnostics` collection) so operators can trace 403s and
+ *   impersonation problems.
+ *
+ * RESPONSIBILITIES:
+ *   - Queries `diagnostics` for `status >= 400` (ordered by status desc,
+ *     limited to 5) and `audit_logs` for `IMPERSONATE_START` events
+ *     (limited to 5).
+ *   - Falls back to curated mock log rows when a query fails.
+ *   - Shows the current impersonation state and a "Stop Session" action.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed on admin RBAC/diagnostics pages, typically mounted alongside
+ *   FirebaseAuthUsersTable and UserAuthSqlMismatchPanel.
+ *
+ * KEY ELEMENTS:
+ *   - `RBACDiagnosticView` — React.FC (named export).
+ *
+ * DEPENDENCIES:
+ *   - react
+ *   - lucide-react (ShieldAlert, Activity, Users, FileWarning, Clock,
+ *     StopCircle)
+ *   - `db` from '@/lib/firebase'; firebase/firestore (collection,
+ *     getDocs, query, orderBy, limit, where)
+ *   - `useImpersonation`, `useProfile`
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore `diagnostics` and `audit_logs` snapshots; impersonation
+ *     and profile context.
+ *   Output:
+ *     Two-panel diagnostics grid; `stopImpersonation` action.
+ *
+ * CHANGE NOTES:
+ *   - `where('status', '>=', 400)` with orderBy status desc requires a
+ *     composite Firestore index on `diagnostics`.
+ *   - Any query error swaps in fallback rows, which can mask live data.
+ *
+ * AI AGENT NOTES:
+ *   - Impersonation start records are audit data; keep the view read-only
+ *     and treat rows as sensitive (AGENTS.md §3).
+ * ============================================================
+ */
+
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Activity, Users, FileWarning, Clock, StopCircle } from 'lucide-react';
 import { db } from '@/lib/firebase';
@@ -65,8 +114,8 @@ export const RBACDiagnosticView: React.FC = () => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
       {/* Active User Sessions & Impersonation States */}
-      <div className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md">
-        <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-zinc-900">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md">
+        <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <Users className="w-4.5 h-4.5 text-blue-500" />
             <h3 className="font-semibold text-sm text-surface-900 dark:text-white">Active Sessions & Impersonation States</h3>
@@ -88,8 +137,8 @@ export const RBACDiagnosticView: React.FC = () => {
             <p className="text-xs text-surface-400">No active impersonation sessions tracked.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-surface-700 dark:text-zinc-400">
-                <thead className="bg-surface-50 dark:bg-zinc-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-150 dark:border-zinc-900">
+              <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+                <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                   <tr>
                     <th className="py-2.5 px-3">Administrator</th>
                     <th className="py-2.5 px-3">Target UID</th>
@@ -97,7 +146,7 @@ export const RBACDiagnosticView: React.FC = () => {
                     <th className="py-2.5 px-3 text-right">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-surface-150 dark:divide-zinc-900">
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {isImpersonating && (
                     <tr className="bg-emerald-50/50 dark:bg-emerald-900/10">
                       <td className="py-3 px-3 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
@@ -120,9 +169,9 @@ export const RBACDiagnosticView: React.FC = () => {
                     </tr>
                   )}
                   {activeSessions.map(session => (
-                    <tr key={session.id} className="hover:bg-surface-50 dark:hover:bg-zinc-900/20 transition-colors">
+                    <tr key={session.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
                       <td className="py-3 px-3 max-w-[120px] truncate" title={session.actorUid}>
-                        <span className="font-mono text-[11px] text-surface-800 dark:text-zinc-300">
+                        <span className="font-mono text-[11px] text-surface-800 dark:text-surface-300">
                           {session.actorUid}
                         </span>
                       </td>
@@ -148,8 +197,8 @@ export const RBACDiagnosticView: React.FC = () => {
       </div>
 
       {/* RBAC Diagnostic Logging View */}
-      <div className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md">
-        <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-zinc-900">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md">
+        <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4.5 h-4.5 text-amber-500" />
             <h3 className="font-semibold text-sm text-surface-900 dark:text-white">RBAC Diagnostic Logs & Failures</h3>
@@ -181,10 +230,10 @@ export const RBACDiagnosticView: React.FC = () => {
                         {new Date(log.timestamp).toLocaleTimeString()}
                       </span>
                     </div>
-                    <p className="text-xs font-medium text-surface-900 dark:text-zinc-200 truncate mb-1" title={log.url}>
+                    <p className="text-xs font-medium text-surface-900 dark:text-surface-200 truncate mb-1" title={log.url}>
                       {log.url}
                     </p>
-                    <p className="text-[11px] text-red-600 dark:text-red-300 italic font-mono bg-white dark:bg-zinc-950 p-1.5 rounded border border-red-100 dark:border-red-900/20 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
+                    <p className="text-[11px] text-red-600 dark:text-red-300 italic font-mono bg-surface-50 dark:bg-surface-950 p-1.5 rounded border border-red-100 dark:border-red-900/20 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
                       {log.error || "Unknown authentication/authorization error"}
                     </p>
                   </div>

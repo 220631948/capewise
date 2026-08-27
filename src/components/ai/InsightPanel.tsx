@@ -1,3 +1,55 @@
+/**
+ * ============================================================
+ * FILE: src/components/ai/InsightPanel.tsx
+ * PURPOSE:
+ *   Parcel-level AI insight card. Gathers Google Maps context (solar,
+ *   nearby places, elevation) for the selected erf and streams a
+ *   synthesized valuation/risk narrative through the shared streaming
+ *   renderer, with an engine/provider switcher.
+ *
+ * RESPONSIBILITIES:
+ *   - On feature/engine change, fetches `/api/maps/solar`,
+ *     `/api/maps/placesNearby`, and `/api/maps/elevation` (guarded by a
+ *     valid feature center).
+ *   - Composes context and streams insight via
+ *     `geminiService.streamParcelInsights` (Gemini) or
+ *     `streamLocalParcelInsights` (heuristic fallback).
+ *   - Renders through `AIStreamingText` with `AiProviderBadge`, plus a
+ *     regenerate control that restarts the stream.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed in the parcel inspector / side panel when an `ErfRecord` is
+ *   selected, feeding valuation and risk context into the narrative.
+ *
+ * KEY ELEMENTS:
+ *   - `InsightPanel` — React.FC<InsightPanelProps> (named export);
+ *     props `feature: ErfRecord`, `valuationResult?`, `riskAssessment?`.
+ *   - Uses `AIStreamingText`, `AiProviderBadge`, and the `AiProvider`
+ *     type from '@/lib/firebaseAi' (engine `'gemini' | 'local'`).
+ *
+ * DEPENDENCIES:
+ *   - react, lucide-react (Sparkles, RefreshCw), Card/Button
+ *   - `ErfRecord` from '@/hooks/useErfSearch'
+ *   - `geminiService` from '@/services/geminiService'
+ *   - `AiProviderBadge`, `AIStreamingText`; type `AiProvider`
+ *
+ * DATA FLOW:
+ *   Input:
+ *     `feature.center` (lat/lng); optional valuation and risk props.
+ *   Output:
+ *     Three map-API fetches; streamed insight text; engine/provider state.
+ *
+ * CHANGE NOTES:
+ *   - Insight regeneration is keyed on `[feature.id, engine]`.
+ *   - Nearby places are capped to the top 5 to bound prompt context.
+ *
+ * AI AGENT NOTES:
+ *   - Validate `feature.center` before making network calls.
+ *   - All Google Maps data must flow through the server proxies; never
+ *     call Google Maps APIs directly from the client.
+ * ============================================================
+ */
+
 import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
@@ -5,6 +57,8 @@ import { Button } from '@/components/ui/Button';
 import { ErfRecord } from '@/hooks/useErfSearch';
 import { geminiService } from '@/services/geminiService';
 import { AIStreamingText } from './AIStreamingText';
+import { AiProviderBadge } from './AiProviderBadge';
+import type { AiProvider } from '@/lib/firebaseAi';
 
 interface InsightPanelProps {
   feature: ErfRecord;
@@ -16,6 +70,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
   const [stream, setStream] = useState<AsyncGenerator<string, void, unknown> | null>(null);
   const [loadingContext, setLoadingContext] = useState(false);
   const [engine, setEngine] = useState<'gemini' | 'local'>('gemini');
+  const [aiProvider, setAiProvider] = useState<AiProvider>('firebase-ai');
   const isMounted = useRef(true);
 
   useEffect(() => {
@@ -84,10 +139,10 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
        }))
     };
 
-    const insightStream = engine === 'gemini' 
-      ? geminiService.streamParcelInsights(feature, context)
+    const insightStream = engine === 'gemini'
+      ? geminiService.streamParcelInsights(feature, context, { provider: aiProvider })
       : geminiService.streamLocalParcelInsights(feature, context);
-      
+
     setStream(insightStream);
   };
 
@@ -97,29 +152,36 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
 
   return (
     <Card className="shadow-none border border-surface-200 bg-surface-50 overflow-hidden">
-      <div className="p-3 border-b border-surface-200 bg-white flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700 uppercase tracking-widest">
+      <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-primary-700 uppercase tracking-widest">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
             AI Parcel Synthesis
         </div>
         <div className="flex items-center gap-2">
-          <select 
-            value={engine} 
+          {engine === 'gemini' && (
+            <AiProviderBadge
+              provider={aiProvider}
+              onChange={setAiProvider}
+              interactive
+            />
+          )}
+          <select
+            value={engine}
             onChange={(e) => setEngine(e.target.value as 'gemini' | 'local')}
-            className="text-[10px] bg-surface-100 border border-surface-200 rounded px-2 py-1 outline-none focus:border-indigo-400 font-medium"
+            className="text-[10px] bg-surface-100 border border-surface-200 rounded px-2 py-1 outline-none focus:border-primary-400 font-medium"
           >
-            <option value="gemini">Gemini API</option>
-            <option value="local">Local Deterministic</option>
+            <option value="gemini">Gemini AI</option>
+            <option value="local">Local Heuristic</option>
           </select>
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-6 w-6 text-surface-400 hover:text-indigo-600"
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 text-surface-400 hover:text-primary-600"
             onClick={generateInsight}
             title="Regenerate Insight"
             disabled={loadingContext}
           >
-            <RefreshCw className={`h-3 w-3 ${loadingContext ? 'animate-spin text-indigo-400' : ''}`} />
+            <RefreshCw className={`h-3 w-3 ${loadingContext ? 'animate-spin text-primary-400' : ''}`} />
           </Button>
         </div>
       </div>

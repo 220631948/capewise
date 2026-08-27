@@ -1,3 +1,65 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/MapPage.tsx
+ * PURPOSE:
+ *   The primary GIS map workspace for CapeWise. Hosts the MapLibre GL map
+ *   (via react-map-gl) and integrates the full analytical toolset: layer
+ *   panel, draw tools, annotations, filters, search, detail drawer, AI
+ *   panels (MarketChat, GisAgent, SpatialCommandBar), saved maps,
+ *   bookmarks, compare mode, and spatial diagnostics.
+ *
+ * RESPONSIBILITIES:
+ *   - Render and coordinate the 2D map with sources/layers, viewport state, and markers
+ *   - Wire drawing, annotation, bookmark, saved-map, and compare workflows
+ *   - Orchestrate spatial queries (buffers, nearby features, bbox filters) via spatialAnalysisBus
+ *   - Integrate AI assistant panels, OSINT verification, and measurement HUD
+ *   - Persist map session state and layer preferences
+ *
+ * ARCHITECTURE ROLE:
+ *   Central route page of the /app workspace; composes many feature-specific
+ *   hooks, contexts, and map components into one interactive canvas.
+ *
+ * KEY ELEMENTS:
+ *   - MapPage component (named export at line 151)
+ *   - Map/Source/Layer primitives from react-map-gl/maplibre
+ *   - LayerPanel, DrawControl, FilterPanel, RightDetailDrawer, SearchBar
+ *   - CoreMapViewer / UnifiedMapContainer / FloatingMapFAB
+ *   - Spatial queries via @/services/spatialAnalysisBus
+ *   - Numerous hooks: useProjects, useErfSearch, useDrawings, useAnnotations,
+ *     useSavedMaps, useBookmarks, useGoogleMapTiles, useAddressValidation,
+ *     useLayerPreferences, useWorkspace, useOSINTVerification, etc.
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre, maplibre-gl, @turf/turf, d3
+ *   - motion/react (AnimatePresence/motion)
+ *   - @/contexts: WorkspaceContext, ThemeContext, CompareContext, useProfile,
+ *     EnvironmentalContext, useLayerPreferences
+ *   - @/components/map/*, @/components/ai/*, @/components/compare/*
+ *   - @/sources (ALL_SOURCES), @/hooks/useVectorLayer (VECTOR_LAYERS)
+ *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
+ *   - @/utils: webgl, getViewportBBox, spatialFilter, capeTownMunicipalSearch
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Router state (focusAnnotation/focusDrawing/focusErf), user draw/filter/
+ *     search interactions, Firestore workspace documents via hooks
+ *   Output:
+ *     Interactive map UI; Firestore writes (drawings, annotations, bookmarks,
+ *     saved maps); spatial query results; navigation
+ *
+ * CHANGE NOTES:
+ *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
+ *   - Uses useToast() for non-blocking feedback (toast over window.alert)
+ *   - Very large file; components are being extracted into src/components/map/*
+ *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens, preventing occlusion and eliminating multi-widget stacking collisions.
+ *
+ * AI AGENT NOTES:
+ *   - Prefer adding new map features as separate components/hooks rather than
+ *     growing this file further
+ *   - Preserve the eslint-disable directive placement at line 1
+ * ============================================================
+ */
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -46,7 +108,9 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { FeaturePopup } from "@/components/map/FeaturePopup";
-import { ParcelIntelligenceDashboard } from "@/components/map/ParcelIntelligenceDashboard";
+import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
+import { mergeParcelGeometries } from "@/services/siteAssemblyService";
+
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
 import { OsintDrawer } from "@/components/map/OsintDrawer";
@@ -54,6 +118,7 @@ import { OsintVerificationModal } from "@/components/map/OsintVerificationModal"
 import { isWebGLAvailable } from "@/utils/webgl";
 import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
 import { useBookmarks } from "@/hooks/useBookmarks";
+import { useToast } from "@/components/ui/useToast";
 import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { GuidedTour } from "@/components/ui/GuidedTour";
 import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
@@ -62,7 +127,7 @@ import { RecentActivityPanel, RecentActivity } from "@/components/map/RecentActi
 import { PropertyComparisonModal } from "@/components/compare/PropertyComparisonModal";
 import { CollaborationPanel } from "@/components/map/CollaborationPanel";
   // Removed MapStyleControls import
-import { X, Layers, Filter, Bot, Target, MessageSquare, AlertTriangle, Sparkles, Maximize2, Minimize2, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Search, MapPin, Maximize } from "lucide-react";
+import { X, Layers, Filter, Bot, Target, MessageSquare, AlertTriangle, Sparkles, Maximize2, Minimize2, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2 } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
 import { cn } from "@/lib/utils";
@@ -87,6 +152,7 @@ import { FloatingMapFAB, MapBaseStyle, HeatmapMode } from "@/components/map/Floa
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 const INITIAL_VIEW_STATE = {
   longitude: 19.0, // Western Cape approximate center
@@ -120,6 +186,7 @@ export const MapPage = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const mapRef = useRef<MapRef>(null);
   const drawRef = useRef<MapboxDraw>(null);
+  const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
   const { fetchErfDetails } = useErfSearch();
@@ -139,6 +206,14 @@ export const MapPage = () => {
     pitch: initialSession.pitch ?? 0,
     bearing: initialSession.bearing ?? 0,
   }));
+
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    onConfirm: () => void;
+  }>({ open: false, title: '', description: '', onConfirm: () => {} });
+
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
   const [baseMap, setBaseMap] = useState<"satellite" | "hybrid" | "terrain" | "roadmap">(
     () => (initialSession.baseMap as any) || "hybrid"
@@ -285,6 +360,69 @@ export const MapPage = () => {
   const [hoveredFeature, setHoveredFeature] = useState<any>(null);
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
 
+  // Site Assembly State & 3D Envelope Modeling
+  const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
+  const [is3dEnvelopeActive, setIs3dEnvelopeActive] = useState<boolean>(false);
+  const [envelopeScenario, setEnvelopeScenario] = useState<BulkScenario | null>(null);
+
+  const handleAddCurrentFeatureToAssembly = useCallback(() => {
+    if (!selectedErf) return;
+    const parcelId = String(selectedErf.id);
+    setAssembledParcels((prev) => {
+      if (prev.some((p) => p.id === parcelId)) return prev;
+      const geom = selectedErf.geometry;
+      if (!geom) return prev;
+      const newParcel: AssembledParcel = {
+        id: parcelId,
+        erfNumber: selectedErf.erfNumber || String(selectedErf.id),
+        suburb: selectedErf.allotmentArea || (selectedErf as any).suburb || "Cape Town",
+        municipality: selectedErf.municipality || "City of Cape Town",
+        areaSqm: selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || Math.round(turf.area(geom as any)) || 500,
+        currentZoning: selectedErf.zoning || "SR1",
+        currentValuationZar: selectedErf.lastValuation || selectedErf.landValue || 2500000,
+        geometry: turf.feature(geom as any) as any,
+      };
+      return [...prev, newParcel];
+    });
+    setDrawerOpen(true);
+  }, [selectedErf]);
+
+  const handleRemoveAssembledParcel = useCallback((id: string) => {
+    setAssembledParcels((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const handleClearAssembly = useCallback(() => {
+    setAssembledParcels([]);
+    setIs3dEnvelopeActive(false);
+    setEnvelopeScenario(null);
+  }, []);
+
+  const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
+    setIs3dEnvelopeActive(active);
+    setEnvelopeScenario(scenario);
+  }, []);
+
+  const assembled3dEnvelopeGeoJson = useMemo(() => {
+    if (!is3dEnvelopeActive || assembledParcels.length === 0 || !envelopeScenario) return null;
+    const { mergedGeometry } = mergeParcelGeometries(assembledParcels);
+    if (!mergedGeometry) return null;
+
+    return {
+      type: "FeatureCollection" as const,
+      features: [
+        {
+          ...mergedGeometry,
+          properties: {
+            height: envelopeScenario.maxHeightMeters || 15,
+            baseHeight: 0,
+            color: envelopeScenario.zoningCode.startsWith("MU") ? "#6366f1" : envelopeScenario.zoningCode.startsWith("GB") ? "#0ea5e9" : "#10b981",
+            opacity: 0.75,
+          }
+        }
+      ]
+    };
+  }, [is3dEnvelopeActive, assembledParcels, envelopeScenario]);
+
   // Drawing state
   const [drawMode, setDrawMode] = useState<DrawMode>("select");
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(
@@ -343,6 +481,7 @@ export const MapPage = () => {
   // OSINT state
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
   const [osintDrawerInfo, setOsintDrawerInfo] = useState<{layerId: string, feature: any} | null>(null);
+  const isRightDrawerActive = Boolean(drawerOpen || osintDrawerInfo);
   const { saveVerification } = useOSINTVerification();
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
 
@@ -902,7 +1041,7 @@ export const MapPage = () => {
         };
       default: // analyst-neutral
         return {
-          cadastreColor: '#64748b', // slate-500
+          cadastreColor: '#64748b', // surface-500
           cadastreWidth: 1,
           cadastreOpacity: 0.7,
           basinOpacity: 0.3,
@@ -1234,7 +1373,10 @@ export const MapPage = () => {
     if (prefs && initialLockRef.current) {
       const isDifferent = JSON.stringify(activeLayers) !== JSON.stringify(prefs.defaultViews);
       if (isDifferent) {
-        updatePreferences({ defaultViews: activeLayers });
+        const handler = setTimeout(() => {
+          updatePreferences({ defaultViews: activeLayers });
+        }, 2000);
+        return () => clearTimeout(handler);
       }
     }
   }, [activeLayers, updatePreferences]);
@@ -1248,7 +1390,10 @@ export const MapPage = () => {
     if (prefs && initialLockRef.current) {
        const isDifferent = JSON.stringify(layerOpacities) !== JSON.stringify(prefs.opacities);
        if (isDifferent) {
-         updatePreferences({ opacities: layerOpacities });
+         const handler = setTimeout(() => {
+           updatePreferences({ opacities: layerOpacities });
+         }, 2000);
+         return () => clearTimeout(handler);
        }
     }
   }, [layerOpacities, updatePreferences]);
@@ -1257,7 +1402,10 @@ export const MapPage = () => {
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
        if (mapTheme !== prefs.mapTheme) {
-         updatePreferences({ mapTheme });
+         const handler = setTimeout(() => {
+           updatePreferences({ mapTheme });
+         }, 2000);
+         return () => clearTimeout(handler);
        }
     }
   }, [mapTheme, updatePreferences]);
@@ -1266,7 +1414,10 @@ export const MapPage = () => {
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
        if (baseMap !== prefs.baseMap) {
-         updatePreferences({ baseMap });
+         const handler = setTimeout(() => {
+           updatePreferences({ baseMap });
+         }, 2000);
+         return () => clearTimeout(handler);
        }
     }
   }, [baseMap, updatePreferences]);
@@ -1304,7 +1455,7 @@ export const MapPage = () => {
     viewState.pitch, 
     viewState.bearing, 
     updatePreferences
-  ]);;
+  ]);
 
   // GIS Agent Spatial Event Listeners
   useEffect(() => {
@@ -1714,11 +1865,16 @@ export const MapPage = () => {
 
   const handleDeleteDrawing = async () => {
     if (selectedDrawingId) {
-      if (window.confirm("Are you sure you want to delete this drawing?")) {
-        await deleteDrawing(selectedDrawingId);
-        drawRef.current?.delete(selectedDrawingId);
-        setSelectedDrawingId(null);
-      }
+      setConfirmDialog({
+        open: true,
+        title: 'Delete Drawing',
+        description: 'Are you sure you want to delete this drawing? This action cannot be undone.',
+        onConfirm: async () => {
+          await deleteDrawing(selectedDrawingId);
+          drawRef.current?.delete(selectedDrawingId);
+          setSelectedDrawingId(null);
+        },
+      });
     }
   };
 
@@ -2140,9 +2296,9 @@ export const MapPage = () => {
         sourceRefs: [popupInfo.layerId],
         notes: `Bookmarked from map view: ${popupInfo.layerId}`
       });
-      window.alert("Feature bookmarked successfully.");
+      toast({ title: "Feature Bookmarked", description: "Feature bookmarked successfully.", variant: "success" });
     } catch (e) {
-      window.alert("Failed to bookmark feature.");
+      toast({ title: "Bookmark Failed", description: "Failed to bookmark feature.", variant: "destructive" });
     }
   };
 
@@ -2156,7 +2312,7 @@ export const MapPage = () => {
       });
       setShowAnnotationEditor(false);
       setEditingNote(null);
-      window.alert("Private annotation added to parcel.");
+      toast({ title: "Annotation Added", description: "Private annotation added to parcel.", variant: "success" });
     }
   };
 
@@ -2178,8 +2334,8 @@ export const MapPage = () => {
 
   if (isSuperAdmin) {
     return (
-      <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-zinc-950 p-6 overflow-y-auto">
-        <div className="max-w-xl w-full bg-zinc-900 border border-zinc-800 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
+      <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-950 p-6 overflow-y-auto">
+        <div className="max-w-xl w-full bg-surface-900 border border-surface-800 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
           <div className="mx-auto w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-amber-500 animate-pulse" />
           </div>
@@ -2188,30 +2344,30 @@ export const MapPage = () => {
             <h2 className="text-xl font-bold tracking-tight text-white font-display">
               SuperAdmin Map Barrier Mode
             </h2>
-            <p className="text-xs text-zinc-500 uppercase tracking-widest font-mono font-bold">
+            <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
               System Invariant Enforced
             </p>
           </div>
           
-          <p className="text-sm text-zinc-400 leading-relaxed">
+          <p className="text-sm text-surface-400 leading-relaxed">
             The Interactive GIS Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
           </p>
 
-          <div className="text-xs text-zinc-500 bg-zinc-950 p-3.5 rounded-lg border border-zinc-850 text-left font-mono leading-relaxed">
-            <span className="font-bold text-zinc-400 block mb-1">💡 Administrative Guidelines:</span>
-            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-zinc-300">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
+          <div className="text-xs text-surface-500 bg-surface-950 p-3.5 rounded-lg border border-surface-800 text-left font-mono leading-relaxed">
+            <span className="font-bold text-surface-400 block mb-1">💡 Administrative Guidelines:</span>
+            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-300">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button
               onClick={() => navigate('/app/admin-dashboard')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-zinc-200 hover:bg-white text-zinc-900 text-xs font-semibold tracking-wide transition-colors cursor-pointer"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-surface-200 hover:bg-surface-50 text-surface-900 text-xs font-semibold tracking-wide transition-colors cursor-pointer"
             >
               Go to SuperAdmin Dashboard
             </button>
             <button
               onClick={() => navigate('/app/admin-users')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-zinc-850 hover:bg-zinc-800 text-zinc-300 border border-zinc-750 text-xs font-semibold tracking-wide transition-colors cursor-pointer shadow-lg shadow-cyan-600/10"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-surface-800 hover:bg-surface-800 text-surface-300 border border-surface-700 text-xs font-semibold tracking-wide transition-colors cursor-pointer shadow-lg shadow-cyan-600/10"
             >
               Control Center Users
             </button>
@@ -2222,31 +2378,32 @@ export const MapPage = () => {
   }
 
   return (
-    <div id="app-root-container" className="flex flex-col md:flex-row h-full w-full bg-surface-50 overflow-hidden">
+    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="flex flex-col md:flex-row h-full w-full bg-surface-50 overflow-hidden">
+      <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       {/* Left Side: Resizable & Collapsible Property Intelligence Panel */}
       <div 
         className={cn(
-          "border-r border-surface-200 bg-white flex flex-col shrink-0 overflow-hidden relative transition-all duration-300",
+          "border-r border-surface-200 bg-surface-50 flex flex-col shrink-0 overflow-hidden relative transition-all duration-300",
           isMapFullscreen ? "hidden" : "flex"
         )}
         style={{ width: !isPanelExpanded ? '48px' : (window.innerWidth < 768 ? '100%' : `${panelWidth}px`) }}
       >
-          <div className="w-full h-full flex flex-col bg-white">
+          <div className="w-full h-full flex flex-col bg-surface-50">
             {/* Header */}
             <div className={cn(
-              "p-4 border-b border-surface-150 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
+              "p-4 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
               isPanelExpanded ? "justify-between" : "justify-center"
             )}>
               {isPanelExpanded && (
                 <div className="flex items-center gap-1.5 overflow-hidden">
-                  <Layers className="w-4.5 h-4.5 text-indigo-600 shrink-0" />
+                  <Layers className="w-4.5 h-4.5 text-primary-600 shrink-0" />
                   <h2 className="text-xs font-bold text-surface-950 tracking-tight font-display uppercase truncate">Property Intelligence</h2>
                 </div>
               )}
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="h-7 w-7 text-zinc-500 hover:text-zinc-800 rounded-lg cursor-pointer" 
+                className="h-7 w-7 text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer" 
                 onClick={() => setIsPanelExpanded(!isPanelExpanded)}
                 title={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
               >
@@ -2254,34 +2411,72 @@ export const MapPage = () => {
               </Button>
             </div>
 
-            {/* Universal Search Bar embedded in Left Pane */}
-            <div className="p-4 border-b border-surface-150 bg-gradient-to-b from-indigo-50/20 to-transparent shrink-0 z-30 relative">
-              <span className="text-[10px] font-extrabold tracking-wider uppercase text-indigo-600 block mb-1">Universal GIS Lookup & Voice AI</span>
-              <SearchBar
-                onSelect={handleSearchResultSelect}
-                getMapCenter={() => ({ lat: viewState.latitude, lng: viewState.longitude })}
-                className="w-full relative z-30"
-              />
-            </div>
+            {!isPanelExpanded ? (
+              <div className="flex-1 flex flex-col items-center py-4 gap-3 bg-surface-50">
+                <button
+                  onClick={() => {
+                    setIsPanelExpanded(true);
+                    setAccordionOpen(prev => ({ ...prev, layers: true }));
+                  }}
+                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  title="Active Layers & Stylers"
+                  aria-label="Expand and show layers"
+                >
+                  <Layers className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPanelExpanded(true);
+                    setAccordionOpen(prev => ({ ...prev, algoliaSearch: true }));
+                  }}
+                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  title="Algolia Parcel Search"
+                  aria-label="Expand and search parcels"
+                >
+                  <MapIcon className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPanelExpanded(true);
+                    setAccordionOpen(prev => ({ ...prev, municipality: true }));
+                  }}
+                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  title="Municipal Valuation Filters"
+                  aria-label="Expand municipal filters"
+                >
+                  <Building2 className="w-5 h-5" />
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Universal Search Bar embedded in Left Pane */}
+                <div className="p-4 border-b border-surface-100 bg-gradient-to-b from-primary-50/20 to-transparent shrink-0 z-30 relative">
+                  <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 block mb-1">Universal GIS Lookup & Voice AI</span>
+                  <SearchBar
+                    onSelect={handleSearchResultSelect}
+                    getMapCenter={() => ({ lat: viewState.latitude, lng: viewState.longitude })}
+                    className="w-full relative z-30"
+                  />
+                </div>
 
                 {/* Collapsible Accordion Components */}
-                <div className="flex-1 overflow-y-auto divide-y divide-surface-150 bg-white text-sm [&_*]:text-sm">
+                <div className="flex-1 overflow-y-auto divide-y divide-surface-100 bg-surface-50 text-sm [&_*]:text-sm">
                   
                   {/* Accordion: Algolia Parcel Search */}
                   <div className="border-b border-surface-100">
                     <button
                       onClick={() => setAccordionOpen(prev => ({ ...prev, algoliaSearch: !prev.algoliaSearch }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                     >
                       <span className="flex items-center gap-2">
-                        <MapIcon className="w-4 h-4 text-slate-500" />
+                        <MapIcon className="w-4 h-4 text-surface-500" />
                         Algolia Parcel Search
                       </span>
-                      <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform duration-250", accordionOpen.algoliaSearch && "rotate-180")} />
+                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.algoliaSearch && "rotate-180")} />
                     </button>
                     {accordionOpen.algoliaSearch && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <p className="text-xs text-zinc-500 mb-2">Search indexed Cape Town Erf municipal plots and property records via Algolia:</p>
+                        <p className="text-xs text-surface-500 mb-2">Search indexed Cape Town Erf municipal plots and property records via Algolia:</p>
                         <AlgoliaSearchPanel 
                           onLocate={(lng, lat, hit) => {
                             if (hit) {
@@ -2315,13 +2510,13 @@ export const MapPage = () => {
                   <div className="border-b border-surface-100">
                     <button
                       onClick={() => setAccordionOpen(prev => ({ ...prev, layers: !prev.layers }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                     >
                       <span className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-slate-500" />
+                        <Layers className="w-4 h-4 text-surface-500" />
                         Active Layers & Stylers
                       </span>
-                      <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform duration-250", accordionOpen.layers && "rotate-180")} />
+                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.layers && "rotate-180")} />
                     </button>
                     {accordionOpen.layers && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100">
@@ -2355,13 +2550,13 @@ export const MapPage = () => {
                   <div className="border-b border-surface-100">
                     <button
                       onClick={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                     >
                       <span className="flex items-center gap-2">
-                        <Filter className="w-4 h-4 text-slate-500" />
+                        <Filter className="w-4 h-4 text-surface-500" />
                         Advanced GIS Filters
                       </span>
-                      <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform duration-250", accordionOpen.filters && "rotate-180")} />
+                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.filters && "rotate-180")} />
                     </button>
                     {accordionOpen.filters && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100">
@@ -2375,13 +2570,13 @@ export const MapPage = () => {
                     <div className="border-b border-surface-100">
                       <button
                         onClick={() => setAccordionOpen(prev => ({ ...prev, crime: !prev.crime }))}
-                        className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+                        className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                       >
                         <span className="flex items-center gap-2 text-red-600">
                           <AlertTriangle className="w-4 h-4" />
                           SAPS Crime Category Selector
                         </span>
-                        <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
+                        <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
                       </button>
                       {accordionOpen.crime && (
                         <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-1.5">
@@ -2407,7 +2602,7 @@ export const MapPage = () => {
                             )}
                           >
                             <span>Contact Crimes (SAPS)</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-850 font-bold font-mono">MOD</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-bold font-mono">MOD</span>
                           </button>
                           <button
                             onClick={() => setCrimeCategory('theft')}
@@ -2419,7 +2614,7 @@ export const MapPage = () => {
                             )}
                           >
                             <span>Common Theft (SAPS)</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-850 font-bold font-mono">LOW</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold font-mono">LOW</span>
                           </button>
                         </div>
                       )}
@@ -2430,13 +2625,13 @@ export const MapPage = () => {
                   <div className="border-b border-surface-100">
                     <button
                       onClick={() => setAccordionOpen(prev => ({ ...prev, system: !prev.system }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                     >
-                      <span className="flex items-center gap-2 text-indigo-600">
+                      <span className="flex items-center gap-2 text-primary-600">
                         <Sparkles className="w-4 h-4" />
                         System & Intelligence
                       </span>
-                      <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform duration-250", accordionOpen.system && "rotate-180")} />
+                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.system && "rotate-180")} />
                     </button>
                     {accordionOpen.system && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2">
@@ -2446,11 +2641,11 @@ export const MapPage = () => {
                             size="sm" 
                             onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
                             className={cn(
-                              "w-full justify-start rounded-xl h-10 px-3 bg-white border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all",
-                              showSpatialBuilder ? "text-indigo-600 border-indigo-200 ring-1 ring-indigo-50" : "text-surface-600 hover:text-indigo-600"
+                              "w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all",
+                              showSpatialBuilder ? "text-primary-600 border-primary-200 ring-1 ring-primary-50" : "text-surface-600 hover:text-primary-600"
                             )}
                           >
-                            <Sparkles className="w-4 h-4 text-indigo-500" />
+                            <Sparkles className="w-4 h-4 text-primary-500" />
                             AI Command
                           </Button>
                           <Button 
@@ -2458,8 +2653,8 @@ export const MapPage = () => {
                             size="sm" 
                             onClick={() => setShowGisAgent(!showGisAgent)}
                             className={cn(
-                              "w-full justify-start rounded-xl h-10 px-3 bg-white border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all",
-                              showGisAgent ? "text-indigo-600 border-indigo-200 ring-1 ring-indigo-50" : "text-surface-600 hover:text-indigo-600"
+                              "w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all",
+                              showGisAgent ? "text-primary-600 border-primary-200 ring-1 ring-primary-50" : "text-surface-600 hover:text-primary-600"
                             )}
                           >
                             <Bot className="w-4 h-4" />
@@ -2469,16 +2664,16 @@ export const MapPage = () => {
                             variant="outline" 
                             size="sm" 
                             onClick={handleCaptureView}
-                            className="w-full justify-start rounded-xl h-10 px-3 bg-white border-surface-200 shadow-sm flex items-center gap-2 font-semibold text-surface-600 hover:text-indigo-600 hover:border-indigo-200 hover:bg-indigo-50 transition-all"
+                            className="w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold text-surface-600 hover:text-primary-600 hover:border-primary-200 hover:bg-primary-50 transition-all"
                           >
-                            <Camera className="w-4 h-4 text-indigo-500" />
+                            <Camera className="w-4 h-4 text-primary-500" />
                             Capture View
                           </Button>
                           <Button 
                             variant="outline" 
                             size="sm" 
                             onClick={() => setShowExportDialog(true)}
-                            className="w-full justify-start rounded-xl h-10 px-3 bg-white border-surface-200 shadow-sm flex items-center gap-2 font-semibold text-surface-600 hover:text-emerald-600 hover:border-emerald-200 hover:bg-emerald-50 transition-all"
+                            className="w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold text-surface-600 hover:text-emerald-600 hover:border-emerald-200 hover:bg-emerald-50 transition-all"
                           >
                             <Download className="w-4 h-4 text-emerald-500" />
                             Export Data
@@ -2487,7 +2682,7 @@ export const MapPage = () => {
                             variant="outline" 
                             size="sm" 
                             onClick={() => setShowCollaborationPanel(!showCollaborationPanel)}
-                            className={cn("w-full justify-start rounded-xl h-10 px-3 bg-white border border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all", 
+                            className={cn("w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all", 
                               showCollaborationPanel ? "bg-rose-50 text-rose-600 border-rose-200" : "text-surface-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50")}
                           >
                             <Video className={cn("w-4 h-4", showCollaborationPanel ? "text-rose-600" : "text-rose-500")} />
@@ -2500,7 +2695,7 @@ export const MapPage = () => {
                             onClick={() => setShowPriceHeatmap(!showPriceHeatmap)}
                             className={cn(
                               "w-full text-xs font-semibold px-2.5 py-2.5 rounded-lg border transition-all flex items-center gap-2",
-                              showPriceHeatmap ? 'border-amber-500 text-amber-700 bg-amber-50' : 'bg-white text-surface-600 border-surface-200 hover:bg-surface-50 hover:text-surface-900'
+                              showPriceHeatmap ? 'border-amber-500 text-amber-700 bg-amber-50' : 'bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-50 hover:text-surface-900'
                             )}
                           >
                             <Layers className="w-4 h-4 text-amber-500" />
@@ -2510,7 +2705,7 @@ export const MapPage = () => {
                             onClick={() => setShowMarketChat(!showMarketChat)}
                             className={cn(
                               "w-full text-xs font-semibold px-2.5 py-2.5 rounded-lg border transition-all flex items-center gap-2",
-                              showMarketChat ? 'border-indigo-500 text-indigo-700 bg-indigo-50' : 'bg-white text-indigo-600 border-surface-200 hover:bg-surface-50 hover:text-indigo-800'
+                              showMarketChat ? 'border-primary-500 text-primary-700 bg-primary-50' : 'bg-surface-50 text-primary-600 border-surface-200 hover:bg-surface-50 hover:text-primary-800'
                             )}
                           >
                             <MessageSquare className="w-4 h-4" />
@@ -2525,13 +2720,13 @@ export const MapPage = () => {
                   <div className="border-b border-surface-100">
                     <button
                       onClick={() => setAccordionOpen(prev => ({ ...prev, drawing: !prev.drawing }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                     >
                       <span className="flex items-center gap-2">
-                        <PenTool className="w-4 h-4 text-slate-500" />
+                        <PenTool className="w-4 h-4 text-surface-500" />
                         Drawing & Measurement
                       </span>
-                      <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform duration-250", accordionOpen.drawing && "rotate-180")} />
+                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.drawing && "rotate-180")} />
                     </button>
                     {accordionOpen.drawing && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-3">
@@ -2541,7 +2736,7 @@ export const MapPage = () => {
                         
                         {/* Inline Real-time Dimensions & Measurement Ruler */}
                         {liveMeasurement && (
-                          <div className="bg-zinc-900 border border-zinc-800 text-white rounded-xl p-3.5 space-y-2 w-full shadow-sm animate-in fade-in">
+                          <div className="bg-surface-900 border border-surface-800 text-white rounded-xl p-3.5 space-y-2 w-full shadow-sm animate-in fade-in">
                             <div className="flex items-center justify-between">
                               <span className="text-[9px] uppercase font-bold tracking-widest text-emerald-400 flex items-center gap-1.5">
                                 <Compass className="h-3.5 w-3.5 text-emerald-400" />
@@ -2549,7 +2744,7 @@ export const MapPage = () => {
                               </span>
                               <button 
                                 onClick={() => setLiveMeasurement(null)}
-                                className="text-zinc-400 hover:text-white transition-colors"
+                                className="text-surface-400 hover:text-white transition-colors"
                               >
                                 <X className="h-3.5 w-3.5" />
                               </button>
@@ -2557,7 +2752,7 @@ export const MapPage = () => {
                             
                             <div className="space-y-1.5 text-xs">
                               {liveMeasurement.length !== undefined && (
-                                <div className="bg-zinc-805 rounded-lg p-2 flex justify-between items-center text-zinc-100 bg-zinc-800">
+                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800">
                                   <span>Length / Perimeter:</span>
                                   <span className="font-mono font-bold text-emerald-300">
                                     {liveMeasurement.length >= 1000 
@@ -2567,9 +2762,9 @@ export const MapPage = () => {
                                 </div>
                               )}
                               {liveMeasurement.area !== undefined && (
-                                <div className="bg-zinc-805 rounded-lg p-2 flex justify-between items-center text-zinc-100 bg-zinc-800">
+                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800">
                                   <span>Land Area:</span>
-                                  <span className="font-mono font-bold text-indigo-300">
+                                  <span className="font-mono font-bold text-primary-300">
                                     {liveMeasurement.area >= 10000 
                                       ? `${(liveMeasurement.area / 10000).toFixed(3)} ha`
                                       : `${liveMeasurement.area.toFixed(1)} m²`}
@@ -2577,7 +2772,7 @@ export const MapPage = () => {
                                 </div>
                               )}
                               {liveMeasurement.area !== undefined && (selectedErf as any)?.area && (
-                                <div className="bg-zinc-805 rounded-lg p-2 flex justify-between items-center text-zinc-100 bg-zinc-800 border-t border-zinc-700/50 mt-1">
+                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800 border-t border-surface-700/50 mt-1">
                                   <span className="flex items-center gap-1.5"><Layers className="h-3.5 w-3.5 text-amber-400" /> Coverage (vs Erf):</span>
                                   <span className="font-mono font-bold text-amber-300">
                                     {((liveMeasurement.area / (selectedErf as any).area) * 100).toFixed(1)}%
@@ -2590,7 +2785,7 @@ export const MapPage = () => {
 
                         {/* Inline Style & Annotation Editors for Drawings */}
                         {selectedDrawingId && editingDrawing && (
-                          <div className="flex flex-col gap-2.5 bg-white border border-surface-200 rounded-xl p-3 shadow-inner">
+                          <div className="flex flex-col gap-2.5 bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-inner">
                             {showStyleEditor && (
                               <DrawingStyleEditor
                                 title={editingDrawing.title}
@@ -2634,7 +2829,7 @@ export const MapPage = () => {
 
                         {/* Inline list of existing annotations for this drawing */}
                         {selectedDrawingId && drawingAnnotations.length > 0 && !showAnnotationEditor && (
-                          <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-150 pt-2.5">
+                          <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-100 pt-2.5">
                             <h4 className="text-[10px] font-bold uppercase tracking-widest text-surface-500 px-1 py-0.5">
                               Linked Notes ({drawingAnnotations.length})
                             </h4>
@@ -2656,202 +2851,24 @@ export const MapPage = () => {
                       </div>
                     )}
                   </div>
-
-      {/* Floating Drawing Tools - Restored outside Panel for floating behavior */}
-      <div className="absolute top-4 right-4 z-50 flex flex-col gap-2 transition-opacity opacity-50 hover:opacity-100 hidden md:flex">
-        <DrawToolbar
-          activeMode={drawMode}
-          onModeChange={handleModeChange}
-          isSelected={!!selectedDrawingId}
-          onDelete={handleDeleteDrawing}
-          onProperties={() => setShowStyleEditor(!showStyleEditor)}
-          onAnnotate={() =>
-            setShowAnnotationEditor(!showAnnotationEditor)
-          }
-          hasSelectedFeature={!!selectedErf || !!selectedDrawingId}
-          showBuffer={showBuffer}
-          onToggleBuffer={() => setShowBuffer(!showBuffer)}
-          onBookmarkClick={() => setBookmarkDialogOpen(true)}
-          onSaveMapClick={() => setSaveMapDialogOpen(true)}
-          layerOpacity={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
-          onLayerOpacityChange={(opacity) => {
-            if (activeLayers.length > 0) {
-              setLayerOpacities(prev => {
-                const next = { ...prev };
-                activeLayers.forEach(id => {
-                  next[id] = opacity;
-                });
-                return next;
-              });
-            }
-          }}
-        />
+                </div>
+              </>
+            )}
+          </div>
       </div>
-
-
-
-                        {/* Inline Style & Annotation Editors for Drawings */}
-                        {selectedDrawingId && editingDrawing && (
-                          <div className="flex flex-col gap-2.5 bg-white border border-surface-200 rounded-xl p-3 shadow-inner">
-                            {showStyleEditor && (
-                              <DrawingStyleEditor
-                                title={editingDrawing.title}
-                                style={editingDrawing.style}
-                                projectId={editingDrawing.projectId}
-                                imageUrl={editingDrawing.imageUrl}
-                                onTitleChange={(t) =>
-                                  setEditingDrawing({ ...editingDrawing, title: t })
-                                }
-                                onStyleChange={(s) =>
-                                  setEditingDrawing({ ...editingDrawing, style: s })
-                                }
-                                onProjectChange={(pid) => 
-                                  setEditingDrawing({ ...editingDrawing, projectId: pid })
-                                }
-                                onImageUrlChange={(url) =>
-                                  setEditingDrawing({ ...editingDrawing, imageUrl: url })
-                                }
-                                onSave={handleSaveDrawingProps}
-                                onClose={() => setShowStyleEditor(false)}
-                              />
-                            )}
-                            {showAnnotationEditor && (
-                              <AnnotationEditor
-                                targetType="drawing"
-                                targetId={selectedDrawingId}
-                                initialTitle={editingNote?.title}
-                                initialBody={editingNote?.body}
-                                initialImageUrl={editingNote?.imageUrl}
-                                projectId={editingNote?.projectId}
-                                sourceRefs={editingNote?.sourceRefs}
-                                onSave={handleSaveAnnotation}
-                                onClose={() => {
-                                  setShowAnnotationEditor(false);
-                                  setEditingNote(null);
-                                }}
-                              />
-                            )}
-                          </div>
-                        )}
-
-                        {/* Inline list of existing annotations for this drawing */}
-                        {selectedDrawingId && drawingAnnotations.length > 0 && !showAnnotationEditor && (
-                          <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-150 pt-2.5">
-                            <h4 className="text-[10px] font-bold uppercase tracking-widest text-surface-500 px-1 py-0.5">
-                              Linked Notes ({drawingAnnotations.length})
-                            </h4>
-                            {drawingAnnotations.map(anno => (
-                              <AnnotationCard 
-                                key={anno.id}
-                                annotation={anno}
-                                onEdit={(a) => {
-                                  setEditingNote(a);
-                                  setShowAnnotationEditor(true);
-                                }}
-                                onDelete={deleteAnnotation}
-                                onView={() => {}} 
-                                projectName={projects.find(p => p.id === anno.projectId)?.title}
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                  </div>
-
-                  {/* Accordion 6: Map Navigation Controls */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, controls: !prev.controls }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <MapIcon className="w-4 h-4 text-slate-500" />
-                        Map Controls
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform duration-250", accordionOpen.controls && "rotate-180")} />
-                    </button>
-                    {accordionOpen.controls && (
-                      <div className="p-3 bg-surface-50 flex items-center justify-around">
-                        <Button 
-                          variant="outline" 
-                          size="icon" 
-                          className="h-10 w-10 text-lg font-bold"
-                          onClick={() => {
-                            const map = mapRef.current?.getMap();
-                            if (!map) return;
-                            map.flyTo({ zoom: map.getZoom() + 1 });
-                          }}
-                        >
-                          +
-                        </Button>
-                        <Button 
-                          variant="outline" 
-                          size="icon" 
-                          className="h-10 w-10 text-lg font-bold"
-                          onClick={() => {
-                            const map = mapRef.current?.getMap();
-                            if (!map) return;
-                            map.flyTo({ zoom: map.getZoom() - 1 });
-                          }}
-                        >
-                          -
-                        </Button>
-                        <Button 
-                          variant="outline" 
-                          size="icon" 
-                          className="h-10 w-10"
-                          onClick={() => {
-                            if (navigator.geolocation) {
-                              navigator.geolocation.getCurrentPosition((pos) => {
-                                 const { longitude, latitude } = pos.coords;
-                                 setUserLocation([longitude, latitude]);
-                                 mapRef.current?.flyTo({
-                                   center: [longitude, latitude],
-                                   zoom: 17,
-                                   duration: 2000
-                                 });
-                              });
-                            }
-                          }}
-                        >
-                          <Target className="w-4 h-4" />
-                        </Button>
-                        <Button 
-                          variant="outline" 
-                          size="icon" 
-                          className="h-10 w-10"
-                          onClick={() => {
-                            mapRef.current?.resetNorthPitch({ duration: 1500 });
-                          }}
-                        >
-                          <Compass className="w-4 h-4" />
-                        </Button>
-                        {/* Fullscreen Button Placeholder */}
-                      </div>
-                    )}
-                  </div>
-        </div>
 
       {/* Main View Area (Map + Top Controls) */}
       <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden">
+        {/* Dynamic Right Offset Helper for Drawer Layering */}
+        {(() => null)()}
         <div className="flex-1 relative w-full h-full">
-            {!isPanelExpanded && !isMapFullscreen && (
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => setIsPanelExpanded(true)}
-                className="absolute top-4 left-4 z-40 bg-white hover:bg-zinc-50 shadow-md border border-neutral-200 h-10 w-10 shrink-0 flex items-center justify-center rounded-xl cursor-pointer"
-                title="Expand Property Intelligence Panel"
-              >
-                <ChevronRight className="w-5 h-5 text-indigo-600" />
-              </Button>
-            )}
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             <div 
               id="floating-gis-controls" 
+              style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
               className={cn(
-                "absolute right-4 top-24 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3",
+                "absolute top-24 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3",
                 isMapFullscreen && "top-4"
               )}
               onMouseEnter={() => setIsToolsHovered(true)}
@@ -2859,8 +2876,8 @@ export const MapPage = () => {
             >
               {/* Collapsed Panel Handle */}
               {!isToolsHovered && (
-                <div className="bg-white border border-surface-200 text-indigo-600 hover:text-indigo-700 font-bold text-xs shadow-md p-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer select-none animate-pulse">
-                  <PenTool className="w-4 h-4 text-indigo-500 animate-bounce" />
+                <div className="bg-surface-50 border border-surface-200 text-primary-600 hover:text-primary-700 font-bold text-xs shadow-md p-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer select-none animate-pulse">
+                  <PenTool className="w-4 h-4 text-primary-500 animate-bounce" />
                   <span className="text-[10px] tracking-wide uppercase font-black">GIS Tools</span>
                 </div>
               )}
@@ -2868,21 +2885,21 @@ export const MapPage = () => {
               {/* Expanded Floating GIS Dashboard with Accordion 5 and 6 Controls combined */}
               <div 
                 className={cn(
-                  "bg-white/95 backdrop-blur-md border border-neutral-200/80 shadow-xl rounded-2xl p-4 flex flex-col gap-4 w-72 transition-all duration-300 ease-in-out transform origin-top-right",
+                  "bg-surface-50/95 backdrop-blur-md border border-neutral-200/80 shadow-xl rounded-2xl p-4 flex flex-col gap-4 w-72 transition-all duration-300 ease-in-out transform origin-top-right",
                   isToolsHovered ? "scale-100 opacity-100 pointer-events-auto" : "scale-95 opacity-0 pointer-events-none hidden"
                 )}
               >
                 <div className="flex items-center justify-between border-b border-surface-100 pb-2">
                   <div className="flex items-center gap-1.5">
-                    <PenTool className="h-4 w-4 text-indigo-600" />
+                    <PenTool className="h-4 w-4 text-primary-600" />
                     <span className="text-xs font-bold text-surface-900 uppercase">GIS Controller</span>
                   </div>
-                  <span className="text-[9px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 border border-slate-200/60 uppercase font-bold tracking-wider">Hover Active</span>
+                  <span className="text-[9px] bg-surface-100 px-1.5 py-0.5 rounded text-surface-500 border border-surface-200/60 uppercase font-bold tracking-wider">Hover Active</span>
                 </div>
 
                 {/* Drawing & Measures */}
                 <div className="space-y-2">
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block">Draw & Measure</span>
+                  <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Draw & Measure</span>
                   <DrawToolbar
                     activeMode={drawMode}
                     onModeChange={handleModeChange}
@@ -2915,7 +2932,7 @@ export const MapPage = () => {
                 {/* Layer Opacity Controller */}
                 <div className="space-y-2 border-t border-surface-100 pt-3">
                   <div className="flex justify-between items-center">
-                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block">Active Data Opacity</span>
+                    <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Active Data Opacity</span>
                     <span className="text-[10px] font-mono font-medium text-surface-500">
                       {Math.round((activeLayers.length > 0 ? (activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length) : 1) * 100)}%
                     </span>
@@ -2938,14 +2955,15 @@ export const MapPage = () => {
                         });
                       }
                     }}
-                    className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                    className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     title="Adjust Opacity for all active layers"
+                    aria-label="Adjust opacity for all active layers"
                   />
                 </div>
 
                 {/* Navigation and Actions */}
                 <div className="space-y-2 border-t border-surface-100 pt-3">
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block">Map Viewport</span>
+                  <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Map Viewport</span>
                   <div className="grid grid-cols-5 gap-1.5">
                     <Button 
                       variant="outline" 
@@ -3071,7 +3089,7 @@ export const MapPage = () => {
                       CapeWise GIS maps and interactive cadastral boundaries require WebGL. 
                       Your current browser, hardware, or development sandbox does not have hardware acceleration or WebGL enabled.
                     </p>
-                    <div className="bg-surface-950 p-4 border border-surface-850 rounded-xl text-left space-y-2">
+                    <div className="bg-surface-950 p-4 border border-surface-800 rounded-xl text-left space-y-2">
                       <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-500">Recommended Steps</h4>
                       <ul className="text-[11px] text-surface-300 space-y-1.5 pl-4 list-disc">
                         <li>Ensure hardware acceleration is enabled in your browser settings.</li>
@@ -3086,8 +3104,7 @@ export const MapPage = () => {
                   <Map
                   ref={mapRef}
                 id="map-canvas"
-                // @ts-expect-error - MapLibre React integration configuration override for canvas image export
-                preserveDrawingBuffer={true}
+                {...({ preserveDrawingBuffer: true } as any)}
                 {...viewState}
                 onMove={onMove}
                 onMouseMove={(evt) => {
@@ -3378,18 +3395,18 @@ export const MapPage = () => {
           )}
         </Source>
 
-        {/* Google Earth Engine Historical Imagery Overlay */}
         {historicalYear !== null && (
-          <Source 
-            key={`ee-historical-${historicalYear}`}
-            id={`ee-historical-${historicalYear}`} 
-            type="raster" 
-            tiles={[`/api/earth-engine/tiles/${historicalYear}/{z}/{x}/{y}`]} 
-            tileSize={256} 
-            maxzoom={14}
-          >
-            <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={{ "raster-opacity": 0.7 }} />
-          </Source>
+          <React.Fragment key={`ee-historical-${historicalYear}`}>
+            <Source 
+              id={`ee-historical-${historicalYear}`} 
+              type="raster" 
+              tiles={[`/api/earth-engine/tiles/${historicalYear}/{z}/{x}/{y}`]} 
+              tileSize={256} 
+              maxzoom={14}
+            >
+              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={{ "raster-opacity": 0.7 }} />
+            </Source>
+          </React.Fragment>
         )}
 
         {/* Topographic Contours Layer */}
@@ -3397,7 +3414,7 @@ export const MapPage = () => {
           <Source
             id="contours-src"
             type="vector"
-            tiles={["https://maptiles.westerncape.gov.za/services/Contours/MapServer/tile/{z}/{y}/{x}.pbf"]}
+            tiles={["/api/tiles/contours/{z}/{x}/{y}.pbf"]}
             minzoom={10}
             maxzoom={20}
           >
@@ -3531,7 +3548,7 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-slate-950/90 text-amber-300 border border-amber-500/80 hover:border-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
+              className="bg-surface-950/90 text-amber-300 border border-amber-500/80 hover:border-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% Match (${m.zoning})`}
             >
               <Sparkles className="w-3 h-3 text-amber-400 animate-pulse" />
@@ -3552,8 +3569,9 @@ export const MapPage = () => {
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
         {customSources.filter(s => s.type === 'geojson').map(source => (
-          <Source key={source.id} id={source.id} type="geojson" data={source.url}>
-             {activeLayers.includes(source.id) && (
+          <React.Fragment key={source.id}>
+            <Source id={source.id} type="geojson" data={source.url}>
+               {activeLayers.includes(source.id) && (
                <>
                  <Layer 
                    id={`${source.id}-fill`} 
@@ -3575,7 +3593,8 @@ export const MapPage = () => {
                  />
                </>
              )}
-          </Source>
+           </Source>
+          </React.Fragment>
         ))}
 
         <ProjectPulseLayer visible={showProjectPulse} />
@@ -3947,6 +3966,48 @@ export const MapPage = () => {
           </Source>
         )}
 
+        {/* Assembled Parcels Highlight & Boundary Layer */}
+        {assembledParcels.length > 0 && (
+          <Source id="capewise-assembled-parcels-src" type="geojson" data={{
+            type: 'FeatureCollection',
+            features: assembledParcels.map(p => p.geometry)
+          }}>
+            <Layer
+              id="capewise-assembled-parcels-fill"
+              type="fill"
+              paint={{
+                'fill-color': '#6366f1',
+                'fill-opacity': 0.2
+              }}
+            />
+            <Layer
+              id="capewise-assembled-parcels-line"
+              type="line"
+              paint={{
+                'line-color': '#4f46e5',
+                'line-width': 2.5,
+                'line-dasharray': [2, 1]
+              }}
+            />
+          </Source>
+        )}
+
+        {/* 3D Massing & Building Envelope Extrusion */}
+        {assembled3dEnvelopeGeoJson && (
+          <Source id="capewise-3d-envelope-src" type="geojson" data={assembled3dEnvelopeGeoJson}>
+            <Layer
+              id="capewise-3d-envelope-extrusion"
+              type="fill-extrusion"
+              paint={{
+                'fill-extrusion-color': ['get', 'color'],
+                'fill-extrusion-height': ['get', 'height'],
+                'fill-extrusion-base': ['get', 'baseHeight'],
+                'fill-extrusion-opacity': 0.75
+              }}
+            />
+          </Source>
+        )}
+
         {activeLayers.includes('infrastructure_overlay') && (
           <Source id="infrastructure-src" type="geojson" data={{
             type: 'FeatureCollection',
@@ -4022,7 +4083,7 @@ export const MapPage = () => {
                     id="radius-buffer-fill"
                     type="fill"
                     paint={{
-                      "fill-color": "#6366f1", // indigo-500
+                      "fill-color": "#6366f1", // primary-500
                       "fill-opacity": 0.1,
                     }}
                   />
@@ -4210,15 +4271,15 @@ export const MapPage = () => {
                 const isPointLayer = data.features?.some((f: any) => f.geometry?.type === 'Point' || f.geometry?.type === 'MultiPoint');
 
                 return (
-                  <Source
-                    key={`imported-${layer.id}`}
-                    id={`imported-src-${layer.id}`}
-                    type="geojson"
-                    data={data as any}
-                    cluster={isPointLayer}
-                    clusterMaxZoom={14}
-                    clusterRadius={50}
-                  >
+                  <React.Fragment key={`imported-${layer.id}`}>
+                    <Source
+                      id={`imported-src-${layer.id}`}
+                      type="geojson"
+                      data={data as any}
+                      cluster={isPointLayer}
+                      clusterMaxZoom={14}
+                      clusterRadius={50}
+                    >
                     {isPointLayer && (
                       <Layer
                         id={`imported-clusters-${layer.id}`}
@@ -4277,7 +4338,8 @@ export const MapPage = () => {
                       }}
                     />
                   </Source>
-                );
+                </React.Fragment>
+              );
               })}
 
               <Source id="map-annotations" type="geojson" data={{
@@ -4368,8 +4430,8 @@ export const MapPage = () => {
             
             {/* Similar Parcels Floating Intelligence HUD */}
             {similarParcelsState && (
-              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 bg-slate-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-300">
-                <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-2">
+              <div className="absolute top-16 left-1/2 -transurface-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-300">
+                <div className="flex items-center justify-between gap-4 border-b border-surface-800 pb-2">
                   <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
                       <Sparkles className="w-4 h-4 animate-pulse" />
@@ -4378,15 +4440,15 @@ export const MapPage = () => {
                       <h4 className="font-bold text-xs text-amber-300 flex items-center gap-1.5">
                         Similar Parcels Highlighted ({similarParcelsState.matches.length} Matches Found)
                       </h4>
-                      <p className="text-[10px] text-slate-400">
-                        Anchor: <span className="text-slate-200 font-semibold">ERF {similarParcelsState.anchor.erfNo}</span> ({similarParcelsState.anchor.suburb}) • Zoning: <span className="text-amber-400 font-mono font-bold">{similarParcelsState.anchor.zoning}</span>
+                      <p className="text-[10px] text-surface-400">
+                        Anchor: <span className="text-surface-200 font-semibold">ERF {similarParcelsState.anchor.erfNo}</span> ({similarParcelsState.anchor.suburb}) • Zoning: <span className="text-amber-400 font-mono font-bold">{similarParcelsState.anchor.zoning}</span>
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSimilarParcelsState(null)}
-                    className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors text-xs shrink-0 flex items-center gap-1 border border-slate-800 hover:border-slate-700"
+                    className="text-surface-400 hover:text-white p-1 rounded-lg hover:bg-surface-800 transition-colors text-xs shrink-0 flex items-center gap-1 border border-surface-800 hover:border-surface-700"
                     title="Clear highlights"
                   >
                     <X className="w-4 h-4" />
@@ -4401,7 +4463,7 @@ export const MapPage = () => {
                       onClick={() => {
                         mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
                       }}
-                      className="shrink-0 bg-slate-900/90 hover:bg-slate-800 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all group min-w-[140px]"
+                      className="shrink-0 bg-surface-900/90 hover:bg-surface-800 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all group min-w-[140px]"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-bold text-xs text-white group-hover:text-amber-300">ERF {m.erfNo}</span>
@@ -4409,12 +4471,12 @@ export const MapPage = () => {
                           {m.similarityScore}% Match
                         </span>
                       </div>
-                      <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                        Zoning: <span className="text-slate-200 font-medium">{m.zoning}</span>
+                      <p className="text-[10px] text-surface-400 mt-0.5 truncate">
+                        Zoning: <span className="text-surface-200 font-medium">{m.zoning}</span>
                       </p>
                       {m.areaSqm ? (
-                        <p className="text-[9px] text-slate-400">
-                          Extent: <span className="text-slate-300">{m.areaSqm.toLocaleString()} m²</span>
+                        <p className="text-[9px] text-surface-400">
+                          Extent: <span className="text-surface-300">{m.areaSqm.toLocaleString()} m²</span>
                         </p>
                       ) : null}
                     </button>
@@ -4433,18 +4495,18 @@ export const MapPage = () => {
                   {/* Vertical line */}
                   <div className="absolute h-8 w-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
                   {/* Center circle */}
-                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-white/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
+                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-surface-50/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
                   
                   {/* Coordinate Display Badge */}
                   <div className={cn(
-                    "absolute top-6 whitespace-nowrap bg-slate-950/95 border border-slate-800 text-slate-200 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-all duration-300 ease-in-out origin-top",
+                    "absolute top-6 whitespace-nowrap bg-surface-950/95 border border-surface-800 text-surface-200 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-all duration-300 ease-in-out origin-top",
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">
                       <span className="text-rose-400 font-semibold uppercase tracking-wider text-[8px]">Lat:</span>
                       <span className="font-bold text-white tracking-tight">{viewState.latitude.toFixed(6)}°</span>
                     </div>
-                    <div className="flex items-center gap-1 border-t border-slate-800/80 pt-0.5 mt-0.5 w-full justify-center">
+                    <div className="flex items-center gap-1 border-t border-surface-800/80 pt-0.5 mt-0.5 w-full justify-center">
                       <span className="text-rose-400 font-semibold uppercase tracking-wider text-[8px]">Lng:</span>
                       <span className="font-bold text-white tracking-tight">{viewState.longitude.toFixed(6)}°</span>
                     </div>
@@ -4457,7 +4519,7 @@ export const MapPage = () => {
             </div>
 
             {/* Top-Left Spatial Orientation HUD & Traffic Container */}
-            <div className="absolute top-20 left-4 z-40 flex flex-col gap-2.5 pointer-events-auto max-w-xs">
+            <div className="absolute top-4 left-4 z-30 flex flex-col gap-2.5 pointer-events-auto max-w-xs">
               {/* Visual Spatial Compass & 3D Orientation Indicator */}
               <MapCompass
                 bearing={viewState.bearing || 0}
@@ -4468,7 +4530,7 @@ export const MapPage = () => {
 
               {/* Live Traffic Overlay Status Pill */}
               {activeLayers.includes('google-traffic') && (
-                <div className="flex items-center gap-2 bg-slate-950/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+                <div className="flex items-center gap-2 bg-surface-950/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
                   <span className="relative flex h-2.5 w-2.5 shrink-0">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
@@ -4480,7 +4542,7 @@ export const MapPage = () => {
                   </div>
                   <button 
                     onClick={() => setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'))}
-                    className="text-slate-400 hover:text-white ml-2 p-1 rounded-md hover:bg-slate-900 transition-colors shrink-0"
+                    className="text-surface-400 hover:text-white ml-2 p-1 rounded-md hover:bg-surface-900 transition-colors shrink-0"
                     title="Disable Traffic Overlay"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -4491,7 +4553,14 @@ export const MapPage = () => {
 
             {/* Site Dimension & Measurement HUD Overlay */}
             {(isMeasuringMode || liveMeasurement) && (
-              <div className="absolute top-20 right-4 z-40">
+              <div 
+                style={{
+                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                    ? `${desktopWidth + 110}px`
+                    : '110px'
+                }}
+                className="absolute top-20 z-40 transition-all duration-300 pointer-events-auto"
+              >
                 <SiteMeasurementHUD
                   activeMode={drawMode}
                   onModeChange={(mode) => setDrawMode(mode)}
@@ -4503,13 +4572,20 @@ export const MapPage = () => {
               </div>
             )}
 
-            {/* Collapsible active layers map legend overlay */}
-            <div className="absolute bottom-20 left-4 z-40">
+            {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
+            <div className="absolute bottom-12 left-4 z-30 pointer-events-auto">
               <MapLegend activeLayers={activeLayers} />
             </div>
 
-            {/* Resizable overview mini-map overlay */}
-            <div className="absolute bottom-20 right-4 z-40">
+            {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
+            <div 
+              style={{
+                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                  ? `${desktopWidth + 24}px`
+                  : '24px'
+              }}
+              className="absolute bottom-96 z-30 transition-all duration-300 pointer-events-auto hidden md:block"
+            >
               <OverviewMiniMap
                 mainViewState={viewState}
                 viewportBBox={viewportBBox}
@@ -4519,8 +4595,13 @@ export const MapPage = () => {
               />
             </div>
 
-            {/* Custom Unified Map Controller Overlay */}
+            {/* Custom Unified Map Controller Overlay (Docked bottom-right) */}
             <MapController
+              style={{
+                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                  ? `${desktopWidth + 24}px`
+                  : '24px'
+              }}
               mapRef={mapRef}
               baseMap={baseMap}
               setBaseMap={setBaseMap}
@@ -4549,7 +4630,7 @@ export const MapPage = () => {
               activeLayers={activeLayers}
             />
 
-            <SpatialDiagnosticsOverlay />
+            <SpatialDiagnosticsOverlay className="bottom-1 right-2 z-20" />
             <GuidedTour />
             <RecentActivityPanel onRestoreActivity={handleRestoreActivity} />
             <PropertyComparisonModal />
@@ -4569,8 +4650,14 @@ export const MapPage = () => {
               onFilterStrategyChange={setTimeSeriesFilterStrategy}
             />
 
-            {/* Floating Action Button (FAB) Menu for quick geospatial tools */}
+            {/* Floating Action Button (FAB) Menu for quick geospatial tools (Docked top-right under header) */}
             <FloatingMapFAB
+              className="top-24 right-4 z-30"
+              style={{
+                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                  ? `${desktopWidth + 16}px`
+                  : '16px'
+              }}
               is3D={is3DMap}
               onToggle3D={handleToggle3D}
               currentBaseMap={baseMap as MapBaseStyle}
@@ -4663,14 +4750,14 @@ export const MapPage = () => {
              )}
 
               {showGisAgent && (
-                <div className="absolute top-16 md:top-20 inset-x-4 md:inset-x-auto md:right-4 z-50 w-auto md:w-[480px] h-[80vh] shadow-2xl rounded-2xl overflow-hidden border border-surface-200 animate-in fade-in slide-in-from-right-4 bg-white pointer-events-auto">
+                <div className="absolute top-16 md:top-20 inset-x-4 md:inset-x-auto md:right-4 z-50 w-auto md:w-[480px] h-[80vh] shadow-2xl rounded-2xl overflow-hidden border border-surface-200 animate-in fade-in slide-in-from-right-4 bg-surface-50 pointer-events-auto">
                    <GisAgentPanel onClose={() => setShowGisAgent(false)} />
                 </div>
                          )}
 
               {/* Market Chat Panel Overlay */}
             {showMarketChat && (
-              <div className="absolute top-16 md:top-auto bottom-0 md:bottom-6 inset-x-0 md:inset-x-auto md:right-6 z-50 w-full md:w-80 h-auto md:h-96 md:rounded-2xl overflow-hidden shadow-2xl border-t md:border border-surface-200 pointer-events-auto bg-white flex flex-col">
+              <div className="absolute top-16 md:top-auto bottom-0 md:bottom-6 inset-x-0 md:inset-x-auto md:right-6 z-50 w-full md:w-80 h-auto md:h-96 md:rounded-2xl overflow-hidden shadow-2xl border-t md:border border-surface-200 pointer-events-auto bg-surface-50 flex flex-col">
                 <div className="md:hidden w-full h-8 flex items-center justify-center shrink-0 bg-surface-50 border-b border-surface-200" onClick={() => setShowMarketChat(false)}>
                    <div className="w-12 h-1.5 bg-surface-300 rounded-full cursor-pointer" />
                 </div>
@@ -4753,14 +4840,14 @@ export const MapPage = () => {
           )}
         </AnimatePresence>
 
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -transurface-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-white/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
+                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
@@ -4797,7 +4884,7 @@ export const MapPage = () => {
           </AnimatePresence>
 
           {!isFetchingFeature && !activeLayers.filter(l => VECTOR_LAYERS.map(v => v.id).includes(l)).length && !eeActiveLayers.length && (
-            <div className="bg-white/90 backdrop-blur border border-surface-200 shadow-sm rounded-full px-4 py-1.5 text-xs font-semibold text-surface-600 shadow-surface-900/5">
+            <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-full px-4 py-1.5 text-xs font-semibold text-surface-600 shadow-surface-900/5">
               Basemap mode • No analytical layers active
             </div>
           )}
@@ -4810,7 +4897,7 @@ export const MapPage = () => {
           )}
 
           {baseMap === 'satellite' && (
-            <div className="bg-white/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
+            <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
                <strong className="block text-surface-900 mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
                <p className="text-rose-600 font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
@@ -4830,7 +4917,7 @@ export const MapPage = () => {
               exit={{ y: "100%" }}
               transition={{ type: "spring", damping: 30, stiffness: 300, mass: 0.8 }}
               style={{ width: window.innerWidth < 768 ? '100%' : `${desktopWidth}px` }}
-              className="absolute bottom-0 left-0 right-0 max-h-[70vh] z-40 shadow-2xl rounded-t-xl md:inset-y-0 md:right-0 md:left-auto md:max-h-full md:rounded-l-xl md:rounded-tr-none md:shadow-[-10px_0_30px_rgba(0,0,0,0.05)] md:absolute bg-white flex flex-col pointer-events-auto overflow-hidden"
+              className="absolute bottom-0 left-0 right-0 max-h-[70vh] z-40 shadow-2xl rounded-t-xl md:inset-y-0 md:right-0 md:left-auto md:max-h-full md:rounded-l-xl md:rounded-tr-none md:shadow-[-10px_0_30px_rgba(0,0,0,0.05)] md:absolute bg-surface-50 flex flex-col pointer-events-auto overflow-hidden"
             >
               {/* Desktop drag resize trigger handle (Jakob's Law) */}
           <div
@@ -4882,6 +4969,12 @@ export const MapPage = () => {
                 setShowBuffer={setShowBuffer}
                 bufferResults={bufferResults}
                 isAnalyzingBuffer={isAnalyzingBuffer}
+                assembledParcels={assembledParcels}
+                onRemoveAssembledParcel={handleRemoveAssembledParcel}
+                onClearAssembly={handleClearAssembly}
+                onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                onToggle3dEnvelope={handleToggle3dEnvelope}
+                is3dEnvelopeActive={is3dEnvelopeActive}
               />
               <OsintDrawer
                 isOpen={!!osintDrawerInfo && !osintPending}
@@ -4960,17 +5053,17 @@ export const MapPage = () => {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.12 }}
-            className="absolute rounded-xl bg-zinc-950 border border-zinc-800 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-[999] pointer-events-auto flex flex-col gap-0.5"
+            className="absolute rounded-xl bg-surface-950 border border-surface-800 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-[999] pointer-events-auto flex flex-col gap-0.5"
             style={{ top: contextMenu.y, left: contextMenu.x }}
           >
-            <div className="px-2 py-1.5 border-b border-zinc-900 mb-1 text-[9px] font-mono text-zinc-500 uppercase tracking-widest flex items-center justify-between">
+            <div className="px-2 py-1.5 border-b border-surface-900 mb-1 text-[9px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
               <span>EPSG:4326</span>
             </div>
             
             <button
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-zinc-900 text-zinc-200 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
             >
               <Compass className="h-4 w-4 text-violet-400" />
               <span>Center Here</span>
@@ -4978,7 +5071,7 @@ export const MapPage = () => {
 
             <button
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-zinc-900 text-zinc-200 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
             >
               <Copy className="h-4 w-4 text-emerald-400" />
               <span>Copy Coordinates</span>
@@ -4986,7 +5079,7 @@ export const MapPage = () => {
 
             <button
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-zinc-900 text-zinc-200 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
             >
               <FileText className="h-4 w-4 text-blue-400" />
               <span>Create New Annotation</span>
@@ -4994,7 +5087,7 @@ export const MapPage = () => {
 
             <button
               onClick={() => handleStartRadiusSearchAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-zinc-900 text-zinc-200 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
             >
               <Disc3 className="h-4 w-4 text-pink-400 animate-spin" />
               <span>Start Radius Search</span>
@@ -5011,7 +5104,7 @@ export const MapPage = () => {
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="absolute top-24 left-1/2 -translate-x-1/2 z-[1000] bg-zinc-950 border border-zinc-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-zinc-100 font-semibold"
+            className="absolute top-24 left-1/2 -transurface-x-1/2 z-[1000] bg-surface-950 border border-surface-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-100 font-semibold"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
             <span>{toastMsg}</span>
@@ -5020,7 +5113,7 @@ export const MapPage = () => {
       </AnimatePresence>
 
       {cctServerOffline && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[60] bg-red-100 border border-red-500 rounded-full px-4 py-2 flex items-center gap-2 shadow-lg text-xs font-semibold text-red-900 animate-in fade-in slide-in-from-top-5">
+        <div className="absolute top-4 left-1/2 -transurface-x-1/2 z-[60] bg-red-100 border border-red-500 rounded-full px-4 py-2 flex items-center gap-2 shadow-lg text-xs font-semibold text-red-900 animate-in fade-in slide-in-from-top-5">
           <AlertTriangle className="w-4 h-4 text-red-600" />
           <span>Warning: Cape Town Cadastre Server is currently offline. Viewing cached/estimated boundary data.</span>
           <button 
@@ -5037,6 +5130,15 @@ export const MapPage = () => {
         zoom={viewState.zoom}
         lat={viewState.latitude}
         lng={viewState.longitude}
+      />
+      <ConfirmDialog
+        open={confirmDialog.open}
+        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        title={confirmDialog.title}
+        description={confirmDialog.description}
+        confirmText="Delete"
+        variant="destructive"
+        onConfirm={confirmDialog.onConfirm}
       />
       </div>
     </div>

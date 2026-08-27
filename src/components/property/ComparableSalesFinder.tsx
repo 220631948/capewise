@@ -1,5 +1,45 @@
 'use client';
-
+/**
+ * ============================================================
+ * FILE: src/components/property/ComparableSalesFinder.tsx
+ * PURPOSE:
+ *   Generates and ranks up to 10 comparable property sales within a
+ *   1km buffer of the active parcel. Synthesizes deterministic
+ *   candidate parcels in WGS84, scores them via a zoning/area/
+ *   valuation/proximity matrix, and renders a focusable ranked list.
+ *
+ * RESPONSIBILITIES:
+ *   - Build a 1km Turf buffer around the parcel centroid
+ *   - Synthesize realistic candidate parcels and score them (0-100)
+ *   - Render the top-10 comparables and dispatch map fly-to events
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side comparable sales engine for the site report;
+ *   produces ComparableResult objects and communicates map focus via
+ *   the 'map:center-on-feature' CustomEvent bus.
+ *
+ * KEY ELEMENTS:
+ *   - ComparableResult interface
+ *   - ComparableSalesFinder component (props: className, onSelectCandidate, onFlyTo)
+ *   - comparablesData useMemo: Turf buffer + scoring matrix
+ *   - handleFlyToClick: dispatches map:center-on-feature event
+ *
+ * DEPENDENCIES:
+ *   - @turf/turf (point, buffer, distance)
+ *   - useSiteReport hook for the active parcel
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     parcel from useSiteReport (center, zoning, valuation, area)
+ *   Output:
+ *     Ranked top-10 ComparableResult list; fly-to events; callbacks
+ *
+ * CHANGE NOTES:
+ *   - Candidate data is simulated/deterministic, not live cadastre
+ *   - Coordinates treated as [lng, lat] in EPSG:4326
+ * ============================================================
+ */
 import React, { useMemo, useState } from 'react';
 import * as turf from '@turf/turf';
 import { 
@@ -205,12 +245,12 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
   if (isLoading) {
     return (
-      <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-6 animate-pulse space-y-4">
-        <div className="h-4 bg-zinc-800 rounded w-1/3"></div>
+      <div className="bg-surface-900 border border-surface-800 rounded-lg p-6 animate-pulse space-y-4">
+        <div className="h-4 bg-surface-800 rounded w-1/3"></div>
         <div className="space-y-2">
-          <div className="h-12 bg-zinc-800 rounded"></div>
-          <div className="h-12 bg-zinc-800 rounded"></div>
-          <div className="h-12 bg-zinc-800 rounded"></div>
+          <div className="h-12 bg-surface-800 rounded"></div>
+          <div className="h-12 bg-surface-800 rounded"></div>
+          <div className="h-12 bg-surface-800 rounded"></div>
         </div>
       </div>
     );
@@ -218,34 +258,34 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
   if (error || !parcel) {
     return (
-      <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-5 text-center text-zinc-400">
-        <Info className="w-8 h-8 mx-auto text-zinc-600 mb-2" />
+      <div className="bg-surface-900 border border-surface-800 rounded-lg p-5 text-center text-surface-400">
+        <Info className="w-8 h-8 mx-auto text-surface-600 mb-2" />
         <p className="text-xs">Select or load an active parcel boundary from the map viewport to trigger spatial comparable analysis.</p>
       </div>
     );
   }
 
   return (
-    <div className={cn("bg-zinc-900/60 backdrop-blur-xl border border-zinc-800 rounded-xl overflow-hidden shadow-2xl", className)}>
+    <div className={cn("bg-surface-900/60 backdrop-blur-xl border border-surface-800 rounded-xl overflow-hidden shadow-2xl", className)}>
       {/* Structural Header styling */}
-      <div className="p-4 border-b border-zinc-800/80 bg-zinc-950/70 flex items-center justify-between">
+      <div className="p-4 border-b border-surface-800/80 bg-surface-950/70 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-cyan-950/50 border border-cyan-800 text-cyan-400">
             <Activity className="w-4 h-4 text-cyan-400 animate-pulse" />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-zinc-50 uppercase tracking-widest leading-normal">Comparable Sales Finder</h3>
-            <p className="text-[10px] text-zinc-400 font-mono mt-0.5">1KM Buffer Radius · WGS84 Centroid</p>
+            <h3 className="text-xs font-bold text-surface-50 uppercase tracking-widest leading-normal">Comparable Sales Finder</h3>
+            <p className="text-[10px] text-surface-400 font-mono mt-0.5">1KM Buffer Radius · WGS84 Centroid</p>
           </div>
         </div>
-        <div className="px-2 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[9px] font-mono text-zinc-300">
+        <div className="px-2 py-0.5 rounded bg-surface-800 border border-surface-700 text-[9px] font-mono text-surface-300">
           ERF {parcel.erfNumber} Hub
         </div>
       </div>
 
       <div className="p-4 space-y-4">
         {/* Spatial Info Strip */}
-        <div className="flex items-center gap-3 p-3 rounded-lg border border-zinc-800/80 bg-zinc-950/30 text-zinc-300 text-[11px] leading-relaxed">
+        <div className="flex items-center gap-3 p-3 rounded-lg border border-surface-800/80 bg-surface-950/30 text-surface-300 text-[11px] leading-relaxed">
           <Compass className="w-4 h-4 shrink-0 text-cyan-500 animate-spin-slow" />
           <p>
             An automated spatial buffer polygon computed <strong>1,000 meters</strong> around centroid 
@@ -262,29 +302,29 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
               onMouseEnter={() => setHoveredId(comp.id)}
               onMouseLeave={() => setHoveredId(null)}
               className={cn(
-                "border p-3.5 rounded-xl flex flex-col justify-between transition-all duration-200 cursor-pointer bg-zinc-900/80",
+                "border p-3.5 rounded-xl flex flex-col justify-between transition-all duration-200 cursor-pointer bg-surface-900/80",
                 hoveredId === comp.id 
-                  ? "border-cyan-500 shadow-[0_0_15px_-3px_rgba(6,182,212,0.15)] bg-slate-900/70"
-                  : "border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900"
+                  ? "border-cyan-500 shadow-[0_0_15px_-3px_rgba(6,182,212,0.15)] bg-surface-900/70"
+                  : "border-surface-800/80 hover:border-surface-700 hover:bg-surface-900"
               )}
             >
               <div className="flex justify-between items-start gap-3">
                 <div className="space-y-1.5 flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-zinc-100 truncate">ERF {comp.erfNumber}</span>
-                    <span className="text-[9px] text-zinc-500 font-medium">({comp.address.split(',')[0]})</span>
+                    <span className="text-[11px] font-bold text-surface-100 truncate">ERF {comp.erfNumber}</span>
+                    <span className="text-[9px] text-surface-500 font-medium">({comp.address.split(',')[0]})</span>
                   </div>
-                  <p className="text-[10px] text-zinc-400 flex items-center gap-1.5">
-                    <MapPin className="w-3 h-3 text-zinc-600 shrink-0" />
+                  <p className="text-[10px] text-surface-400 flex items-center gap-1.5">
+                    <MapPin className="w-3 h-3 text-surface-600 shrink-0" />
                     <span className="truncate">{comp.address}</span>
                   </p>
                   
                   {/* Category badging */}
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="px-1.5 py-0.5 text-[8px] font-bold tracking-wider uppercase font-mono bg-zinc-850 border border-zinc-800 rounded text-zinc-300">
+                    <span className="px-1.5 py-0.5 text-[8px] font-bold tracking-wider uppercase font-mono bg-surface-800 border border-surface-800 rounded text-surface-300">
                       {comp.zoning}
                     </span>
-                    <span className="px-1.5 py-0.5 text-[8px] font-bold tracking-wider font-mono bg-zinc-850 border border-zinc-800 rounded text-zinc-300">
+                    <span className="px-1.5 py-0.5 text-[8px] font-bold tracking-wider font-mono bg-surface-800 border border-surface-800 rounded text-surface-300">
                       {comp.areaSqm} m²
                     </span>
                     <span className={cn(
@@ -301,7 +341,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
                 {/* Index Valuation Scoring card */}
                 <div className="text-right shrink-0 flex flex-col items-end gap-1">
                   <span className="text-xs font-mono font-bold text-cyan-400">{formatZar(comp.valuation)}</span>
-                  <span className="text-[9px] text-zinc-500 font-mono block tracking-tight">{comp.distanceMeter}m away</span>
+                  <span className="text-[9px] text-surface-500 font-mono block tracking-tight">{comp.distanceMeter}m away</span>
                   
                   <div className="mt-1.5 flex items-center gap-1 bg-cyan-950/40 border border-cyan-800/60 text-cyan-400 px-2 py-0.5 rounded-md font-mono text-[9px] font-extrabold shadow-sm">
                     <Target className="w-3 h-3 text-cyan-400 shrink-0" />
@@ -311,10 +351,10 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
               </div>
 
               {/* Collapsed breakdown analysis bar */}
-              <div className="mt-4 pt-2 border-t border-zinc-800/80 flex items-center justify-between text-[9px] text-zinc-500 font-mono">
+              <div className="mt-4 pt-2 border-t border-surface-800/80 flex items-center justify-between text-[9px] text-surface-500 font-mono">
                 <span className="flex items-center gap-1.5">
                   <span>Size: {comp.features.areaDeltaPercent > 0 ? `+${comp.features.areaDeltaPercent}%` : `${comp.features.areaDeltaPercent}%`}</span>
-                  <span className="text-zinc-700">•</span>
+                  <span className="text-surface-700">•</span>
                   <span>Value delta: {comp.features.valVariancePercent}%</span>
                 </span>
 
@@ -331,9 +371,9 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
         </div>
         
         {/* Footnote Disclaimers */}
-        <div className="pt-2 border-t border-zinc-800 flex items-start gap-1 pb-1">
-          <Info className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
-          <p className="text-[9px] text-zinc-500 leading-normal italic text-justify leading-relaxed">
+        <div className="pt-2 border-t border-surface-800 flex items-start gap-1 pb-1">
+          <Info className="w-3.5 h-3.5 text-surface-500 shrink-0 mt-0.5" />
+          <p className="text-[9px] text-surface-500 leading-normal italic text-justify leading-relaxed">
              This geospatial rank is compiled using geometric similarity indicators. Sub-calculations include relative distance buffer projections under local CoCT development controls. Geometries verified at source.
           </p>
         </div>

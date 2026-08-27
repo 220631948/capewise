@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/utils/preferencesIndexedDB.ts
+ * PURPOSE:
+ *   Provides IndexedDB-backed local persistence for per-user layer preferences
+ *   plus an offline sync queue for user updates pending upload to Firestore.
+ *
+ * RESPONSIBILITIES:
+ *   - Open/manage the 'capewise_offline_db' database with layer_preferences and sync_queue stores
+ *   - Get and save per-uid layer preferences
+ *   - Enqueue, list, and delete offline sync queue items
+ *
+ * ARCHITECTURE ROLE:
+ *   Offline-first persistence layer for map preferences and pending writes,
+ *   complementing the Firestore-backed userPreferences sync.
+ *
+ * KEY ELEMENTS:
+ *   - SyncQueueItem interface
+ *   - getLocalPreferences(), saveLocalPreferences()
+ *   - addToSyncQueue(), getSyncQueue(), deleteFromSyncQueue()
+ *
+ * DEPENDENCIES:
+ *   - Browser IndexedDB API
+ *
+ * DATA FLOW:
+ *   Input:
+ *     uid, preferences, updates
+ *   Output:
+ *     Stored preference records and queued SyncQueueItem entries
+ *
+ * CHANGE NOTES:
+ *   - DB_VERSION 1; keyPath 'uid' for preferences, 'id' for the sync queue.
+ *   - All operations log warnings and degrade gracefully on failure.
+ *
+ * AI AGENT NOTES:
+ *   - Preferences are stored as { uid, ...preferences } via a single put.
+ * ============================================================
+ */
 export interface SyncQueueItem {
   id: string;
   uid: string;

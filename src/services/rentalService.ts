@@ -1,3 +1,59 @@
+/**
+ * ============================================================
+ * FILE: src/services/rentalService.ts
+ * PURPOSE:
+ *   Estimates monthly rental value for a CapeWise parcel using a
+ *   comparable-rentals model when nearby listings exist, falling back to a
+ *   municipal-valuation yield proxy when they do not.
+ *
+ * RESPONSIBILITIES:
+ *   - Median-based rental estimate from positive nearby ComparableRental
+ *     records.
+ *   - Yield-proxy estimate (7% gross annual yield / 12) from the municipal
+ *     valuation roll when no comparables are available.
+ *   - Compute a 0-100 confidence score from data volume, recency,
+ *     distance, and attribute-similarity proxies.
+ *   - Map scores to High/Moderate/Low confidence categories and track
+ *     data sources used.
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure analytical utility consumed by property-analysis panels and the
+ *   parcel inspector to populate rental-yield fields. Stateless and
+ *   deterministic; performs no I/O or state mutation.
+ *
+ * KEY ELEMENTS:
+ *   - calculateRentalEstimate(parcelAreaSqm?, zoning?, municipality?,
+ *     propertyType?, bedrooms?, recentRentalsNearby?, municipalValuation?):
+ *     RentalEstimateResult.
+ *
+ * DEPENDENCIES:
+ *   - ../types/rental (ComparableRental, RentalEstimateResult,
+ *     RentalConfidenceCategory)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Optional parcel attributes (area, zoning, municipality, type,
+ *     bedrooms), optional nearby rental comparables, optional municipal
+ *     valuation.
+ *   Output:
+ *     RentalEstimateResult with estimatedMonthlyRent, estimationMethod,
+ *     confidenceScore/category, timestamp, and dataSources.
+ *
+ * CHANGE NOTES:
+ *   - Only comparables with monthlyRent > 0 are considered valid.
+ *   - The median (not mean) rental is used for the primary estimate.
+ *   - Score can be null when no estimate could be produced (method
+ *     'Estimate not available').
+ *   - propertyType/bedrooms presence boosts the similarity sub-score.
+ *
+ * AI AGENT NOTES:
+ *   - Do not conflate this with valuationService (purchase value vs rental
+ *     yield); keep the two services separate.
+ *   - The 0.07 yield constant is a coarse approximation — callers should
+ *     treat confidence 45 as provisional.
+ * ============================================================
+ */
+
 import { ComparableRental, RentalEstimateResult, RentalConfidenceCategory } from '../types/rental';
 
 export function calculateRentalEstimate(

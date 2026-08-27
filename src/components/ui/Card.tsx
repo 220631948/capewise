@@ -1,10 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/Card.tsx
+ * PURPOSE:
+ *   Card container primitives (container, header, title, description,
+ *   content, footer) for grouping related UI content.
+ *
+ * RESPONSIBILITIES:
+ *   - Provide surface-styled container with border and shadow
+ *   - Compose header/title/description/content/footer sections
+ *
+ * ARCHITECTURE ROLE:
+ *   Reusable UI kit primitives; used across pages for panels and lists.
+ *
+ * KEY ELEMENTS:
+ *   - Card, CardHeader, CardFooter
+ *   - CardTitle, CardDescription, CardContent
+ *
+ * DEPENDENCIES:
+ *   - React (forwardRef only)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     React HTML attributes + className per subcomponent
+ *   Output:
+ *     Themed div/h3/p sections
+ *
+ * CHANGE NOTES:
+ *   - Uses surface-* tokens so it flips correctly in dark mode
+ *
+ * AI AGENT NOTES:
+ *   - All parts must be exported together in the named export block
+ * ============================================================
+ */
 import * as React from "react";
 
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className = "", ...props }, ref) => (
     <div
       ref={ref}
-      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 text-surface-900 dark:text-surface-50 shadow-sm transition-colors ${className}`}
+      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 shadow-sm transition-colors ${className}`}
       {...props}
     />
   )
@@ -15,7 +49,7 @@ const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
   ({ className = "", ...props }, ref) => (
     <div
       ref={ref}
-      className={`flex flex-col space-y-1.5 p-6 ${className}`}
+      className={`flex flex-col space-y-1.5 p-5 sm:p-6 ${className}`}
       {...props}
     />
   )
@@ -46,7 +80,7 @@ CardDescription.displayName = "CardDescription";
 
 const CardContent = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className = "", ...props }, ref) => (
-    <div ref={ref} className={`p-6 pt-0 ${className}`} {...props} />
+    <div ref={ref} className={`p-5 pt-0 sm:p-6 sm:pt-0 ${className}`} {...props} />
   )
 );
 CardContent.displayName = "CardContent";
@@ -55,7 +89,7 @@ const CardFooter = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
   ({ className = "", ...props }, ref) => (
     <div
       ref={ref}
-      className={`flex items-center p-6 pt-0 ${className}`}
+      className={`flex items-center p-5 pt-0 sm:p-6 sm:pt-0 ${className}`}
       {...props}
     />
   )

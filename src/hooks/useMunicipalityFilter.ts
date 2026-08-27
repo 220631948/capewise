@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useMunicipalityFilter.ts
+ * PURPOSE:
+ *   Applies a selected municipality filter to vector map layers using MapLibre
+ *   layer filters, while preserving each layer's original filter expression.
+ *   Re-applies filters whenever the style data changes.
+ *
+ * RESPONSIBILITIES:
+ *   - Detect vector/cadastre/zoning layers in the current map style
+ *   - Combine the original filter with a municipality equality filter
+ *   - Restore original filters when no municipality is selected
+ *   - Re-apply on 'styledata' events
+ *
+ * ARCHITECTURE ROLE:
+ *   Bridge between the map filter store and live MapLibre style filters.
+ *
+ * KEY ELEMENTS:
+ *   - useMunicipalityFilter()
+ *   - returned { selectedMunicipality, availableMunicipalities, isLoading,
+ *       setMunicipality, clearMunicipality, fetchMunicipalities }
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre (useMap)
+ *   - ../store/mapFilterStore (mapFilterStore, useMapFilterStore)
+ *   - ./useVectorLayer (VECTOR_LAYERS)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     selectedMunicipality from mapFilterStore
+ *   Output:
+ *     MapLibre setFilter calls on affected vector layers
+ *
+ * CHANGE NOTES:
+ *   - Layer id heuristics: 'layer-<id>', 'layer-<id>-lines/fill/line', 'wcgp-',
+ *     'cadastre', 'zoning'
+ *   - Original filters are cached in a module-level Map keyed by layer id
+ *
+ * AI AGENT NOTES:
+ *   - The fallback map resolution (Object.values(mapContext)[0]) handles
+ *     non-default map instances.
+ * ============================================================
+ */
 import { useEffect } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 import { mapFilterStore, useMapFilterStore } from '../store/mapFilterStore';

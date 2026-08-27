@@ -1,3 +1,50 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/ParcelHoverTooltip.tsx
+ * PURPOSE:
+ *   Floating tooltip shown when hovering a parcel on the map. Displays
+ *   erf number, suburb, zoning, and valuation pulled from the hovered
+ *   feature's properties, with graceful fallbacks to a fetched ErfRecord
+ *   when vector properties are incomplete.
+ *
+ * RESPONSIBILITIES:
+ *   - Position a fixed motion.div near feature.lngLat on the viewport
+ *   - Resolve display values from feature.properties, falling back to
+ *     record fields (erfNum, suburb, zoning, valuation)
+ *   - Render a compact dark card with pointer-events-none so the map
+ *     keeps receiving hover events
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by MapPage.tsx as the primary hover affordance over parcel
+ *   layers. Purely presentational; all lookup data arrives via props.
+ *
+ * KEY ELEMENTS:
+ *   - ParcelHoverTooltip (default component)
+ *   - Props: feature ({ lngLat: {x, y}, properties }),
+ *     record?: ErfRecord | null
+ *
+ * DEPENDENCIES:
+ *   - motion from 'motion/react' (layout animations)
+ *   - ErfRecord type from '@/hooks/useErfSearch'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Map pointer feature (with lngLat in viewport pixel space) and an
+ *     optional fetched ErfRecord for richer display values.
+ *   Output:
+ *     Rendered fixed-position tooltip; no Firestore/API calls.
+ *
+ * CHANGE NOTES:
+ *   - feature.lngLat is in screen pixels (EPSG:3857 viewport), not
+ *     WGS84 [lng, lat]; do not reinterpret it as a coordinate.
+ *   - Fallback chain: feature.properties first, then record fields.
+ *
+ * AI AGENT NOTES:
+ *   - Keep pointer-events-none so hovering does not interrupt map drags.
+ *   - Do not add data fetching here; pass richer record data from the
+ *     caller instead.
+ * ============================================================
+ */
 import React from 'react';
 import { motion } from 'motion/react';
 import { Building, MapPin, Tag } from 'lucide-react';
@@ -32,10 +79,10 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
         left: Math.min(window.innerWidth - 240, feature.lngLat.x + 15),
         top: Math.max(20, feature.lngLat.y - 100),
       }}
-      className="fixed z-50 pointer-events-none w-56 p-3 rounded-2xl bg-slate-950/90 border border-slate-700/80 backdrop-blur-md shadow-2xl text-white text-xs space-y-2"
+      className="fixed z-50 pointer-events-none w-56 p-3 rounded-2xl bg-surface-950/90 border border-surface-700/80 backdrop-blur-md shadow-2xl text-white text-xs space-y-2"
     >
       {/* Header Tag */}
-      <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">
+      <div className="flex items-center justify-between pb-1.5 border-b border-surface-800">
         <div className="flex items-center gap-1.5 font-bold text-cyan-400">
           <Building className="w-3.5 h-3.5" />
           <span>Erf {erfNum}</span>
@@ -46,25 +93,25 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
       </div>
 
       {/* Suburb & Zoning */}
-      <div className="space-y-1 text-slate-300">
+      <div className="space-y-1 text-surface-300">
         <div className="flex items-center gap-1.5 text-[11px]">
-          <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+          <MapPin className="w-3 h-3 text-surface-400 shrink-0" />
           <span className="truncate">{suburb}</span>
         </div>
         <div className="flex items-center gap-1.5 text-[11px]">
           <Tag className="w-3 h-3 text-rose-400 shrink-0" />
-          <span className="truncate text-slate-300 font-mono text-[10px]">{zoning}</span>
+          <span className="truncate text-surface-300 font-mono text-[10px]">{zoning}</span>
         </div>
       </div>
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px]">
-        <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800">
-          <div className="text-slate-400 text-[9px]">Municipal Val</div>
+        <div className="p-1.5 rounded-lg bg-surface-900 border border-surface-800">
+          <div className="text-surface-400 text-[9px]">Municipal Val</div>
           <div className="font-bold text-emerald-400">R {(valuation / 1000000).toFixed(2)}M</div>
         </div>
-        <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800">
-          <div className="text-slate-400 text-[9px]">Land Area</div>
+        <div className="p-1.5 rounded-lg bg-surface-900 border border-surface-800">
+          <div className="text-surface-400 text-[9px]">Land Area</div>
           <div className="font-bold text-cyan-300">{areaSqm.toLocaleString()} m²</div>
         </div>
       </div>

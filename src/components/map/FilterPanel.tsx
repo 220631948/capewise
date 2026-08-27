@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/FilterPanel.tsx
+ * PURPOSE:
+ *   Panel for filtering visible map data by property type, watchlists, and AI
+ *   natural-language queries. Centralizes the filter state that drives which
+ *   parcels and layers are rendered.
+ *
+ * RESPONSIBILITIES:
+ *   - Provide property-type and other structured filters
+ *   - Surface live property type counts
+ *   - Wire natural-language AI filter queries (useGeminiQuery)
+ *   - Persist/apply filters through the map filter store
+ *
+ * ARCHITECTURE ROLE:
+ *   Filter control layer between user intent and the map data layer pipeline.
+ *
+ * KEY ELEMENTS:
+ *   - FilterPanel component
+ *   - useMapFilters / mapFilterStore
+ *   - useGeminiQuery (AI natural-language filtering)
+ *   - useWatchlists (saved filter sets)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - UI primitives (Checkbox, Badge, Input, Button)
+ *   - useMapFilters, useGeminiQuery, useWatchlists
+ *
+ * DATA FLOW:
+ *   Input:
+ *     User filter selections / AI query.
+ *   Output:
+ *     Updated filter state applied to the map data sources.
+ *
+ * CHANGE NOTES:
+ *   - Filter changes trigger map layer updates through the store.
+ *   - AI queries are optional; panel works without them.
+ *
+ * AI AGENT NOTES:
+ *   - Ensure AI query results are translated into structured filter terms.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { X, Filter, Maximize2, Loader2, Sparkles, Bell } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
@@ -6,6 +48,9 @@ import { Button } from '@/components/ui/Button';
 import { mapFilterStore, useMapFilterStore } from '@/store/mapFilterStore';
 import { useGeminiQuery } from '@/hooks/useGeminiQuery';
 import { useWatchlists } from '@/hooks/useWatchlists';
+import { useToast } from '@/components/ui/useToast';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
+import { Input } from '@/components/ui/Input';
 
 interface FilterPanelProps {
   onClose?: () => void;
@@ -26,6 +71,10 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
   const [aiQuery, setAiQuery] = useState('');
   const { parseQuery, loading: aiLoading, error: aiError } = useGeminiQuery();
   const { createWatchlist } = useWatchlists();
+  const { toast } = useToast();
+  const [showWatchlistModal, setShowWatchlistModal] = useState(false);
+  const [watchlistName, setWatchlistName] = useState('');
+  const [savingWatchlist, setSavingWatchlist] = useState(false);
 
   useEffect(() => {
     mapFilterStore.fetchMunicipalities();
@@ -86,21 +135,42 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
     else if (key === 'features') setFilters({ features: newArr });
   };
 
-  const handleSaveWatchlist = async () => {
-    const name = prompt("Enter a name for this watchlist:");
-    if (name) {
-       await createWatchlist(name, {
-         allotmentArea: filters.locations[0], // Simplified taking first location
-         zoning: filters.propertyTypes[0],
-         minPrice: filters.priceMin || undefined,
-         maxPrice: filters.priceMax || undefined
-       });
-       alert("Watchlist saved! You will receive alerts when new properties match.");
+  const handleSaveWatchlist = () => {
+    setWatchlistName('');
+    setShowWatchlistModal(true);
+  };
+
+  const handleSaveWatchlistConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!watchlistName.trim()) return;
+
+    setSavingWatchlist(true);
+    try {
+      await createWatchlist(watchlistName, {
+        allotmentArea: filters.locations[0], // Simplified taking first location
+        zoning: filters.propertyTypes[0],
+        minPrice: filters.priceMin || undefined,
+        maxPrice: filters.priceMax || undefined
+      });
+      toast({
+        title: "Watchlist Saved",
+        description: "You will receive alerts when new properties match.",
+        variant: "success",
+      });
+      setShowWatchlistModal(false);
+    } catch (err: any) {
+      toast({
+        title: "Save Failed",
+        description: err.message,
+        variant: "destructive",
+      });
+    } finally {
+      setSavingWatchlist(false);
     }
   };
 
   return (
-    <div className={cn("flex flex-col bg-white h-full w-full shadow-xl border-r border-surface-200 overflow-hidden", className)}>
+    <div className={cn("flex flex-col bg-surface-50 h-full w-full shadow-xl border-r border-surface-200 overflow-hidden", className)}>
       <div className="flex items-center justify-between p-4 border-b border-surface-200 shrink-0">
         <div className="flex items-center gap-2">
           <Filter className="w-5 h-5 text-surface-600" />
@@ -133,7 +203,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                value={aiQuery}
                onChange={(e) => setAiQuery(e.target.value)}
                placeholder="e.g. farms in Cape Town"
-               className="flex-1 text-sm bg-white border border-primary-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="flex-1 text-sm bg-surface-50 border border-primary-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary-500"
                onKeyDown={(e) => e.key === 'Enter' && handleAiQuery()}
              />
              <Button size="sm" className="bg-primary-600 hover:bg-primary-700 h-auto py-1" onClick={handleAiQuery} disabled={aiLoading || !aiQuery.trim()}>
@@ -213,6 +283,38 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
           </Button>
         </div>
       )}
+      <Dialog open={showWatchlistModal} onOpenChange={setShowWatchlistModal}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Save Search as Watchlist</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveWatchlistConfirm} className="space-y-4 text-xs">
+            <div className="space-y-1">
+              <label className="text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+                Watchlist Name
+              </label>
+              <Input
+                type="text"
+                required
+                placeholder="e.g. Cape Town Farms"
+                value={watchlistName}
+                onChange={e => setWatchlistName(e.target.value)}
+                className="w-full text-xs"
+              />
+            </div>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" size="sm">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-white" disabled={savingWatchlist || !watchlistName.trim()}>
+                {savingWatchlist ? 'Saving...' : 'Save Watchlist'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

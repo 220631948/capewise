@@ -1,10 +1,41 @@
 /**
- * CapeWise Urban Property Intelligence — AI Agent Handbooks & Role Registry
- * 
- * Defines statutory rules, prompt templates, and system messages for specialized agent personas
- * modeled around Cape Town municipal planning, zoning by-laws (DMS), and spatial verification formats.
+ * ============================================================
+ * FILE: src/lib/agentSkills.ts
+ * PURPOSE:
+ *   Static registry of CapeWise AI agent personas: role types, prompt
+ *   templates, and system instructions for specialized assistant personas
+ *   (Spatial Analyst, Urban Planner, Data Integrity Specialist) grounded in
+ *   City of Cape Town planning, DMS zoning, and GIS data-integrity rules.
+ *
+ * RESPONSIBILITIES:
+ *   - Define AgentRole union and AgentSkill interface
+ *   - Provide persona system-instruction templates as template strings
+ *   - Export the AGENT_SKILLS_REGISTRY mapping each role to its skill card
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure static data module; consumed by assistant/agent UI to render persona
+ *   cards and to assemble system instructions. No runtime side effects.
+ *
+ * KEY ELEMENTS:
+ *   - AgentRole, AgentSkill, AGENT_SKILLS_REGISTRY
+ *   - SPATIAL_ANALYST_RULES, URBAN_PLANNER_RULES, DATA_INTEGRITY_SPECIALIST_RULES
+ *
+ * DEPENDENCIES:
+ *   - None (no imports)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (static constants)
+ *   Output:
+ *     exported types, instruction templates, and the persona registry
+ *
+ * CHANGE NOTES:
+ *   - Replaced the previous leading comment block with this header
+ *
+ * AI AGENT NOTES:
+ *   - Statutory terminology (ERF, DMS, base zones) must be preserved verbatim
+ * ============================================================
  */
-
 export type AgentRole = "Spatial Analyst" | "Urban Planner" | "Data Integrity Specialist";
 
 export interface AgentSkill {

@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useBookmarks.ts
+ * PURPOSE:
+ *   Manages bookmarks (saved map states, features, areas, or placeholders)
+ *   persisted in the Firestore `bookmarks` collection.
+ *   Provides a real-time subscription plus full CRUD operations scoped to the
+ *   signed-in user's tenant and an optional project.
+ *
+ * RESPONSIBILITIES:
+ *   - Subscribe to tenant/project-scoped bookmark queries
+ *   - Create, update, and delete bookmarks with Firestore timestamps
+ *   - Sanitize writes for Firestore compatibility
+ *
+ * ARCHITECTURE ROLE:
+ *   Data-access hook backing bookmark UI, respecting multi-tenant isolation.
+ *
+ * KEY ELEMENTS:
+ *   - Bookmark interface
+ *   - useBookmarks(projectId?)
+ *   - createBookmark / updateBookmark / deleteBookmark / fetchBookmarks
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore
+ *   - @/lib/safeFirestore (setDoc, updateDoc)
+ *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - @/lib/firestoreUtils (sanitizeForFirestore)
+ *   - @/hooks/useSafeFirestoreListener
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId?, authenticated user tenant context
+ *   Output:
+ *     bookmarks list + CRUD operations writing to the `bookmarks` collection
+ *
+ * CHANGE NOTES:
+ *   - Subscriptions use useSafeFirestoreListener for graceful error handling
+ *   - fetchBookmarks is a no-op stub; the listener keeps the list fresh
+ *
+ * AI AGENT NOTES:
+ *   - Bookmark can embed a serialized mapState for restoring viewports.
+ * ============================================================
+ */
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;

@@ -1,3 +1,56 @@
+/**
+ * ============================================================
+ * FILE: src/components/ai/GisAgentPanel.tsx
+ * PURPOSE:
+ *   AI agent side panel that accepts a natural-language GIS request,
+ *   submits it to the `/api/gisAgent` backend, polls the resulting
+ *   Firestore `gis_reports` document, and lets the user apply the
+ *   inferred map action (buffer, highlight coordinate, load layers).
+ *
+ * RESPONSIBILITIES:
+ *   - POSTs `{ query, userId: profile?.uid, phase }` to `/api/gisAgent`
+ *     and queues a pending report entry.
+ *   - Polls `gis_reports/{id}` every 3s for status/result/action metadata.
+ *   - Dispatches window CustomEvents `gis:buffer`, `gis:highlight`, and
+ *     `gis:layers` so the map layer can execute the action.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed as a docked panel in the map workspace; the dispatch side of
+ *   the agent↔map contract driven by window events.
+ *
+ * KEY ELEMENTS:
+ *   - `GisReport` (interface) — status, phase, `actionType:
+ *     'buffer' | 'highlight_coordinate' | 'data_retrieval' | 'none'`,
+ *     coordinates, radiusInMeters, suggestedLayers.
+ *   - `GisAgentPanel` — React.FC<GisAgentPanelProps> (named export);
+ *     props `className?`, `onClose?`. Internals: `runAgent`,
+ *     `executeMapAction`.
+ *
+ * DEPENDENCIES:
+ *   - react, lucide-react (Bot, Play, Loader2, FileText, CheckCircle2,
+ *     AlertTriangle, Sparkles, MapPin), Button/Card/Badge, `cn`
+ *   - `useProfile` from '@/contexts/useProfile'
+ *   - firebase/firestore (collection, getDocs) via dynamic imports
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Query text; `profile.uid`; phase string.
+ *   Output:
+ *     POST /api/gisAgent; Firestore `gis_reports` polling; window
+ *     CustomEvents for map actions (coordinates as `{ lat, lng }`).
+ *
+ * CHANGE NOTES:
+ *   - A local `X` SVG is defined at the file bottom because `X` is NOT
+ *     imported from lucide-react; replacing it with the import is safe.
+ *   - Polling interval resets whenever the reports list changes.
+ *
+ * AI AGENT NOTES:
+ *   - Guard on `actionType`/`coordinates` before dispatching events;
+ *     backend results are untrusted.
+ *   - Keep lat/lng ordering consistent with the spatial invariants.
+ * ============================================================
+ */
+
 import React, { useState, useEffect } from 'react';
 import { Bot, Play, Loader2, FileText, CheckCircle2, AlertTriangle, Sparkles, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -130,10 +183,10 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
   }, [reports]);
 
   return (
-    <div className={cn("flex flex-col h-full bg-white border-l border-surface-200 z-30 shadow-2xl", className)}>
+    <div className={cn("flex flex-col h-full bg-surface-50 border-l border-surface-200 z-30 shadow-2xl", className)}>
       <div className="p-4 border-b border-surface-100 flex items-center justify-between bg-surface-50">
         <div className="flex items-center gap-2">
-          <Bot className="w-5 h-5 text-indigo-600" />
+          <Bot className="w-5 h-5 text-primary-600" />
           <h2 className="text-sm font-bold text-surface-900">GIS Agent Studio</h2>
         </div>
         <Button variant="ghost" size="sm" onClick={onClose} className="h-6 w-6 p-0 text-surface-400">
@@ -148,7 +201,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."
-            className="w-full text-xs p-3 rounded-lg border border-surface-200 focus:ring-2 focus:ring-indigo-500/50 min-h-[80px] resize-none"
+            className="w-full text-xs p-3 rounded-lg border border-surface-200 focus:ring-2 focus:ring-primary-500/50 min-h-[80px] resize-none"
           />
         </div>
 
@@ -160,7 +213,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                 onClick={() => setPhase(p)}
                 className={cn(
                   "w-7 h-7 rounded flex items-center justify-center text-[10px] font-bold border transition-all",
-                  phase === p ? "bg-indigo-600 border-indigo-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"
+                  phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"
                 )}
               >
                 P{p}
@@ -211,11 +264,11 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                   {/* Dynamic Action Trigger Banner */}
                   {report.actionType && report.actionType !== 'none' && (
                     <div className="pt-2.5 border-t border-emerald-200">
-                      <div className="flex items-start gap-1.5 p-2 bg-indigo-50 border border-indigo-100 rounded-lg">
-                        <Sparkles className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
+                      <div className="flex items-start gap-1.5 p-2 bg-primary-50 border border-primary-100 rounded-lg">
+                        <Sparkles className="w-4 h-4 text-primary-600 mt-0.5 shrink-0" />
                         <div className="space-y-1">
-                          <p className="text-[10px] font-bold text-indigo-950">Inferred Spatial Action</p>
-                          <p className="text-[9px] text-indigo-700 leading-snug">
+                          <p className="text-[10px] font-bold text-primary-950">Inferred Spatial Action</p>
+                          <p className="text-[9px] text-primary-700 leading-snug">
                             {report.actionType === 'buffer' && report.coordinates && (
                               <>Create circular <b>{report.radiusInMeters}m suitability buffer</b> around <b>{report.locationName}</b> [{-report.coordinates.lat.toFixed(4)}, {report.coordinates.lng.toFixed(4)}]</>
                             )}
@@ -230,7 +283,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                             id={`apply-action-btn-${report.id}`}
                             size="sm" 
                             onClick={() => executeMapAction(report)} 
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-[9px] tracking-wide uppercase px-2 py-1 h-6 rounded flex items-center gap-1 mt-1.5 font-sans"
+                            className="bg-primary-600 hover:bg-primary-700 text-white font-semibold text-[9px] tracking-wide uppercase px-2 py-1 h-6 rounded flex items-center gap-1 mt-1.5 font-sans"
                           >
                             <MapPin className="w-2.5 h-2.5" /> Overlay On Interactive Map
                           </Button>
@@ -250,7 +303,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
 
               {report.status === 'processing' && (
                 <div className="mt-3 flex items-center gap-2 py-2">
-                  <Loader2 className="w-3 h-3 animate-spin text-indigo-600" />
+                  <Loader2 className="w-3 h-3 animate-spin text-primary-600" />
                   <p className="text-[10px] text-surface-500 italic font-medium">GIS Intelligent Agent is calculating spatial suitability and coordinate matrix...</p>
                 </div>
               )}

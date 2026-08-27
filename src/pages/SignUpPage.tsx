@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/pages/SignUpPage.tsx
+ * PURPOSE:
+ *   Public account creation page. Lets users sign up with email/password
+ *   or Google OAuth, collects tenant context (creating or joining a tenant),
+ *   runs a low-GPU capability check for rendering, and routes into the app
+ *   on success.
+ *
+ * RESPONSIBILITIES:
+ *   - Render email/password and Google sign-up flows
+ *   - Capture tenant selection (create or join) and pass it to onboarding
+ *   - Guard rendering on low-end devices with a low-GPU warning/check
+ *   - Navigate to the appropriate app route after sign-up
+ *
+ * ARCHITECTURE ROLE:
+ *   Registration entry point for the '/signup' route.
+ *
+ * KEY ELEMENTS:
+ *   - SignUpPage (exported component)
+ *   - signUpWithEmail / signInWithGoogle helpers, low-GPU check
+ *
+ * DEPENDENCIES:
+ *   - react, react-router (useNavigate)
+ *   - firebase/auth (createUserWithEmailAndPassword, GoogleAuthProvider)
+ *   - @/contexts/AuthContext
+ *   - @/utils/auth, @/lib/onboarding
+ *
+ * DATA FLOW:
+ *   Input:
+ *     email/password or Google OAuth + tenant context
+ *   Output:
+ *     successful sign-up -> onboarding provisioning -> navigate to /app
+ *
+ * CHANGE NOTES:
+ *   - No leading directive; header inserted at top of file
+ *
+ * AI AGENT NOTES:
+ *   - Tenant context is required before provisioning user documents
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +68,11 @@ export const SignUpPage = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  const getAuthErrorCode = (error: unknown): string =>
+    typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : '';
+
   useEffect(() => {
     if (user) {
       const from = location.state?.from?.pathname || '/app/map';
@@ -35,7 +81,7 @@ export const SignUpPage = () => {
   }, [user, navigate, location]);
 
   const getAuthErrorMessage = (error: unknown) => {
-    const code = typeof error === 'object' && error !== null && 'code' in error ? (error as any).code : '';
+    const code = getAuthErrorCode(error);
     switch (code) {
       case 'auth/email-already-in-use':
         return 'This email is already registered.';
@@ -115,8 +161,7 @@ export const SignUpPage = () => {
                     id="email"
                     type="email" 
                     placeholder="name@company.com" 
-                    pattern="[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$"
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-indigo-500 ring-offset-surface-950" 
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={email} 
                     onChange={(e) => setEmail(e.target.value)} 
                     required 
@@ -128,7 +173,7 @@ export const SignUpPage = () => {
                     id="password"
                     type="password" 
                     placeholder="••••••••" 
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-indigo-500 ring-offset-surface-950" 
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={password} 
                     onChange={(e) => setPassword(e.target.value)} 
                     required 
@@ -140,7 +185,7 @@ export const SignUpPage = () => {
                     id="confirmPassword"
                     type="password" 
                     placeholder="••••••••" 
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-indigo-500 ring-offset-surface-950" 
+                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={confirmPassword} 
                     onChange={(e) => setConfirmPassword(e.target.value)} 
                     required 
@@ -148,7 +193,7 @@ export const SignUpPage = () => {
                 </div>
                 {error && <div className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck className="h-4 w-4" />{error}</div>}
               </div>
-              <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-indigo-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>
+              <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>
                 {isLoading ? 'Verifying...' : 'Complete Registration'}
               </Button>
             </form>
@@ -192,9 +237,9 @@ export const SignUpPage = () => {
               </div>
             </Button>
           </CardContent>
-          <CardFooter className="flex flex-col gap-6 bg-white/[0.02] p-10 pt-8 border-t border-white/5">
+          <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
-              <Button variant="ghost" className="text-surface-500 hover:text-indigo-400 min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button variant="ghost" className="text-surface-500 hover:text-primary-400 min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/sign-in">Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[9px] text-surface-600 uppercase tracking-[0.3em] font-mono font-bold">
@@ -209,7 +254,7 @@ export const SignUpPage = () => {
                 className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/40 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
               >
                 <div className="p-2 bg-white/5 rounded-xl group-hover:scale-110 transition-transform">
-                  <Building2 className="h-5 w-5 text-indigo-400" />
+                  <Building2 className="h-5 w-5 text-primary-400" />
                 </div>
                 <span className="text-[10px] font-bold uppercase tracking-[0.2em] font-mono">Register Organization</span>
               </Link>

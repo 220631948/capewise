@@ -1,4 +1,55 @@
 /**
+ * ============================================================
+ * FILE: src/types/spatial.ts
+ * PURPOSE:
+ *   The SHARED home for CapeWise spatial and municipal-domain contracts
+ *   (mandated by AGENTS.md §6). Defines WGS84 coordinate types, cadastral
+ *   parcel geometry, CoCT valuation bands, rates/utility matrices, and
+ *   comparable-sale shapes, plus a design-spec comment enforcing EPSG
+ *   invariants.
+ *
+ * RESPONSIBILITIES:
+ *   - Mandate EPSG:4326 ([lng, lat]) for stored/transported coordinates and
+ *     document that EPSG:3857 is viewport-only (Maplibre).
+ *   - Shape cadastral parcels (ParcelProperties / ParcelData), CoCT rate
+ *     bands and valuation matrices, comparable matches, and spatial
+ *     validation results.
+ *
+ * ARCHITECTURE ROLE:
+ *   Imported by src/services/SpatialComputationService.ts (rates math,
+ *   buffers, validation) and src/components/property/ComparableSalesPanel.tsx,
+ *   among spatial consumers. Single source of truth — no duplicated types.
+ *
+ * KEY ELEMENTS:
+ *   - LatLng, LngLatTuple, ProjectedXY
+ *   - ParcelProperties, ParcelData
+ *   - ValuationBand, ValuationMatrix, ComparableMatch
+ *   - SpatialValidationResult
+ *   - MunicipalValuationBand, ValuationMatrixResult, ComparablePropertySale
+ *
+ * DEPENDENCIES:
+ *   - none (self-contained; no external libs)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Spatial computation services fill validation results, rate matrices,
+ *     and comparable matches from parcel + valuation data.
+ *   Output:
+ *     Panels and the CoCT rates/utility calculations read these contracts.
+ *
+ * CHANGE NOTES:
+ *   - Coordinates MUST stay [lng, lat]; flipping breaks every consumer and
+ *     violates the Null-Island/range guardrails.
+ *   - ValuationBand and MunicipalValuationBand are two distinct band shapes
+ *     (legacy vs live); do not merge them.
+ *   - ParcelProperties has an index signature escape hatch for OpenData.
+ *
+ * AI AGENT NOTES:
+ *   - Do NOT duplicate these types elsewhere (AGENTS.md §6).
+ *   - Preserve the top-of-file design-spec comment when editing.
+ * ============================================================
+ */
+/**
  * CapeWise GIS — Phase 2 Spatial Data Contracts
  * 
  * DESIGN SPECIFICATION:

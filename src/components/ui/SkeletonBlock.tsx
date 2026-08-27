@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/SkeletonBlock.tsx
+ * PURPOSE:
+ *   Flexible skeleton loading block that can render as a single
+ *   placeholder or as multiple text lines, with configurable size and
+ *   rounding.
+ *
+ * RESPONSIBILITIES:
+ *   - Render one or more pulsing placeholder blocks
+ *   - Support width/height/rounded/lines props and reduced-motion handling
+ *
+ * ARCHITECTURE ROLE:
+ *   Loading-state primitive of the UI kit.
+ *
+ * KEY ELEMENTS:
+ *   - SkeletonBlock component
+ *   - SkeletonBlockProps interface (className, width, height, rounded, lines)
+ *
+ * DEPENDENCIES:
+ *   - motion/react (useReducedMotion)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     width/height/rounded/lines + className
+ *   Output:
+ *     Rendered pulsing placeholder block(s)
+ *
+ * CHANGE NOTES:
+ *   - Pulse animation disabled when prefers-reduced-motion is set
+ *
+ * AI AGENT NOTES:
+ *   - lines > 0 renders stacked rows; last row is 2/3 width
+ * ============================================================
+ */
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { useReducedMotion } from 'motion/react';
