@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/services/forecastService.ts
+ * PURPOSE:
+ *   Calculates property valuation growth projections and historical price patterns using compound annual growth rates (CAGR)
+ *   or market segment baselines adjusted for risk.
+ *
+ * RESPONSIBILITIES:
+ *   - Calculate compound annual growth rate (CAGR) from a property's valid transaction history.
+ *   - Apply segment-specific growth rate baselines (e.g. Coastal Premium, Rural/Agricultural) as fallback options.
+ *   - Modify growth projections dynamically using localized property risk scores.
+ *   - Compile historical price histories and generate 1-year, 3-year, and 5-year forecasted data points.
+ *
+ * ARCHITECTURE ROLE:
+ *   Analytics utility service in the services layer providing predictive intelligence for properties.
+ *
+ * KEY ELEMENTS:
+ *   - calculatePriceForecast: Pure function calculating the growth rates and trend points.
+ *
+ * DEPENDENCIES:
+ *   - ../types/forecast (PriceForecastResult, ForecastDataPoint, TrendDirection types)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     - transactions: Array of transactions ({ date, price, type })
+ *     - currentValuation: Current property price assessment
+ *     - marketSegment: Text indicator of property market classification
+ *     - municipality: Geographic region
+ *     - propertyRiskScore: Numerical risk rating
+ *   Output:
+ *     - PriceForecastResult | null (containing forecasted values, confidence rating, historical and future projections)
+ *
+ * CHANGE NOTES:
+ *   - Restricts computed CAGR values strictly within a safe range of -15% to +20% per year.
+ *   - Fully pure functional logic with no asynchronous or database actions.
+ *
+ * AI AGENT NOTES:
+ *   - Growth multipliers for market segments are static and hardcoded; they represent a target area for dynamic configuration.
+ * ============================================================
+ */
 import { PriceForecastResult, ForecastDataPoint, TrendDirection } from '../types/forecast';
 
 export function calculatePriceForecast(

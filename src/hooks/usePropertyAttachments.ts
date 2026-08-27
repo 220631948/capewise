@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/usePropertyAttachments.ts
+ * PURPOSE:
+ *   Manages property attachment metadata (files) persisted in the Firestore
+ *   `property_attachments` collection, scoped to a property.
+ *   Provides fetch, add, and remove operations with an index-fallback query.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch attachments for a property, ordered by createdAt
+ *   - Add attachment metadata with owner context and timestamps
+ *   - Remove attachment metadata
+ *
+ * ARCHITECTURE ROLE:
+ *   Attachment library data-access hook for property detail views.
+ *
+ * KEY ELEMENTS:
+ *   - PropertyAttachment interface
+ *   - usePropertyAttachments(propertyId?)
+ *   - addAttachment / removeAttachment / refreshAttachments
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore
+ *   - @/lib/safeFirestore (setDoc, getDocs)
+ *   - @/lib/firebase (db), @/contexts/AuthContext
+ *
+ * DATA FLOW:
+ *   Input:
+ *     propertyId, authenticated user
+ *   Output:
+ *     attachments list; writes to the `property_attachments` collection
+ *
+ * CHANGE NOTES:
+ *   - On index errors, retries without orderBy and sorts client-side by seconds
+ *   - Requires authentication for add/remove operations
+ *
+ * AI AGENT NOTES:
+ *   - url/fileId reference the actual uploaded file (see useStorage).
+ * ============================================================
+ */
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp, orderBy } from 'firebase/firestore';
 import { setDoc, getDocs } from '@/lib/safeFirestore';

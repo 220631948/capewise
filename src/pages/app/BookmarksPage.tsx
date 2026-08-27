@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/BookmarksPage.tsx
+ * PURPOSE:
+ *   List and manage user bookmarks (saved map views and properties). Cards
+ *   show label, notes, project association, and offer live-parcel upgrade
+ *   against the CoCT open data client, compare support, and navigation.
+ *
+ * RESPONSIBILITIES:
+ *   - Render bookmark cards with search filtering
+ *   - Auto-upgrade eligible bookmarks to live parcel records via getLiveErfRecord
+ *   - Support adding/removing bookmarks to the compare tray
+ *   - Navigate to parcel detail or map workspace from each bookmark
+ *
+ * ARCHITECTURE ROLE:
+ *   /app workspace management page; UI layer over useBookmarks plus the
+ *   CCT open data live-lookup connector.
+ *
+ * KEY ELEMENTS:
+ *   - BookmarksPage component (named export)
+ *   - LiveBookmarkItem internal card component (live-data upgrade logic)
+ *   - handleCompareClick compare integration
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useBookmarks
+ *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
+ *   - @/contexts/CompareContext (useCompareState)
+ *   - @/components/ui (ErrorState, Button)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore bookmarks via useBookmarks; compare state
+ *   Output:
+ *     Bookmark cards UI; live parcel lookups; compare updates; navigation
+ *
+ * CHANGE NOTES:
+ *   - Some compare/bookmark payloads are any-typed
+ *
+ * AI AGENT NOTES:
+ *   - Bookmark id and featureRef shape must match useBookmarks document schema
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw } from 'lucide-react';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -27,7 +69,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
    }, [bookmark]);
 
    return (
-      <div className="group bg-white rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+      <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
                <Bookmark className={`h-4 w-4 shrink-0 ${liveData ? 'text-emerald-500' : 'text-surface-400'}`} />
@@ -112,11 +154,11 @@ export const BookmarksPage = () => {
          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
                <h1 className="text-2xl font-semibold text-surface-900 tracking-tight">Bookmarks</h1>
-               <p className="text-surface-500 text-sm mt-1">Quick links to saved map views and properties.</p>
+               <p className="text-surface-600 text-sm mt-1">Quick links to saved map views and properties.</p>
             </div>
          </div>
 
-         <div className="flex bg-white p-4 rounded-xl border border-surface-200 shadow-sm relative">
+         <div className="flex bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative">
             <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
             <input 
                type="text" 
@@ -133,22 +175,22 @@ export const BookmarksPage = () => {
          </div>
 
          {filteredBookmarks.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-white rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 bg-surface-50 rounded-xl border border-dashed border-surface-300 relative overflow-hidden">
                {isLoading && (
-                 <div className="absolute top-0 inset-x-0 h-0.5 bg-indigo-500/20">
-                    <div className="h-full bg-indigo-500 w-1/3 animate-pulse" />
+                 <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
+                    <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
                  </div>
                )}
                <div className="h-16 w-16 bg-surface-100 rounded-full flex items-center justify-center mb-4">
                   <Bookmark className="h-8 w-8 text-surface-400" />
                </div>
-               <h3 className="text-lg font-semibold text-surface-900 mb-2">
+               <h2 className="text-lg font-semibold text-surface-900 mb-2">
                   {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
-               </h3>
-               <p className="text-surface-500 text-balance max-w-sm mb-4">
+               </h2>
+               <p className="text-surface-600 text-balance max-w-sm mb-4">
                   {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
                </p>
-               <Link to="/app/map" className="text-rose-600 font-medium text-sm hover:underline">
+               <Link to="/app/map" className="text-rose-700 font-medium text-sm hover:underline">
                   Go to Map Workspace
                </Link>
             </div>

@@ -1,3 +1,48 @@
+/**
+ * ============================================================
+ * FILE: setup-local.ts
+ * PURPOSE:
+ *   Local environment validation helper for CapeWise. Checks whether
+ *   `.env.local` exists and whether the required environment keys
+ *   (GEMINI_API_KEY, FIREBASE_CONFIG, DATABASE_URL) are present and not left
+ *   as PLACEHOLDER, printing a per-key status report.
+ *
+ * RESPONSIBILITIES:
+ *   - Resolves .env.local and .env.example relative to the CWD.
+ *   - Warns if .env.local is missing, with a copy hint.
+ *   - Validates each required key exists and is non-placeholder.
+ *   - Prints a final "End of Validation" summary.
+ *
+ * ARCHITECTURE ROLE:
+ *   Manual/scratch developer tool, run via tsx. Documents the expected
+ *   environment contract for onboarding a developer to the repo. It is
+ *   read-only with respect to the filesystem.
+ *
+ * KEY ELEMENTS:
+ *   - async function validateEnv()
+ *   - requiredKeys array: ['GEMINI_API_KEY', 'FIREBASE_CONFIG', 'DATABASE_URL']
+ *
+ * DEPENDENCIES:
+ *   - node built-ins: fs (existsSync, readFileSync), path (resolve)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     .env.local contents on disk.
+ *   Output:
+ *     Console diagnostics only (no file writes).
+ *
+ * CHANGE NOTES:
+ *   - The "PostgreSQL basic connectivity check if pg is installed" comment is
+ *     aspirational; no pg check is actually implemented.
+ *   - Uses emoji glyphs in console output for visual status.
+ *
+ * AI AGENT NOTES:
+ *   - Keep requiredKeys in sync with server.ts and AGENTS.md env requirements
+ *     if the env contract changes.
+ *   - Read-only script; safe to run at any time.
+ * ============================================================
+ */
+
 
 import { existsSync, readFileSync } from 'fs';
 import { resolve } from 'path';

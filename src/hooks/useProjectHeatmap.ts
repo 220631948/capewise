@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useProjectHeatmap.ts
+ * PURPOSE:
+ *   Builds a weighted point heatmap GeoJSON from project activity (drawings and
+ *   annotations) using turf centroid calculations.
+ *   Produces an overlay-ready FeatureCollection for heatmap rendering.
+ *
+ * RESPONSIBILITIES:
+ *   - Combine drawings and annotations for a project
+ *   - Compute weighted centroid points (drawings weight 1, annotations 0.5)
+ *   - Link drawing-targeted annotations to their drawing centroids
+ *
+ * ARCHITECTURE ROLE:
+ *   Derives analytical map overlay data from existing project data hooks.
+ *
+ * KEY ELEMENTS:
+ *   - useProjectHeatmap(projectId?)
+ *   - returned { heatmapData, isLoading }
+ *
+ * DEPENDENCIES:
+ *   - react (useMemo)
+ *   - ./useAnnotations, ./useDrawings
+ *   - @turf/turf (point, centroid, featureCollection)
+ *   - geojson types
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId
+ *   Output:
+ *     heatmapData: FeatureCollection of weighted Point features
+ *
+ * CHANGE NOTES:
+ *   - Parcel annotations are skipped until parcel centroids are loaded
+ *   - Centroid failures are logged and skipped per feature
+ *
+ * AI AGENT NOTES:
+ *   - Point geometries use their coordinates directly; lines/polygons use centroids.
+ * ============================================================
+ */
 import { useMemo } from 'react';
 import { useAnnotations } from './useAnnotations';
 import { useDrawings } from './useDrawings';

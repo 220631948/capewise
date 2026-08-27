@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/functions/phases.ts
+ * PURPOSE:
+ *   Implements the five analysis phases executed by the GIS agent
+ *   (rental estimate, risk scoring, and additional pipeline stages).
+ *   Each phase writes analytics results under Firestore
+ *   analytics/{userId}/... and marks agentState/{userId} as awaiting
+ *   validation, returning { phase, status }.
+ *
+ * RESPONSIBILITIES:
+ *   - Run runPhase1 (rental estimate with comparables)
+ *   - Run runPhase2 (risk scoring with sub-scores)
+ *   - Run runPhase3..runPhase5 for remaining pipeline stages
+ *
+ * ARCHITECTURE ROLE:
+ *   Business-logic layer for the GIS agent's phase pipeline.
+ *
+ * KEY ELEMENTS:
+ *   - runPhase1 .. runPhase5 exported functions
+ *   - Firestore analytics writes + agentState status updates
+ *
+ * DEPENDENCIES:
+ *   - firebase-admin/firestore, @/lib/firebase-admin
+ *   - ../types/agent (AgentState, PhaseResult)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     userId, bbox, agentState snapshot
+ *   Output:
+ *     { phase, status } with analytics records persisted to Firestore
+ *
+ * CHANGE NOTES:
+ *   - Phases transition agent state to waiting_validation.
+ *
+ * AI AGENT NOTES:
+ *   - Do not reorder phases without updating gisAgent routing.
+ * ============================================================
+ */
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import * as admin from 'firebase-admin';

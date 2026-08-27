@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/GooglePlacePanel.tsx
+ * PURPOSE:
+ *   Detail panel for a Google place: shows name, rating, address, and actions to
+ *   view it on the map or in street view. Used when the user selects a place
+ *   from search or nearby results.
+ *
+ * RESPONSIBILITIES:
+ *   - Render place detail content
+ *   - Provide map recenter / street view actions
+ *   - Handle place photo/thumbnail display
+ *
+ * ARCHITECTURE ROLE:
+ *   Place detail view bridging search results into map navigation.
+ *
+ * KEY ELEMENTS:
+ *   - GooglePlacePanel component
+ *   - Place detail model
+ *   - Map action callbacks
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - UI primitives (Card, Button)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Selected place object.
+ *   Output:
+ *     Map/street-view navigation events.
+ *
+ * CHANGE NOTES:
+ *   - Place data originates from the Google Places proxy endpoints.
+ *
+ * AI AGENT NOTES:
+ *   - Fall back gracefully when photos are unavailable.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { MapPin, Globe, Phone, Star, Clock, Info, ExternalLink, ShieldCheck, Accessibility } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -52,7 +91,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
     const editorial = place.editorialSummary?.text;
 
     return (
-        <div className="h-full overflow-y-auto bg-white">
+        <div className="h-full overflow-y-auto bg-surface-50">
             {/* Header / Hero */}
             <div className="relative h-48 bg-surface-900 overflow-hidden">
                 {place.photos && place.photos.length > 0 ? (
@@ -98,7 +137,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                     </div>
                     <div className="bg-surface-50 p-4 rounded-xl border border-surface-200">
                         <div className="text-xs font-bold text-surface-400 uppercase tracking-wider mb-2 flex items-center gap-2">
-                            <Accessibility className="w-3 h-3 text-indigo-500" /> Access
+                            <Accessibility className="w-3 h-3 text-primary-500" /> Access
                         </div>
                         <div className="text-sm font-semibold text-surface-900 truncate">
                             {place.accessibilityOptions?.wheelchairAccessibleEntrance ? 'Accessible' : 'Restricted'}
@@ -110,7 +149,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                 {editorial && (
                     <section>
                         <h3 className="text-sm font-bold text-surface-900 mb-2 flex items-center gap-2 uppercase tracking-tight">
-                            <Info className="w-4 h-4 text-indigo-500" /> Analyst Brief
+                            <Info className="w-4 h-4 text-primary-500" /> Analyst Brief
                         </h3>
                         <p className="text-sm text-surface-600 leading-relaxed italic">
                             "{editorial}"
@@ -119,10 +158,10 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                 )}
 
                 {/* Property Relevance Context */}
-                <Card className="border-indigo-100 bg-indigo-50/30">
+                <Card className="border-primary-100 bg-primary-50/30">
                     <CardHeader className="pb-2">
                         <CardTitle className="text-sm flex items-center gap-2">
-                            <ShieldCheck className="w-4 h-4 text-indigo-600" /> Asset intelligence
+                            <ShieldCheck className="w-4 h-4 text-primary-600" /> Asset intelligence
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -131,7 +170,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                                 <span>Neighborhood Synergy</span>
                                 <span>85%</span>
                             </div>
-                            <Progress value={85} className="h-1.5 bg-indigo-100" />
+                            <Progress value={85} className="h-1.5 bg-primary-100" />
                         </div>
                         <p className="text-[11px] text-surface-500 flex items-start gap-2">
                             <span className="text-emerald-500 text-lg leading-none">•</span>
@@ -151,7 +190,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                     {place.websiteUri && (
                         <div className="flex items-center gap-3 text-sm text-surface-600">
                             <Globe className="w-4 h-4 text-surface-400" />
-                            <a href={place.websiteUri} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline flex items-center gap-1">
+                            <a href={place.websiteUri} target="_blank" rel="noreferrer" className="text-primary-600 hover:underline flex items-center gap-1">
                                 Official Website <ExternalLink className="w-3 h-3" />
                             </a>
                         </div>

@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useSourceCatalog.ts
+ * PURPOSE:
+ *   Loads the verified data-source catalog from the Firestore `source_catalog`
+ *   collection, falling back to a hardcoded seed list when the collection is
+ *   missing or empty.
+ *   Exposes lookup-by-id plus loading state for source attribution UI.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch source records from Firestore
+ *   - Fall back to VERIFIED_SOURCES seed data
+ *   - Look up a source by id/sourceId
+ *
+ * ARCHITECTURE ROLE:
+ *   Source provenance/attribution registry for the OSINT-verified data layer.
+ *
+ * KEY ELEMENTS:
+ *   - SourceRecord interface
+ *   - VERIFIED_SOURCES seed constant
+ *   - useSourceCatalog(), fetchSources, getSourceById
+ *
+ * DEPENDENCIES:
+ *   - @/lib/safeFirestore (getDocs)
+ *   - @/lib/firebase (db)
+ *   - firebase/firestore (collection)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     source id for lookups
+ *   Output:
+ *     sources list (Firestore or seed), isLoading, getSourceById
+ *
+ * CHANGE NOTES:
+ *   - Seed catalog covers Google Maps Platform, CCT open data, WCGP, OSM,
+ *     Open-Meteo, SANBI, and registry/market references
+ *   - Firestore failures keep the seed list and warn in console
+ *
+ * AI AGENT NOTES:
+ *   - verificationStatus values: verified-integration, pending-integration,
+ *     metadata-only.
+ * ============================================================
+ */
 import { getDocs } from '@/lib/safeFirestore';
 import { useState, useCallback, useEffect } from 'react';
 import { collection } from 'firebase/firestore';

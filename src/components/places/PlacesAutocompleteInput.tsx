@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/places/PlacesAutocompleteInput.tsx
+ * PURPOSE:
+ *   Autocomplete search input for Google Places. Debounces the
+ *   user's query, fetches suggestions from the /api/maps/autocomplete
+ *   proxy, and resolves a selected suggestion into a GooglePlaceResult
+ *   via /api/maps/places/:id.
+ *
+ * RESPONSIBILITIES:
+ *   - Debounce query input and fetch place predictions
+ *   - Render a suggestion dropdown with outside-click dismissal
+ *   - Resolve place details on selection and call onSelect
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side search widget that talks to the maps API proxy
+ *   endpoints; produces normalized GooglePlaceResult objects for
+ *   consumers (map fly-to, property context, etc.).
+ *
+ * KEY ELEMENTS:
+ *   - PlacesAutocompleteInput component (props: onSelect, className, placeholder, sessionToken)
+ *   - fetchSuggestions: debounced /api/maps/autocomplete POST
+ *   - handleSelect: /api/maps/places/:placeId lookup
+ *
+ * DEPENDENCIES:
+ *   - use-debounce hook
+ *   - GooglePlaceResult type (../../hooks/useGooglePlaces)
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     searchTerm, optional sessionToken
+ *   Output:
+ *     onSelect(GooglePlaceResult) with id, name, address, location, types
+ *
+ * CHANGE NOTES:
+ *   - Suggestions fetched only when debounced query length >= 3
+ *   - Uses app proxy endpoints, not direct Google APIs
+ * ============================================================
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { MapPin, Search, Loader2, X } from 'lucide-react';
 import { useDebounce } from 'use-debounce';
@@ -105,7 +145,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
           }}
           onFocus={() => { if (searchTerm.length > 2) setIsOpen(true); }}
           placeholder={placeholder}
-          className="w-full h-10 pl-9 pr-10 bg-white border border-surface-200 rounded-lg text-sm text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all shadow-sm"
+          className="w-full h-10 pl-9 pr-10 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all shadow-sm"
         />
         {isLoading && (
           <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary-500 animate-spin" />
@@ -121,7 +161,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
       </div>
 
       {isOpen && suggestions.length > 0 && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-surface-200 rounded-lg shadow-lg z-50 max-h-60 overflow-y-auto overflow-x-hidden">
+        <div className="absolute top-full left-0 right-0 mt-1 bg-surface-50 border border-surface-200 rounded-lg shadow-lg z-50 max-h-60 overflow-y-auto overflow-x-hidden">
           <ul className="py-1">
             {suggestions.map((suggestion, idx) => (
               <li 

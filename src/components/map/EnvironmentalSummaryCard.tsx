@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/EnvironmentalSummaryCard.tsx
+ * PURPOSE:
+ *   Compact summary card showing headline environmental metrics for a property,
+ *   such as solar potential rating, elevation, and exposure summary. Used as a
+ *   quick-glance insight inside property popups or dashboards.
+ *
+ * RESPONSIBILITIES:
+ *   - Render headline environmental metric(s)
+ *   - Present a concise, scannable summary
+ *
+ * ARCHITECTURE ROLE:
+ *   Lightweight presentational card fed by environmental context values.
+ *
+ * KEY ELEMENTS:
+ *   - EnvironmentalSummaryCard component
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - UI primitives (Card)
+ *   - lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Environmental metrics/props.
+ *   Output:
+ *     Summary card UI.
+ *
+ * CHANGE NOTES:
+ *   - Presentational only; no data fetching.
+ *
+ * AI AGENT NOTES:
+ *   - Keep metric labels consistent with panel terminology.
+ * ============================================================
+ */
 import React from 'react';
 import { Card } from '@/components/ui/Card';
 import { EarthEngineStatusBanner } from './EarthEngineStatusBanner';

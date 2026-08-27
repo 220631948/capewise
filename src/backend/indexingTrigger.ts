@@ -1,4 +1,65 @@
-import * as admin from 'firebase-admin';
+/**
+ * ============================================================
+ * FILE: src/backend/indexingTrigger.ts
+ * PURPOSE:
+ *   Firestore v2 trigger (`indexPropertyTrigger`) on
+ *   `tenants/{tenantId}/properties/{propertyId}` that keeps the
+ *   Algolia search indices (full-text + autocomplete) in sync with
+ *   property documents. Handles create, update, and delete, writes
+ *   failed index operations to a dead-letter queue, and queues
+ *   vector-tile recomputation for the affected tenant.
+ *
+ * RESPONSIBILITIES:
+ *   - React to any write on the properties subcollection
+ *   - On delete: remove the object from both Algolia indices and queue
+ *     a tile recompute
+ *   - On create/update: build a sanitized index record (searchText from
+ *     name + suburb + city + features, no street/price in text) plus an
+ *     autocomplete record carrying search prefixes
+ *   - Save both records to Algolia; on failure write a
+ *     `dead_letter_queue` entry and rethrow for retry/backoff
+ *   - Queue `_jobs` docs of type `tile_recompute` for tile generation
+ *
+ * ARCHITECTURE ROLE:
+ *   The write-side half of the search pipeline (Algolia) and the
+ *   vector-tile pipeline. Complements src/backend/searchApi.ts, which
+ *   reads the same indices. Part of the src/backend barrel.
+ *
+ * KEY ELEMENTS:
+ *   - indexPropertyTrigger — onDocumentWritten trigger (retry: true)
+ *   - queueTileRecomputation — internal async job queuer
+ *   - PROPERTIES_INDEX / PROPERTIES_AUTOCOMPLETE (from ./algolia)
+ *   - generateSearchPrefixes (from ./algolia)
+ *
+ * DEPENDENCIES:
+ *   - firebase-admin/firestore (FieldValue)
+ *   - firebase-functions/v2/firestore (onDocumentWritten)
+ *   - ./algolia (getAlgoliaClient, index consts, generateSearchPrefixes)
+ *   - ./firebase (getDb)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore write event on tenants/{tenantId}/properties/{propertyId}
+ *   Output:
+ *     Algolia object upserts/deletes (both indices); dead_letter_queue
+ *     docs on failure; `_jobs` tile_recompute docs; console errors.
+ *
+ * CHANGE NOTES:
+ *   - `retry: true` is set so the runtime retries with exponential
+ *     backoff; throws are intentional to surface retry.
+ *   - Search text deliberately excludes street and price (PII/privacy
+ *     boundary) while the index record still stores them for facets.
+ *   - Geo coordinates are stored as {lat, lng} on the record and
+ *     mirrored to Algolia `_geoloc` for geo search.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the dead-letter-queue write BEFORE the rethrow; it is the
+ *     durable record of failed indexing.
+ *   - Tile recomputation is queued (not run inline) to avoid slow batch
+ *     ingestion; do not make it synchronous without a queue.
+ * ============================================================
+ */
+import { FieldValue } from 'firebase-admin/firestore';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { getAlgoliaClient, PROPERTIES_INDEX, PROPERTIES_AUTOCOMPLETE, generateSearchPrefixes } from './algolia';
 import { getDb } from './firebase';
@@ -126,7 +187,7 @@ export const indexPropertyTrigger = onDocumentWritten(
             tenantId,
             propertyId,
             error: String(error),
-            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            createdAt: FieldValue.serverTimestamp(),
             status: 'pending'
           });
         } catch (dlqError) {
@@ -154,7 +215,7 @@ async function queueTileRecomputation(tenantId: string, affectedPoint?: { lat: n
         type: 'tile_recompute',
         tenantId,
         affectedPoint: affectedPoint || null,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
         status: 'pending'
      });
   } catch (e) {

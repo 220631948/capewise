@@ -1,5 +1,48 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/FloatingMapFAB.tsx
+ * PURPOSE:
+ *   Floating action button cluster that gives quick access to map actions such
+ *   as switching the base style, toggling heatmap mode, and other primary map
+ *   controls without opening the toolbar.
+ *
+ * RESPONSIBILITIES:
+ *   - Render an expandable FAB cluster over the map
+ *   - Trigger base style changes (MapBaseStyle)
+ *   - Toggle heatmap mode (HeatmapMode)
+ *
+ * ARCHITECTURE ROLE:
+ *   Map chrome shortcut layer for frequently used view modes.
+ *
+ * KEY ELEMENTS:
+ *   - FloatingMapFAB component
+ *   - MapBaseStyle / HeatmapMode type unions
+ *   - motion (animated FAB expansion)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - motion (framer-motion style animations)
+ *   - lucide-react icons
+ *   - Map state/store
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Current base style / heatmap mode.
+ *   Output:
+ *     View mode change events to map state.
+ *
+ * CHANGE NOTES:
+ *   - Expand/collapse is animation-driven; keep actions idempotent.
+ *   - Supports className and style props for responsive dynamic docking without collision.
+ *   - Positioned absolute within map canvas container.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the FAB above map overlays in z-order.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { cn } from '@/lib/utils';
 import {
   Compass,
   Ruler,
@@ -36,6 +79,8 @@ interface FloatingMapFABProps {
   onToggleTraffic?: () => void;
   isTimeSeriesActive?: boolean;
   onToggleTimeSeries?: () => void;
+  className?: string;
+  style?: React.CSSProperties;
 }
 
 export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
@@ -54,7 +99,9 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
   isTrafficActive = false,
   onToggleTraffic,
   isTimeSeriesActive = false,
-  onToggleTimeSeries
+  onToggleTimeSeries,
+  className,
+  style
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeSubMenu, setActiveSubMenu] = useState<'none' | 'layers' | 'heatmaps' | 'hotspots'>('none');
@@ -74,7 +121,13 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
   };
 
   return (
-    <div className="fixed bottom-10 right-6 z-40 flex flex-col items-end pointer-events-auto select-none">
+    <div 
+      style={style}
+      className={cn(
+        "absolute bottom-6 right-4 z-30 flex flex-col items-end pointer-events-auto select-none transition-all duration-300",
+        className
+      )}
+    >
       {/* Expanded Sub-Menus */}
       <AnimatePresence>
         {isOpen && activeSubMenu !== 'none' && (
@@ -82,14 +135,14 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             initial={{ opacity: 0, y: 10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            className="mb-3 w-64 p-3 rounded-2xl bg-slate-900/95 border border-slate-700/80 backdrop-blur-xl shadow-2xl text-white text-xs space-y-2"
+            className="mb-3 w-64 p-3 rounded-2xl bg-surface-900/95 border border-surface-700/80 backdrop-blur-xl shadow-2xl text-white text-xs space-y-2"
           >
             {/* Base Layer Selection */}
             {activeSubMenu === 'layers' && (
               <div>
-                <div className="font-semibold text-slate-300 mb-2 pb-1 border-b border-slate-800 flex items-center justify-between">
+                <div className="font-semibold text-surface-300 mb-2 pb-1 border-b border-surface-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5"><Layers className="w-3.5 h-3.5 text-cyan-400" /> Base Layers</span>
-                  <button onClick={() => setActiveSubMenu('none')} className="text-slate-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setActiveSubMenu('none')} className="text-surface-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="grid grid-cols-1 gap-1">
                   {[
@@ -107,12 +160,12 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                       className={`w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors ${
                         currentBaseMap === mapItem.id
                           ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                          : 'hover:bg-slate-800 text-slate-300'
+                          : 'hover:bg-surface-800 text-surface-300'
                       }`}
                     >
                       <div>
                         <div className="font-medium">{mapItem.label}</div>
-                        <div className="text-[10px] text-slate-400 font-light">{mapItem.desc}</div>
+                        <div className="text-[10px] text-surface-400 font-light">{mapItem.desc}</div>
                       </div>
                       {currentBaseMap === mapItem.id && <Check className="w-4 h-4 text-cyan-400" />}
                     </button>
@@ -124,9 +177,9 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             {/* Heatmap Overlays */}
             {activeSubMenu === 'heatmaps' && (
               <div>
-                <div className="font-semibold text-slate-300 mb-2 pb-1 border-b border-slate-800 flex items-center justify-between">
+                <div className="font-semibold text-surface-300 mb-2 pb-1 border-b border-surface-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5"><Flame className="w-3.5 h-3.5 text-amber-400" /> Property Heatmaps</span>
-                  <button onClick={() => setActiveSubMenu('none')} className="text-slate-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setActiveSubMenu('none')} className="text-surface-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="grid grid-cols-1 gap-1">
                   {[
@@ -144,12 +197,12 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                       className={`w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors ${
                         activeHeatmap === hm.id
                           ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          : 'hover:bg-slate-800 text-slate-300'
+                          : 'hover:bg-surface-800 text-surface-300'
                       }`}
                     >
                       <div>
                         <div className="font-medium">{hm.label}</div>
-                        <div className="text-[10px] text-slate-400 font-light">{hm.desc}</div>
+                        <div className="text-[10px] text-surface-400 font-light">{hm.desc}</div>
                       </div>
                       {activeHeatmap === hm.id && <Check className="w-4 h-4 text-amber-400" />}
                     </button>
@@ -161,9 +214,9 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             {/* Hotspots Quick FlyTo */}
             {activeSubMenu === 'hotspots' && (
               <div>
-                <div className="font-semibold text-slate-300 mb-2 pb-1 border-b border-slate-800 flex items-center justify-between">
+                <div className="font-semibold text-surface-300 mb-2 pb-1 border-b border-surface-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-rose-400" /> Cape Town Hotspots</span>
-                  <button onClick={() => setActiveSubMenu('none')} className="text-slate-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setActiveSubMenu('none')} className="text-surface-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="grid grid-cols-1 gap-1 max-h-48 overflow-y-auto">
                   {HOTSPOTS.map((hs, i) => (
@@ -173,10 +226,10 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                         onJumpToLocation(hs.center, hs.zoom);
                         setActiveSubMenu('none');
                       }}
-                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-300 flex items-center justify-between transition-colors"
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-surface-800 text-surface-300 flex items-center justify-between transition-colors"
                     >
                       <span className="font-medium">{hs.name}</span>
-                      <Building className="w-3.5 h-3.5 text-slate-500" />
+                      <Building className="w-3.5 h-3.5 text-surface-500" />
                     </button>
                   ))}
                 </div>
@@ -193,7 +246,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             initial={{ opacity: 0, y: 15, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 15, scale: 0.9 }}
-            className="mb-3 flex flex-col items-center gap-2 p-2 rounded-full bg-slate-900/90 border border-slate-700/80 backdrop-blur-xl shadow-2xl"
+            className="mb-3 flex flex-col items-center gap-2 p-2 rounded-full bg-surface-900/90 border border-surface-700/80 backdrop-blur-xl shadow-2xl"
           >
             {/* 2D / 3D Smooth Animated Toggle */}
             <button
@@ -202,7 +255,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               className={`p-3 rounded-full transition-all duration-300 flex items-center justify-center ${
                 is3D 
                   ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(225,29,72,0.5)]' 
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
               }`}
             >
               <Box className="w-5 h-5" />
@@ -214,8 +267,8 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               title="Base Map Styles"
               className={`p-3 rounded-full transition-all flex items-center justify-center ${
                 activeSubMenu === 'layers' 
-                  ? 'bg-cyan-500 text-slate-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  ? 'bg-cyan-500 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
               }`}
             >
               <Layers className="w-5 h-5" />
@@ -227,8 +280,8 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               title="Property Heatmaps"
               className={`p-3 rounded-full transition-all flex items-center justify-center ${
                 activeHeatmap !== 'none' || activeSubMenu === 'heatmaps'
-                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.5)]' 
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  ? 'bg-amber-500 text-surface-950 shadow-[0_0_15px_rgba(245,158,11,0.5)]' 
+                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
               }`}
             >
               <Flame className="w-5 h-5" />
@@ -240,8 +293,8 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               title={isMeasuring ? "Disable Measuring Tool" : "Enable Distance & Area Measurement"}
               className={`p-3 rounded-full transition-all flex items-center justify-center ${
                 isMeasuring 
-                  ? 'bg-emerald-500 text-slate-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  ? 'bg-emerald-500 text-surface-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
+                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
               }`}
             >
               <Ruler className="w-5 h-5" />
@@ -254,8 +307,8 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title={isTimeSeriesActive ? "Close Time-Series Slider Overlay" : "Open Spatial Time-Series Slider Overlay"}
                 className={`p-3 rounded-full transition-all flex items-center justify-center ${
                   isTimeSeriesActive 
-                    ? 'bg-cyan-400 text-slate-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                    ? 'bg-cyan-400 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                    : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
                 }`}
               >
                 <Clock className="w-5 h-5" />
@@ -269,8 +322,8 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title={isTrafficActive ? "Disable Google Maps Live Traffic Overlay" : "Enable Google Maps Live Traffic Overlay"}
                 className={`p-3 rounded-full transition-all flex items-center justify-center ${
                   isTrafficActive 
-                    ? 'bg-emerald-500 text-slate-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                    ? 'bg-emerald-500 text-surface-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
+                    : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
                 }`}
               >
                 <Car className="w-5 h-5" />
@@ -283,8 +336,8 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               title={isHoverInspectActive ? "Disable Parcel Hover Tooltips" : "Enable Parcel Hover Tooltips"}
               className={`p-3 rounded-full transition-all flex items-center justify-center ${
                 isHoverInspectActive 
-                  ? 'bg-indigo-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.5)]' 
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.5)]' 
+                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
               }`}
             >
               <Eye className="w-5 h-5" />
@@ -297,7 +350,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               className={`p-3 rounded-full transition-all flex items-center justify-center ${
                 activeSubMenu === 'hotspots'
                   ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(244,63,94,0.5)]'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
               }`}
             >
               <MapPin className="w-5 h-5" />
@@ -307,7 +360,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             <button
               onClick={onResetNorth}
               title="Reset View to North"
-              className="p-3 rounded-full bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white transition-all flex items-center justify-center"
+              className="p-3 rounded-full bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white transition-all flex items-center justify-center"
             >
               <Compass className="w-5 h-5" />
             </button>

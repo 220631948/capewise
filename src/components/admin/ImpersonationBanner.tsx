@@ -1,3 +1,50 @@
+/**
+ * ============================================================
+ * FILE: src/components/admin/ImpersonationBanner.tsx
+ * PURPOSE:
+ *   Persistent amber banner rendered while a super admin is impersonating
+ *   a target user. Displays who is being impersonated, the originating
+ *   admin/role, and a read-only lock badge, with a one-click action to
+ *   end the impersonation session.
+ *
+ * RESPONSIBILITIES:
+ *   - Renders only when `isImpersonating` is true.
+ *   - Shows the impersonated identifier, impersonating admin UID/role,
+ *     and the read-only status badge.
+ *   - Calls `stopImpersonation()` (with a loading state) when the user
+ *     clicks "End Impersonation".
+ *
+ * ARCHITECTURE ROLE:
+ *   Mounted at the top of the app shell so the banner is always visible
+ *   above map and admin surfaces during an impersonation session.
+ *
+ * KEY ELEMENTS:
+ *   - `ImpersonationBanner` — React.FC (named export).
+ *   - Uses `useImpersonation` from '@/contexts/ImpersonationContext'
+ *     (`isImpersonating`, `stopImpersonation`, `impersonatingAdminUid`,
+ *     `impersonatorRole`, `isReadOnly`) and `useAuth`.
+ *
+ * DEPENDENCIES:
+ *   - react
+ *   - lucide-react (LogOut, ShieldAlert, Loader2, UserCheck, Lock, Eye)
+ *   - `Button` from '@/components/ui/Button'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Impersonation context state; current auth user.
+ *   Output:
+ *     Banner UI; `stopImpersonation()` on the end button.
+ *
+ * CHANGE NOTES:
+ *   - `id="impersonation-notification-bar"` and
+ *     `id="end-impersonation-btn"` are used by tests/E2E selectors.
+ *
+ * AI AGENT NOTES:
+ *   - Never allow the banner to be hidden while impersonating — it is a
+ *     security/audit invariant, not a cosmetic detail.
+ * ============================================================
+ */
+
 import React, { useState } from 'react';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -41,8 +88,8 @@ export const ImpersonationBanner = () => {
                 Impersonating Session
               </span>
               {isReadOnly && (
-                <span className="bg-zinc-900/60 text-zinc-200 border border-zinc-500/40 px-1.5 py-0.5 rounded text-[9px] font-mono uppercase shrink-0 flex items-center gap-1">
-                  <Lock className="w-2.5 h-2.5 text-zinc-300" />
+                <span className="bg-surface-900/60 text-surface-200 border border-surface-500/40 px-1.5 py-0.5 rounded text-[9px] font-mono uppercase shrink-0 flex items-center gap-1">
+                  <Lock className="w-2.5 h-2.5 text-surface-300" />
                   Read-Only
                 </span>
               )}
@@ -73,7 +120,7 @@ export const ImpersonationBanner = () => {
             size="sm"
             onClick={handleStop}
             disabled={isStopping}
-            className="bg-white text-rose-950 hover:bg-rose-50 border-white shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
+            className="bg-surface-50 text-rose-950 hover:bg-rose-50 border-white shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
             id="end-impersonation-btn"
           >
             {isStopping ? (

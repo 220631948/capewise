@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/EarthEngineStatusBanner.tsx
+ * PURPOSE:
+ *   Status banner that reports the availability and quota state of Google Earth
+ *   Engine layer access. Warns the user when the Earth Engine integration is
+ *   unavailable or nearing its request quota.
+ *
+ * RESPONSIBILITIES:
+ *   - Reflect Earth Engine access/quota status
+ *   - Render warning/error banner states
+ *   - Offer a retry/refresh action when the service is degraded
+ *
+ * ARCHITECTURE ROLE:
+ *   Status indicator bridging the Earth Engine access layer to the map UI.
+ *
+ * KEY ELEMENTS:
+ *   - EarthEngineStatusBanner component
+ *   - useEarthEngineAccess hook (status/quota)
+ *   - EE_LAYERS_CATALOG awareness
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - useEarthEngineAccess hook
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Earth Engine access status and quota.
+ *   Output:
+ *     Banner UI + retry action.
+ *
+ * CHANGE NOTES:
+ *   - Banner hides when the service is fully healthy.
+ *
+ * AI AGENT NOTES:
+ *   - Do not auto-retry in a loop; wait for explicit user action.
+ * ============================================================
+ */
 import React from 'react';
 import { AlertTriangle, Lock } from 'lucide-react';
 import { useEarthEngineAccess } from '@/hooks/useEarthEngineAccess';

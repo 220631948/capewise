@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/report/PropertyPDFReport.tsx
+ * PURPOSE:
+ *   Print-styled PDF report document for a single property. Renders
+ *   cadastral overview, valuation profile with historical trend chart,
+ *   and environmental risk sections from the selected parcel props.
+ *
+ * RESPONSIBILITIES:
+ *   - Normalize property attributes (ERF, zoning, valuation, area)
+ *   - Render cadastral overview and valuation profile sections
+ *   - Generate 6-year historical trend chart and risk assessment
+ *
+ * ARCHITECTURE ROLE:
+ *   Forwarded-ref document component rendered into a printable
+ *   container (id "printable-property-report") for PDF export.
+ *
+ * KEY ELEMENTS:
+ *   - PropertyPDFReport component (forwardRef<HTMLDivElement>, props: properties, lngLat, layerId)
+ *   - historicalTrends: 2020-2025 value series at ~3.8% p.a.
+ *   - riskScore / riskTrend derived from zoning and flood risk
+ *
+ * DEPENDENCIES:
+ *   - recharts (AreaChart, Area, XAxis, YAxis, CartesianGrid)
+ *   - lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     properties, lngLat ([lng, lat]), layerId
+ *   Output:
+ *     Printable report markup with simulated valuation/risk figures
+ *
+ * CHANGE NOTES:
+ *   - Some figures (distanceToCoast, riskScore) are randomized/simulated
+ *   - Designed for print via @media print styles
+ * ============================================================
+ */
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid } from 'recharts';
@@ -41,7 +78,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
   return (
     <div 
       ref={ref} 
-      className="bg-white text-surface-900 p-10 max-w-[800px] mx-auto print:p-8 print:max-w-full font-sans"
+      className="bg-surface-50 text-surface-900 p-10 max-w-[800px] mx-auto print:p-8 print:max-w-full font-sans"
       id="printable-property-report"
     >
       {/* Report Summary Cover Header */}
@@ -110,7 +147,7 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
         <div className="border border-surface-200 rounded-lg overflow-hidden animate-in fade-in">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-surface-150 text-surface-700 font-bold border-b border-surface-200">
+              <tr className="bg-surface-100 text-surface-700 font-bold border-b border-surface-200">
                 <th className="p-2 border-r border-surface-200">Year</th>
                 <th className="p-2 border-r border-surface-200">Historical / Estimated Value</th>
                 <th className="p-2">Market Comp Momentum</th>
@@ -118,10 +155,10 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
             </thead>
             <tbody>
               {historicalTrends.map((t, idx) => (
-                <tr key={t.year} className="hover:bg-surface-50 border-b border-surface-150 last:border-b-0">
+                <tr key={t.year} className="hover:bg-surface-50 border-b border-surface-100 last:border-b-0">
                   <td className="p-2 font-semibold border-r border-surface-200 text-surface-600">{t.year}</td>
                   <td className="p-2 font-mono border-r border-surface-200">{formatCurrency(t.value)}</td>
-                  <td className="p-2 text-surface-550 italic">
+                  <td className="p-2 text-surface-500 italic">
                     {idx === 5 ? 'Current Base Projection' : `Historical Index (ZAR Baseline)`}
                   </td>
                 </tr>

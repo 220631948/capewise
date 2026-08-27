@@ -1,4 +1,41 @@
 "use client";
+/**
+ * ============================================================
+ * FILE: src/components/landing/AnalyticsPreview.tsx
+ * PURPOSE:
+ *   Landing-page section presenting a static "Spatial Intelligence
+ *   Dashboard" bar chart preview using demo data. Draws attention to the
+ *   product's analytics capability without live data.
+ *
+ * RESPONSIBILITIES:
+ *   - Render an animated hero-style analytics bar chart section.
+ *   - Display demo category values with per-cell colors.
+ *   - Clearly label the data as demo (not official statistics).
+ *
+ * ARCHITECTURE ROLE:
+ *   Marketing landing-page section (default export).
+ *
+ * KEY ELEMENTS:
+ *   - AnalyticsPreview (default export component).
+ *   - Static `data` array and `COLORS` palette.
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion); recharts (BarChart, Bar, Cell).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     None (static content).
+ *   Output:
+ *     Rendered landing section.
+ *
+ * CHANGE NOTES:
+ *   - Begins with a "use client"; directive (must stay line 1).
+ *   - Demo values are hard-coded; no external data source.
+ *
+ * AI AGENT NOTES:
+ *   - Purely presentational; safe to re-style without logic changes.
+ * ============================================================
+ */
 import React from 'react';
 import { motion } from 'motion/react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -21,7 +58,7 @@ const AnalyticsPreview = () => {
           <h2 className="text-3xl md:text-5xl font-bold tracking-tight text-white mb-4">
             Spatial Intelligence Dashboard
           </h2>
-          <p className="text-slate-400 font-light">
+          <p className="text-surface-400 font-light">
             Aggregate and analyse data layers to reveal trends across the province.
           </p>
         </div>

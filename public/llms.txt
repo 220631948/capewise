@@ -1,0 +1,8 @@
+# CapeWise Urban Property Intelligence
+
+> CapeWise is an enterprise Urban Property Intelligence and GIS analysis application focused on the City of Cape Town (CoCT), South Africa.
+
+## Documentation & API Endpoints
+- [Data Catalog](/sources): Public spatial data source catalogue and municipal property attributes.
+- [Spatial Invariants](/app/map): EPSG:4326 and EPSG:3857 spatial geometry boundaries.
+- [Platform Overview](/): CapeWise WebGIS platform overview.

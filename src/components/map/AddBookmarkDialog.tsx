@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/AddBookmarkDialog.tsx
+ * PURPOSE:
+ *   Provides a modal dialog that lets the user save the current map view as a
+ *   named bookmark within an active project. Captures view state and assigns the
+ *   bookmark to the relevant feature/source context.
+ *
+ * RESPONSIBILITIES:
+ *   - Collect bookmark name, description, and project/workspace selection
+ *   - Detect the source/feature context of the current view
+ *   - Persist bookmarks through the bookmarks data hook
+ *
+ * ARCHITECTURE ROLE:
+ *   UI entry point for bookmark creation, wired into project/workspace context
+ *   and the bookmarks persistence layer.
+ *
+ * KEY ELEMENTS:
+ *   - AddBookmarkDialog component
+ *   - useBookmarks hook (persistence)
+ *   - Project / workspace context selectors
+ *   - ALL_SOURCES (feature source detection)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - UI primitives (Dialog, Input, Button)
+ *   - useBookmarks hook
+ *   - useProjects / workspace context
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Open state, current map view (center, zoom), active project.
+ *   Output:
+ *     Firestore bookmark document write on submit.
+ *
+ * CHANGE NOTES:
+ *   - Requires an active project to attach the bookmark.
+ *   - Source type is inferred from the currently focused feature.
+ *
+ * AI AGENT NOTES:
+ *   - Keep field validation consistent with the bookmark schema.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Bookmark, X, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -69,7 +112,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-surface-900/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-10 animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-10 animate-in fade-in zoom-in-95 duration-200">
         
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
           <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">

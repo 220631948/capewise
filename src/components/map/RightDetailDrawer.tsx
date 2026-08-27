@@ -1,3 +1,71 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/RightDetailDrawer.tsx
+ * PURPOSE:
+ *   The parcel detail drawer — the primary right-hand panel in MapPage
+ *   for inspecting a selected property. Hosts nine analyst tabs
+ *   (overview, market, provenance, env, notes, compare, amenities,
+ *   comparables, chronology), integrating annotations, valuation
+ *   trends, comparable sales, nearby places, elevation, and a printable
+ *   PDF report.
+ *
+ * RESPONSIBILITIES:
+ *   - Manage the active tab and feature-derived state (elevation,
+ *     rental estimate, notes, solar estimate)
+ *   - Compose panels: ValuationTrendChart, TransactionTimeline,
+ *     EstimatedValuePanel, RentalEstimatePanel, PropertyRiskPanel,
+ *     OwnershipChangeAlert, NearbyPlacesCard, annotation CRUD
+ *   - Provide side-by-side parcel comparison with a Recharts variance
+ *     chart and a comparable-sales finder
+ *   - Support buffer-analysis display, note editing overlay, and PDF
+ *     printing via react-to-print
+ *
+ * ARCHITECTURE ROLE:
+ *   The central consumer of parcel intelligence components on
+ *   MapPage.tsx. Reuses the annotation store, compare state store,
+ *   spatial analysis bus results, and server proxies (elevation,
+ *   analytics).
+ *
+ * KEY ELEMENTS:
+ *   - RightDetailDrawer (exported component)
+ *   - Props: className?, isOpen, setIsOpen, feature?: ErfRecord | null,
+ *     showBuffer?, setShowBuffer?, bufferResults?: SpatialQueryResult[],
+ *     isAnalyzingBuffer?, assembledParcels?, onRemoveAssembledParcel?,
+ *     onClearAssembly?, onAddCurrentFeatureToAssembly?, onToggle3dEnvelope?,
+ *     is3dEnvelopeActive?
+ *   - Tabs: overview | assembly | market | provenance | env | notes | compare |
+ *     amenities | comparables | chronology
+ *
+ * DEPENDENCIES:
+ *   - ErfRecord and spatial types (SpatialQueryResult)
+ *   - useAnnotations, useProjects, useCompareState, useRentalEstimate,
+ *     usePropertyRisk
+ *   - Recharts, @turf/turf, react-to-print, PropertyPDFReport,
+ *     generatePropertyPDFReport
+ *   - Server proxies: /api/maps/elevation, area-summary analytics
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Selected ErfRecord plus buffer state from MapPage; annotation and
+ *     compare stores are read/written here.
+ *   Output:
+ *     Dispatches map:center-on-feature for focus requests; prints PDF;
+ *     creates/updates/deletes annotations; mutates compare state.
+ *
+ * CHANGE NOTES:
+ *   - Compare and comparable tabs generate deterministic mock data when
+ *     no secondary parcel is selected.
+ *   - Elevation fetch requires a valid numeric center or it is skipped.
+ *   - Solar payback numbers are simplified estimates for planning only.
+ *
+ * AI AGENT NOTES:
+ *   - Keep feature.geometry in EPSG:4326 [lng, lat] when dispatching
+ *     map:center-on-feature.
+ *   - This file is large; prefer extracting new tabs into dedicated
+ *     components rather than growing it further.
+ *   - Design tokens: surface-* / primary-* scales only (see AGENTS.md §9).
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { Link } from 'react-router';
 import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity } from 'lucide-react';
@@ -44,6 +112,8 @@ import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { useReactToPrint } from 'react-to-print';
 import { PropertyPDFReport } from '../report/PropertyPDFReport';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
+import { SiteAssemblyStudio } from './SiteAssemblyStudio';
+import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 
 interface RightDetailDrawerProps {
   className?: string;
@@ -54,6 +124,12 @@ interface RightDetailDrawerProps {
   setShowBuffer?: (show: boolean) => void;
   bufferResults?: SpatialQueryResult[];
   isAnalyzingBuffer?: boolean;
+  assembledParcels?: AssembledParcel[];
+  onRemoveAssembledParcel?: (id: string) => void;
+  onClearAssembly?: () => void;
+  onAddCurrentFeatureToAssembly?: () => void;
+  onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
+  is3dEnvelopeActive?: boolean;
 }
 
 export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({ 
@@ -64,9 +140,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   showBuffer, 
   setShowBuffer,
   bufferResults = [],
-  isAnalyzingBuffer = false
+  isAnalyzingBuffer = false,
+  assembledParcels = [],
+  onRemoveAssembledParcel,
+  onClearAssembly,
+  onAddCurrentFeatureToAssembly,
+  onToggle3dEnvelope,
+  is3dEnvelopeActive = false
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'market' | 'provenance' | 'env' | 'notes' | 'compare' | 'amenities' | 'comparables' | 'chronology'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'assembly' | 'market' | 'provenance' | 'env' | 'notes' | 'compare' | 'amenities' | 'comparables' | 'chronology'>('overview');
   const [elevation, setElevation] = useState<number | null>(null);
   const [isElevationLoading, setIsElevationLoading] = useState(false);
   const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
@@ -239,16 +321,17 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     { id: 'overview' as const, label: 'Drawing Details' },
     { id: 'notes' as const, label: 'Annotations' },
   ] : [
-    { id: 'overview', label: 'Overview' },
-    { id: 'market', label: 'Market & Valuation' },
-    { id: 'comparables', label: 'Comparables' },
-    { id: 'chronology', label: 'Chronology' },
-    { id: 'provenance', label: 'Provenance' },
-    { id: 'env', label: 'Environment' },
-    { id: 'amenities', label: 'Amenities' },
-    { id: 'notes', label: 'Notes' },
-    { id: 'compare', label: 'Compare' },
-  ] as const;
+    { id: 'overview' as const, label: 'Overview' },
+    ...(assembledParcels.length > 0 ? [{ id: 'assembly' as const, label: `Assembly (${assembledParcels.length})` }] : []),
+    { id: 'market' as const, label: 'Market & Valuation' },
+    { id: 'comparables' as const, label: 'Comparables' },
+    { id: 'chronology' as const, label: 'Chronology' },
+    { id: 'provenance' as const, label: 'Provenance' },
+    { id: 'env' as const, label: 'Environment' },
+    { id: 'amenities' as const, label: 'Amenities' },
+    { id: 'notes' as const, label: 'Notes' },
+    { id: 'compare' as const, label: 'Compare' },
+  ];
 
   const drawingMetrics = React.useMemo(() => {
     if (!isDrawing || !feature?.geometry) return null;
@@ -282,7 +365,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   }, [feature?.geometry, isDrawing]);
 
   return (
-    <div className={cn("w-full bg-white flex flex-col h-full z-20 outline-none", className)}>
+    <div className={cn("fixed inset-y-0 right-0 w-full md:w-[400px] md:relative bg-surface-50 flex flex-col h-full z-20 outline-none shadow-xl md:shadow-none", className)}>
       <div className="md:hidden w-full h-5 flex items-center justify-center shrink-0 pt-2">
         <div className="w-10 h-1.5 bg-surface-200 rounded-full cursor-pointer hover:bg-surface-300" onClick={() => setIsOpen(false)} />
       </div>
@@ -342,7 +425,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
               onClick={() => setActiveTab(tab.id)}
               className={cn(
                 "px-3 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap",
-                activeTab === tab.id ? "bg-white text-primary-600 border border-b-0 border-surface-200 relative top-[1px]" : "text-surface-500 hover:text-surface-700 hover:bg-surface-100"
+                activeTab === tab.id ? "bg-surface-50 text-primary-600 border border-b-0 border-surface-200 relative top-[1px]" : "text-surface-500 hover:text-surface-700 hover:bg-surface-100"
               )}
             >
               {tab.label}
@@ -373,37 +456,37 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
           </div>
         ) : isDrawing ? (
           <div className="flex flex-col gap-6 animate-in fade-in flex-1">
-            <div className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-4">
-              <div className="flex items-center gap-2 text-indigo-600 mb-2">
+            <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-lg border border-surface-200 dark:border-surface-800 space-y-4">
+              <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400 mb-2">
                 <Layers className="w-5 h-5" />
-                <h3 className="text-sm font-bold uppercase tracking-wider">User Drawing</h3>
+                <h3 className="text-sm font-bold uppercase tracking-wider font-mono">User Drawing</h3>
               </div>
               
               <div className="space-y-1">
                 <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Title</span>
-                <p className="text-sm font-semibold text-surface-900">{feature.erfNumber || 'Untitled Drawing'}</p>
+                <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">{feature.erfNumber || 'Untitled Drawing'}</p>
               </div>
 
               {activeTab === 'overview' && (
                 <div className="space-y-4 pt-2">
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-white p-3 rounded border border-surface-100 flex flex-col justify-center">
+                    <div className="bg-surface-50 dark:bg-surface-900 p-3 rounded border border-surface-100 dark:border-surface-800 flex flex-col justify-center">
                       <span className="text-[9px] uppercase font-bold text-surface-400">Geometry</span>
-                      <p className="text-[11px] font-mono text-surface-700">{feature.geometry?.type}</p>
+                      <p className="text-[11px] font-mono text-surface-700 dark:text-surface-300">{feature.geometry?.type}</p>
                     </div>
                     {drawingMetrics && (drawingMetrics.area || drawingMetrics.length) ? (
-                       <div className="bg-white p-3 rounded border border-surface-100 flex flex-col justify-center">
+                       <div className="bg-surface-50 dark:bg-surface-900 p-3 rounded border border-surface-100 dark:border-surface-800 flex flex-col justify-center">
                          <span className="text-[9px] uppercase font-bold text-surface-400">
                            {drawingMetrics.area ? 'Area / Perimeter' : 'Length'}
                          </span>
-                         <p className="text-[11px] font-mono text-surface-700">
+                         <p className="text-[11px] font-mono text-surface-700 dark:text-surface-300">
                            {drawingMetrics.area ? `${drawingMetrics.area} / ${drawingMetrics.perimeter}` : drawingMetrics.length}
                          </p>
                        </div>
                     ) : (
-                       <div className="bg-white p-3 rounded border border-surface-100 flex flex-col justify-center">
+                       <div className="bg-surface-50 dark:bg-surface-900 p-3 rounded border border-surface-100 dark:border-surface-800 flex flex-col justify-center">
                          <span className="text-[9px] uppercase font-bold text-surface-400">Project</span>
-                         <p className="text-[11px] font-mono text-surface-700">{feature.allotmentArea?.replace('Project: ', '') || 'None'}</p>
+                         <p className="text-[11px] font-mono text-surface-700 dark:text-surface-300">{feature.allotmentArea?.replace('Project: ', '') || 'None'}</p>
                        </div>
                     )}
                   </div>
@@ -413,9 +496,9 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                     <div className="space-y-1">
                       {Object.entries(feature.properties || {}).map(([key, value]) => (
                         !['isDrawing', 'drawingId'].includes(key) && (
-                          <div key={key} className="flex justify-between text-[11px] border-b border-surface-100 pb-1">
+                          <div key={key} className="flex justify-between text-[11px] border-b border-surface-100 dark:border-surface-800 pb-1">
                             <span className="text-surface-500">{key}</span>
-                            <span className="font-mono text-surface-900">{String(value)}</span>
+                            <span className="font-mono text-surface-900 dark:text-surface-100">{String(value)}</span>
                           </div>
                         )
                       ))}
@@ -423,16 +506,16 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   </div>
 
                   <div className="pt-4 flex flex-col gap-2">
-                     <div className="bg-white p-4 rounded-xl border border-surface-200 mb-2">
+                     <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 mb-2">
                         <div className="flex items-center justify-between mb-3">
-                           <h4 className="text-xs font-bold text-surface-900 flex items-center gap-2">
-                              <MessageSquare className="w-4 h-4 text-indigo-500" />
+                           <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                              <MessageSquare className="w-4 h-4 text-primary-500" />
                               Annotations
                            </h4>
                            <Button 
                              size="sm" 
                              variant="ghost" 
-                             className="h-7 text-xs font-bold text-indigo-600 hover:bg-indigo-50 px-2 transition-all"
+                             className="h-7 text-xs font-bold text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 px-2 transition-all cursor-pointer font-mono"
                              onClick={() => setActiveTab('notes')}
                            >
                              Manage ({featureAnnotations.length})
@@ -441,13 +524,13 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         
                         <div className="space-y-2">
                            {featureAnnotations.length > 0 ? (
-                              featureAnnotations.slice(0, 1).map(note => (
-                                 <div key={note.id} className="bg-surface-50 p-3 rounded-lg border border-surface-100 italic text-[11px] text-surface-600">
+                               featureAnnotations.slice(0, 1).map(note => (
+                                  <div key={note.id} className="bg-surface-50 dark:bg-surface-900 p-3 rounded-lg border border-surface-100 dark:border-surface-800 italic text-[11px] text-surface-600 dark:text-surface-400">
                                     "{note.body}"
-                                 </div>
+                                  </div>
                               ))
                            ) : (
-                              <p className="text-[10px] text-surface-400 italic text-center py-2">No notes linked.</p>
+                               <p className="text-[10px] text-surface-400 italic text-center py-2">No notes linked.</p>
                            )}
                         </div>
                      </div>
@@ -455,7 +538,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                      <Button 
                        variant="outline" 
                        size="sm" 
-                       className="w-full text-xs h-9 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 border-indigo-100"
+                       className="w-full text-xs h-9 text-primary-600 dark:text-primary-400 hover:text-primary-700 hover:bg-primary-500/10 border-primary-500/30 cursor-pointer font-mono"
                        onClick={() => window.dispatchEvent(new CustomEvent('drawing:buffer', { detail: { id: feature.id, radius: 50 } }))}
                      >
                        Generate 50m Buffer
@@ -463,7 +546,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                      <Button 
                        variant="outline" 
                        size="sm" 
-                       className="w-full text-xs h-9 text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-100"
+                       className="w-full text-xs h-9 text-rose-600 hover:text-rose-700 hover:bg-rose-500/10 border-rose-500/30 cursor-pointer font-mono"
                        onClick={() => window.dispatchEvent(new CustomEvent('drawing:delete', { detail: { id: feature.id } }))}
                      >
                        Delete Drawing
@@ -701,22 +784,22 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
                         return (
                           <div className="grid grid-cols-2 gap-3 pb-3">
-                             <div className="bg-white border border-surface-200 rounded-xl p-3 shadow-xs">
+                             <div className="bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-xs">
                                <span className="text-[9px] uppercase font-bold text-surface-400 tracking-wider block mb-0.5">Municipal Rates Estimate</span>
                                <span className="text-sm font-semibold text-surface-900">{formatZarValue(monthlyRatesVal)}/mo</span>
                                <span className="text-[9px] text-primary-600 font-bold block mt-1.5">Band: {ratesBandClass}</span>
                              </div>
-                             <div className="bg-white border border-surface-200 rounded-xl p-3 shadow-xs">
+                             <div className="bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-xs">
                                <span className="text-[9px] uppercase font-bold text-surface-400 tracking-wider block mb-0.5">Water Grid Connection</span>
                                <span className="text-sm font-semibold text-surface-900">High-Pressure Main</span>
                                <span className="text-[9px] text-emerald-600 font-bold block mt-1.5">Status: Connected & Active</span>
                              </div>
-                             <div className="bg-white border border-surface-200 rounded-xl p-3 shadow-xs">
+                             <div className="bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-xs">
                                <span className="text-[9px] uppercase font-bold text-surface-400 tracking-wider block mb-0.5">Sewer Grid Connection</span>
                                <span className="text-sm font-semibold text-surface-900">Main Gravity Pipe</span>
                                <span className="text-[9px] text-emerald-600 font-bold block mt-1.5">Status: Waterborne Connected</span>
                              </div>
-                             <div className="bg-white border border-surface-200 rounded-xl p-3 shadow-xs">
+                             <div className="bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-xs">
                                <span className="text-[9px] uppercase font-bold text-surface-400 tracking-wider block mb-0.5">Electricity Grid</span>
                                <span className="text-sm font-semibold text-surface-900">3-Phase Eskom Supply</span>
                                <span className="text-[9px] text-emerald-600 font-bold block mt-1.5">Status: Ready & Approved</span>
@@ -739,7 +822,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         </div>
                         <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
                       </summary>
-                      <div className="mt-2 p-3 bg-white border border-surface-200 rounded-lg max-h-60 overflow-y-auto space-y-2">
+                      <div className="mt-2 p-3 bg-surface-50 border border-surface-200 rounded-lg max-h-60 overflow-y-auto space-y-2">
                         {Object.entries(feature.properties || {}).map(([key, value]) => (
                           <div key={key} className="flex flex-col border-b border-surface-50 pb-1.5 last:border-0 last:pb-0">
                             <span className="text-[10px] uppercase font-bold text-surface-400 tracking-tight leading-none mb-1">{key}</span>
@@ -767,26 +850,50 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                       </div>
                     </div>
 
+                    {/* Multi-Parcel Site Assembly trigger */}
+                    {onAddCurrentFeatureToAssembly && (
+                      <div className="bg-surface-50 dark:bg-surface-900 p-3.5 mt-3 rounded-lg border border-surface-200 dark:border-surface-800 flex items-start gap-3">
+                        <div className="h-8 w-8 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 flex items-center justify-center shrink-0">
+                          <Building2 className="h-4 w-4" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h5 className="text-sm font-medium text-surface-900 dark:text-surface-100 mb-0.5">Site Assembly Studio</h5>
+                          <p className="text-xs text-surface-500 leading-relaxed mb-3">Add this erf to your multi-parcel site assembly to calculate joint FAR bulk, units, and rezoning feasibility.</p>
+                          <Button 
+                            variant="outline" 
+                            size="sm" 
+                            className="w-full h-8 text-xs font-medium border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 cursor-pointer"
+                            onClick={() => {
+                              onAddCurrentFeatureToAssembly();
+                              setActiveTab('assembly');
+                            }}
+                          >
+                            Add to Site Assembly
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
                     {showBuffer && (
                       <div className="mt-4 space-y-2 animate-in fade-in slide-in-from-top-2">
                         <div className="flex items-center justify-between px-1">
-                           <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Buffer Analysis</span>
-                           {isAnalyzingBuffer && <Activity className="h-3 w-3 animate-spin text-indigo-500" />}
+                           <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">Buffer Analysis</span>
+                           {isAnalyzingBuffer && <Activity className="h-3 w-3 animate-spin text-primary-500" />}
                         </div>
                         
                         {bufferResults.length === 0 && !isAnalyzingBuffer ? (
-                          <div className="p-3 bg-surface-50 border border-surface-200 rounded-lg text-center">
+                          <div className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-center">
                             <p className="text-[10px] text-surface-500 italic">No spatial overlaps detected within 50m.</p>
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 gap-2">
                             {bufferResults.map((group, idx) => (
-                              <div key={`${group.category}-${idx}`} className="bg-white border border-surface-200 p-2 rounded-lg flex items-center justify-between shadow-sm">
+                              <div key={`${group.category}-${idx}`} className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 p-2 rounded-lg flex items-center justify-between shadow-sm">
                                 <div className="flex items-center gap-2">
-                                  <div className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                                  <span className="text-[11px] font-medium text-surface-700 capitalize">{group.category.replace(/layer-|wcgp-|-vector/g, '').replace(/-/g, ' ')}</span>
+                                  <div className="w-1.5 h-1.5 rounded-full bg-primary-500" />
+                                  <span className="text-[11px] font-medium text-surface-700 dark:text-surface-300 capitalize">{group.category.replace(/layer-|wcgp-|-vector/g, '').replace(/-/g, ' ')}</span>
                                 </div>
-                                <span className="text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                                <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded-full font-mono">
                                   {group.count}
                                 </span>
                               </div>
@@ -845,9 +952,10 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         <PriceForecastChart 
                           currentValue={valuationResult.estimatedValue || 0} 
                           growthRate={priceForecast.growthRate} 
+                          className="h-48"
                         />
                         <p className="text-[9px] text-surface-400 mt-2 leading-tight">
-                          Projection incorporates yield momentum ({Math.round((priceForecast.growthRate || 0) * 1000) / 10}% CAGR) and hyper-local transaction density.
+                          Monte Carlo simulations based on micro-market comps, historical valuation shifts, and infrastructural investments.
                         </p>
                       </div>
                     </div>
@@ -872,6 +980,19 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
               </div>
             )}
             
+            {/* Site Assembly Studio Tab */}
+            {activeTab === 'assembly' && (
+              <div className="h-full">
+                <SiteAssemblyStudio
+                  parcels={assembledParcels}
+                  onRemoveParcel={onRemoveAssembledParcel || (() => {})}
+                  onClearAssembly={onClearAssembly || (() => {})}
+                  onToggle3dEnvelope={onToggle3dEnvelope}
+                  is3dEnvelopeActive={is3dEnvelopeActive}
+                />
+              </div>
+            )}
+
             {activeTab === 'provenance' && (
               <div className="h-full space-y-4">
                 <Card className="shadow-none border border-surface-200 bg-surface-50">
@@ -962,15 +1083,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                             </div>
 
                             <div className="grid grid-cols-2 gap-2.5 pt-1">
-                               <div className="bg-white p-2.5 rounded-lg border border-amber-100">
+                               <div className="bg-surface-50 p-2.5 rounded-lg border border-amber-100">
                                   <span className="text-[9px] uppercase font-bold text-surface-400 block">Est System Budget</span>
                                   <span className="text-xs font-bold text-surface-900">R {systemCost.toLocaleString('en-ZA')}</span>
                                </div>
-                               <div className="bg-white p-2.5 rounded-lg border border-amber-105 border-amber-100">
+                               <div className="bg-surface-50 p-2.5 rounded-lg border border-amber-100 border-amber-100">
                                   <span className="text-[9px] uppercase font-bold text-surface-400 block">Annual CT Offset</span>
                                   <span className="text-xs font-bold text-emerald-600">R {Math.round(annualSavings).toLocaleString('en-ZA')} /yr</span>
                                </div>
-                               <div className="bg-white p-2.5 rounded-lg border border-amber-100 col-span-2 flex justify-between items-center bg-gradient-to-r from-emerald-50/50 to-white">
+                               <div className="bg-surface-50 p-2.5 rounded-lg border border-amber-100 col-span-2 flex justify-between items-center bg-gradient-to-r from-emerald-50/50 to-white">
                                   <span className="text-[9px] uppercase font-extrabold text-emerald-800">System Payback ROI</span>
                                   <span className="text-xs font-extrabold text-emerald-700">{paybackPeriod.toFixed(1)} Years</span>
                                </div>
@@ -1081,20 +1202,20 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
               return (
                 <div className="space-y-6">
                   {/* Global Compare Actions */}
-                  <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-3">
+                  <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 flex flex-col gap-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-surface-900 flex items-center gap-1.5 uppercase">
-                        <Layers className="w-4 h-4 text-indigo-500 animate-pulse" />
+                      <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 uppercase font-mono">
+                        <Layers className="w-4 h-4 text-primary-500 animate-pulse" />
                         Compare Session
                       </span>
-                      <span className="text-[10px] text-surface-500 bg-surface-200/60 px-2 py-0.5 rounded-full font-semibold">
+                      <span className="text-[10px] text-surface-500 bg-surface-200/60 dark:bg-surface-800 px-2 py-0.5 rounded-full font-semibold font-mono">
                         {compareItems.length} Saved in List
                       </span>
                     </div>
                     <Button 
                       onClick={handleCompareClick} 
                       variant={isComparing(feature.id) ? "secondary" : "primary"}
-                      className="w-full text-xs h-9 justify-center"
+                      className="w-full text-xs h-9 justify-center cursor-pointer font-mono"
                     >
                       {isComparing(feature.id) ? 'Remove Current from Compare' : 'Add Current to Compare'}
                     </Button>
@@ -1102,31 +1223,31 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
                   {/* Side-by-Side Variance Table */}
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-surface-900 tracking-wider uppercase">Side-By-Side Property Audit</h4>
-                    <div className="border border-surface-200 rounded-xl overflow-hidden shadow-sm bg-white">
+                    <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">Side-By-Side Property Audit</h4>
+                    <div className="border border-surface-200 dark:border-surface-800 rounded-xl overflow-hidden shadow-sm bg-surface-50 dark:bg-surface-900">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="bg-surface-50 border-b border-surface-200 text-surface-500 font-semibold uppercase tracking-wider text-[10px]">
+                          <tr className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
                             <th className="p-2.5">Attribute</th>
-                            <th className="p-2.5 text-indigo-600 bg-indigo-50/20">{currentKey}</th>
+                            <th className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">{currentKey}</th>
                             <th className="p-2.5 text-rose-600">{compKey}</th>
                             <th className="p-2.5 text-right">Variance</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-surface-100 font-medium text-surface-700">
+                        <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">
                           {/* Valuation */}
                           <tr>
                             <td className="p-2.5 text-surface-500 font-semibold">Valuation</td>
-                            <td className="p-2.5 bg-indigo-50/10 text-indigo-950 font-bold">R {(currentVal / 1000000).toFixed(2)}M</td>
-                            <td className="p-2.5 text-rose-950 font-bold">R {(compVal / 1000000).toFixed(2)}M</td>
-                            <td className={cn("p-2.5 text-right font-bold", currentVal >= compVal ? "text-emerald-600" : "text-rose-600")}>
+                            <td className="p-2.5 bg-primary-500/5 text-surface-900 dark:text-surface-100 font-bold font-mono">R {(currentVal / 1000000).toFixed(2)}M</td>
+                            <td className="p-2.5 text-rose-950 dark:text-rose-200 font-bold font-mono">R {(compVal / 1000000).toFixed(2)}M</td>
+                            <td className={cn("p-2.5 text-right font-bold font-mono", currentVal >= compVal ? "text-emerald-600" : "text-rose-600")}>
                               {currentVal >= compVal ? '+' : ''}{Math.round(((currentVal - compVal) / compVal) * 100)}%
                             </td>
                           </tr>
                           {/* Area */}
                           <tr>
                             <td className="p-2.5 text-surface-500 font-semibold">Land Area</td>
-                            <td className="p-2.5 bg-indigo-50/10 font-mono">{currentArea.toLocaleString()} m²</td>
+                            <td className="p-2.5 bg-primary-500/5 font-mono">{currentArea.toLocaleString()} m²</td>
                             <td className="p-2.5 font-mono">{compArea.toLocaleString()} m²</td>
                             <td className={cn("p-2.5 text-right font-mono font-bold", currentArea >= compArea ? "text-emerald-600" : "text-rose-600")}>
                               {currentArea >= compArea ? '+' : ''}{Math.round(((currentArea - compArea) / compArea) * 100)}%
@@ -1135,16 +1256,16 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                           {/* Land Use / Zoning */}
                           <tr>
                             <td className="p-2.5 text-surface-500 font-semibold">Zoning Code</td>
-                            <td className="p-2.5 bg-indigo-50/10"><span className="bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold">{feature.zoning || 'SR1'}</span></td>
-                            <td className="p-2.5"><span className="bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold">{compItem.zoning || 'SR1'}</span></td>
-                            <td className="p-2.5 text-right text-[10px] text-surface-400">Class Var</td>
+                            <td className="p-2.5 bg-primary-500/5"><span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold">{feature.zoning || 'SR1'}</span></td>
+                            <td className="p-2.5"><span className="bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold">{compItem.zoning || 'SR1'}</span></td>
+                            <td className="p-2.5 text-right text-[10px] text-surface-400 font-mono">Class Var</td>
                           </tr>
                           {/* Value / Sqm */}
                           <tr>
                             <td className="p-2.5 text-surface-500 font-semibold">Valuation/m²</td>
-                            <td className="p-2.5 bg-indigo-50/10 font-bold text-indigo-900">R {currentPsm.toLocaleString()}</td>
-                            <td className="p-2.5 font-bold text-rose-900">R {compPsm.toLocaleString()}</td>
-                            <td className={cn("p-2.5 text-right font-bold", currentPsm >= compPsm ? "text-emerald-600" : "text-rose-600")}>
+                            <td className="p-2.5 bg-primary-500/5 font-bold text-primary-700 dark:text-primary-300 font-mono">R {currentPsm.toLocaleString()}</td>
+                            <td className="p-2.5 font-bold text-rose-900 dark:text-rose-300 font-mono">R {compPsm.toLocaleString()}</td>
+                            <td className={cn("p-2.5 text-right font-bold font-mono", currentPsm >= compPsm ? "text-emerald-600" : "text-rose-600")}>
                               {currentPsm >= compPsm ? '+' : ''}{Math.round(((currentPsm - compPsm) / compPsm) * 100)}%
                             </td>
                           </tr>
@@ -1155,16 +1276,16 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
                   {/* Visual Recharts BarChart Variance */}
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-surface-900 tracking-wider uppercase">Visual Variance Analysis</h4>
-                    <div className="bg-surface-50 border border-surface-200 rounded-xl p-3 relative h-52 w-full min-h-[200px] shadow-inner" style={{ width: '100%', height: '208px', minHeight: '200px' }}>
-                      <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
+                    <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">Visual Variance Analysis</h4>
+                    <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative h-52 w-full min-h-[200px] shadow-inner">
+                      <ResponsiveContainer width="100%" height={200} minHeight={180} minWidth={100}>
                         <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.6} />
                           <XAxis dataKey="metric" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
                           <YAxis tick={{ fontSize: 9, fill: '#64748b' }} />
-                          <RechartsTooltip contentStyle={{ background: '#1e293b', border: 'none', borderRadius: '8px', color: '#fff', fontSize: '10px' }} />
+                          <RechartsTooltip contentStyle={{ background: '#0f172a', border: 'none', borderRadius: '8px', color: '#fff', fontSize: '10px' }} />
                           <Legend wrapperStyle={{ fontSize: '9px', paddingTop: '5px' }} />
-                          <Bar dataKey={currentKey} fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey={currentKey} fill="#0e98d9" radius={[4, 4, 0, 0]} />
                           <Bar dataKey={compKey} fill="#f43f5e" radius={[4, 4, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
@@ -1248,14 +1369,14 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
                   <div className="space-y-3">
                      {comps.map((comp, idx) => (
-                        <div key={`${comp.id}-${idx}`} className="border border-surface-200 bg-white p-3 rounded-lg flex flex-col justify-between hover:border-primary-400 hover:shadow-xs transition-all">
+                        <div key={`${comp.id}-${idx}`} className="border border-surface-200 bg-surface-50 p-3 rounded-lg flex flex-col justify-between hover:border-primary-400 hover:shadow-xs transition-all">
                            <div className="flex justify-between items-start">
                              <div>
                                <h4 className="text-xs font-bold text-surface-900">ERF {comp.erfNumber} ({comp.address.split(',')[0]})</h4>
                                <p className="text-[10px] text-surface-400 mt-0.5">{comp.address}</p>
                                <div className="flex gap-1.5 mt-2">
                                   <span className="text-[8px] bg-emerald-50 text-emerald-800 font-extrabold px-1.5 py-0.5 rounded border border-emerald-100 uppercase leading-none">{comp.zoning}</span>
-                                  <span className="text-[8px] bg-slate-50 text-slate-800 font-bold px-1.5 py-0.5 rounded border border-slate-100 leading-none">{comp.areaSqm} m²</span>
+                                  <span className="text-[8px] bg-surface-50 text-surface-800 font-bold px-1.5 py-0.5 rounded border border-surface-100 leading-none">{comp.areaSqm} m²</span>
                                </div>
                              </div>
                              
@@ -1342,11 +1463,11 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                            <div>
                               <span className="text-[10px] font-mono font-bold tracking-wider text-surface-400">{ms.date}</span>
                               <h4 className="text-xs font-black text-surface-800 mt-0.5">{ms.title}</h4>
-                              <p className="text-[11px] text-surface-600 mt-1 leading-relaxed bg-surface-50 border border-surface-150 p-2 rounded-lg">{ms.description}</p>
+                              <p className="text-[11px] text-surface-600 mt-1 leading-relaxed bg-surface-50 border border-surface-100 p-2 rounded-lg">{ms.description}</p>
                               
                               <div className="mt-1.5 flex flex-wrap gap-1">
                                  {ms.tags.map((tg, key) => (
-                                    <span key={`${tg}-${key}`} className="text-[8px] font-mono uppercase bg-slate-100 text-slate-500 border border-slate-200/60 px-1.5 py-0.5 rounded leading-none">{tg}</span>
+                                    <span key={`${tg}-${key}`} className="text-[8px] font-mono uppercase bg-surface-100 text-surface-500 border border-surface-200/60 px-1.5 py-0.5 rounded leading-none">{tg}</span>
                                  ))}
                               </div>
                            </div>

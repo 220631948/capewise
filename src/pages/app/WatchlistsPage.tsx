@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/WatchlistsPage.tsx
+ * PURPOSE:
+ *   Watchlists & alerts page for monitoring properties that match saved
+ *   criteria (price, allotment area, zoning). Supports creating/deleting
+ *   watchlists and reviewing match logs that navigate to the map.
+ *
+ * RESPONSIBILITIES:
+ *   - List watchlists and recent match logs
+ *   - Create watchlists with price/area/zoning criteria
+ *   - Delete watchlists and mark match logs as read
+ *   - Navigate to the map with an ERF search on log click
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page in the /app section; UI layer over the useWatchlists hook.
+ *
+ * KEY ELEMENTS:
+ *   - WatchlistsPage component (named export)
+ *   - handleCreate watchlist creation
+ *   - handleReadAndGo match-log navigation
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useWatchlists
+ *   - @/components/ui (Button, Card, Input)
+ *   - lucide-react icons; react-router useNavigate
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore watchlists/match logs via useWatchlists; create form inputs
+ *   Output:
+ *     Watchlist CRUD and read-marking writes; map navigation
+ *
+ * CHANGE NOTES:
+ *   - Map navigation passes queryErfNumber in router state
+ *
+ * AI AGENT NOTES:
+ *   - Watchlist criteria fields are optional; undefined fields are omitted
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { Bell, Search, Plus, Trash2, Activity, MapPin } from 'lucide-react';
@@ -54,7 +94,7 @@ export const WatchlistsPage = () => {
             <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
                <Bell className="h-6 w-6 text-rose-500" /> Watchlists & Alerts
             </h1>
-            <p className="text-sm text-surface-500 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
+            <p className="text-sm text-surface-600 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
           </div>
           <Button onClick={() => setIsCreating(true)} className="gap-2">
              <Plus className="h-4 w-4" /> New Watchlist
@@ -63,7 +103,7 @@ export const WatchlistsPage = () => {
 
         {isCreating && (
           <Card className="p-6 border-rose-200 shadow-sm animate-in fade-in zoom-in-95">
-            <h3 className="text-sm font-semibold text-surface-900 mb-4">Create New Watchlist</h3>
+            <h2 className="text-sm font-semibold text-surface-900 mb-4">Create New Watchlist</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                <div>
                   <label className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Watchlist Name</label>
@@ -116,59 +156,60 @@ export const WatchlistsPage = () => {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="space-y-6 md:col-span-1">
-             <h3 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h3>
+          <div className="space-y-6">
+             <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h2>
              {watchlists.length === 0 ? (
-               <div className="text-center py-6 bg-white border border-dashed border-surface-200 rounded-lg">
-                 <p className="text-sm text-surface-500">No watchlists configured.</p>
+               <div className="text-center py-8 bg-surface-50 border border-surface-200 rounded-lg">
+                  <Bell className="h-8 w-8 text-surface-300 mx-auto mb-2" />
+                  <p className="text-sm text-surface-500">No watchlists configured yet.</p>
                </div>
              ) : (
-               <div className="space-y-3">
+               <div className="space-y-4">
                  {watchlists.map(wl => (
-                   <div key={wl.id} className="bg-white p-4 border border-surface-200 rounded-lg shadow-sm hover:border-surface-300 transition-colors">
-                      <div className="flex justify-between items-start mb-2">
-                        <h4 className="font-semibold text-surface-900">{wl.name}</h4>
-                        <button onClick={() => deleteWatchlist(wl.id)} className="text-surface-400 hover:text-rose-600 transition-colors">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                      <div className="space-y-1 text-xs text-surface-500">
-                         {wl.filters.allotmentArea && <div><span className="font-medium">Area:</span> {wl.filters.allotmentArea}</div>}
-                         {wl.filters.zoning && <div><span className="font-medium">Zoning:</span> {wl.filters.zoning}</div>}
-                         {(wl.filters.minPrice || wl.filters.maxPrice) && (
-                           <div>
-                             <span className="font-medium">Price:</span> R {wl.filters.minPrice?.toLocaleString() || '0'} - {wl.filters.maxPrice ? `R ${wl.filters.maxPrice.toLocaleString()}` : 'Any'}
-                           </div>
-                         )}
-                      </div>
-                   </div>
-                 ))}
-               </div>
-             )}
-          </div>
-
-          <div className="space-y-6 md:col-span-2">
-             <h3 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Recent Match Alerts</h3>
-             {matchLogs.length === 0 ? (
-               <div className="text-center py-12 bg-white border border-surface-200 rounded-lg">
-                 <Search className="h-8 w-8 text-surface-300 mx-auto mb-2" />
-                 <p className="text-sm text-surface-500">No alerts yet. We'll notify you when new properties match your watchlists.</p>
-               </div>
-             ) : (
-               <div className="space-y-3">
-                 {matchLogs.map(log => {
-                   const matchedWatchlist = watchlists.find(w => w.id === log.watchlistId);
-                   return (
-                     <div key={log.id} className={cn(
-                       "p-4 border rounded-lg flex items-center justify-between transition-colors",
-                       !log.read ? "bg-rose-50 border-rose-200" : "bg-white border-surface-200"
-                     )}>
-                        <div>
-                          <div className="flex items-center gap-2 mb-1">
-                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-rose-500" : "bg-surface-300")} />
-                             <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
+                   <div key={wl.id} className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2">
+                     <div className="flex justify-between items-start">
+                       <h3 className="font-semibold text-surface-900">{wl.name}</h3>
+                       <button onClick={() => deleteWatchlist(wl.id)} className="text-surface-400 hover:text-rose-600 transition-colors">
+                         <Trash2 className="h-4 w-4" />
+                       </button>
+                     </div>
+                     <div className="space-y-1 text-xs text-surface-500">
+                        {wl.filters.allotmentArea && <div><span className="font-medium">Area:</span> {wl.filters.allotmentArea}</div>}
+                        {wl.filters.zoning && <div><span className="font-medium">Zoning:</span> {wl.filters.zoning}</div>}
+                        {(wl.filters.minPrice || wl.filters.maxPrice) && (
+                          <div>
+                            <span className="font-medium">Price:</span> R {wl.filters.minPrice?.toLocaleString() || '0'} - {wl.filters.maxPrice ? `R ${wl.filters.maxPrice.toLocaleString()}` : 'Any'}
                           </div>
-                          <h4 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h4>
+                        )}
+                     </div>
+                  </div>
+                ))}
+              </div>
+            )}
+         </div>
+
+         <div className="space-y-6 md:col-span-2">
+            <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Recent Match Alerts</h2>
+            {matchLogs.length === 0 ? (
+              <div className="text-center py-12 bg-surface-50 border border-surface-200 rounded-lg">
+                <Search className="h-8 w-8 text-surface-300 mx-auto mb-2" />
+                <p className="text-sm text-surface-500">No alerts yet. We'll notify you when new properties match your watchlists.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {matchLogs.map(log => {
+                  const matchedWatchlist = watchlists.find(w => w.id === log.watchlistId);
+                  return (
+                    <div key={log.id} className={cn(
+                      "p-4 border rounded-lg flex items-center justify-between transition-colors",
+                      !log.read ? "bg-rose-50 border-rose-200" : "bg-surface-50 border-surface-200"
+                    )}>
+                       <div>
+                         <div className="flex items-center gap-2 mb-1">
+                            <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-rose-500" : "bg-surface-300")} />
+                            <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
+                         </div>
+                         <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                           <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
                         </div>
                         <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber)} className="gap-2">

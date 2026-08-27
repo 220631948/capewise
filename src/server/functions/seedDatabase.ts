@@ -1,10 +1,53 @@
+/**
+ * ============================================================
+ * FILE: src/server/functions/seedDatabase.ts
+ * PURPOSE:
+ *   Cloud Functions HTTP endpoint for admin-initiated database seeding.
+ *   Initializes Firestore collections with default tenants, roles, users,
+ *   sample parcels, zoning registries, and writes bootstrap credentials to
+ *   files for handover.
+ *
+ * RESPONSIBILITIES:
+ *   - Guard the endpoint behind an admin bootstrap secret
+ *   - Create default tenant/role/user records with idempotent upserts
+ *   - Seed sample spatial and zoning reference data
+ *   - Write seeded_credentials.json and credentials_export.md artifacts
+ *
+ * ARCHITECTURE ROLE:
+ *   Server-side administrative function (src/server/functions); invoked
+ *   directly via HTTP, separate from the client app bundle.
+ *
+ * KEY ELEMENTS:
+ *   - seedDatabase (named export) = onRequest handler
+ *   - ADMIN_BOOTSTRAP_SECRET authorization constant
+ *   - File-output helpers for credential artifacts
+ *
+ * DEPENDENCIES:
+ *   - firebase-functions (onRequest, logger)
+ *   - firebase-admin (firestore, auth)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     HTTP request with admin secret header
+ *   Output:
+ *     Seeded Firestore/Auth records; generated credential files
+ *
+ * CHANGE NOTES:
+ *   - Idempotent where possible; safe to re-run
+ *
+ * AI AGENT NOTES:
+ *   - Never log ADMIN_BOOTSTRAP_SECRET in plaintext output
+ * ============================================================
+ */
 import { onRequest } from "firebase-functions/v2/https";
-import admin from "firebase-admin";
+import { initializeApp, getApps } from "firebase-admin/app";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
 import fs from "fs";
 import path from "path";
 
-if (admin.apps.length === 0) {
-  admin.initializeApp();
+if (getApps().length === 0) {
+  initializeApp();
 }
 
 
@@ -24,8 +67,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
   }
 
   try {
-    const db = admin.firestore();
-    const auth = admin.auth();
+    const db = getFirestore();
+    const auth = getAuth();
     const tenantId = "tenant_companya";
 
     // Initialize/sync tenant container
@@ -33,8 +76,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
       id: tenantId,
       name: "Company A (Enterprise GIS Tenant)",
       status: "active",
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
 
     // Fixed passwords for development convenience
@@ -111,8 +154,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         role: u.role,
         tenantId: u.tenantId,
         isSuperAdmin: u.isSuperAdmin,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
         defaultBasemap: "hybrid",

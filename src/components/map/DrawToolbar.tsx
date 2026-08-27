@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/DrawToolbar.tsx
+ * PURPOSE:
+ *   Toolbar that selects the active draw tool (point, line, polygon, rectangle,
+ *   edit/delete) and provides map navigation shortcuts such as zoom and rotate
+ *   while drawing.
+ *
+ * RESPONSIBILITIES:
+ *   - Present and switch draw modes
+ *   - Provide map zoom/rotate controls during draw sessions
+ *   - Reflect the currently active tool state
+ *
+ * ARCHITECTURE ROLE:
+ *   Command surface for the drawing engine, feeding mode state into DrawControl
+ *   and the map viewport.
+ *
+ * KEY ELEMENTS:
+ *   - DrawToolbar component
+ *   - DrawMode union type
+ *   - Active mode state and callbacks
+ *   - Map zoom/rotate helpers (useMap)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - useMap (map instance helpers)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Current draw mode, map instance.
+ *   Output:
+ *     Mode change events; zoom/rotate commands.
+ *
+ * CHANGE NOTES:
+ *   - Mode changes propagate to the underlying MapboxDraw instance.
+ *   - Accessibility: added aria-label="Layer Opacity" on range input for WCAG AA compliance
+ *
+ * AI AGENT NOTES:
+ *   - Disable mode switching mid-draw when the engine rejects it.
+ * ============================================================
+ */
 import React from 'react';
 import { 
   Square, 
@@ -77,7 +119,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   return (
     <>
     <div className={cn(
-      "flex flex-col gap-1.5 p-1.5 bg-white/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)]",
+      "flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)]",
       className
     )}>
       <div className="flex flex-col gap-1">
@@ -194,12 +236,13 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
               <div className="h-24 w-4 flex flex-col items-center justify-center">
                 <input
                   type="range"
+                  aria-label="Layer Opacity"
                   min="0"
                   max="1"
                   step="0.05"
                   value={layerOpacity ?? 1}
                   onChange={(e) => onLayerOpacityChange(parseFloat(e.target.value))}
-                  className="w-24 h-1.5 bg-surface-200 rounded-full appearance-none cursor-pointer accent-indigo-500 -rotate-90 pointer-events-auto"
+                  className="w-24 h-1.5 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
                   style={{ width: '6rem' }}
                 />
               </div>
@@ -236,7 +279,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                 icon={Share2} 
                 label="Share View Link" 
                 onClick={onShareLinkClick} 
-                className="text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 border border-transparent hover:border-indigo-100"
+                className="text-primary-600 hover:text-primary-700 hover:bg-primary-50 border border-transparent hover:border-primary-100"
               />
             )}
           </div>
@@ -245,7 +288,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
     </div>
 
     {activeMode !== 'select' && activeMode !== 'edit' && (
-      <div className="absolute right-full top-12 mr-4 p-3 bg-white/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-[0_8px_30px_rgb(0,0,0,0.12)]">
+      <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-[0_8px_30px_rgb(0,0,0,0.12)]">
         <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">How to use</p>
         <p className="text-xs text-surface-700 leading-relaxed">
           {activeMode === 'point' && "Click on the map to place a point. You can add multiple points."}

@@ -1,3 +1,59 @@
+/**
+ * ============================================================
+ * FILE: public/sw.js
+ * PURPOSE:
+ *   Service worker for CapeWise that caches map tile and API traffic. Uses a
+ *   cache-first strategy for vector/raster tile requests and a
+ *   network-first-with-cache-fallback strategy (with retry + exponential
+ *   backoff) for the proxy/search API endpoints.
+ *
+ * RESPONSIBILITIES:
+ *   - install: skipWaiting so the new worker activates immediately.
+ *   - activate: clients.claim() to take control of open tabs.
+ *   - fetch: intercepts GET requests and routes them by URL pattern.
+ *   - Tiles: cache-first against `tile-cache-v1`; stale-while-revalidate on
+ *     hit, network pop of the cache on miss, offline 404 fallback.
+ *   - API: network-first against `proxy-search-cache-v1` with up to 3
+ *     attempts and exponential backoff; returns cached copy or a 503 JSON
+ *     error when offline and uncached.
+ *
+ * ARCHITECTURE ROLE:
+ *   Served from public/ and registered by the app entry point. Improves map
+ *   rendering reliability for CoCT tile sources and keeps proxy/search
+ *   responses available offline. Complements client-side offline tile
+ *   fallback logic (src/hooks/useOfflineTileFallback).
+ *
+ * KEY ELEMENTS:
+ *   - CACHE_NAME ('tile-cache-v1'), API_CACHE_NAME ('proxy-search-cache-v1')
+ *   - TILE_URL_PATTERN (/\/api\/tiles\/|\/tiles\/|\.pbf|\.mvt|MapServer|mosaic/)
+ *   - API_URL_PATTERN (/\/api\/proxy|\/api\/search/)
+ *   - fetchWithRetry(request, attempts, delayMs) helper
+ *
+ * DEPENDENCIES:
+ *   - Native Service Worker APIs only (CacheStorage, self.addEventListeners).
+ *   - Assumes backend routes `/api/tiles/`, `/api/proxy`, `/api/search`
+ *     (server.ts proxy endpoints).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     fetch events for GET requests (tile URLs and proxy/search API URLs).
+ *   Output:
+ *     Cache hits returned directly, cache misses proxied from network, or
+ *     offline fallback responses (empty Blob 404 for tiles, JSON 503 for API).
+ *
+ * CHANGE NOTES:
+ *   - Bump CACHE_NAME/API_CACHE_NAME to invalidate stored responses.
+ *   - API responses with status 503 trigger upstream retry with backoff.
+ *   - Only GET API requests are cached; mutations always go to network.
+ *
+ * AI AGENT NOTES:
+ *   - Keep URL patterns in sync with server.ts route naming.
+ *   - Never cache POST/PUT/DELETE or authorization-bearing requests.
+ *   - When response schemas change, bump cache versions rather than relying
+ *     on the browser's default expiry.
+ * ============================================================
+ */
+
 const CACHE_NAME = 'tile-cache-v1';
 const API_CACHE_NAME = 'proxy-search-cache-v1';
 const TILE_URL_PATTERN = /\/api\/tiles\/|\/tiles\/|\/tile\/|\.pbf|\.mvt|MapServer|\/mosaic\//;

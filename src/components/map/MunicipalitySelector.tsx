@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/MunicipalitySelector.tsx
+ * PURPOSE:
+ *   Dropdown that filters map data by municipality. Used within the layer panel
+ *   to scope layers to a selected municipal boundary.
+ *
+ * RESPONSIBILITIES:
+ *   - Present municipality options
+ *   - Emit the selected municipality filter
+ *
+ * ARCHITECTURE ROLE:
+ *   Filter control in the layer-management stack.
+ *
+ * KEY ELEMENTS:
+ *   - MunicipalitySelector component
+ *   - useMunicipalityFilter hook
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - useMunicipalityFilter hook
+ *   - UI primitives (Select)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Currently selected municipality.
+ *   Output:
+ *     Municipality filter change event.
+ *
+ * CHANGE NOTES:
+ *   - Filter applies to the layer stack, not the basemap.
+ *
+ * AI AGENT NOTES:
+ *   - Municipality list should come from a shared reference source.
+ * ============================================================
+ */
 import React, { useState, useRef, useEffect } from "react";
 import { Search, X, Check, ChevronDown, MapPin, Loader2 } from "lucide-react";
 import { useMunicipalityFilter } from "../../hooks/useMunicipalityFilter";
@@ -43,7 +79,7 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between w-full px-3 py-2 bg-white border rounded-md cursor-pointer hover:bg-surface-50 transition-colors shadow-sm",
+          "flex items-center justify-between w-full px-3 py-2 bg-surface-50 border rounded-md cursor-pointer hover:bg-surface-50 transition-colors shadow-sm",
           isOpen ? "border-rose-400 ring-2 ring-rose-100" : "border-surface-200"
         )}
         onClick={() => setIsOpen(!isOpen)}
@@ -84,7 +120,7 @@ export const MunicipalitySelector: React.FC = () => {
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-white border border-surface-200 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute z-50 w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
           <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50">
             <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
             <input

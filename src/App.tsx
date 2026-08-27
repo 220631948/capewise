@@ -1,8 +1,53 @@
 /**
+ * ============================================================
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ * ============================================================
+ * FILE: src/App.tsx
+ * PURPOSE:
+ *   Root React component for the CapeWise client. Defines the
+ *   provider tree and routing (public + app routes) with
+ *   lazy-loaded pages, role-based index redirect, and Google Maps
+ *   APIProvider wiring.
+ *
+ * RESPONSIBILITIES:
+ *   - Compose global providers (auth, theme, workspace, compare, connection health, impersonation)
+ *   - Declare public and app routes with lazy imports + Suspense fallback
+ *   - Redirect the index path based on the user's role (IndexRedirect)
+ *   - Wrap map-dependent pages in the Google Maps APIProvider
+ *
+ * ARCHITECTURE ROLE:
+ *   Application shell / routing entry point that everything else
+ *   mounts into.
+ *
+ * KEY ELEMENTS:
+ *   - App (default export)
+ *   - IndexRedirect
+ *   - Lazy page imports (PublicLayout, MapPage, AdminLayout, ...)
+ *   - LoadingFallback
+ *
+ * DEPENDENCIES:
+ *   - react, react-router
+ *   - @vis.gl/react-google-maps (APIProvider)
+ *   - Context providers: Auth, Workspace, Theme, Compare, ConnectionHealth, Impersonation
+ *   - env: VITE_GOOGLE_MAPS_API_KEY
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Auth/profile + workspace context, URL path
+ *   Output:
+ *     Routed UI tree wrapped in providers, Google Maps APIProvider
+ *
+ * CHANGE NOTES:
+ *   - Licensed under Apache-2.0 (see @license / SPDX header above)
+ *   - Pages are lazy-loaded to keep the initial bundle small
+ *   - Uses stable weekly version for Google Maps APIProvider to avoid alpha deprecation errors.
+ *
+ * AI AGENT NOTES:
+ *   - Keep page imports dynamic (React.lazy)
+ *   - Design tokens live in src/index.css; don't create parallel theme files
+ * ============================================================
  */
-
 import React, { useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
@@ -67,6 +112,7 @@ const LoadingFallback = () => (
 );
 
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { Toaster } from '@/components/ui/Toaster';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { initializeMapsDiagnosticMonitor } from '@/utils/mapsDiagnostics';
@@ -120,7 +166,7 @@ export default function App() {
   }, []);
   
   return (
-    <APIProvider apiKey={GOOGLE_MAPS_API_KEY} version="alpha" solutionChannel="GMP_GCC_spatialintel_v1">
+    <APIProvider apiKey={GOOGLE_MAPS_API_KEY} version="weekly" solutionChannel="GMP_GCC_spatialintel_v1">
       <AuthProvider>
         <WorkspaceProvider>
         <ConnectionHealthProvider>
@@ -128,6 +174,7 @@ export default function App() {
           <EnvironmentalProvider>
           <ImpersonationProvider>
             <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
+                <Toaster />
                 <BrowserRouter>
                 <Suspense fallback={<LoadingFallback />}>
                   <Routes>
@@ -159,13 +206,15 @@ export default function App() {
                       {/* TenantAdmin Specific Suites */}
                       <Route path="tenant-dashboard" element={<RequireAuth><TenantDashboard /></RequireAuth>} />
                       <Route path="map3d" element={
-                        <Suspense fallback={
-                          <div className="flex h-screen w-screen items-center justify-center bg-zinc-950">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
-                          </div>
-                        }>
-                          <Map3DPage />
-                        </Suspense>
+                        <RequireAuth>
+                          <Suspense fallback={
+                            <div className="flex h-screen w-screen items-center justify-center bg-surface-950">
+                              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                            </div>
+                          }>
+                            <Map3DPage />
+                          </Suspense>
+                        </RequireAuth>
                       } />
                       
                       <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
@@ -184,15 +233,15 @@ export default function App() {
                       <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
                       <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
                       <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
-                      <Route path="parcel/:parcelId" element={<ParcelDetailPage />} />
+                      <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
                       <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
-                      <Route path="areas" element={<AreaIndexPage />} />
-                      <Route path="areas/:areaId" element={<AreaDetailPage />} />
-                      <Route path="analytics" element={<AnalyticsPage />} />
-                      <Route path="compare" element={<ComparePage />} />
+                      <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
+                      <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
+                      <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
+                      <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
                       <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
                       <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
-                      <Route path="data-status" element={<DataStatusDashboard />} />
+                      <Route path="data-status" element={<RequireAuth><DataStatusDashboard /></RequireAuth>} />
                     </Route>
 
                     {/* Fallback */}
@@ -210,4 +259,3 @@ export default function App() {
     </APIProvider>
   );
 }
-

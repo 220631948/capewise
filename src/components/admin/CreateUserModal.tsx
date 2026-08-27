@@ -1,3 +1,56 @@
+/**
+ * ============================================================
+ * FILE: src/components/admin/CreateUserModal.tsx
+ * PURPOSE:
+ *   Admin modal that provisions a new workspace user through the backend
+ *   admin endpoint, capturing display name, email, temporary password,
+ *   tenant assignment, and role.
+ *
+ * RESPONSIBILITIES:
+ *   - Form for full name, email, temporary password, tenant (super admin
+ *     only) and role.
+ *   - Defaults role to `tenant_admin` when a super admin creates the user,
+ *     otherwise `standard_user`; defaults tenant to `tenant_coct_statutory`.
+ *   - POSTs to `/api/admin/create-user` using a stashed firebase bearer
+ *     token and invokes `onSuccess`/`onClose` on success, surfacing
+ *     failures inline.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by admin user-management views to add members to a tenant
+ *   workspace; pairs with FirebaseAuthUsersTable and the mismatch panel.
+ *
+ * KEY ELEMENTS:
+ *   - `CreateUserModalProps` (interface) — `onClose`, `onSuccess`,
+ *     `fixedTenantId?: string`, `isSuperAdmin?: boolean`.
+ *   - `CreateUserModal` — React.FC<CreateUserModalProps> (named export).
+ *
+ * DEPENDENCIES:
+ *   - react
+ *   - lucide-react (UserPlus, X, Loader2, Key)
+ *   - `Button` from '@/components/ui/Button'
+ *   - Reads `(window as any).firebaseAuthToken` for authorization
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Form state; props (callbacks, fixed tenant, super-admin flag).
+ *   Output:
+ *     POST /api/admin/create-user (email, password, displayName, role,
+ *     tenantId); `onSuccess`/`onClose` on completion.
+ *
+ * CHANGE NOTES:
+ *   - `fixedTenantId` locks the tenant field and is used verbatim in the
+ *     request payload.
+ *   - Super admins may assign the `super_admin` role via the dropdown.
+ *   - Relies on a globally-stashed firebase token; prefer the auth
+ *     context token when refactoring.
+ *
+ * AI AGENT NOTES:
+ *   - RBAC guardrail: creating privileged users is an escalation surface —
+ *     the backend must re-verify the caller's role server-side (AGENTS.md §3).
+ *   - Keep tenantId defaults aligned with the SYSTEM_TENANTS registry.
+ * ============================================================
+ */
+
 import React, { useState } from 'react';
 import { UserPlus, X, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -59,8 +112,8 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-      <div className="bg-white dark:bg-zinc-950 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 dark:border-zinc-800 overflow-hidden font-sans">
-        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-150 dark:border-zinc-800">
+      <div className="bg-surface-50 dark:bg-surface-950 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 dark:border-surface-800 overflow-hidden font-sans">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-100 dark:border-surface-800">
           <div className="flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-emerald-600" />
             <h2 className="text-lg font-bold text-surface-900 dark:text-white">Create New Workspace User</h2>
@@ -78,36 +131,36 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-zinc-300 mb-1">Full Name</label>
+            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Full Name</label>
             <input 
               type="text" 
               value={displayName}
               onChange={e => setDisplayName(e.target.value)}
               placeholder="e.g. Jane Doe"
-              className="w-full px-3 py-2 bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-zinc-300 mb-1">Email Address</label>
+            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Email Address</label>
             <input 
               type="email" 
               value={email}
               onChange={e => setEmail(e.target.value)}
               placeholder="e.g. user@domain.gov.za"
-              className="w-full px-3 py-2 bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-zinc-300 mb-1">Temporary Password</label>
+            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Temporary Password</label>
             <div className="relative">
               <input 
                 type="password" 
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 placeholder="Required for local login"
-                className="w-full px-3 py-2 pl-9 bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 pl-9 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
               />
               <Key className="w-4 h-4 text-surface-400 absolute left-3 top-2.5" />
             </div>
@@ -115,23 +168,23 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
 
           {isSuperAdmin && !fixedTenantId && (
             <div>
-              <label className="block text-xs font-semibold text-surface-700 dark:text-zinc-300 mb-1">Assign to Tenant (ID)</label>
+              <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Assign to Tenant (ID)</label>
               <input 
                 type="text" 
                 value={tenantId}
                 onChange={e => setTenantId(e.target.value)}
                 placeholder="tenant_coct_statutory"
-                className="w-full px-3 py-2 bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500 font-mono text-xs"
+                className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500 font-mono text-xs"
               />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-zinc-300 mb-1">Role</label>
+            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Role</label>
             <select 
               value={role}
               onChange={e => setRole(e.target.value)}
-              className="w-full px-3 py-2 bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
             >
               <option value="standard_user">Standard User (Analyst)</option>
               <option value="tenant_admin">Tenant Admin (Lead)</option>
@@ -139,7 +192,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             </select>
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t border-surface-150 dark:border-zinc-800 mt-2">
+          <div className="flex justify-end gap-2 pt-4 border-t border-surface-100 dark:border-surface-800 mt-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={loading} className="gap-2">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

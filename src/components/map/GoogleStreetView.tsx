@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/GoogleStreetView.tsx
+ * PURPOSE:
+ *   Renders a static Google Street View image for a given coordinate using the
+ *   platform's street view proxy endpoint, with a fallback when no panorama is
+ *   available.
+ *
+ * RESPONSIBILITIES:
+ *   - Load the static street view image for lat/lng
+ *   - Show a graceful fallback state on unavailable/error
+ *
+ * ARCHITECTURE ROLE:
+ *   Lightweight street view preview widget embedded in property UI.
+ *
+ * KEY ELEMENTS:
+ *   - GoogleStreetView component
+ *   - /api/streetview/static endpoint
+ *   - Fallback placeholder image
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - Backend street view proxy endpoint
+ *
+ * DATA FLOW:
+ *   Input:
+ *     lat, lng coordinates.
+ *   Output:
+ *     Rendered street view image or fallback.
+ *
+ * CHANGE NOTES:
+ *   - Uses the proxy endpoint; no API key in client code.
+ *
+ * AI AGENT NOTES:
+ *   - Add referrerPolicy handling if images are blocked by the provider.
+ * ============================================================
+ */
 import React from 'react';
 
 interface GoogleStreetViewProps {

@@ -1,3 +1,48 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useErfSearch.ts
+ * PURPOSE:
+ *   Provides ERF (property erf/parcel) search across multiple sources: live
+ *   City of Cape Town open-data parcels, Firestore `erfs` fallback, municipal
+ *   area/suburb matching, and geocoding suggestions.
+ *   Also fetches full detailed records for a single ERF with IndexedDB caching.
+ *
+ * RESPONSIBILITIES:
+ *   - Search parcels by ERF number (live CCT first, Firestore fallback)
+ *   - Generate type-ahead suggestions (ERF patterns, municipal areas, CCT, geocode)
+ *   - Fetch full ERF details with local cache read/write
+ *   - Sort suggestions by proximity to a map center
+ *
+ * ARCHITECTURE ROLE:
+ *   Search backbone for the parcel/address lookup experience, combining live
+ *   municipal data with local caching layers.
+ *
+ * KEY ELEMENTS:
+ *   - ErfRecord interface (parcel + pricing + AVM + risk enrichments)
+ *   - useErfSearch()
+ *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
+ *
+ * DEPENDENCIES:
+ *   - @turf/turf (centroid)
+ *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById)
+ *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
+ *   - @/utils/capeTownMunicipalSearch
+ *   - @/lib/safeFirestore, @/lib/firebase
+ *
+ * DATA FLOW:
+ *   Input:
+ *     erfNumber / searchTerm / mapCenter; erfId for details
+ *   Output:
+ *     results: ErfRecord[], isSearching, error; detail records with provenance
+ *
+ * CHANGE NOTES:
+ *   - Record ids are prefixed: 'cct-', 'geocode-', 'erf-direct-', 'area-code-'
+ *   - Caches property details under the 'properties' cache namespace
+ *
+ * AI AGENT NOTES:
+ *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
+ * ============================================================
+ */
 import { getDocs, getDoc } from '@/lib/safeFirestore';
 import { useState, useCallback, useRef } from 'react';
 import { collection, query, where, doc } from 'firebase/firestore';

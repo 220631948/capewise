@@ -1,3 +1,38 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/DataFreshnessPill.tsx
+ * PURPOSE:
+ *   Small status pill indicating whether the current dataset is
+ *   live/connected or not yet connected.
+ *
+ * RESPONSIBILITIES:
+ *   - Render a "Not Yet Connected" pill when isLive is false
+ *   - Render a "Live" pill with the last-updated date when connected
+ *
+ * ARCHITECTURE ROLE:
+ *   Lightweight status indicator used inside data/source panels.
+ *
+ * KEY ELEMENTS:
+ *   - DataFreshnessPill component
+ *   - DataFreshnessPillProps interface (isLive, className, lastUpdated, status)
+ *
+ * DEPENDENCIES:
+ *   - lucide-react (WifiOff, HardDriveDownload)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     isLive, lastUpdated, className props
+ *   Output:
+ *     Themed pill span
+ *
+ * CHANGE NOTES:
+ *   - Status prop is currently unused by the render logic
+ *
+ * AI AGENT NOTES:
+ *   - Keep pill accessible (text labels are descriptive on their own)
+ * ============================================================
+ */
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { WifiOff, HardDriveDownload } from 'lucide-react';

@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/AnnotationsPage.tsx
+ * PURPOSE:
+ *   List and manage the current user's annotations across drawings, saved
+ *   maps, and the map workspace. Provides search, type filtering, editing,
+ *   deletion, and navigation to the map to view an annotation in context.
+ *
+ * RESPONSIBILITIES:
+ *   - Render annotation cards with project attribution
+ *   - Filter annotations by search query and target type (drawing/map/saved-map)
+ *   - Edit annotations via AnnotationEditor and delete via useAnnotations
+ *   - Deep-link into /app/map with the focused annotation in router state
+ *
+ * ARCHITECTURE ROLE:
+ *   One of the /app workspace management pages; thin UI layer over the
+ *   useAnnotations and useProjects hooks.
+ *
+ * KEY ELEMENTS:
+ *   - AnnotationsPage component (named export)
+ *   - filteredAnnotations derivation
+ *   - AnnotationEditor / AnnotationCard UI components
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useAnnotations, @/hooks/useProjects
+ *   - @/components/annotations/AnnotationCard, AnnotationEditor
+ *   - @/components/ui (EmptyState, Skeleton, Button)
+ *   - react-router useNavigate
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore annotation documents via useAnnotations; project list via useProjects
+ *   Output:
+ *     Filtered annotation list UI; update/delete Firestore writes; map navigation
+ *
+ * CHANGE NOTES:
+ *   - Editing uses a local editingAnnotation state (any-typed update payload)
+ *
+ * AI AGENT NOTES:
+ *   - Keep annotation targetType values aligned with what the map layer emits
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
@@ -81,7 +123,7 @@ export const AnnotationsPage = () => {
              value={searchQuery}
              onChange={(e) => setSearchQuery(e.target.value)}
              placeholder="Search notes by subject, content, or project..."
-             className="w-full pl-10 pr-4 py-3 bg-white border border-surface-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
+             className="w-full pl-10 pr-4 py-3 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
           />
         </div>
         <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
@@ -92,7 +134,7 @@ export const AnnotationsPage = () => {
               className={cn(
                 "px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
                 filterType === type 
-                  ? "bg-white text-surface-900 shadow-sm ring-1 ring-surface-200" 
+                  ? "bg-surface-50 text-surface-900 shadow-sm ring-1 ring-surface-200" 
                   : "text-surface-500 hover:text-surface-700"
               )}
             >

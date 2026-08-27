@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useEnvironmentalLayers.ts
+ * PURPOSE:
+ *   Manages the set of active environmental (Earth Engine) layers shown on the
+ *   map, including per-layer opacity and a time range for analysis.
+ *   Exposes a static catalog of layer configs alongside toggle/opacity state.
+ *
+ * RESPONSIBILITIES:
+ *   - Provide the EE layer catalog (NDVI, land cover, water, LST, elevation...)
+ *   - Track active layer ids, opacities, and the selected time range
+ *   - Toggle layers and update opacity
+ *
+ * ARCHITECTURE ROLE:
+ *   State container for environmental layer visibility, consumed by map layer
+ *   controls and legend components.
+ *
+ * KEY ELEMENTS:
+ *   - EnvironmentalLayerConfig interface
+ *   - EE_LAYERS_CATALOG constant
+ *   - useEnvironmentalLayers(), toggleLayer, updateOpacity
+ *
+ * DEPENDENCIES:
+ *   - react (useState, useCallback)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     layerId / opacity / timeRange from UI controls
+ *   Output:
+ *     catalog, activeLayers, opacities, timeRange + setters
+ *
+ * CHANGE NOTES:
+ *   - Pure client-side state; no persistence in this hook.
+ *
+ * AI AGENT NOTES:
+ *   - Layer ids follow the 'ee_<name>' convention used by map source wiring.
+ * ============================================================
+ */
 import { useState, useCallback } from 'react';
 
 export interface EnvironmentalLayerConfig {

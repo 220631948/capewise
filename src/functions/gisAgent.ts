@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/functions/gisAgent.ts
+ * PURPOSE:
+ *   Firebase callable function that drives the multi-phase GIS
+ *   analysis agent. Validates the caller, initializes agent state in
+ *   Firestore, and routes the analysis request to runPhase1..runPhase5
+ *   before returning the current phase status.
+ *
+ * RESPONSIBILITIES:
+ *   - Enforce authentication (request uid must match caller)
+ *   - Validate bbox payload (exactly four coordinate numbers)
+ *   - Initialize/update agentState/{userId} documents
+ *   - Dispatch phases and return { phase, status }
+ *
+ * ARCHITECTURE ROLE:
+ *   Server-side entry point for agent-driven GIS analysis workflows.
+ *
+ * KEY ELEMENTS:
+ *   - gisAgent = onCall(...) export
+ *   - runPhase1..runPhase5 imports from ./phases
+ *   - AgentState type import from ../types/agent
+ *
+ * DEPENDENCIES:
+ *   - firebase-functions/v2/https (onCall, HttpsError)
+ *   - firebase-admin/firestore, @/lib/firebase-admin
+ *   - ./phases, ../types/agent
+ *
+ * DATA FLOW:
+ *   Input:
+ *     { userId, bbox: number[4] }
+ *   Output:
+ *     { phase, status } after dispatching through the phase pipeline
+ *
+ * CHANGE NOTES:
+ *   - Whole-file // @ts-nocheck silences unused phase imports.
+ *
+ * AI AGENT NOTES:
+ *   - Never weaken auth checks; they gate paid analysis runs.
+ * ============================================================
+ */
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import { onCall, HttpsError } from "firebase-functions/v2/https";

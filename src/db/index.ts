@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/db/index.ts
+ * PURPOSE:
+ *   Establishes the PostgreSQL connection pool for the application
+ *   using node-postgres and wires it into the Drizzle ORM with the
+ *   application schema. Supports both TCP connections and Cloud SQL
+ *   Unix-socket connections for deployed environments.
+ *
+ * RESPONSIBILITIES:
+ *   - Build and configure the pg Pool from environment variables
+ *   - Detect and use Cloud SQL sockets when appropriate
+ *   - Export the Drizzle database instance bound to the schema
+ *
+ * ARCHITECTURE ROLE:
+ *   Database bootstrap module; exports sqlDb consumed by db/operations
+ *   and feature services.
+ *
+ * KEY ELEMENTS:
+ *   - createPool(), sqlDb (drizzle instance)
+ *   - CLOUD_SQL_CONNECTION_NAME default for Urban Property DB
+ *
+ * DEPENDENCIES:
+ *   - pg (Pool), drizzle-orm (drizzle, node-postgres)
+ *   - ./schema (drizzleSchema)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     env (SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME,
+ *       CLOUD_SQL_CONNECTION_NAME)
+ *   Output:
+ *     sqlDb for query building and execution
+ *
+ * CHANGE NOTES:
+ *   - Pool tuned to 25 max connections / 15s connect timeout.
+ *
+ * AI AGENT NOTES:
+ *   - Never log the SQL password.
+ * ============================================================
+ */
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema.ts';

@@ -1,3 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/QuotaMonitor.tsx
+ * PURPOSE:
+ *   Lightweight dev-facing monitor that simulates daily Google Maps
+ *   Platform quota usage and warns the analyst as the configured daily
+ *   limit approaches. Uses localStorage to persist the day's simulated
+ *   usage count so refreshes stay consistent within a calendar day.
+ *
+ * RESPONSIBILITIES:
+ *   - Track a mock daily usage counter persisted under a date-keyed
+ *     localStorage key (gmp_quota_<YYYY-MM-DD>)
+ *   - Increment usage on an interval to simulate live consumption
+ *   - Render an amber warning banner at >=80% and a red banner at >=95%
+ *   - Render nothing while usage is below the warning threshold
+ *
+ * ARCHITECTURE ROLE:
+ *   Development/ops affordance mounted in MapController.tsx. Backed by
+ *   useQuotaMonitor for state reading; the component only displays.
+ *
+ * KEY ELEMENTS:
+ *   - QuotaMonitor() function component (no props)
+ *   - Constants: DAILY_QUOTA_LIMIT = 25000,
+ *     QUOTA_WARNING_THRESHOLD = 0.8
+ *
+ * DEPENDENCIES:
+ *   - lucide-react AlertCircle icon
+ *   - localStorage (date-scoped usage state)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     No props; reads persisted usage and quota constants.
+ *   Output:
+ *     Renders warning banners; mutates localStorage usage counter.
+ *
+ * CHANGE NOTES:
+ *   - Usage is simulated (mock interval), not tied to real API calls.
+ *   - localStorage key includes the date so usage resets daily.
+ *
+ * AI AGENT NOTES:
+ *   - Real quota enforcement is out of scope; this is a UI signal only.
+ *   - Keep threshold logic in the exported constants for easy tuning.
+ * ============================================================
+ */
 import React, { useEffect, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 

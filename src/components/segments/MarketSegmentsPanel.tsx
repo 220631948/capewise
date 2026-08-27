@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/segments/MarketSegmentsPanel.tsx
+ * PURPOSE:
+ *   Displays the market segment classification for a property from
+ *   a computed MarketSegmentResult. Shows the assigned segment,
+ *   top comparable cluster, drivers, confidence, and evaluation time.
+ *
+ * RESPONSIBILITIES:
+ *   - Render segment name, cluster, and confidence badge
+ *   - List segment drivers (feature + impact pairs)
+ *   - Show evaluation timestamp and explanatory note
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational panel in the property insight stack; renders
+ *   market segmentation results computed upstream.
+ *
+ * KEY ELEMENTS:
+ *   - MarketSegmentsPanel component (props: segmentation, className)
+ *   - ConfidenceScoreBadge child component
+ *
+ * DEPENDENCIES:
+ *   - MarketSegmentResult type (../../types/segment)
+ *   - ConfidenceScoreBadge (../valuation/ConfidenceScoreBadge)
+ *   - lucide-react icons, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     MarketSegmentResult (segment, cluster, drivers, confidence, evaluatedAt)
+ *   Output:
+ *     Rendered segmentation card
+ *
+ * CHANGE NOTES:
+ *   - Segments are algorithmically assigned from cadastral
+ *     characteristics
+ * ============================================================
+ */
 import React from 'react';
 import { MarketSegmentResult } from '../../types/segment';
 import { PieChart, Info } from 'lucide-react';
@@ -33,16 +70,16 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
 
       <div className="space-y-2 mb-3">
         {segmentation.drivers.map((d, i) => (
-          <div key={i} className="bg-white border border-surface-100 rounded px-2.5 py-1.5 flex flex-col gap-0.5">
+          <div key={i} className="bg-surface-50 border border-surface-100 rounded px-2.5 py-1.5 flex flex-col gap-0.5">
              <span className="text-[10px] font-bold text-surface-700">{d.feature}</span>
              <span className="text-[10px] text-surface-500 leading-tight">{d.impact}</span>
           </div>
         ))}
       </div>
 
-      <div className="mt-3 p-2 bg-slate-50 border border-slate-200 rounded flex gap-2">
-        <Info className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-        <p className="text-[9px] text-slate-500 leading-relaxed">
+      <div className="mt-3 p-2 bg-surface-50 border border-surface-200 rounded flex gap-2">
+        <Info className="w-3.5 h-3.5 text-surface-400 mt-0.5 shrink-0" />
+        <p className="text-[9px] text-surface-500 leading-relaxed">
           Segments are algorithmically assigned using cadastral characteristics. Filtering the map or reports by this segment will yield highly comparable properties.
         </p>
       </div>

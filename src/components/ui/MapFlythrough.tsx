@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/MapFlythrough.tsx
+ * PURPOSE:
+ *   Scroll-driven map "flythrough" component that animates a MapLibre
+ *   map camera over Cape Town (ESRI world imagery basemap) as the user
+ *   scrolls, for hero/landing storytelling.
+ *
+ * RESPONSIBILITIES:
+ *   - Render a non-interactive MapLibre map with an ESRI imagery raster source
+ *   - Drive zoom/pitch/bearing from a scrollYProgress motion value
+ *   - Provide an internal fallback scroll value when none is passed
+ *
+ * ARCHITECTURE ROLE:
+ *   Visual showcase component for marketing/landing surfaces.
+ *
+ * KEY ELEMENTS:
+ *   - MapFlythrough component
+ *   - CameraController internal component (adjusts camera on scroll)
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre (Map, Source, Layer, useMap)
+ *   - maplibre-gl CSS
+ *   - motion/react (useMotionValue, MotionValue)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     scrollYProgress (MotionValue<number>), className
+ *   Output:
+ *     Rendered map that jumpTo()s based on scroll progress
+ *
+ * CHANGE NOTES:
+ *   - Camera centered on Cape Town (18.4232, -33.9249)
+ *
+ * AI AGENT NOTES:
+ *   - Camera math is tuned for a fixed Cape Town view; re-center for other areas
+ * ============================================================
+ */
 import React, { useEffect } from 'react';
 import { useMotionValue, MotionValue } from 'motion/react';
 import Map, { Source, Layer, useMap } from 'react-map-gl/maplibre';

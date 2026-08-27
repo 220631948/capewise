@@ -1,3 +1,61 @@
+/**
+ * ============================================================
+ * FILE: functions/src/invite.ts
+ * PURPOSE:
+ *   Callable Cloud Function `validateInviteCode` that lets an
+ *   authenticated user redeem a tenant invitation code. It validates
+ *   the code, atomically claims it, and provisions the user's
+ *   tenantId + role both as Auth custom claims and in the
+ *   `user_profiles` Firestore document.
+ *
+ * RESPONSIBILITIES:
+ *   - Enforce authentication (rejects unauthenticated callers)
+ *   - Validate the invite code shape (string, non-empty, trimmed + uppercased)
+ *   - Load the invite from `tenant_invites/{cleanCode}` and enforce:
+ *     exists, active flag, expiry timestamp, maxClaims ceiling, and
+ *     per-user uniqueness via the claimedBy array
+ *   - Atomically increment claimsCount and arrayUnion the uid on success
+ *   - Set custom claims (tenantId, role defaulting to standard_user)
+ *     and sync the user's `user_profiles/{uid}` document
+ *   - Map every failure to a typed HttpsError code
+ *
+ * ARCHITECTURE ROLE:
+ *   Onboarding entry point for the multi-tenant access model. Together
+ *   with the claim-assignment logic it is the mechanism that grants a
+ *   user their tenant container and role (standard_user default) —
+ *   the same role values the security rules / role model rely on.
+ *
+ * KEY ELEMENTS:
+ *   - validateInviteCode — exported onCall v2 function
+ *   - `tenant_invites` collection (read + claim counters)
+ *   - `user_profiles` collection (role/tenantId sync)
+ *   - admin.auth().setCustomUserClaims (JWT claims)
+ *
+ * DEPENDENCIES:
+ *   - firebase-functions/v2/https (`onCall`, `HttpsError`)
+ *   - firebase-admin (Firestore, FieldValue increment/arrayUnion, Auth)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     { inviteCode: string } from an authenticated client
+ *   Output:
+ *     { success, tenantId, role, message } on success; typed HttpsError
+ *     on any validation/claim failure; `tenant_invites`, Auth claims,
+ *     and `user_profiles` are mutated on success.
+ *
+ * CHANGE NOTES:
+ *   - Role originates from the invite document and defaults to
+ *     standard_user — a user never chooses their own role here.
+ *   - Custom claims are set server-side so clients cannot escalate.
+ *   - Code is normalized to uppercase so codes are case-insensitive.
+ *
+ * AI AGENT NOTES:
+ *   - Preserve the atomic update (increment + arrayUnion) when adding
+ *     claim bookkeeping; naive read-then-write races on maxClaims.
+ *   - expiresAt may be a Firestore Timestamp or a raw date — both paths
+ *     are handled; keep that tolerance.
+ * ============================================================
+ */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import * as admin from 'firebase-admin';
 

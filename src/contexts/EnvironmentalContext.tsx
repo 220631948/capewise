@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/EnvironmentalContext.tsx
+ * PURPOSE:
+ *   Provides environmental (Earth Engine) layer state: the layer
+ *   catalog, which layers are active, per-layer opacities and the
+ *   analysis time range. Opacities are persisted through the shared
+ *   layer preferences hook.
+ *
+ * RESPONSIBILITIES:
+ *   - Expose the environmental layer catalog
+ *   - Track active layer toggles and opacity values
+ *   - Track and provide the analysis time range
+ *
+ * ARCHITECTURE ROLE:
+ *   Context provider for the environmental analysis map features.
+ *
+ * KEY ELEMENTS:
+ *   - EnvironmentalProvider, useEnvironmentalContext, EnvironmentalContext
+ *   - toggleLayer, updateOpacity, setTimeRange
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useEnvironmentalLayers (EE_LAYERS_CATALOG, EnvironmentalLayerConfig)
+ *   - ./useLayerPreferences (useLayerPreferences)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children: ReactNode
+ *   Output:
+ *     Context value; persists opacity changes to layer preferences
+ *
+ * CHANGE NOTES:
+ *   - Opacity changes are pushed to userPreferences when different.
+ *
+ * AI AGENT NOTES:
+ *   - Catalog is sourced from EE_LAYERS_CATALOG.
+ * ============================================================
+ */
 import React, { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
 import { EnvironmentalLayerConfig, EE_LAYERS_CATALOG } from '@/hooks/useEnvironmentalLayers';
 import { useLayerPreferences } from './useLayerPreferences';
@@ -47,7 +85,7 @@ export const EnvironmentalProvider: React.FC<{ children: ReactNode }> = ({ child
     setOpacities(prev => ({ ...prev, [layerId]: opacity }));
   }, []);
 
-  // Persist opacities to preferences when they change (debouncing might be good here)
+  // Persist opacities to preferences when they change (debounced to >= 2000ms per AGENTS.md)
   useEffect(() => {
     if (preferences && Object.keys(opacities).length > 0) {
        // Only update if different from what's in preferences to avoid loops
@@ -55,9 +93,12 @@ export const EnvironmentalProvider: React.FC<{ children: ReactNode }> = ({ child
          key => opacities[key] !== preferences.opacities?.[key]
        );
        if (isDifferent) {
-         updatePreferences({ opacities }).catch(err => {
-           console.error("Failed to persist environmental opacity preference:", err);
-         });
+         const handler = setTimeout(() => {
+           updatePreferences({ opacities }).catch(err => {
+             console.error("Failed to persist environmental opacity preference:", err);
+           });
+         }, 2000);
+         return () => clearTimeout(handler);
        }
     }
   }, [opacities, preferences, updatePreferences]);

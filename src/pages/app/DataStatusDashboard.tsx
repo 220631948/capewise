@@ -1,5 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/DataStatusDashboard.tsx
+ * PURPOSE:
+ *   Source health dashboard summarizing the operational status of external
+ *   data integrations (live vector layers, raster tiles, metadata-only
+ *   sources). Presents per-source status with warnings/errors.
+ *
+ * RESPONSIBILITIES:
+ *   - Render a static SOURCES catalog with health summaries
+ *   - Derive aggregate counts (healthy/degraded/failed/unavailable)
+ *   - Display per-source status badges and details
+ *
+ * ARCHITECTURE ROLE:
+ *   Read-only diagnostic view within the app; currently driven by a
+ *   hardcoded source manifest rather than live telemetry.
+ *
+ * KEY ELEMENTS:
+ *   - DataStatusDashboard component (named export)
+ *   - SOURCES constant (source status manifest)
+ *
+ * DEPENDENCIES:
+ *   - lucide-react icons
+ *   - React only (no data-layer imports)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Static SOURCES manifest
+ *   Output:
+ *     Rendered source health dashboard
+ *
+ * CHANGE NOTES:
+ *   - Status values are static sample data, not real monitoring output
+ *
+ * AI AGENT NOTES:
+ *   - Wire to a real diagnostics endpoint if live source health is required
+ * ============================================================
+ */
 import React from 'react';
 import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
+import { useToast } from '@/components/ui/useToast';
 
 const SOURCES = [
   {
@@ -104,6 +143,7 @@ const SOURCES = [
 ];
 
 export const DataStatusDashboard: React.FC = () => {
+  const { toast } = useToast();
   const activeLiveSources = SOURCES.filter(s => s.type === 'live' && s.status === 'healthy').length;
   const degradedSources = SOURCES.filter(s => s.status === 'degraded').length;
   const failedSources = SOURCES.filter(s => s.status === 'failed').length;
@@ -118,31 +158,31 @@ export const DataStatusDashboard: React.FC = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
               <p className="text-surface-500 mt-1">Real-time status of external datasets and active integrations.</p>
             </div>
-            <button className="flex items-center gap-2 bg-white border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-50">
+            <button className="flex items-center gap-2 bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-50">
               <RefreshCw className="h-4 w-4" /> Run Validations
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
+            <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Active Live Sources</span>
                <div className="text-3xl font-bold text-emerald-600 flex items-center gap-2">
                  {activeLiveSources} <CheckCircle2 className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-amber-200 flex flex-col gap-1 shadow-sm bg-amber-50">
+            <div className="bg-surface-50 p-4 rounded-xl border border-amber-200 flex flex-col gap-1 shadow-sm bg-amber-50">
                <span className="text-amber-800 text-sm font-medium">Degraded Sources</span>
                <div className="text-3xl font-bold text-amber-600 flex items-center gap-2">
                  {degradedSources} <AlertTriangle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-rose-200 flex flex-col gap-1 shadow-sm bg-rose-50">
+            <div className="bg-surface-50 p-4 rounded-xl border border-rose-200 flex flex-col gap-1 shadow-sm bg-rose-50">
                <span className="text-rose-800 text-sm font-medium">Failed Sources</span>
                <div className="text-3xl font-bold text-rose-600 flex items-center gap-2">
                  {failedSources} <AlertCircle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
+            <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-1 shadow-sm">
                <span className="text-surface-500 text-sm font-medium">Pending Integrations</span>
                <div className="text-3xl font-bold text-surface-400 flex items-center gap-2">
                  {pendingSources} <Clock className="h-6 w-6" />
@@ -150,7 +190,7 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white border border-surface-200 rounded-xl overflow-hidden shadow-sm">
+          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
             <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
                <h3 className="font-semibold text-surface-900">Configured Sources & Integrations</h3>
             </div>
@@ -196,10 +236,10 @@ export const DataStatusDashboard: React.FC = () => {
             </div>
           </div>
           
-          <div className="bg-white border border-surface-200 rounded-xl overflow-hidden shadow-sm">
+          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h3 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h3>
-                <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
@@ -216,12 +256,20 @@ export const DataStatusDashboard: React.FC = () => {
                            body: JSON.stringify({ tenantId: 'tenant_companyA', dataCollection: 'wcgp_cadastre' })
                          });
                          const data = await resp.json();
-                         alert(data.message);
+                         toast({
+                           title: resp.ok ? "Recomputation Triggered" : "Recomputation Failed",
+                           description: data.message,
+                           variant: resp.ok ? "default" : "destructive"
+                         });
                        } catch {
-                         alert("Failed to trigger recomputation");
+                         toast({
+                           title: "Recomputation Error",
+                           description: "Failed to trigger recomputation",
+                           variant: "destructive"
+                         });
                        }
                      }}
-                     className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors shadow-sm shadow-indigo-200"
+                     className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-primary-700 transition-colors shadow-sm shadow-primary-200"
                    >
                      <RefreshCw className="h-3.5 w-3.5" /> Recompute wcgp_cadastre tiles
                    </button>
@@ -242,7 +290,7 @@ export const DataStatusDashboard: React.FC = () => {
              </div>
           </div>
 
-          <div className="bg-white border border-surface-200 rounded-xl overflow-hidden shadow-sm">
+          <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50">
                 <h3 className="font-semibold text-surface-900">Recent Validation Logs</h3>
              </div>

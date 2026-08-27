@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/AddressValidationPanel.tsx
+ * PURPOSE:
+ *   Validates and normalizes a user-entered address against the platform's
+ *   address validation backend. Displays validation status and allows the
+ *   validated result to be applied to the active search.
+ *
+ * RESPONSIBILITIES:
+ *   - Submit address strings to the validation endpoint
+ *   - Render validation status, warnings, and normalized result
+ *   - Apply validated address back into the map/search context
+ *
+ * ARCHITECTURE ROLE:
+ *   Client form that proxies address checks to the backend validation service.
+ *
+ * KEY ELEMENTS:
+ *   - AddressValidationPanel component
+ *   - Address input form and result states
+ *   - Backend /api/maps/addressvalidation client
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - UI primitives (Card, Input, Button)
+ *   - Address validation API client
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Raw address string entered by the user.
+ *   Output:
+ *     Normalized address result; apply callback into search state.
+ *
+ * CHANGE NOTES:
+ *   - Validation happens server-side; component only handles request/response.
+ *   - Invalid addresses surface explicit error feedback.
+ *
+ * AI AGENT NOTES:
+ *   - Keep loading/error UI consistent with other map panels.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, SearchCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
@@ -61,11 +101,11 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="bg-white/50 p-2 rounded border border-emerald-100/50">
+                    <div className="bg-surface-50/50 p-2 rounded border border-emerald-100/50">
                         <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Match Level</span>
                         <span className="text-[10px] font-bold text-surface-700">{verdict.validationGranularity}</span>
                     </div>
-                    <div className="bg-white/50 p-2 rounded border border-emerald-100/50">
+                    <div className="bg-surface-50/50 p-2 rounded border border-emerald-100/50">
                         <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Verification</span>
                         <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
                             {verdict.hasUnconfirmedComponents ? (

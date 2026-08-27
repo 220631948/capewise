@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/Drawer.tsx
+ * PURPOSE:
+ *   Bottom-sheet drawer primitives built on Radix UI's dialog,
+ *   providing a slide-up panel with a drag handle and close button.
+ *
+ * RESPONSIBILITIES:
+ *   - Re-export Radix Dialog Root/Trigger/Close/Portal as Drawer pieces
+ *   - Style a bottom-anchored Content with handle, header/footer/title/description
+ *
+ * ARCHITECTURE ROLE:
+ *   Mobile-friendly panel primitive; shares Radix dialog plumbing with Dialog/Sheet.
+ *
+ * KEY ELEMENTS:
+ *   - Drawer, DrawerTrigger, DrawerClose, DrawerPortal
+ *   - DrawerOverlay, DrawerContent, DrawerHeader, DrawerFooter
+ *   - DrawerTitle, DrawerDescription
+ *
+ * DEPENDENCIES:
+ *   - @radix-ui/react-dialog
+ *   - lucide-react (X)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Standard Radix dialog props + className + children
+ *   Output:
+ *     Themed bottom sheet markup
+ *
+ * CHANGE NOTES:
+ *   - Content max-height capped at 96% of viewport
+ *
+ * AI AGENT NOTES:
+ *   - Keep slide-in-from-bottom enter/exit animations intact
+ * ============================================================
+ */
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
@@ -15,7 +52,7 @@ export const DrawerOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-surface-900/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
@@ -32,7 +69,7 @@ export const DrawerContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-50 max-h-[96%] flex flex-col rounded-t-2xl border border-surface-200 dark:border-surface-850 bg-white dark:bg-surface-900 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom focus:outline-none",
+        "fixed inset-x-0 bottom-0 z-50 max-h-[96%] flex flex-col rounded-t-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         className
       )}
       {...props}
@@ -41,7 +78,7 @@ export const DrawerContent = React.forwardRef<
       <div className="flex-1 overflow-auto p-6 text-surface-900 dark:text-surface-50">
         {children}
       </div>
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md opacity-70 transition-opacity hover:opacity-100">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>

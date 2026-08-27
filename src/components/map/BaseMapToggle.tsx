@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/BaseMapToggle.tsx
+ * PURPOSE:
+ *   Toggle control that switches the map's base style between basemap options
+ *   (e.g. satellite, roadmap, hybrid). Sits on top of the map for quick visual
+ *   context switching.
+ *
+ * RESPONSIBILITIES:
+ *   - Present available basemap options
+ *   - Dispatch the selected base style to the map store/state
+ *   - Indicate the currently active basemap
+ *
+ * ARCHITECTURE ROLE:
+ *   Small map chrome control feeding the shared map base-style state.
+ *
+ * KEY ELEMENTS:
+ *   - BaseMapToggle component
+ *   - MapBaseStyle values (basemap identifiers)
+ *   - Map state/store dispatch for style changes
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - Map state context/store
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Current base style from map state.
+ *   Output:
+ *     Style change event to the map state store.
+ *
+ * CHANGE NOTES:
+ *   - Only changes the base raster style, never vector overlay layers.
+ *
+ * AI AGENT NOTES:
+ *   - Add new basemap entries to the shared MapBaseStyle enum first.
+ * ============================================================
+ */
 import React from 'react';
 import { Globe, Map, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -26,7 +65,7 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
       id: 'satellite',
       label: 'Satellite',
       icon: Globe,
-      style: 'from-slate-900 to-zinc-800 text-white border-zinc-700'
+      style: 'from-surface-900 to-surface-800 text-white border-surface-700'
     },
     {
       id: 'hybrid',
@@ -37,7 +76,7 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
   ];
 
   return (
-    <div className={cn("bg-white/95 backdrop-blur-md border border-surface-200 rounded-2xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5", className)}>
+    <div className={cn("bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5", className)}>
       <span className="text-[9px] uppercase font-bold tracking-widest text-surface-500 px-2 select-none hidden md:inline">
         Basemap:
       </span>

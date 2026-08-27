@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/lib/algolia.ts
+ * PURPOSE:
+ *   Configures the Algolia search client for CapeWise property/address search.
+ *   Falls back to a mock client (optionally proxied through /api/search) when
+ *   Algolia keys are unconfigured or the app runs on localhost.
+ *
+ * RESPONSIBILITIES:
+ *   - Instantiate the Algolia lite client from env-provided credentials
+ *   - Provide a mock client fallback that returns empty/graceful results
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side search infrastructure; the exported searchClient is consumed by
+ *   the AlgoliaSearch component in the app header.
+ *
+ * KEY ELEMENTS:
+ *   - searchClient (exported)
+ *   - mockClient (internal fallback)
+ *
+ * DEPENDENCIES:
+ *   - algoliasearch/lite
+ *   - Env vars: VITE_ALGOLIA_APP_ID, VITE_ALGOLIA_SEARCH_KEY
+ *   - Backend /api/search endpoint (mock path)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     env credentials and window hostname
+ *   Output:
+ *     configured Algolia search client (real or mock)
+ *
+ * CHANGE NOTES:
+ *   - Mock path is used when keys are absent or host is localhost
+ *
+ * AI AGENT NOTES:
+ *   - Do not hardcode credentials; they come from Vite env only
+ * ============================================================
+ */
 import { liteClient as algoliasearch } from 'algoliasearch/lite';
 
 const appId = import.meta.env.VITE_ALGOLIA_APP_ID || '';

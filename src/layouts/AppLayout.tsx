@@ -1,5 +1,45 @@
 'use client';
 
+/**
+ * ============================================================
+ * FILE: src/layouts/AppLayout.tsx
+ * PURPOSE:
+ *   Authenticated application shell for the CapeWise GIS portal. Renders the
+ *   collapsible sidebar, top header (search, connectivity status, notifications),
+ *   mobile drawer, and the routed Outlet content for signed-in /app routes.
+ *
+ * RESPONSIBILITIES:
+ *   - Compose the primary portal frame (sidebar, header, main content area)
+ *   - Render connectivity/offline strips, impersonation and profile-error banners
+ *   - Mount OnboardingModal, AlgoliaSearch, CompareTray, and the route Outlet
+ *
+ * ARCHITECTURE ROLE:
+ *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
+ *   impersonation, and connection-health contexts to drive the shell chrome.
+ *
+ * KEY ELEMENTS:
+ *   - AppLayout (exported functional component)
+ *   - CollapsibleSidebar, AlgoliaSearch, OnboardingModal, CompareTray
+ *
+ * DEPENDENCIES:
+ *   - react, react-router (Outlet, useNavigate, useLocation)
+ *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
+ *   - @/hooks (useNetworkStatus, useNotifications)
+ *   - @/components (compare, layout, admin, auth, SearchBox)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     current auth user, route location, service health and notification state
+ *   Output:
+ *     rendered layout chrome wrapping child route content via <Outlet/>
+ *
+ * CHANGE NOTES:
+ *   - 'use client' directive preserved at line 1 (header inserted after it)
+ *
+ * AI AGENT NOTES:
+ *   - Keep directive at line 1; header must remain after the directive
+ * ============================================================
+ */
 import React, { useState, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { 
@@ -77,7 +117,15 @@ export const AppLayout = () => {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-300 transition-colors duration-200">
-      
+
+      {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+
       {/* 0. Onboarding Flow */}
       <OnboardingModal />
       
@@ -109,13 +157,13 @@ export const AppLayout = () => {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-zinc-950 flex flex-col h-full border-r border-zinc-900"
+              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-950 flex flex-col h-full border-r border-surface-900"
             >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-zinc-900 shrink-0">
+              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-900 shrink-0">
                 <span className="font-display font-black text-xs tracking-widest text-emerald-400">CAPEWISE PORTAL</span>
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-zinc-500 hover:text-white rounded border border-zinc-800 bg-zinc-900/40"
+                  className="p-1 px-2 text-surface-500 hover:text-white rounded border border-surface-800 bg-surface-900/40"
                   aria-label="Close mobile sidebar"
                 >
                   <X className="w-4 h-4" />
@@ -138,7 +186,7 @@ export const AppLayout = () => {
         
         {/* Connection status strip bar */}
         {!isOnline && (
-          <div className="bg-red-500 text-white px-4 py-1.5 text-[10px] font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-red-650">
+          <div className="bg-red-500 text-white px-4 py-1.5 text-[10px] font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-red-600">
             <WifiOff className="w-3.5 h-3.5 mr-2" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
           </div>
@@ -167,8 +215,6 @@ export const AppLayout = () => {
           "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all",
           showFullscreenElements 
             ? "hidden" 
-            : location.pathname.includes('/map') 
-            ? "hidden md:flex h-16" 
             : "flex h-14 sm:h-16"
         )}>
           
@@ -193,7 +239,7 @@ export const AppLayout = () => {
                }} />
             </div>
             
-            <span className="sm:hidden font-display tracking-widest text-white text-xs font-black uppercase text-emerald-400">
+            <span className="sm:hidden font-display tracking-widest text-emerald-400 text-xs font-black uppercase">
               CAPEWISE GIS
             </span>
           </div>
@@ -201,19 +247,22 @@ export const AppLayout = () => {
           {/* Top-Right action items list */}
           <div className="flex items-center gap-3">
             {/* Current CRS projections details */}
-            <div 
+            <button
+              type="button"
               onClick={checkAllServices}
-              className="hidden lg:flex items-center gap-2 cursor-pointer bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-[10px] font-mono text-surface-600 transition-colors"
+              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-[10px] font-mono text-surface-600 transition-colors"
               title="Click to re-ping gateways"
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
               <span>{connectionStatusLabel}</span>
               <span className="text-surface-400">|</span>
               <span>EPSG:4326</span>
-            </div>
+            </button>
 
             {/* Connectivity Health Indicator Badge */}
-            <div className={cn(
+            <button
+              type="button"
+              className={cn(
               "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold border transition-all cursor-pointer select-none",
               (isAnyOffline || !isOnline) 
                 ? "bg-rose-50 text-rose-700 border-rose-200 animate-pulse shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
@@ -233,34 +282,40 @@ export const AppLayout = () => {
                   <span>Direct Geo-Sync Live</span>
                 </>
               )}
-            </div>
+            </button>
 
             {/* Notification alert bells */}
-            <button 
+            <button
+              type="button"
               onClick={() => navigate('/app/watchlists')}
               className="text-surface-500 hover:text-surface-900 p-2 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer"
               title="Watchlist alerts"
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-zinc-950 animate-pulse" />
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-950 animate-pulse" />
               )}
             </button>
 
             {/* Profiling thumbnail avatar status */}
-            <div onClick={() => navigate('/app/profile')} className="cursor-pointer">
+            <button
+              type="button"
+              onClick={() => navigate('/app/profile')}
+              className="cursor-pointer rounded-full"
+              aria-label="Open profile settings"
+            >
               {user?.photoURL ? (
                 <img 
                   src={user.photoURL} 
                   alt={user.displayName || 'User profile'} 
-                  className="h-8 w-8 rounded-full border border-zinc-800 object-cover shadow-sm hover:border-zinc-700 transition-colors" 
+                  className="h-8 w-8 rounded-full border border-surface-800 object-cover shadow-sm hover:border-surface-700 transition-colors" 
                 />
               ) : (
-                <div className="h-8 w-8 rounded-full bg-zinc-900 border border-zinc-100 text-emerald-400 font-mono flex items-center justify-center text-xs font-semibold shadow-sm hover:border-zinc-700 transition-colors uppercase">
+                <div className="h-8 w-8 rounded-full bg-surface-900 border border-surface-100 text-emerald-400 font-mono flex items-center justify-center text-xs font-semibold shadow-sm hover:border-surface-700 transition-colors uppercase">
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                 </div>
               )}
-            </div>
+            </button>
 
             {/* Core Header Sign-out button */}
             <SignOutButton className="hidden sm:flex" />
@@ -268,7 +323,7 @@ export const AppLayout = () => {
         </header>
 
         {/* Dynamic Outlet Route Layout rendering */}
-        <main className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
+        <main id="main-content" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-auto select-none">
             <Suspense fallback={
               <div className="absolute inset-0 flex items-center justify-center bg-surface-50">

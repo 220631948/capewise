@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/lib/tenancy.ts
+ * PURPOSE:
+ *   Static tenancy model for the CapeWise RBAC system. Defines the Tenant
+ *   interface, the permission flag matrix (PermissionFlags), the ordered
+ *   permission list, and the helper functions used to resolve and validate
+ *   permissions per role within a tenant.
+ *
+ * RESPONSIBILITIES:
+ *   - Define Tenant and PermissionFlags types
+ *   - Enumerate PERMISSION_LIST and permission-set helper functions
+ *   - Resolve permission flags for tenant roles and custom permission arrays
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure domain/data module underpinning authorization checks in UI guards
+ *   and tenant-scoped operations.
+ *
+ * KEY ELEMENTS:
+ *   - Tenant, PermissionFlags, PERMISSION_LIST (exported)
+ *   - permissionHas, roleHasPermission, permissionsToFlags, tenantHasPermission
+ *     (exported helper functions)
+ *
+ * DEPENDENCIES:
+ *   - None (no imports)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     roles, permissions arrays, tenant objects
+ *   Output:
+ *     resolved PermissionFlags and boolean permission checks
+ *
+ * CHANGE NOTES:
+ *   - Replaced the previous leading comment block with this header
+ *
+ * AI AGENT NOTES:
+ *   - Permission names must stay in sync with backend role definitions
+ * ============================================================
+ */
 import { 
   db, 
   auth 
@@ -68,7 +107,7 @@ export const getTenantRoles = async (tenantId: string) => {
     const viewerPerms = ['read_map', 'export_data'];
     return [
       { id: 'owner', name: 'Owner', description: 'Full workspace control', permissions: ownerPerms, permissionsMask: calculatePermissionsMask(ownerPerms), color: 'bg-rose-100 text-rose-700 border-rose-200', isSystem: true },
-      { id: 'analyst', name: 'Analyst', description: 'Can import data, create annotations', permissions: analystPerms, permissionsMask: calculatePermissionsMask(analystPerms), color: 'bg-indigo-100 text-indigo-700 border-indigo-200', isSystem: true },
+      { id: 'analyst', name: 'Analyst', description: 'Can import data, create annotations', permissions: analystPerms, permissionsMask: calculatePermissionsMask(analystPerms), color: 'bg-primary-100 text-primary-700 border-primary-200', isSystem: true },
       { id: 'viewer', name: 'Viewer', description: 'Read-only access', permissions: viewerPerms, permissionsMask: calculatePermissionsMask(viewerPerms), color: 'bg-emerald-100 text-emerald-700 border-emerald-200', isSystem: true }
     ] as TenantRole[];
   }

@@ -1,3 +1,69 @@
+/**
+ * ============================================================
+ * FILE: src/source_connectors/cctOpenDataClient.ts
+ * PURPOSE:
+ *   Client for the City of Cape Town (CoCT) public ArcGIS REST
+ *   services that powers the CapeWise erf/cadastre intelligence
+ *   pipeline. Queries parcel (MapServer 57) and zoning (MapServer
+ *   59) layers by point geometry, OBJECTID, or free-text search,
+ *   normalizes responses to right-hand-rule GeoJSON, and assembles
+ *   enriched "live ERF record" objects with provenance. Degrades to a
+ *   synthetic analytics fallback when upstream GIS is down.
+ *
+ * RESPONSIBILITIES:
+ *   - Route every upstream request through the local /api/proxy Vite
+ *     proxy (proxiedFetch) using fetchJson from robustFetch
+ *   - Query parcels by point/OBJECTID, zoning by point, and free-text
+ *     parcel search (numeric TAG_VALUE vs text branch)
+ *   - Rewind/clean geometries with @turf/turf for the MapLibre ring rule
+ *   - On HTTP 500/network failure dispatch 'cct-server-offline' and
+ *     return mock GeoJSON; synthesize fallback parcels for known Cape
+ *     Town suburbs via getDynamicFallbackRecord
+ *   - Build getLiveErfRecord / getLiveErfRecordById records with
+ *     provenance blocks (sourceId, verificationStatus, displayMode)
+ *
+ * ARCHITECTURE ROLE:
+ *   Adapter between CoCT ArcGIS services and the app. Consumed by
+ *   MapPage/BookmarksPage (getLiveErfRecord), ParcelDetailPage,
+ *   useErfSearch, useSiteReport and compare components (getLiveErfRecordById,
+ *   searchCCTParcels), and ConnectionHealthContext (CCT_OPEN_DATA_CONFIG).
+ *
+ * KEY ELEMENTS:
+ *   - CCT_OPEN_DATA_CONFIG (parcelsEndpoint, zoningEndpoint, portal URL)
+ *   - CCTParcel interface (OBJECTID, ERF_NMBR, ZONING, ...)
+ *   - queryCCTParcelsByCoords, queryCCTZoningByCoords,
+ *     queryCCTParcelById, searchCCTParcels
+ *   - getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
+ *
+ * DEPENDENCIES:
+ *   - @turf/turf (rewind, cleanCoords, point, buffer, centroid)
+ *   - ../lib/robustFetch (fetchJson with retry/backoff + timeout)
+ *   - External: CoCT citymaps.capetown.gov.za ArcGIS MapServer 57/59
+ *
+ * DATA FLOW:
+ *   Input:
+ *     (lng, lat) in EPSG:4326 WGS84, OBJECTID string, or search term
+ *   Output:
+ *     Normalized GeoJSON FeatureCollection, or an enriched record
+ *     { id, erfNumber, address, center, zoning, geometry,
+ *     parcelFeature, zoningFeature, properties, provenance }
+ *
+ * CHANGE NOTES:
+ *   - Fallback path emits window CustomEvent 'cct-server-offline'
+ *     (detail: true) consumed by the MapPage warning badge
+ *   - searchCCTParcels switches WHERE: exact TAG_VALUE for numeric
+ *     input, Town_name/MUNICNAME prefix match otherwise
+ *   - getLiveErfRecord chain: live parcel -> mapFeature props ->
+ *     getDynamicFallbackRecord(lng, lat); fallback IDs prefixed 'wcgp-'
+ *
+ * AI AGENT NOTES:
+ *   - Coordinates are always [longitude, latitude] EPSG:4326; never
+ *     [0,0] (Null-Island guardrail); the by-ID fallback is pinned to
+ *     Cape Town Central (18.4241, -33.9249)
+ *   - Keep the file-level eslint-disable (no-explicit-any,
+ *     no-useless-assignment); no rates/roles/tenancy logic here
+ * ============================================================
+ */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
 import * as turf from '@turf/turf';
 import { fetchJson } from '../lib/robustFetch';

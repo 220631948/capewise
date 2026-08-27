@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useOfflineTileFallback.ts
+ * PURPOSE:
+ *   Provides offline resilience for map tiles by patching window.fetch to serve
+ *   cached tile responses when offline or on network failure.
+ *   Successfully fetched tiles are written to the tile cache for future use.
+ *
+ * RESPONSIBILITIES:
+ *   - Detect tile/geospatial requests from request URLs
+ *   - Serve cached tiles when offline
+ *   - Cache successful tile responses (best-effort)
+ *   - Track isOffline state from online/offline events
+ *
+ * ARCHITECTURE ROLE:
+ *   Global fetch interceptor that wraps the tile data path with an IndexedDB
+ *   cache layer.
+ *
+ * KEY ELEMENTS:
+ *   - useOfflineTileFallback()
+ *   - returned { isOffline }
+ *
+ * DEPENDENCIES:
+ *   - react (useEffect, useState)
+ *   - ../services/tileCacheService (getTile, putTile)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     window fetch requests
+ *   Output:
+ *     cached Response or passthrough fetch results
+ *
+ * CHANGE NOTES:
+ *   - Patches window.fetch once (module-level guard isFetchWrapped)
+ *   - Tile detection heuristics: '/tile', '.pbf', '.mvt', 'MapServer', 'bbox='
+ *   - Patching can fail inside sandboxed iframes and is handled gracefully
+ *
+ * AI AGENT NOTES:
+ *   - The original fetch is restored only if this hook is remounted in a fresh
+ *     module scope; global patch is intentional app-wide behavior.
+ * ============================================================
+ */
 import { useEffect, useState } from 'react';
 import { getTile, putTile } from '../services/tileCacheService';
 

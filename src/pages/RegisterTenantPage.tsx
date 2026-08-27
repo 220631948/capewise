@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/pages/RegisterTenantPage.tsx
+ * PURPOSE:
+ *   Public tenant onboarding page. Collects organization details and
+ *   submits them to the /api/register-tenant endpoint, which creates the
+ *   tenant Firestore document and returns a custom token used to complete
+ *   sign-in via signInWithCustomToken.
+ *
+ * RESPONSIBILITIES:
+ *   - Render the tenant registration form with validation
+ *   - Submit payload to /api/register-tenant
+ *   - Complete sign-in with the returned custom token and navigate to /app
+ *
+ * ARCHITECTURE ROLE:
+ *   Auth/signup-flow page for the 'register-tenant' route; creates the
+ *   organization tenant before the user enters the workspace.
+ *
+ * KEY ELEMENTS:
+ *   - RegisterTenantPage (exported component)
+ *   - registration form state and submit handler
+ *
+ * DEPENDENCIES:
+ *   - react, react-router (useNavigate)
+ *   - firebase/auth (signInWithCustomToken)
+ *   - @/contexts/AuthContext
+ *
+ * DATA FLOW:
+ *   Input:
+ *     organization/tenant form fields
+ *   Output:
+ *     POST /api/register-tenant; on success sign-in + navigate to /app
+ *
+ * CHANGE NOTES:
+ *   - No leading directive; header inserted at top of file
+ *
+ * AI AGENT NOTES:
+ *   - Custom token must come only from the trusted backend endpoint
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
@@ -61,15 +101,15 @@ export const RegisterTenantPage: React.FC = () => {
         <motion.div 
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="text-center bg-white/80 backdrop-blur-xl p-10 rounded-3xl border border-surface-200 shadow-2xl max-w-sm w-full relative z-10"
+          className="text-center bg-surface-50/80 backdrop-blur-xl p-10 rounded-3xl border border-surface-200 shadow-2xl max-w-sm w-full relative z-10"
         >
-          <div className="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-            <Building2 className="w-8 h-8 text-indigo-600" />
+          <div className="w-16 h-16 bg-primary-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
+            <Building2 className="w-8 h-8 text-primary-600" />
           </div>
           <h2 className="text-xl font-bold text-surface-900 mb-3 tracking-tight">Organization Registration</h2>
           <p className="text-surface-600 mb-8 text-sm leading-relaxed">Please create an account or sign in to establish your organization's workspace.</p>
           <div className="flex flex-col gap-3">
-            <Button asChild className="w-full bg-indigo-600 hover:bg-indigo-700 h-12 rounded-xl">
+            <Button asChild className="w-full bg-primary-600 hover:bg-primary-700 h-12 rounded-xl">
               <Link to="/sign-up">Create Account</Link>
             </Button>
             <Button variant="ghost" asChild className="w-full h-12 rounded-xl hover:bg-surface-100">
@@ -83,23 +123,23 @@ export const RegisterTenantPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-950 p-4 relative overflow-hidden text-slate-50 selection:bg-cyan-500/30">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50 selection:bg-cyan-500/30">
       <WebGLBackground className="opacity-50 mix-blend-screen" />
       
       <motion.div 
         initial={{ opacity: 0, y: 20, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ delay: 0.1 }}
-        className="w-full max-w-md bg-slate-900/40 backdrop-blur-2xl rounded-[2rem] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden border border-white/10 before:absolute before:inset-0 before:bg-gradient-to-b before:from-white/[0.05] before:to-transparent before:pointer-events-none"
+        className="w-full max-w-md bg-surface-900/40 backdrop-blur-2xl rounded-[2rem] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden border border-white/10 before:absolute before:inset-0 before:bg-gradient-to-b before:from-white/[0.05] before:to-transparent before:pointer-events-none"
       >
         <div className="p-8 space-y-8">
-          <div className="flex items-center justify-center w-14 h-14 bg-slate-900/50 rounded-xl flex-col border border-white/10 mb-5 mx-auto backdrop-blur-xl shadow-[0_0_30px_rgba(34,211,238,0.15)] ring-1 ring-cyan-500/20">
+          <div className="flex items-center justify-center w-14 h-14 bg-surface-900/50 rounded-xl flex-col border border-white/10 mb-5 mx-auto backdrop-blur-xl shadow-[0_0_30px_rgba(34,211,238,0.15)] ring-1 ring-cyan-500/20">
             <Building2 className="w-6 h-6 text-cyan-400 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
           </div>
           
           <div className="text-center">
              <h1 className="text-3xl font-semibold text-white mb-2 tracking-tight font-display">Provision Tenant</h1>
-             <p className="text-slate-400 text-sm font-light">
+             <p className="text-surface-400 text-sm font-light">
                Establish an isolated workspace for spatial data operations.
              </p>
           </div>
@@ -116,7 +156,7 @@ export const RegisterTenantPage: React.FC = () => {
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
-                className="w-full bg-slate-950/50 border border-white/10 text-white placeholder:text-slate-600 min-h-[50px] rounded-xl px-4 focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/50 ring-offset-0 transition-all font-mono text-sm"
+                className="w-full bg-surface-950/50 border border-white/10 text-white placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/50 ring-offset-0 transition-all font-mono text-sm"
               />
             </div>
 
@@ -152,8 +192,8 @@ export const RegisterTenantPage: React.FC = () => {
           </form>
         </div>
         
-        <div className="p-6 bg-white/[0.02] border-t border-white/5 text-center">
-          <p className="text-[9px] text-slate-500 font-bold uppercase tracking-[0.3em] font-mono">
+        <div className="p-6 bg-surface-50/[0.02] border-t border-white/5 text-center">
+          <p className="text-[9px] text-surface-500 font-bold uppercase tracking-[0.3em] font-mono">
             Encrypted Relay Network Active
           </p>
         </div>

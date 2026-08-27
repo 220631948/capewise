@@ -1,3 +1,38 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/AmenitiesSummary.tsx
+ * PURPOSE:
+ *   Lists nearby amenities within a 1km radius of a property
+ *   location. Fetches places from the /api/maps/placesNearby proxy
+ *   and displays up to five with type-derived icons.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch nearby places on location change
+ *   - Render up to 5 amenities with icon based on primaryType
+ *   - Show loading, error, and empty states
+ *
+ * ARCHITECTURE ROLE:
+ *   Data-fetching presentational component inside the neighborhood
+ *   profile stack; consumes the maps API proxy for POI data.
+ *
+ * KEY ELEMENTS:
+ *   - AmenitiesSummary component (props: location)
+ *   - fetchAmenities: /api/maps/placesNearby POST with 1km circle
+ *
+ * DEPENDENCIES:
+ *   - lucide-react icons for amenity categories
+ *
+ * DATA FLOW:
+ *   Input:
+ *     location ({ lat, lng } | null)
+ *   Output:
+ *     amenities state rendered as list items
+ *
+ * CHANGE NOTES:
+ *   - Returns null when location is not provided
+ *   - Icon selection is a best-effort mapping of primaryType
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Coffee, GraduationCap, Train, Stethoscope, ShoppingBag, Loader2, AlertCircle } from 'lucide-react';
 
@@ -54,7 +89,7 @@ export const AmenitiesSummary: React.FC<AmenitiesSummaryProps> = ({ location }) 
        
        {loading && (
          <div className="flex items-center justify-center py-4 opacity-50">
-           <Loader2 className="w-5 h-5 text-indigo-500 animate-spin" />
+           <Loader2 className="w-5 h-5 text-primary-500 animate-spin" />
          </div>
        )}
        
@@ -76,8 +111,8 @@ export const AmenitiesSummary: React.FC<AmenitiesSummaryProps> = ({ location }) 
                if (place.primaryType?.includes('store') || place.primaryType?.includes('shop')) Icon = ShoppingBag;
                
                return (
-                 <div key={place.id || idx} className="flex items-start gap-3 bg-white border border-surface-200 p-2.5 rounded-lg shadow-sm">
-                    <div className="bg-indigo-50 p-2 rounded text-indigo-600 shrink-0">
+                 <div key={place.id || idx} className="flex items-start gap-3 bg-surface-50 border border-surface-200 p-2.5 rounded-lg shadow-sm">
+                    <div className="bg-primary-50 p-2 rounded text-primary-600 shrink-0">
                        <Icon className="w-4 h-4" />
                     </div>
                     <div className="flex flex-col min-w-0">

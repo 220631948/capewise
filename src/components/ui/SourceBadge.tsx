@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/SourceBadge.tsx
+ * PURPOSE:
+ *   Small badge indicating a data source's verification state
+ *   (public authoritative, pending integration, or contextual), plus a
+ *   placeholder variant for not-yet-live sources.
+ *
+ * RESPONSIBILITIES:
+ *   - Classify and style badges from SourceRecord verificationStatus/isPublic
+ *   - Export PlaceholderSourceBadge for placeholder source rows
+ *
+ * ARCHITECTURE ROLE:
+ *   Source-registry status indicator used across data surfaces.
+ *
+ * KEY ELEMENTS:
+ *   - SourceBadge component
+ *   - PlaceholderSourceBadge component
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useSourceCatalog (SourceRecord type)
+ *   - lucide-react (Shield, ShieldAlert, Server)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     source (SourceRecord) + showIcon + className
+ *   Output:
+ *     Themed status pill span
+ *
+ * CHANGE NOTES:
+ *   - Public + verified => "Public Auth"; pending => "Pending"; else "Contextual"
+ *
+ * AI AGENT NOTES:
+ *   - Keep badge semantics aligned with DataStatusBanner labels
+ * ============================================================
+ */
 import React from 'react';
 import { Shield, ShieldAlert, Server } from 'lucide-react';
 import { cn } from '@/lib/utils';

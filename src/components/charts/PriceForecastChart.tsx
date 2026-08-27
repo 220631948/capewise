@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/charts/PriceForecastChart.tsx
+ * PURPOSE:
+ *   Renders a recharts area chart projecting a property's value over
+ *   ~4 historical and 5 projected years, driven by a current value and
+ *   an annual growth rate.
+ *
+ * RESPONSIBILITIES:
+ *   - Generate historical/projected forecast data series from currentValue and growthRate.
+ *   - Render a styled AreaChart with ZAR-formatted tooltip.
+ *   - Guard against SSR mismatch with an isMounted check (skeleton fallback).
+ *
+ * ARCHITECTURE ROLE:
+ *   Reusable presentational chart component used in property detail/forecast panels.
+ *
+ * KEY ELEMENTS:
+ *   - PriceForecastChart (exported React.FC).
+ *   - ForecastPoint interface (year, value, type: historical|projected).
+ *
+ * DEPENDENCIES:
+ *   - recharts (AreaChart, Area, axes, Tooltip, ResponsiveContainer).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     currentValue: number; growthRate?: number (default 0.045).
+ *   Output:
+ *     Rendered SVG chart; no external side effects.
+ *
+ * CHANGE NOTES:
+ *   - Historical years grow at a fixed 3.5% rate; projected at the given growthRate.
+ *   - ZAR currency formatting via Intl.NumberFormat('en-ZA').
+ *
+ * AI AGENT NOTES:
+ *   - Contains no data fetching; all inputs are props.
+ * ============================================================
+ */
 import { useState, useEffect } from 'react';
 import React from 'react';
 import { 
@@ -19,12 +56,13 @@ interface ForecastPoint {
 interface PriceForecastChartProps {
   currentValue: number;
   growthRate?: number; // annual %
+  className?: string;
 }
 
-export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentValue, growthRate = 0.045 }) => {
+export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentValue, growthRate = 0.045, className = '' }) => {
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
-  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
+  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
 
   // Generate 5 years historical and 5 years projected
   const data: ForecastPoint[] = [];
@@ -44,7 +82,7 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
     new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value);
 
   return (
-    <div className="h-48 w-full min-h-[192px] min-w-0 relative select-none" style={{ width: '100%', height: '192px', minHeight: '192px' }}>
+    <div className={`h-48 w-full min-h-[192px] min-w-0 relative select-none ${className}`} style={{ width: '100%', height: '192px', minHeight: '192px' }}>
       <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
         <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
           <defs>
@@ -68,9 +106,9 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
               if (active && payload && payload.length) {
                 const item = payload[0].payload as ForecastPoint;
                 return (
-                  <div className="bg-white border border-surface-200 p-2 shadow-xl rounded-lg text-[10px]">
+                  <div className="bg-surface-50 border border-surface-200 p-2 shadow-xl rounded-lg text-[10px]">
                     <p className="font-bold text-surface-900 mb-1">{item.year} {item.type === 'projected' ? '(Est.)' : ''}</p>
-                    <p className="text-indigo-600 font-mono font-bold leading-none">{formatCurrency(item.value)}</p>
+                    <p className="text-primary-600 font-mono font-bold leading-none">{formatCurrency(item.value)}</p>
                   </div>
                 );
               }

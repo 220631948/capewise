@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useProjectEvidence.ts
+ * PURPOSE:
+ *   Manages project evidence items (images, documents, videos) persisted in
+ *   the Firestore `project_evidence` collection, scoped to a project and owner.
+ *   Provides fetch, add, and delete operations with an index-fallback query.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch evidence for a project, ordered by createdAt
+ *   - Add new evidence with Firestore timestamps
+ *   - Delete evidence
+ *   - Fall back to un-ordered queries when composite indexes are missing
+ *
+ * ARCHITECTURE ROLE:
+ *   Evidence library data-access hook for project documentation views.
+ *
+ * KEY ELEMENTS:
+ *   - ProjectEvidence interface
+ *   - useProjectEvidence(projectId?)
+ *   - fetchEvidence / addEvidence / deleteEvidence
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore
+ *   - @/lib/safeFirestore (setDoc, getDocs)
+ *   - @/lib/firebase (db), @/contexts/AuthContext
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId, authenticated user
+ *   Output:
+ *     evidence list; writes to the `project_evidence` collection
+ *
+ * CHANGE NOTES:
+ *   - On index errors, retries without orderBy and sorts client-side
+ *   - Each evidence item may carry a { lat, lng } location
+ *
+ * AI AGENT NOTES:
+ *   - item.url points to uploaded asset references (see useStorage).
+ * ============================================================
+ */
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, orderBy, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, getDocs } from '@/lib/safeFirestore';

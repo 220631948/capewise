@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/FloatingElement.tsx
+ * PURPOSE:
+ *   Scroll-parallax decorative element whose depth controls scale,
+ *   opacity, blur, and vertical travel while scrolling, plus a
+ *   constant float animation.
+ *
+ * RESPONSIBILITIES:
+ *   - Map scroll progress to a spring-smoothed vertical offset
+ *   - Derive scale/opacity/blur from a depth prop (0 front to 1 back)
+ *   - Run an infinite gentle float animation on the inner wrapper
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational component for hero/landing ambience.
+ *
+ * KEY ELEMENTS:
+ *   - FloatingElement component
+ *   - FloatingElementProps interface (children, depth, className, speed, floatOffset)
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion, useScroll, useTransform, useSpring)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children + depth + speed + floatOffset
+ *   Output:
+ *     Nested motion.divs with parallax + float transforms
+ *
+ * CHANGE NOTES:
+ *   - Positioned absolutely; parent must set positioning context
+ *
+ * AI AGENT NOTES:
+ *   - Keep spring tuning consistent with other motion components
+ * ============================================================
+ */
 import React from "react";
 import { motion, useScroll, useTransform, useSpring } from "motion/react";
 

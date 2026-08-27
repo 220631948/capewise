@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/pages/SourcesPage.tsx
+ * PURPOSE:
+ *   Public data-source catalog page. Lists available CapeWise spatial data
+ *   sources with search filtering, provider/zoning-type badges, and links to
+ *   individual source detail pages. Renders an EmptyState when no sources
+ *   match the query.
+ *
+ * RESPONSIBILITIES:
+ *   - Load the source catalog via useSourceCatalog
+ *   - Filter sources by free-text search
+ *   - Render the catalog grid and per-source navigation
+ *   - Show an EmptyState fallback when no matches exist
+ *
+ * ARCHITECTURE ROLE:
+ *   Public catalog route ('/sources'); browse entry point into spatial data.
+ *
+ * KEY ELEMENTS:
+ *   - SourcesPage (exported component), EmptyState (exported)
+ *   - useSourceCatalog hook, search filter state
+ *
+ * DEPENDENCIES:
+ *   - react, react-router (Link)
+ *   - @/hooks/useSourceCatalog
+ *   - @/components/ui (Card, Badge, Input)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     source catalog data + search query
+ *   Output:
+ *     filtered catalog grid; navigation to /sources/:sourceId
+ *
+ * CHANGE NOTES:
+ *   - No leading directive; header inserted at top of file
+ *
+ * AI AGENT NOTES:
+ *   - Keep filter logic case-insensitive and provider-agnostic
+ * ============================================================
+ */
 import React, { useState, useEffect } from "react";
 import { useSourceCatalog } from "@/hooks/useSourceCatalog";
 import { ProvenanceCard } from "@/components/ui/ProvenanceCard";
@@ -13,10 +53,10 @@ const EmptyState = () => (
   <motion.div 
     initial={{ opacity: 0, y: 10 }}
     animate={{ opacity: 1, y: 0 }}
-    className="col-span-full py-16 flex flex-col items-center justify-center text-center bg-surface-900/40 border border-surface-850 rounded-2xl relative overflow-hidden backdrop-blur-md"
+    className="col-span-full py-16 flex flex-col items-center justify-center text-center bg-surface-900/40 border border-surface-800 rounded-2xl relative overflow-hidden backdrop-blur-md"
   >
     <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20 pointer-events-none" />
-    <div className="w-16 h-16 bg-surface-850 rounded-full flex items-center justify-center border border-surface-800 mb-6 relative z-10">
+    <div className="w-16 h-16 bg-surface-800 rounded-full flex items-center justify-center border border-surface-800 mb-6 relative z-10">
       <Server className="w-8 h-8 text-surface-500 opacity-50" />
     </div>
     <h3 className="text-xl font-semibold text-white mb-2 relative z-10 font-display">No spatial datasets found</h3>
@@ -65,7 +105,7 @@ export const SourcesPage = () => {
   const renderSkeletons = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="bg-surface-900 border border-surface-850 rounded-xl p-5 h-[220px] flex flex-col justify-between overflow-hidden relative">
+        <div key={i} className="bg-surface-900 border border-surface-800 rounded-xl p-5 h-[220px] flex flex-col justify-between overflow-hidden relative">
           <div>
             <div className="flex justify-between items-start mb-4">
                <SkeletonBlock width="60%" height="24px" rounded="sm" />
@@ -83,11 +123,11 @@ export const SourcesPage = () => {
   );
 
   return (
-    <div className="bg-slate-950 min-h-full pb-32 relative text-slate-100 selection:bg-rose-500/30">
+    <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-rose-500/30">
       <WebGLBackground className="absolute inset-0 pointer-events-none opacity-25 mix-blend-overlay" />
       
       {/* Premium Spatial Control Center Header */}
-      <div className="relative bg-slate-900/60 border-b border-slate-800/80 py-24 px-8 overflow-hidden backdrop-blur-xl">
+      <div className="relative bg-surface-900/60 border-b border-surface-800/80 py-24 px-8 overflow-hidden backdrop-blur-xl">
         {/* Subtle decorative grid/glow backdrops */}
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.08),transparent_50%)] pointer-events-none" />
         <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.02] pointer-events-none mix-blend-overlay" />
@@ -109,7 +149,7 @@ export const SourcesPage = () => {
               Spatial Data Catalog
             </h1>
             
-            <p className="text-slate-300 max-w-3xl text-lg leading-relaxed font-light">
+            <p className="text-surface-300 max-w-3xl text-lg leading-relaxed font-light">
               We operate on a model of absolute data transparency. Every parcel boundary, 
               zoning declaration, and spatial metadata point in the CapeWise workspace traces 
               directly back to a verifiable municipal or national geographic source.
@@ -117,7 +157,7 @@ export const SourcesPage = () => {
           </div>
 
           <div className="relative max-w-xl pt-2">
-            <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-slate-400">
+            <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-surface-400">
               <Search className="h-5 w-5 mt-2" />
             </div>
             <input
@@ -125,7 +165,7 @@ export const SourcesPage = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search datasets, providers, or layer schemes..."
-              className="w-full pl-12 pr-4 py-4 bg-slate-950/80 border border-slate-800 rounded-xl text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-slate-700"
+              className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-surface-800 rounded-xl text-white placeholder:text-surface-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
             />
           </div>
         </motion.div>
@@ -140,18 +180,18 @@ export const SourcesPage = () => {
             <ConnectionDashboard />
           </div>
           <div>
-            <div className="bg-slate-900/40 border border-slate-800/80 p-8 rounded-2xl backdrop-blur-md h-full flex flex-col justify-between space-y-6">
+            <div className="bg-surface-900/40 border border-surface-800/80 p-8 rounded-2xl backdrop-blur-md h-full flex flex-col justify-between space-y-6">
               <div className="space-y-4">
                 <h3 className="text-xs font-semibold text-rose-400 uppercase tracking-widest font-mono flex items-center gap-2">
                   <HelpCircle className="h-4.5 w-4.5 text-rose-400 shrink-0" />
                   Data Custody Policy
                 </h3>
-                <p className="text-sm text-slate-200 leading-relaxed font-light">
+                <p className="text-sm text-surface-200 leading-relaxed font-light">
                   CapeWise maintains real-time sync with statutory City of Cape Town GIS nodes. System integration statuses are monitored hourly. 
                   Third-party layers require secure OAuth or active subscription claims.
                 </p>
               </div>
-              <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-300 font-mono">
+              <div className="pt-4 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-300 font-mono">
                 <span>Update Cadence</span>
                 <span className="text-emerald-400 font-bold tracking-wider uppercase">Hourly Poll</span>
               </div>
@@ -161,19 +201,19 @@ export const SourcesPage = () => {
 
         <DataStatusBanner
           variant="info"
-          className="w-full border-l-4 border-l-cyan-500 bg-slate-900/30 border-slate-800"
+          className="w-full border-l-4 border-l-cyan-500 bg-surface-900/30 border-surface-800"
           title="Catalog Service Availability"
           description="City of Cape Town Land Parcels and Zoning boundaries are fully active. Commercial, spatial-financial buffers, and internal property registry vectors are currently locked under sandbox tenancy rules. Verify live tokens using the catalog dashboard cards below."
         />
 
         {/* Section 1: Public Sources */}
         <section className="space-y-6">
-          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
               <ShieldCheck className="h-5 w-5 text-emerald-400" />
               Authoritative Public Registries
             </h2>
-            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
               {publicAuthoritative.length} {publicAuthoritative.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -199,7 +239,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30 hover:bg-slate-900/60"
+                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
                   ))
@@ -213,12 +253,12 @@ export const SourcesPage = () => {
 
         {/* Section 2: Contextual Data */}
         <section className="space-y-6">
-          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
               <Database className="h-5 w-5 text-cyan-400" />
               Open Contextual Datasets
             </h2>
-            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
               {openContextual.length} {openContextual.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -244,7 +284,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30 hover:bg-slate-900/60"
+                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
                   ))
@@ -258,12 +298,12 @@ export const SourcesPage = () => {
 
         {/* Section 3: Imagery */}
         <section className="space-y-6">
-          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
+          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
               <Server className="h-5 w-5 text-amber-400" />
               Analytical Remote Sensing & Imagery
             </h2>
-            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
               {analyticalImagery.length} {analyticalImagery.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -289,7 +329,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30 hover:bg-slate-900/60"
+                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
                       />
                     </motion.div>
                   ))
@@ -303,12 +343,12 @@ export const SourcesPage = () => {
 
         {/* Section 4: Commercial Registry */}
         <section className="space-y-6">
-          <div className="border-b border-slate-800/80 pb-3 flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-slate-200 flex items-center gap-2 font-sans">
-              <ShieldCheck className="h-5 w-5 text-slate-400" />
+          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-surface-200 flex items-center gap-2 font-sans">
+              <ShieldCheck className="h-5 w-5 text-surface-400" />
               Enterprise Registries & Market Layers
             </h2>
-            <span className="text-xs font-mono text-slate-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
               {pendingCommercial.length} {pendingCommercial.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -334,7 +374,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full opacity-60 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-slate-800/80 bg-slate-900/40 hover:border-rose-500/30"
+                        className="h-full opacity-60 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30"
                       />
                     </motion.div>
                   ))

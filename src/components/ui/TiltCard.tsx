@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/TiltCard.tsx
+ * PURPOSE:
+ *   Mouse-reactive 3D tilt card with an optional radial glare overlay,
+ *   built on motion values with spring smoothing.
+ *
+ * RESPONSIBILITIES:
+ *   - Track cursor position and convert to tilt rotation
+ *   - Apply perspective transform and spring smoothing
+ *   - Render an optional glare gradient that follows the cursor
+ *
+ * ARCHITECTURE ROLE:
+ *   Decorative presentational component for hero/landing surfaces.
+ *
+ * KEY ELEMENTS:
+ *   - TiltCard component
+ *   - TiltCardProps interface (children, className, depth, glare)
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion, useMotionValue, useSpring, useTransform, useMotionTemplate)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     children + depth + glare + className
+ *   Output:
+ *     motion.div with rotateX/rotateY and optional glare overlay
+ *
+ * CHANGE NOTES:
+ *   - Tilt ranges are ±10deg; depth sets perspective (default 1000)
+ *
+ * AI AGENT NOTES:
+ *   - Keep tilt ranges consistent with DepthCard
+ * ============================================================
+ */
 import React, { useRef } from "react";
 import { motion, useMotionValue, useSpring, useTransform, useMotionTemplate } from "motion/react";
 import { cn } from "@/lib/utils";

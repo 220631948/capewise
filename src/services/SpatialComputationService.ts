@@ -1,3 +1,83 @@
+/**
+ * ============================================================
+ * FILE: src/services/SpatialComputationService.ts
+ * PURPOSE:
+ *   Central analytical service for CapeWise spatial computations and
+ *   municipal property valuation. It implements the City of Cape Town
+ *   (CoCT) sliding-tier valuation band framework, EPSG:4326 <-> EPSG:3857
+ *   projection math, Turf.js geometry validity assertions, and
+ *   multi-factor comparable-property ranking.
+ *
+ * RESPONSIBILITIES:
+ *   - Define CoCT temporal (FY2024/2025/2026) and backwards-compatible
+ *     valuation band tables with residential/commercial rate factors.
+ *   - Calculate statutory monthly property rates and utility estimates
+ *     from zoning, valuation, and assessment date.
+ *   - Project coordinates between WGS84 (EPSG:4326) and Spherical
+ *     Mercator (EPSG:3857).
+ *   - Validate parcel/CAD geometries for self-intersections, structure,
+ *     and bounding extents using Turf.js.
+ *   - Rank comparable properties against an anchor parcel using a
+ *     100-point zoning/area/valuation/proximity scoring model.
+ *   - Compute radial GeoJSON buffer polygons with null-island and range
+ *     guardrails.
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure static utility layer consumed by analysis UI components, hooks,
+ *   and downstream analytics (parcel inspectors, market analyzers,
+ *   spatial analysis panels). It is stateless: every method is static
+ *   and deterministic, so it can be invoked from anywhere without
+ *   initialization or shared mutable state.
+ *
+ * KEY ELEMENTS:
+ *   - COCT_TEMPORAL_VALUATION_BANDS: Record<string, MunicipalValuationBand[]>
+ *     keyed by fiscal year ('2024' | '2025' | '2026').
+ *   - COCT_VALUATION_BANDS: default band list aliasing the '2025' set.
+ *   - SpatialComputationService.calculateValuation / computeValuationMatrix:
+ *     band resolution, rate factor selection by zoning, rebate handling.
+ *   - SpatialComputationService.toEPSG3857 / toEPSG4326: projection math.
+ *   - SpatialComputationService.validateGeometry: structural + kinks checks.
+ *   - SpatialComputationService.computeComparableRanking / rankComparables:
+ *     comparable scoring and normalization of heterogeneous inputs.
+ *   - SpatialComputationService.calculateBuffer: guarded turf.buffer wrapper.
+ *
+ * DEPENDENCIES:
+ *   - @turf/turf (point, distance, buffer, kinks, bbox, centroid)
+ *   - ../types/spatial (SpatialValidationResult, MunicipalValuationBand,
+ *     ValuationMatrixResult, ComparablePropertySale, LngLatTuple, ProjectedXY)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Raw property records (valuation, zoning, geometry), optional
+ *     assessment dates/fiscal years, anchor parcel + comparable arrays,
+ *     and coordinate pairs or center points.
+ *   Output:
+ *     ValuationMatrixResult objects (monthly rates + utility estimates),
+ *     ProjectedXY / LngLatTuple coordinate pairs, SpatialValidationResult
+ *     geometry reports, ComparablePropertySale[] ranked lists, and GeoJSON
+ *     buffer FeatureCollections.
+ *
+ * CHANGE NOTES:
+ *   - calculateValuation and computeValuationMatrix differ in rebate
+ *     semantics: the former applies band.rebatePercent, the latter a fixed
+ *     R300k residential exemption plus band rebate percent.
+ *   - Fiscal-year resolution follows CoCT's July 1st cycle; dates on/after
+ *     July map to the following year.
+ *   - calculateBuffer hard-rejects the Null-Island [0,0] center.
+ *   - rankComparables silently falls back to default Cape Town coordinates
+ *     (18.4241, -33.9249) when anchor geometry cannot be resolved.
+ *
+ * AI AGENT NOTES:
+ *   - All coordinates entering Turf calls must be [longitude, latitude]
+ *     (EPSG:4326); never pass [lat, lng].
+ *   - The monthly rates formula is (taxableValuation * rateFactor) / 12.
+ *   - Keep new valuation logic inside the temporal band structure; do not
+ *     hardcode rate factors in callers.
+ *   - Changing scoring weights in computeComparableRanking alters every
+ *     comparable list rendered in the UI.
+ * ============================================================
+ */
+
 import * as turf from '@turf/turf';
 import { 
   SpatialValidationResult, 

@@ -1,5 +1,49 @@
+/**
+ * ============================================================
+ * FILE: scripts/seed.ts
+ * PURPOSE:
+ *   TypeScript seeding script for the CapeWise project. Boots
+ *   Firebase Admin from firebase-applet-config.json /
+ *   FIREBASE_SERVICE_ACCOUNT_KEY, then seeds a tenant, users (with
+ *   role/tenantId custom claims), suburbs, properties (ERFs) and
+ *   dev feature flags, and exports credential files.
+ *
+ * RESPONSIBILITIES:
+ *   - Initialize Firebase Admin (projectId + Firestore dbId from config)
+ *   - Create auth users (super admin / tenant admin / standard user) with custom claims
+ *   - Seed Firestore: tenant, user_profiles, suburbs, properties/ERFs, dev feature flags
+ *   - Write seeded_credentials.json and credentials_export.md
+ *
+ * ARCHITECTURE ROLE:
+ *   Developer/ops tooling; not part of the runtime application.
+ *
+ * KEY ELEMENTS:
+ *   - seedDatabase()
+ *   - usersToCreate (admin / tenant-admin / standard-user)
+ *   - suburbsToSeed, propertiesToSeed
+ *
+ * DEPENDENCIES:
+ *   - firebase-admin, node:path, node:fs, node:crypto
+ *   - firebase-applet-config.json; env FIREBASE_SERVICE_ACCOUNT_KEY
+ *
+ * DATA FLOW:
+ *   Input:
+ *     firebase-applet-config.json + service-account env credential
+ *   Output:
+ *     Firestore writes, Auth user creation, seeded_credentials.json + credentials_export.md
+ *
+ * CHANGE NOTES:
+ *   - projectId resolved from config file first, then GOOGLE_CLOUD_PROJECT / GCLOUD_PROJECT env
+ *   - Contains hardcoded demo passwords (dev seed only)
+ *
+ * AI AGENT NOTES:
+ *   - Run with FIREBASE_SERVICE_ACCOUNT_KEY set; do not target production
+ * ============================================================
+ */
 import admin from 'firebase-admin';
-import { getFirestore } from 'firebase-admin/firestore';
+import { App, initializeApp, cert } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -31,7 +75,7 @@ async function seedDatabase() {
   }
 
   // Initialize Firebase Admin
-  let adminApp: admin.app.App;
+  let adminApp: App;
   try {
     const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
     if (saKey) {
@@ -55,20 +99,20 @@ async function seedDatabase() {
       }
       
       const projectId = firebaseConfig?.projectId || serviceAccount.project_id;
-      adminApp = admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+      adminApp = initializeApp({
+        credential: cert(serviceAccount),
         projectId
       });
       console.log(`Initialized via Service Account for project: ${projectId}`);
     } else {
       const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-      adminApp = admin.initializeApp({ projectId });
+      adminApp = initializeApp({ projectId });
       console.log(`Initialized via Default Application Credentials for project: ${projectId}`);
     }
   } catch (err: any) {
     console.error("Failed to parse Service Account, falling back to Default Application Credentials:", err.message);
     const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-    adminApp = admin.initializeApp({ projectId });
+    adminApp = initializeApp({ projectId });
     console.log("Initialized via Default Application Credentials for project: " + projectId);
   }
 
@@ -84,7 +128,7 @@ async function seedDatabase() {
       id: tenantId,
       name: "Company A",
       status: "active",
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     }, { merge: true });
 
     // Fixed passwords for development convenience
@@ -132,14 +176,14 @@ async function seedDatabase() {
 
       try {
         try {
-          const existing = await adminApp.auth().getUserByEmail(u.email);
+          const existing = await getAuth(adminApp).getUserByEmail(u.email);
           if (existing) {
               console.log(`User ${u.email} already exists. Deleting to recreate...`);
-              await adminApp.auth().deleteUser(existing.uid);
+              await getAuth(adminApp).deleteUser(existing.uid);
           }
         } catch(e) {}
 
-        const created = await adminApp.auth().createUser({
+        const created = await getAuth(adminApp).createUser({
           uid: setUid,
           email: u.email,
           password: u.password,
@@ -154,7 +198,7 @@ async function seedDatabase() {
           tenantId: u.tenantId,
           isSuperAdmin: u.isSuperAdmin 
         };
-        await adminApp.auth().setCustomUserClaims(authUser.uid, claims);
+        await getAuth(adminApp).setCustomUserClaims(authUser.uid, claims);
         console.log(`Set custom claims for ${u.email}:`, claims);
       } catch (authErr: any) {
         console.warn(`[WARN] Failed to configure Firebase Auth user ${u.email} in cloud: ${authErr.message || authErr}. Proceeding with Firestore profile creation.`);
@@ -167,8 +211,8 @@ async function seedDatabase() {
         role: u.role,
         tenantId: u.tenantId,
         isSuperAdmin: u.isSuperAdmin,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
         defaultBasemap: 'hybrid',
@@ -221,7 +265,7 @@ async function seedDatabase() {
       id: 'tenant_companyb',
       name: "Company B (Secondary GIS Tenant)",
       status: "active",
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp()
     }, { merge: true });
 
     // Seed Suburbs
@@ -328,7 +372,7 @@ async function seedDatabase() {
       enableGisAgent: true,
       enableVoiceSearch: true,
       enableOfflineCache: true,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      updatedAt: FieldValue.serverTimestamp()
     };
     await db.collection('feature_flags').doc('dev').set(devFeatureFlags, { merge: true });
 

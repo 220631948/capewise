@@ -1,3 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useQuotaMonitor.ts
+ * PURPOSE:
+ *   Monitors daily Google Maps Platform API call quota across localStorage and
+ *   Firestore (per tenant), records each API call, warns at an 80% threshold,
+ *   and writes audit events via auditService.
+ *
+ * RESPONSIBILITIES:
+ *   - Load and sync daily quota counts (localStorage + Firestore)
+ *   - Record API calls and persist increments
+ *   - Expose nearing-limit / exceeded flags
+ *   - Log a quota_warning audit action on first threshold breach
+ *
+ * ARCHITECTURE ROLE:
+ *   Cost-governance hook guarding Google Maps Platform usage per tenant.
+ *
+ * KEY ELEMENTS:
+ *   - useQuotaMonitor()
+ *   - recordApiCall(amount?)
+ *   - apiCallsCount, quotaLimit, isNearingLimit, isExceeded, warningCount
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (doc)
+ *   - @/lib/safeFirestore (setDoc, getDoc)
+ *   - @/lib/firebase (db, auth)
+ *   - @/contexts/useProfile, @/services/AuditService
+ *
+ * DATA FLOW:
+ *   Input:
+ *     tenant profile context; recordApiCall invocations
+ *   Output:
+ *     quota metrics; Firestore writes under tenants/{id}/system_internal/quotaUsage
+ *
+ * CHANGE NOTES:
+ *   - Default quota limit: 5000 calls/day; warning at 80%
+ *   - local storage keys: 'gmp_quota_<tenant>_<date>', 'gmp_quota_limit_<tenant>'
+ *   - Falls back to tenant 'tenant_coct_statutory' when profile is unavailable
+ *
+ * AI AGENT NOTES:
+ *   - Record calls before or after each Google Maps Platform request to keep
+ *     counts accurate.
+ * ============================================================
+ */
 import { useState, useEffect } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { doc } from 'firebase/firestore';
@@ -14,7 +58,7 @@ export function useQuotaMonitor() {
   const [quotaLimit, setQuotaLimit] = useState<number>(DEFAULT_QUOTA_LIMIT);
   const [hasWarned, setHasWarned] = useState<boolean>(false);
 
-  const tenantId = profile?.tenantId || 'tenant_coct_statutory';
+  const tenantId = profile?.tenantId || null;
   const todayKey = new Date().toISOString().split('T')[0]; // Format: YYYY-MM-DD
 
   // Load current API quota counts from firestore & localstorage fallback
@@ -22,6 +66,8 @@ export function useQuotaMonitor() {
     let isMounted = true;
 
     async function loadQuota() {
+      if (!tenantId) return;
+
       // 1. Initial Local LocalStorage check
       const localKey = `gmp_quota_${tenantId}_${todayKey}`;
       const localCount = parseInt(localStorage.getItem(localKey) || '0', 10);
@@ -71,7 +117,7 @@ export function useQuotaMonitor() {
     localStorage.setItem(localKey, String(newCount));
 
     // Async sync to firestore
-    if (auth.currentUser) {
+    if (auth.currentUser && tenantId) {
       try {
         const quotaDocRef = doc(db, 'tenants', tenantId, 'system_internal', 'quotaUsage');
         await setDoc(quotaDocRef, {
@@ -94,7 +140,7 @@ export function useQuotaMonitor() {
       await auditService.logAction({
         action: 'quota_warning',
         targetId: 'google_maps_api',
-        targetTenant: tenantId,
+        targetTenant: tenantId || 'system',
         metadata: {
           currentUsageCount: newCount,
           quotaLimit,

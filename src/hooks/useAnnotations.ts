@@ -1,4 +1,49 @@
 /* eslint-disable */
+/**
+ * ============================================================
+ * FILE: src/hooks/useAnnotations.ts
+ * PURPOSE:
+ *   Manages map annotations (notes pinned to drawings, maps, saved maps, or
+ *   parcels) persisted in the Firestore `annotations` collection.
+ *   Provides a real-time subscription plus full CRUD operations scoped to the
+ *   signed-in user's tenant and optional project/target filters.
+ *
+ * RESPONSIBILITIES:
+ *   - Subscribe to tenant/project/target-scoped annotation queries
+ *   - Create, update, and delete annotations with Firestore timestamps
+ *   - Sanitize writes for Firestore compatibility
+ *
+ * ARCHITECTURE ROLE:
+ *   Data-access hook used by drawing/map UI to load and edit annotations while
+ *   respecting multi-tenant isolation boundaries.
+ *
+ * KEY ELEMENTS:
+ *   - Annotation interface
+ *   - useAnnotations(projectId?, targetId?)
+ *   - createAnnotation / updateAnnotation / deleteAnnotation / fetchAnnotations
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore
+ *   - @/lib/safeFirestore (setDoc, updateDoc)
+ *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - @/lib/firestoreUtils (sanitizeForFirestore)
+ *   - @/hooks/useSafeFirestoreListener
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId?, targetId?, authenticated user tenant context
+ *   Output:
+ *     annotations list + CRUD operations writing to the `annotations` collection
+ *
+ * CHANGE NOTES:
+ *   - Uses useSafeFirestoreListener so subscription errors are handled gracefully
+ *   - Starts with an eslint-disable directive (preserved by tooling)
+ *
+ * AI AGENT NOTES:
+ *   - createAnnotation/updateAnnotation await fetchAnnotations (a no-op stub)
+ *     after writes; listener keeps the list fresh.
+ * ============================================================
+ */
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;

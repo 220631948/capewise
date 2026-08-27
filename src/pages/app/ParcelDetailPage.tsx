@@ -1,3 +1,52 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/ParcelDetailPage.tsx
+ * PURPOSE:
+ *   Detailed property/parcel analysis page. Loads live cadastre records
+ *   (cct-/wcgp- prefixed IDs) via the CCT open data client and presents
+ *   tabs for summary, zoning, risk, market & valuation, ML future
+ *   projection, context, provenance, and Google Workspace. Supports
+ *   bookmarks, compare, valuation estimates, and PDF report printing.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch parcel data by ID with loading/error states
+ *   - Compute property valuation via valuationService
+ *   - Render tabbed panels (risk, market segments, price forecast, zoning AI)
+ *   - Support bookmarking, compare-tray add/remove, and print-to-PDF
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app/parcel/:parcelId; composes many specialized
+ *   property hooks and panels into a single deep-dive view.
+ *
+ * KEY ELEMENTS:
+ *   - ParcelDetailPage component (named export)
+ *   - getLiveErfRecordById live cadastre fetch
+ *   - calculatePropertyValuation integration
+ *   - usePriceForecast / useMarketSegments / usePropertyRisk hooks
+ *   - PropertyPDFReport + useReactToPrint
+ *
+ * DEPENDENCIES:
+ *   - @/source_connectors/cctOpenDataClient
+ *   - @/services/valuationService
+ *   - @/components/property/*, @/components/risk/PropertyRiskPanel,
+ *     @/components/ai/InsightPanel, @/components/charts/PriceForecastChart
+ *   - @/contexts/CompareContext
+ *   - react-to-print
+ *
+ * DATA FLOW:
+ *   Input:
+ *     parcelId route param; live cadastre API response
+ *   Output:
+ *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
+ *
+ * CHANGE NOTES:
+ *   - Unprefixed IDs are attempted directly against the live record lookup
+ *
+ * AI AGENT NOTES:
+ *   - Keep field access (SHAPE_Area, OFFICIAL_VALUE, zoning) aligned with the
+ *     live cct-open-data response shape
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
 import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, MapPin, Maximize, ShieldCheck, AlertTriangle } from 'lucide-react';
@@ -146,7 +195,7 @@ export const ParcelDetailPage = () => {
   return (
     <div className="flex flex-col h-full bg-surface-50">
       {/* Header */}
-      <header className="bg-white border-b border-surface-200 shrink-0">
+      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -229,7 +278,7 @@ export const ParcelDetailPage = () => {
           />
 
           {isLoading ? (
-            <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <Skeleton className="h-6 w-1/4 mb-4" />
                 <Skeleton className="h-4 w-full mb-2" />
                 <Skeleton className="h-4 w-full mb-2" />
@@ -251,8 +300,8 @@ export const ParcelDetailPage = () => {
                     riskAssessment={propertyRisk}
                   />
                   {propertyRisk && (
-                    <div className="bg-white rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
-                       <div className="p-3 border-b border-surface-200 bg-white flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-widest">
+                    <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
+                       <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-widest">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Risk Assessment Summary
                        </div>
@@ -265,7 +314,7 @@ export const ParcelDetailPage = () => {
               )}
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                 <div className="md:col-span-2 bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+                 <div className="md:col-span-2 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                   <Info className="w-5 h-5 text-surface-400" />
                   Parcel Summary
@@ -300,7 +349,7 @@ export const ParcelDetailPage = () => {
               
               {/* Quick stats / Actions sidebar */}
               <div className="space-y-6">
-                <div className="bg-white rounded-lg border border-surface-200 p-5 shadow-sm">
+                <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm">
                   <h4 className="text-xs font-bold text-surface-400 uppercase tracking-wider mb-4 flex items-center gap-2">
                     <FolderPlus className="w-3.5 h-3.5" />
                     Quick Actions
@@ -318,11 +367,11 @@ export const ParcelDetailPage = () => {
                   </div>
                 </div>
 
-                <div className="bg-indigo-950 rounded-lg p-5 text-white shadow-lg overflow-hidden relative group">
+                <div className="bg-primary-950 rounded-lg p-5 text-white shadow-lg overflow-hidden relative group">
                   <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
                      <ShieldCheck className="w-16 h-16" />
                   </div>
-                  <h4 className="text-xs font-bold text-indigo-300 uppercase tracking-widest mb-3">Enterprise Asset</h4>
+                  <h4 className="text-xs font-bold text-primary-300 uppercase tracking-widest mb-3">Enterprise Asset</h4>
                   <p className="text-sm font-medium leading-relaxed mb-4">This parcel is tagged as a High-Value Strategic Asset in your organization.</p>
                   <Badge className="bg-white/20 text-white border-none hover:bg-white/30 cursor-default">Priority: High</Badge>
                 </div>
@@ -331,7 +380,7 @@ export const ParcelDetailPage = () => {
           </div>
         ) : activeTab === 'zoning' ? (
           <div className="space-y-6">
-            <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex gap-3 text-emerald-800 text-sm">
                 <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-600" />
                 <div>
@@ -394,7 +443,7 @@ export const ParcelDetailPage = () => {
 
                  {/* Detailed Breakdown Panel */}
                  <div className="md:col-span-2 space-y-6">
-                    <div className="bg-white rounded-lg border border-surface-200 p-6 shadow-sm h-full">
+                    <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
                       <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
                         <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-amber-500" />
@@ -409,7 +458,7 @@ export const ParcelDetailPage = () => {
 
                       <div className="grid grid-cols-1 gap-4">
                         {propertyRisk?.subScores.map((sub, i) => (
-                          <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-white hover:border-surface-200 hover:shadow-sm">
+                          <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
                             <div className={cn(
                               "w-1 h-auto rounded-full",
                                sub.label === 'Critical' || sub.label === 'High' ? 'bg-rose-500' :
@@ -440,11 +489,11 @@ export const ParcelDetailPage = () => {
                         ))}
                       </div>
                       
-                      <div className="mt-8 p-4 rounded-lg border border-indigo-100 bg-indigo-50/50">
-                        <h4 className="text-xs font-bold text-indigo-900 uppercase mb-2 flex items-center gap-1.5">
+                      <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
+                        <h4 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
                           <Info className="h-3.5 w-3.5" /> Environmental Outlook
                         </h4>
-                        <p className="text-[11px] text-indigo-800 leading-relaxed italic">
+                        <p className="text-[11px] text-primary-800 leading-relaxed italic">
                            The risk assessment factors in current climate trajectories and topological constraints. Flood hazard classification is based on the 1:100 year flood line projections from municipal datasets. Coastal exposure risk incorporates sea-level rise projections for 2050.
                         </p>
                       </div>
@@ -453,7 +502,7 @@ export const ParcelDetailPage = () => {
               </div>
             </div>
           ) : activeTab === 'market' ? (
-            <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="flex items-center justify-between border-b border-surface-100 pb-4">
                  <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                     <Home className="w-5 h-5 text-emerald-500" />
@@ -500,7 +549,7 @@ export const ParcelDetailPage = () => {
               {/* Municipal Service Charges & Rates Assessment */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
-                <div className="p-6 rounded-xl bg-zinc-950 text-zinc-100 border border-zinc-900 shadow-xl">
+                <div className="p-6 rounded-xl bg-surface-950 text-surface-100 border border-surface-900 shadow-xl">
                   <RatesServicesScorecard />
                 </div>
               </div>
@@ -508,7 +557,7 @@ export const ParcelDetailPage = () => {
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
-                <div className="p-1 rounded-xl bg-zinc-950 text-zinc-100 border border-zinc-900 shadow-xl">
+                <div className="p-1 rounded-xl bg-surface-950 text-surface-100 border border-surface-900 shadow-xl">
                   <ComparableSalesPanel />
                 </div>
               </div>
@@ -535,7 +584,7 @@ export const ParcelDetailPage = () => {
               />
             </div>
           ) : activeTab === 'context' ? (
-             <div className="bg-white rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
+             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
                 <div>
                   <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2 mb-6">
                     <MapIcon className="w-5 h-5 text-surface-400" />
@@ -627,7 +676,7 @@ export const ParcelDetailPage = () => {
               />
             </div>
           ) : activeTab === 'workspace' ? (
-            <div className="space-y-6 bg-white rounded-lg border border-surface-200 p-6 shadow-sm">
+            <div className="space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
               <PropertyWorkspacePanel 
                 parcel={parcelData} 
                 valuation={valuation}

@@ -1,3 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/components/admin/TenantUsageChart.tsx
+ * PURPOSE:
+ *   Admin telemetry bar chart comparing active users and API calls across
+ *   tenants over the last 7 days, currently driven by a static mock
+ *   dataset until a live telemetry source is wired in.
+ *
+ * RESPONSIBILITIES:
+ *   - Renders a recharts bar chart with two series (`apiCalls` and
+ *     `activeUsers`) per tenant.
+ *   - Supplies a memoized mock dataset (CoCT, Stellenbosch, Drakenstein,
+ *     Overstrand) as the chart's only data source.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed on admin dashboards as a placeholder cross-tenant usage
+ *   visualization; intentionally has no data dependencies yet.
+ *
+ * KEY ELEMENTS:
+ *   - `TenantUsageData` (interface) — tenant usage row shape.
+ *   - `TenantUsageChart` — React.FC (named export); `mockData` const.
+ *
+ * DEPENDENCIES:
+ *   - react (useMemo)
+ *   - recharts (BarChart, Bar, XAxis, YAxis, Tooltip,
+ *     ResponsiveContainer, CartesianGrid, Legend)
+ *   - motion/react; lucide-react (Activity)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     `mockData` (static, memoized).
+ *   Output:
+ *     Responsive recharts bar chart; no network calls.
+ *
+ * CHANGE NOTES:
+ *   - `mockData` is hardcoded; replace with a real telemetry query when
+ *     the source exists.
+ *
+ * AI AGENT NOTES:
+ *   - Do not present this as live production telemetry until a real data
+ *     source is connected and the mock is removed.
+ * ============================================================
+ */
+
 import React, { useMemo } from 'react';
 import { 
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend 
@@ -25,10 +69,10 @@ export const TenantUsageChart: React.FC = () => {
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md space-y-4"
+      className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4"
     >
-      <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-zinc-900">
-        <Activity className="w-5 h-5 text-indigo-500" />
+      <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
+        <Activity className="w-5 h-5 text-primary-500" />
         <div>
            <h3 className="font-semibold text-sm text-surface-900 dark:text-white">Tenant Usage Telemetry</h3>
            <p className="text-[10px] text-surface-500">Cross-tenant resource utilization over last 7 days.</p>

@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useTenantDb.ts
+ * PURPOSE:
+ *   Provides tenant-aware Firestore write wrappers that automatically inject
+ *   tenantId and ownerUid context into addDoc / setDoc / updateDoc payloads to
+ *   satisfy strict multi-tenant firestore.rules requirements.
+ *
+ * RESPONSIBILITIES:
+ *   - Resolve tenant context from profile or authenticated user
+ *   - Enrich addDoc/setDoc payloads with tenantId and ownerUid
+ *   - Reject operations for unauthenticated users
+ *
+ * ARCHITECTURE ROLE:
+ *   Write-side tenancy enforcement wrapper around safeFirestore, an alternative
+ *   to useSecureWrite.
+ *
+ * KEY ELEMENTS:
+ *   - useTenantDb()
+ *   - getTenantContext, addTenantDoc, setTenantDoc, updateTenantDoc
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/AuthContext, @/contexts/useProfile
+ *   - @/lib/safeFirestore (addDoc, setDoc, updateDoc)
+ *   - firebase/firestore (ref types)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     collection/document refs + data payloads
+ *   Output:
+ *     enriched Firestore writes carrying tenantId/ownerUid
+ *
+ * CHANGE NOTES:
+ *   - Existing tenantId/ownerUid in the payload win over injected context
+ *   - Tenant resolution falls back to user.uid, then 'default-tenant'
+ *
+ * AI AGENT NOTES:
+ *   - File also carries an inline JSDoc comment describing the hook's intent.
+ * ============================================================
+ */
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { 

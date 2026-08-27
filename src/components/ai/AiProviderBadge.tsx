@@ -1,0 +1,140 @@
+/**
+ * AiProviderBadge.tsx
+ *
+ * Visual indicator and toggle for the dual-AI provider architecture.
+ * Shows whether Firebase AI Logic SDK (PATH A) or the Gemini proxy
+ * (PATH B) is currently selected.  Designed to embed in any AI panel.
+ */
+import React, { useState, useEffect } from 'react';
+import { Cpu, Cloud, Zap, ChevronDown } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { AiProvider } from '@/lib/firebaseAi';
+import { firebaseAi } from '@/lib/firebaseAi';
+
+interface AiProviderBadgeProps {
+  /** Currently selected provider. */
+  provider: AiProvider;
+  /** Called when the user switches provider. */
+  onChange?: (p: AiProvider) => void;
+  /** Whether to render an interactive dropdown (default false = display-only). */
+  interactive?: boolean;
+  className?: string;
+}
+
+const PROVIDERS: { value: AiProvider; label: string; sublabel: string }[] = [
+  {
+    value: 'firebase-ai',
+    label: 'Firebase AI Logic',
+    sublabel: 'On-device → Cloud SDK',
+  },
+  {
+    value: 'proxy',
+    label: 'Gemini Proxy',
+    sublabel: '/api/gemini server',
+  },
+];
+
+export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
+  provider,
+  onChange,
+  interactive = false,
+  className,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [onDeviceCapable, setOnDeviceCapable] = useState(false);
+
+  useEffect(() => {
+    const meta = firebaseAi.getMetadata();
+    setOnDeviceCapable(meta.onDeviceCapable);
+  }, []);
+
+  const current = PROVIDERS.find((p) => p.value === provider) ?? PROVIDERS[0];
+  const isFirebaseAi = provider === 'firebase-ai';
+
+  const badge = (
+    <button
+      type="button"
+      onClick={() => interactive && setOpen((v) => !v)}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
+        isFirebaseAi
+          ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
+          : 'bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300',
+        interactive && 'cursor-pointer hover:bg-primary-200 dark:hover:bg-primary-800/60',
+        className,
+      )}
+      aria-label={`AI provider: ${current.label}${interactive ? '. Click to change' : ''}`}
+      aria-haspopup={interactive ? 'listbox' : undefined}
+      aria-expanded={interactive ? open : undefined}
+    >
+      {isFirebaseAi ? (
+        onDeviceCapable ? (
+          <Cpu className="h-3 w-3" aria-hidden />
+        ) : (
+          <Zap className="h-3 w-3" aria-hidden />
+        )
+      ) : (
+        <Cloud className="h-3 w-3" aria-hidden />
+      )}
+      <span>{current.label}</span>
+      {onDeviceCapable && isFirebaseAi && (
+        <span className="text-[10px] font-normal opacity-70">· on-device</span>
+      )}
+      {interactive && <ChevronDown className="h-3 w-3 opacity-60" aria-hidden />}
+    </button>
+  );
+
+  if (!interactive) return badge;
+
+  return (
+    <div className="relative inline-block">
+      {badge}
+      {open && (
+        <>
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setOpen(false)}
+            aria-hidden
+          />
+          {/* Dropdown */}
+          <ul
+            role="listbox"
+            aria-label="Select AI provider"
+            className={cn(
+              'absolute left-0 top-full z-50 mt-1 min-w-[200px] rounded-xl border',
+              'border-surface-200 dark:border-surface-700',
+              'bg-surface-50 dark:bg-surface-800',
+              'shadow-lg shadow-surface-900/10 dark:shadow-surface-900/40',
+              'py-1',
+            )}
+          >
+            {PROVIDERS.map((p) => (
+              <li
+                key={p.value}
+                role="option"
+                aria-selected={p.value === provider}
+                onClick={() => {
+                  onChange?.(p.value);
+                  setOpen(false);
+                }}
+                className={cn(
+                  'flex cursor-pointer flex-col px-3 py-2 text-sm transition-colors',
+                  'hover:bg-surface-100 dark:hover:bg-surface-700',
+                  p.value === provider && 'text-primary-600 dark:text-primary-400',
+                )}
+              >
+                <span className="font-medium">{p.label}</span>
+                <span className="text-xs text-surface-500 dark:text-surface-400">
+                  {p.sublabel}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+};
+
+export default AiProviderBadge;

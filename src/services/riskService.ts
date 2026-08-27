@@ -1,3 +1,58 @@
+/**
+ * ============================================================
+ * FILE: src/services/riskService.ts
+ * PURPOSE:
+ *   Computes a weighted property-risk assessment for CapeWise parcels by
+ *   aggregating flood, zoning-compliance, title/planning-compliance,
+ *   coastal-exposure, and infrastructure sub-scores into an overall risk
+ *   band with a confidence rating.
+ *
+ * RESPONSIBILITIES:
+ *   - Derive per-category RiskSubScore objects with human-readable factors.
+ *   - Weight flood (0.35), zoning (0.15), compliance (0.15), services
+ *     (0.10), and conditional hazard-exposure (0.25) categories.
+ *   - Produce a 0-100 total risk score, a RiskBand label, and a
+ *     High/Moderate/Low confidence band based on missing-data count.
+ *   - Track which inputs were absent so callers can prompt for them.
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure analytical utility consumed by the parcel inspector's risk panel
+ *   and downstream analyst UIs to render risk summaries. Stateless and
+ *   deterministic; no I/O.
+ *
+ * KEY ELEMENTS:
+ *   - calculatePropertyRisk(floodHazardArea, distanceToCoast,
+ *     zoningCompliance, planningRestrictions): PropertyRiskResult.
+ *   - getRiskBand(score): internal mapping of score -> 'Critical' | 'High'
+ *     | 'Moderate' | 'Low'.
+ *
+ * DEPENDENCIES:
+ *   - ../types/risk (PropertyRiskResult, RiskBand, RiskSubScore,
+ *     ConfidenceBand)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     boolean/coastal-distance/zoning/restrictions flags derived from
+ *     parcel feature properties.
+ *   Output:
+ *     PropertyRiskResult with totalScore, band, subScores, confidence
+ *     score/band, missingData list, and evaluatedAt timestamp.
+ *
+ * CHANGE NOTES:
+ *   - Hazard Exposure category and its 0.25 weight are only included when
+ *     distanceToCoast is not null; weights are renormalized by weightSum.
+ *   - Compliance score = min(restrictions * 15 + 30, 90).
+ *   - Confidence = 100 - (missingDataCount * 25), clamped >= 0.
+ *   - Services Risk is a hard-coded default (score 10) for the region.
+ *
+ * AI AGENT NOTES:
+ *   - Keep band thresholds (80/60/30) consistent between getRiskBand and
+ *     any UI color mapping that consumes RiskBand values.
+ *   - Adding a new risk category requires updating the weights object and
+ *     the type in ../types/risk together.
+ * ============================================================
+ */
+
 import { PropertyRiskResult, RiskBand, RiskSubScore, ConfidenceBand } from '../types/risk';
 
 export function calculatePropertyRisk(

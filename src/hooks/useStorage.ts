@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useStorage.ts
+ * PURPOSE:
+ *   Provides a file/image upload helper backed by Firebase Storage.
+ *   Uploads assets to a user-scoped path and returns a public download URL,
+ *   with uploading/error state for the UI.
+ *
+ * RESPONSIBILITIES:
+ *   - Upload files to storage under users/{uid}/{path}
+ *   - Return the resulting download URL
+ *   - Track isUploading and uploadError state
+ *
+ * ARCHITECTURE ROLE:
+ *   Reusable storage-access hook feeding upload workflows (attachments,
+ *   evidence, images).
+ *
+ * KEY ELEMENTS:
+ *   - useStorage()
+ *   - uploadImage(file, path) -> Promise<string | null>
+ *
+ * DEPENDENCIES:
+ *   - firebase/storage (ref, uploadBytes, getDownloadURL)
+ *   - @/lib/firebase (storage)
+ *   - @/contexts/AuthContext (user)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     file (File), storage path namespace
+ *   Output:
+ *     download URL string (or null on failure/unauth)
+ *
+ * CHANGE NOTES:
+ *   - Filenames are prefixed with a timestamp to prevent collisions
+ *   - Requires an authenticated user
+ *
+ * AI AGENT NOTES:
+ *   - Returns null (not throw) on upload failure; check uploadError.
+ * ============================================================
+ */
 import { useState } from 'react';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '@/lib/firebase';

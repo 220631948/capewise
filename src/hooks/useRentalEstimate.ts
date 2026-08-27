@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useRentalEstimate.ts
+ * PURPOSE:
+ *   Memoized hook that computes a rental estimate for a property from parcel
+ *   attributes, zoning, and nearby comparable rentals using the rentalService.
+ *   Returns null when disabled so callers can skip the computation.
+ *
+ * RESPONSIBILITIES:
+ *   - Compute rental estimate from property + comparable inputs
+ *   - Memoize the estimate across dependency changes
+ *
+ * ARCHITECTURE ROLE:
+ *   Thin analytical wrapper feeding rental estimates into property views.
+ *
+ * KEY ELEMENTS:
+ *   - useRentalEstimate(props)
+ *   - returns RentalEstimateResult | null
+ *
+ * DEPENDENCIES:
+ *   - react (useMemo)
+ *   - ../services/rentalService (calculateRentalEstimate)
+ *   - ../types/rental (ComparableRental, RentalEstimateResult)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     parcelAreaSqm, zoning, municipality, propertyType, bedrooms,
+ *     recentRentalsNearby, municipalValuation, disabled
+ *   Output:
+ *     RentalEstimateResult or null
+ *
+ * CHANGE NOTES:
+ *   - recentRentalsNearby is serialized for deep memo compare
+ *
+ * AI AGENT NOTES:
+ *   - Keep props aligned with calculateRentalEstimate's signature.
+ * ============================================================
+ */
 import { useMemo } from 'react';
 import { calculateRentalEstimate } from '../services/rentalService';
 import { ComparableRental, RentalEstimateResult } from '../types/rental';

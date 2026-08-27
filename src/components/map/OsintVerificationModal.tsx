@@ -1,9 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/OsintVerificationModal.tsx
+ * PURPOSE:
+ *   Modal that lets the user verify or flag an OSINT finding, recording the
+ *   verification result against the intelligence record.
+ *
+ * RESPONSIBILITIES:
+ *   - Collect verification verdict/reason for an OSINT item
+ *   - Persist verification via useOSINTVerification
+ *   - Provide confirmation feedback
+ *
+ * ARCHITECTURE ROLE:
+ *   Quality-control step in the OSINT intelligence pipeline.
+ *
+ * KEY ELEMENTS:
+ *   - OsintVerificationModal component
+ *   - useOSINTVerification hook
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - UI primitives (Dialog, Button, Textarea)
+ *   - useOSINTVerification hook
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Target OSINT record + verification input.
+ *   Output:
+ *     Verification persisted + modal confirmation.
+ *
+ * CHANGE NOTES:
+ *   - Verification history is retained for auditability.
+ *
+ * AI AGENT NOTES:
+ *   - Do not auto-verify; require explicit user action.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import { useOSINTVerification } from '@/hooks/useOSINTVerification';
+import { useToast } from '@/components/ui/useToast';
 
 interface OsintVerificationModalProps {
   isOpen: boolean;
@@ -20,6 +58,7 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
 }) => {
   const { saveVerification } = useOSINTVerification();
   const [loading, setLoading] = useState(false);
+  const { toast } = useToast();
 
   const initialLat = featureInfo?.feature?.geometry?.coordinates?.[1] || 0;
   const initialLng = featureInfo?.feature?.geometry?.coordinates?.[0] || 0;
@@ -45,12 +84,20 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
     const parsedLng = parseFloat(lng);
     
     if (isNaN(parsedLat) || isNaN(parsedLng)) {
-      alert("Invalid coordinates");
+      toast({
+        title: "Invalid Coordinates",
+        description: "Please enter valid numeric latitude and longitude coordinates.",
+        variant: "warning",
+      });
       return;
     }
     
     if (!reason.trim()) {
-      alert("Please provide a reason for the location override.");
+      toast({
+        title: "Justification Required",
+        description: "Please provide a reason for the location override.",
+        variant: "warning",
+      });
       return;
     }
     
@@ -67,10 +114,19 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
         reason
       );
       
+      toast({
+        title: "Location Corrected",
+        description: "OSINT location override saved successfully.",
+        variant: "success",
+      });
       onVerifyComplete?.();
       onClose();
     } catch (e: any) {
-      alert("Error saving location: " + e.message);
+      toast({
+        title: "Error Saving Location",
+        description: e.message || "An error occurred while saving verification.",
+        variant: "destructive",
+      });
     } finally {
       setLoading(false);
     }

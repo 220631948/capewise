@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useWatchlists.ts
+ * PURPOSE:
+ *   Manages property watchlists persisted in the Firestore `watchlists`
+ *   collection and subscribes to real-time match logs for the current user.
+ *   Provides create/update/delete for watchlists and read-marking for matches.
+ *
+ * RESPONSIBILITIES:
+ *   - Subscribe to user-scoped watchlists and match_logs via onSnapshot
+ *   - Create, update, and delete watchlists
+ *   - Mark a match log entry as read
+ *
+ * ARCHITECTURE ROLE:
+ *   Watchlist and match-notification data-access hook backing alerts UI.
+ *
+ * KEY ELEMENTS:
+ *   - WatchlistFilters, Watchlist, MatchLog interfaces
+ *   - useWatchlists()
+ *   - createWatchlist / updateWatchlist / deleteWatchlist / markMatchLogRead
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (collection, query, where, doc, deleteDoc, onSnapshot)
+ *   - ../lib/firebase (db)
+ *   - ../lib/safeFirestore (setDoc, updateDoc)
+ *   - ../contexts/AuthContext (user)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     authenticated user uid
+ *   Output:
+ *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
+ *
+ * CHANGE NOTES:
+ *   - Uses raw onSnapshot subscriptions (not useSafeFirestoreListener)
+ *   - Timestamps stored as ISO strings
+ *
+ * AI AGENT NOTES:
+ *   - useNotifications derives unread counts from the same match_logs collection.
+ * ============================================================
+ */
 import { useState, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';

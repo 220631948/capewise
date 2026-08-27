@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useDeals.ts
+ * PURPOSE:
+ *   Manages property deal pipeline records persisted in the Firestore `deals`
+ *   collection, scoped to the signed-in user (ownerUid).
+ *   Provides fetch, create, update, stage-update, and delete operations with a
+ *   graceful error fallback when Firestore writes fail.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch deals owned by the current user
+ *   - Create, update, and delete deals
+ *   - Update the deal stage through the pipeline
+ *   - Surface non-persisted-write warnings to the user
+ *
+ * ARCHITECTURE ROLE:
+ *   Deal pipeline data-access hook used by CRM-style deal tracking UI.
+ *
+ * KEY ELEMENTS:
+ *   - Deal interface
+ *   - useDeals()
+ *   - fetchDeals / createDeal / updateDeal / updateDealStage / deleteDeal
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore
+ *   - @/lib/safeFirestore (setDoc, updateDoc, getDocs)
+ *   - @/lib/firebase (db)
+ *   - @/contexts/AuthContext, @/contexts/WorkspaceContext
+ *
+ * DATA FLOW:
+ *   Input:
+ *     authenticated user (ownerUid filter)
+ *   Output:
+ *     deals list; writes to the `deals` collection
+ *
+ * CHANGE NOTES:
+ *   - Uses getDocs (not a listener); UI must call fetchDeals to refresh
+ *   - Timestamps stored as ISO strings rather than serverTimestamp
+ *
+ * AI AGENT NOTES:
+ *   - activeProject is destructured but not used in the current implementation.
+ * ============================================================
+ */
 import { useState, useEffect, useCallback } from 'react';
 import { collection, query, where, doc, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc, getDocs } from '@/lib/safeFirestore';
@@ -39,53 +82,9 @@ export function useDeals() {
       const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Deal));
       setDeals(list);
     } catch (err: any) {
-      console.warn('Firestore deals request failed, using local fallback:', err);
-      // Local fallback in case indexing/permissions are pending
-      const saved = localStorage.getItem('capewise_fallback_deals');
-      if (saved) {
-        setDeals(JSON.parse(saved));
-      } else {
-        const defaultDeals: Deal[] = [
-          {
-             id: 'deal-1',
-             parcelId: 'cct-18239',
-             projectName: 'ERF 18239 (Claremont)',
-             address: '12 Main Rd, Claremont',
-             stage: 'prospect',
-             value: 12500000,
-             notes: 'High high density potential. In contact with the sole director.',
-             ownerUid: user.uid,
-             createdAt: new Date().toISOString(),
-             updatedAt: new Date().toISOString(),
-          },
-          {
-             id: 'deal-2',
-             parcelId: 'cct-14421',
-             projectName: 'ERF 14421 (Green Point)',
-             address: '88 Somerset Road, Green Point',
-             stage: 'contacted',
-             value: 45000000,
-             notes: 'Zoned GB5 - perfect for mixed-use residential tower.',
-             ownerUid: user.uid,
-             createdAt: new Date().toISOString(),
-             updatedAt: new Date().toISOString(),
-          },
-          {
-             id: 'deal-3',
-             parcelId: 'cct-92211',
-             projectName: 'ERF 92211 (Rondebosch)',
-             address: '4 Belmont Rd, Rondebosch',
-             stage: 'offer',
-             value: 8500000,
-             notes: 'Offer of R8.2M submitted. Waiting for trustee board decision.',
-             ownerUid: user.uid,
-             createdAt: new Date().toISOString(),
-             updatedAt: new Date().toISOString(),
-          }
-        ];
-        localStorage.setItem('capewise_fallback_deals', JSON.stringify(defaultDeals));
-        setDeals(defaultDeals);
-      }
+      console.warn('Firestore deals request failed:', err);
+      setError('Failed to load deals. Please check your connection and retry.');
+      setDeals([]);
     } finally {
       setIsLoading(false);
     }
@@ -95,18 +94,14 @@ export function useDeals() {
     fetchDeals();
   }, [fetchDeals]);
 
-  const saveToLocalFallback = (updatedDeals: Deal[]) => {
-    localStorage.setItem('capewise_fallback_deals', JSON.stringify(updatedDeals));
-    setDeals(updatedDeals);
-  };
-
   const createDeal = async (deal: Omit<Deal, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>) => {
-    if (!user) return;
+    if (!user) throw new Error('User not authenticated');
     const id = crypto.randomUUID();
     const newDeal: Deal = {
       ...deal,
       id,
       ownerUid: user.uid,
+      tenantId: deal.tenantId || (user as any).tenantId || activeProject?.tenantId || 'tenant_companya',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -114,44 +109,47 @@ export function useDeals() {
     try {
       await setDoc(doc(db, 'deals', id), newDeal);
       await fetchDeals();
-    } catch {
-      // Local fallback
-      const updated = [newDeal, ...deals];
-      saveToLocalFallback(updated);
+      return id;
+    } catch (err: any) {
+      console.error('Failed to create deal:', err);
+      setError('Failed to save deal. No changes were persisted.');
+      throw err;
     }
-    return id;
   };
 
   const updateDealStage = async (id: string, stage: Deal['stage']) => {
-    if (!user) return;
+    if (!user) throw new Error('User not authenticated');
     try {
       await updateDoc(doc(db, 'deals', id), { stage, updatedAt: new Date().toISOString() });
       await fetchDeals();
-    } catch {
-      const updated = deals.map(d => d.id === id ? { ...d, stage, updatedAt: new Date().toISOString() } : d);
-      saveToLocalFallback(updated);
+    } catch (err: any) {
+      console.error('Failed to update deal stage:', err);
+      setError('Failed to update deal stage. No changes were persisted.');
+      throw err;
     }
   };
 
   const updateDeal = async (id: string, updates: Partial<Deal>) => {
-    if (!user) return;
+    if (!user) throw new Error('User not authenticated');
     try {
       await updateDoc(doc(db, 'deals', id), { ...updates, updatedAt: new Date().toISOString() });
       await fetchDeals();
-    } catch {
-      const updated = deals.map(d => d.id === id ? { ...d, ...updates, updatedAt: new Date().toISOString() } : d);
-      saveToLocalFallback(updated);
+    } catch (err: any) {
+      console.error('Failed to update deal:', err);
+      setError('Failed to update deal. No changes were persisted.');
+      throw err;
     }
   };
 
   const deleteDeal = async (id: string) => {
-    if (!user) return;
+    if (!user) throw new Error('User not authenticated');
     try {
       await deleteDoc(doc(db, 'deals', id));
       await fetchDeals();
-    } catch {
-      const updated = deals.filter(d => d.id !== id);
-      saveToLocalFallback(updated);
+    } catch (err: any) {
+      console.error('Failed to delete deal:', err);
+      setError('Failed to delete deal. No changes were persisted.');
+      throw err;
     }
   };
 

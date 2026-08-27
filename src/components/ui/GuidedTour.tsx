@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/GuidedTour.tsx
+ * PURPOSE:
+ *   First-visit guided tour overlay that walks new users through
+ *   CapeWise's core features in a multi-step modal.
+ *
+ * RESPONSIBILITIES:
+ *   - Show a step-by-step welcome tour on first visit
+ *   - Persist completion via localStorage (capewise_tour_completed)
+ *   - Provide next/prev/skip navigation with progress indicators
+ *
+ * ARCHITECTURE ROLE:
+ *   Onboarding UX overlay mounted at the app shell level.
+ *
+ * KEY ELEMENTS:
+ *   - GuidedTour component
+ *   - TourStep interface + TOUR_STEPS constant
+ *
+ * DEPENDENCIES:
+ *   - lucide-react (X, ChevronLeft, Map, Search, Layers, Bot, Video)
+ *   - ./Button
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     localStorage flag (capewise_tour_completed)
+ *   Output:
+ *     Rendered tour modal; writes completion flag to localStorage
+ *
+ * CHANGE NOTES:
+ *   - Auto-opens after 1500ms delay when the flag is absent
+ *
+ * AI AGENT NOTES:
+ *   - Edit TOUR_STEPS to change tour content, not component logic
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { X, ChevronLeft, Map, Search, Layers, Bot, Video } from 'lucide-react';
 import { Button } from './Button';
@@ -18,7 +55,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     title: 'Spatial Search & Buffers',
     description: 'Use the floating search bar or Radius tool to quickly identify properties within specific geographic areas and distances from key points.',
-    icon: <Search className="w-10 h-10 text-indigo-500" />
+    icon: <Search className="w-10 h-10 text-primary-500" />
   },
   {
     title: 'Statutory Layer Overlays',
@@ -76,7 +113,7 @@ export const GuidedTour: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-[200] bg-surface-950/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-500">
-      <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-500 border border-surface-200">
+      <div className="bg-surface-50 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-500 border border-surface-200">
         
         <div className="flex justify-between items-center p-5 border-b border-surface-100 bg-surface-50">
           <div className="flex gap-1.5 items-center">

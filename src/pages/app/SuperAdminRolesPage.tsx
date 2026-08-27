@@ -1,3 +1,38 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/SuperAdminRolesPage.tsx
+ * PURPOSE:
+ *   Super-admin reference page documenting the platform role identity
+ *   matrices (super_admin, tenant_admin, analyst, user) and their privilege
+ *   claim token keys. Read-only display with no data layer.
+ *
+ * RESPONSIBILITIES:
+ *   - Render role cards with scope, description, and permission tokens
+ *   - Present custom-claims role documentation statically
+ *
+ * ARCHITECTURE ROLE:
+ *   Super-admin console informational page; no external dependencies.
+ *
+ * KEY ELEMENTS:
+ *   - SuperAdminRolesPage component (named export)
+ *   - roles constant array (role matrix data)
+ *
+ * DEPENDENCIES:
+ *   - lucide-react icons only
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Static roles constant
+ *   Output:
+ *     Rendered role matrix UI
+ *
+ * CHANGE NOTES:
+ *   - Roles/permissions are documentation copies; keep in sync with Auth claims logic
+ *
+ * AI AGENT NOTES:
+ *   - Update this page whenever custom claims schema changes
+ * ============================================================
+ */
 import React from 'react';
 import { Shield } from 'lucide-react';
 
@@ -46,35 +81,35 @@ export const SuperAdminRolesPage: React.FC = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {roles.map((role) => (
-          <div key={role.id} className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-surface-200 dark:border-zinc-900">
+          <div key={role.id} className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                   <Shield className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="font-semibold text-surface-900 dark:text-white text-xs">{role.name}</h3>
-                  <span className="font-mono text-[9px] uppercase text-surface-400 dark:text-zinc-500 tracking-widest block mt-0.5">
+                  <span className="font-mono text-[9px] uppercase text-surface-400 dark:text-surface-500 tracking-widest block mt-0.5">
                     ID: {role.id}
                   </span>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 text-surface-600 dark:text-zinc-350">
+              <span className="px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-300">
                 {role.scope}
               </span>
             </div>
 
-            <p className="text-surface-600 dark:text-zinc-400 text-xs leading-relaxed">
+            <p className="text-surface-600 dark:text-surface-400 text-xs leading-relaxed">
               {role.desc}
             </p>
 
             <div className="space-y-1.5 pt-2">
-              <span className="text-[9px] font-mono text-surface-400 dark:text-zinc-500 uppercase tracking-widest font-bold block">
+              <span className="text-[9px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-widest font-bold block">
                 Privileges Claim Token Keys
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {role.permissions.map((p) => (
-                  <span key={p} className="px-2 py-0.5 text-[10px] font-mono rounded bg-surface-50 dark:bg-zinc-900 text-surface-600 dark:text-zinc-400 border border-surface-150 dark:border-zinc-800/65">
+                  <span key={p} className="px-2 py-0.5 text-[10px] font-mono rounded bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-400 border border-surface-100 dark:border-surface-800/65">
                     {p}
                   </span>
                 ))}

@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/Map3DPage.tsx
+ * PURPOSE:
+ *   Photorealistic 3D map view of Cape Town built on the Google Maps
+ *   Platform 3D renderer. Provides curated viewpoints, camera controls,
+ *   WebGL2 gating, and a super-admin restriction barrier.
+ *
+ * RESPONSIBILITIES:
+ *   - Render Google Maps 3D canvas with camera state management
+ *   - Provide predefined Cape Town viewpoints and manual navigation controls
+ *   - Detect WebGL2 availability and maps auth failures
+ *   - Enforce a super-admin 3D restriction screen
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app; standalone 3D visualization distinct from
+ *   the 2D MapLibre workspace.
+ *
+ * KEY ELEMENTS:
+ *   - Map3DPage component (named export + default export)
+ *   - CAPE_TOWN_VIEWPOINTS constant
+ *   - API_KEY gating from VITE_GOOGLE_MAPS_PLATFORM_KEY
+ *   - SuperAdmin barrier screen
+ *
+ * DEPENDENCIES:
+ *   - @vis.gl/react-google-maps (Map3D)
+ *   - @/contexts/WorkspaceContext, ThemeContext, useProfile
+ *   - @/utils/webgl (isWebGL2Available)
+ *   - lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     User camera/navigation input; workspace project context
+ *   Output:
+ *     Google Maps 3D canvas render; restriction/auth error states
+ *
+ * CHANGE NOTES:
+ *   - Requires a valid Google Maps Platform key; super_admin role blocked by design
+ *
+ * AI AGENT NOTES:
+ *   - google-maps-auth-failure window event drives the auth error state
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Map3D } from '@vis.gl/react-google-maps';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -77,8 +120,8 @@ export const Map3DPage: React.FC = () => {
 
   if (isSuperAdmin) {
     return (
-      <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-zinc-950 p-6 overflow-y-auto w-full h-full">
-        <div className="max-w-xl w-full bg-zinc-900 border border-zinc-800 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
+      <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-950 p-6 overflow-y-auto w-full h-full">
+        <div className="max-w-xl w-full bg-surface-900 border border-surface-800 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
           <div className="mx-auto w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center justify-center">
             <ShieldAlert className="w-8 h-8 text-amber-500 animate-pulse" />
           </div>
@@ -87,18 +130,18 @@ export const Map3DPage: React.FC = () => {
             <h2 className="text-xl font-bold tracking-tight text-white font-display">
               SuperAdmin 3D Map Barrier Mode
             </h2>
-            <p className="text-xs text-zinc-500 uppercase tracking-widest font-mono font-bold">
+            <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
               System Invariant Enforced
             </p>
           </div>
           
-          <p className="text-sm text-zinc-400 leading-relaxed">
+          <p className="text-sm text-surface-400 leading-relaxed">
             The Interactive GIS Photorealistic 3D Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
           </p>
 
-          <div className="text-xs text-zinc-500 bg-zinc-950 p-3.5 rounded-lg border border-zinc-850 text-left font-mono leading-relaxed">
-            <span className="font-bold text-zinc-400 block mb-1">💡 Administrative Guidelines:</span>
-            To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, go to the <b className="text-zinc-300">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
+          <div className="text-xs text-surface-500 bg-surface-950 p-3.5 rounded-lg border border-surface-800 text-left font-mono leading-relaxed">
+            <span className="font-bold text-surface-400 block mb-1">💡 Administrative Guidelines:</span>
+            To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, go to the <b className="text-surface-300">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
           </div>
         </div>
       </div>
@@ -128,7 +171,7 @@ export const Map3DPage: React.FC = () => {
   if (!hasValidKey) {
     return (
       <div className="flex items-center justify-center h-full w-full font-sans bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 p-6">
-        <div className="text-center max-w-lg bg-white dark:bg-surface-800 p-8 rounded-2xl shadow-xl border border-surface-200 dark:border-surface-700">
+        <div className="text-center max-w-lg bg-surface-50 dark:bg-surface-800 p-8 rounded-2xl shadow-xl border border-surface-200 dark:border-surface-700">
           <div className="h-12 w-12 bg-red-100 dark:bg-red-900/40 rounded-full flex items-center justify-center mx-auto mb-4 text-red-600 dark:text-red-400">
             <Globe className="h-6 w-6 animate-pulse" />
           </div>
@@ -172,6 +215,7 @@ export const Map3DPage: React.FC = () => {
 
   return (
     <div className="flex h-full w-full relative bg-surface-950 text-surface-100 font-sans">
+      <h1 className="sr-only">Cape Town 3D Explorer & Photorealistic Elevation</h1>
       <div className="flex-1 relative">
         {!webglAvailable ? (
           <div className="absolute inset-0 flex items-center justify-center bg-surface-950 p-6 z-0">
@@ -184,7 +228,7 @@ export const Map3DPage: React.FC = () => {
                   Photorealistic 3D rendering of Cape Town and the Western Cape requires WebGL2. 
                   Your current browser or sandbox platform does not support WebGL2 graphics acceleration.
                 </p>
-                <div className="bg-surface-950 p-4 border border-surface-850 rounded-xl text-left space-y-2">
+                <div className="bg-surface-950 p-4 border border-surface-800 rounded-xl text-left space-y-2">
                   <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-500">Recommended Steps</h4>
                   <ul className="text-[11px] text-surface-300 space-y-1.5 pl-4 list-disc">
                     <li>Use major modern desktop browsers (Chrome, Safari, Firefox, Edge)</li>
@@ -230,7 +274,7 @@ export const Map3DPage: React.FC = () => {
             {/* Mode Selector */}
             <div className="flex items-center justify-between border-t border-surface-800 pt-3 mt-1">
               <span className="text-xs font-semibold text-surface-300">Basemap Mode</span>
-              <div className="flex bg-surface-950 rounded-lg p-0.5 border border-surface-850 gap-0.5">
+              <div className="flex bg-surface-950 rounded-lg p-0.5 border border-surface-800 gap-0.5">
                 {(['HYBRID', 'SATELLITE'] as const).map(mode => (
                   <button
                     key={mode}
@@ -259,7 +303,7 @@ export const Map3DPage: React.FC = () => {
                 <button
                   key={vp.name}
                   onClick={() => handleSelectViewpoint(vp)}
-                  className="w-full text-left p-2 rounded-xl bg-surface-950/50 hover:bg-surface-800 border border-surface-850 transition-all flex flex-col gap-0.5 group"
+                  className="w-full text-left p-2 rounded-xl bg-surface-950/50 hover:bg-surface-800 border border-surface-800 transition-all flex flex-col gap-0.5 group"
                 >
                   <div className="flex justify-between items-center w-full">
                     <span className="text-xs font-semibold text-surface-200 group-hover:text-purple-400 transition-colors">

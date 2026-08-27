@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/DrawingStyleEditor.tsx
+ * PURPOSE:
+ *   Panel for editing the visual style of user drawings: line color, width,
+ *   fill, opacity, and related symbology. Persists style updates to the drawing
+ *   record and refreshes the rendered geometry.
+ *
+ * RESPONSIBILITIES:
+ *   - Expose style controls for the selected drawing
+ *   - Commit style changes through the drawings data hook
+ *   - Support asset/storage-backed style options where applicable
+ *
+ * ARCHITECTURE ROLE:
+ *   Styling editor in the drawing toolset, backed by the drawings persistence
+ *   layer and project/workspace context.
+ *
+ * KEY ELEMENTS:
+ *   - DrawingStyleEditor component
+ *   - useDrawings / useProjects hooks
+ *   - useStorage (for any image/asset-backed styles)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - UI primitives (color/swatch inputs, sliders)
+ *   - useDrawings, useProjects, useStorage hooks
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Selected drawing id and current style.
+ *   Output:
+ *     Updated style persisted to the drawing document.
+ *
+ * CHANGE NOTES:
+ *   - Only affects drawings owned by the active project/workspace.
+ *
+ * AI AGENT NOTES:
+ *   - Keep style shape aligned with the drawing record schema.
+ * ============================================================
+ */
 import React, { useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -107,10 +147,10 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
   };
 
   return (
-    <Card className="w-80 shadow-2xl border-none bg-white rounded-2xl overflow-hidden">
+    <Card className="w-80 shadow-2xl border-none bg-surface-50 rounded-2xl overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-surface-50">
         <CardTitle className="text-sm font-bold flex items-center gap-2 text-surface-900">
-          <Palette className="h-4 w-4 text-indigo-500" />
+          <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
         <button onClick={onClose} className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-all">
@@ -136,7 +176,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             <select
               value={projectId || ''}
               onChange={(e) => handleProjectSelect(e.target.value)}
-              className="w-full h-10 px-3 bg-surface-50 border border-surface-100 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm appearance-none font-medium"
+              className="w-full h-10 px-3 bg-surface-50 border border-surface-100 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 shadow-sm appearance-none font-medium"
             >
               <option value="">No Project</option>
               <option value="new">+ Create New Project...</option>
@@ -151,12 +191,12 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                   value={newProjectTitle}
                   onChange={(e) => setNewProjectTitle(e.target.value)}
                   placeholder="New Title"
-                  className="h-9 text-xs bg-surface-50 border-indigo-100 flex-1"
+                  className="h-9 text-xs bg-surface-50 border-primary-100 flex-1"
                 />
                 <Button 
                   onClick={handleCreateProject}
                   disabled={isCreatingProject || !newProjectTitle.trim()}
-                  className="h-9 w-9 p-0 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg"
+                  className="h-9 w-9 p-0 bg-primary-600 hover:bg-primary-700 text-white rounded-lg"
                 >
                   <Plus className="h-4 w-4" />
                 </Button>
@@ -191,7 +231,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               className="h-10 w-10 p-0 flex items-center justify-center rounded-lg border-surface-200"
             >
               {isUploadingImage ? (
-                <Loader2 className="w-4 h-4 text-indigo-600 animate-spin" />
+                <Loader2 className="w-4 h-4 text-primary-600 animate-spin" />
               ) : (
                 <Upload className="w-4 h-4 text-surface-400" />
               )}
@@ -275,7 +315,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
           >
             Reset
           </Button>
-          <Button onClick={onSave} className="flex-1 h-11 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/10">
+          <Button onClick={onSave} className="flex-1 h-11 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-xl shadow-lg shadow-primary-600/10">
             Save Changes
           </Button>
         </div>

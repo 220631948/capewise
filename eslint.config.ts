@@ -1,3 +1,53 @@
+/**
+ * ============================================================
+ * FILE: eslint.config.ts
+ * PURPOSE:
+ *   Alternate/simpler ESLint flat config variant for CapeWise. Applies the
+ *   standard @eslint/js + typescript-eslint recommended sets to all JS/TS
+ *   files and uses `no-restricted-syntax` to ban direct `setDoc`/`addDoc`
+ *   call expressions, enforcing the "no raw Firestore writes" invariant
+ *   without the repo-local custom rules package.
+ *
+ * RESPONSIBILITIES:
+ *   - Applies recommended configs to JS/MJS/CJS/TS/TSX source files.
+ *   - Ignores dist and node_modules directories.
+ *   - Registers @firebase/eslint-plugin-security-rules as plugin `firebase`.
+ *   - Errors on CallExpressions whose callee property is `setDoc` or `addDoc`,
+ *     instructing authors to route through the schema-validation wrapper.
+ *
+ * ARCHITECTURE ROLE:
+ *   Parallel configuration to eslint.config.js; ESLint typically prefers the
+ *   `.js` flat config. Both enforce the same core invariant: never call raw
+ *   Firestore writers directly. Kept as a fallback/reference config.
+ *
+ * KEY ELEMENTS:
+ *   - default export: array of flat config objects
+ *   - rule: no-restricted-syntax (setDoc, addDoc selectors)
+ *   - plugin registration: `firebase` (security-rules plugin)
+ *
+ * DEPENDENCIES:
+ *   - globals, @eslint/js, typescript-eslint
+ *   - @firebase/eslint-plugin-security-rules
+ *
+ * DATA FLOW:
+ *   Input:
+ *     JS/TS/TSX source files.
+ *   Output:
+ *     Lint diagnostics; flags direct Firestore writers as errors.
+ *
+ * CHANGE NOTES:
+ *   - Does NOT include eslint-plugin-unused-imports or the repo custom-rules
+ *     package, unlike eslint.config.js (duplicate enforcement point).
+ *   - Selectors only match member-call forms (`obj.setDoc(...)`), not imported
+ *     standalone calls.
+ *
+ * AI AGENT NOTES:
+ *   - If both this and eslint.config.js are active, keep rule intent in sync.
+ *   - Rule messages direct writers to a schema wrapper (safeFirestore).
+ *   - Prefer editing eslint.config.js; treat this as the fallback config.
+ * ============================================================
+ */
+
 import globals from "globals";
 import pluginJs from "@eslint/js";
 import tseslint from "typescript-eslint";

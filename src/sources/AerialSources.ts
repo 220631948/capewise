@@ -1,3 +1,57 @@
+/**
+ * ============================================================
+ * FILE: src/sources/AerialSources.ts
+ * PURPOSE:
+ *   Catalog of aerial / satellite imagery basemap source descriptors
+ *   for the CapeWise map engine. Declares OpenAerialMap (community
+ *   mosaic index, failed/offline and non-renderable) and NASA GIBS
+ *   (BlueMarble shaded relief with bathymetry, live/healthy). Each
+ *   descriptor carries the MapLibre raster source config, layer
+ *   styling, and license/attribution/coverage metadata.
+ *
+ * RESPONSIBILITIES:
+ *   - Declare OpenAerialMapSource and NasaGibsSource as typed
+ *     AerialImageryContract constants
+ *   - Provide ready-to-mount MapLibre raster sources + raster layers
+ *   - Declare capabilities (isRenderable / isQueryable), health, and
+ *     user messaging for the sources UI
+ *
+ * ARCHITECTURE ROLE:
+ *   Source-catalog layer of the map data-source registry. Descriptors
+ *   are consumed by the sources UI (SourcesPage, SourceDetailPage,
+ *   AddBookmarkDialog, DataStatusBanner) and map layer builders. Note:
+ *   src/sources/index.ts does NOT currently import this module, so
+ *   these imagery sources are not yet in the ALL_SOURCES aggregation.
+ *
+ * KEY ELEMENTS:
+ *   - OpenAerialMapSource: id 'openaerialmap', layer
+ *     'openaerialmap-layer', tiles tiles.openaerialmap.org, status
+ *     'failed' / health 'offline', isRenderable false
+ *   - NasaGibsSource: id 'nasa-gibs', layer 'nasa-gibs-layer', tiles
+ *     gibs.earthdata.nasa.gov WMTS (2022-04-01, GoogleMapsCompatible
+ *     Level8), status 'live', health 'healthy', isRenderable true
+ *
+ * DEPENDENCIES:
+ *   - ../contracts/SourceExtensions (AerialImageryContract)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (static catalog constants)
+ *   Output:
+ *     MapLibre raster sources/layers + source metadata consumed by the
+ *     layer registry, sources pages, and map viewer
+ *
+ * CHANGE NOTES:
+ *   - OpenAerialMap is intentionally non-renderable/offline with a
+ *     generic {z}/{x}/{y}.png tile URL; re-enable only with a live mosaic
+ *   - NASA GIBS tile path is pinned to date 2022-04-01
+ *
+ * AI AGENT NOTES:
+ *   - Keep descriptors serializable and typed against
+ *     AerialImageryContract; do not inline raw tile URLs elsewhere
+ *   - To surface imagery in the UI, add these to index.ts ALL_SOURCES
+ * ============================================================
+ */
 import { AerialImageryContract } from '../contracts/SourceExtensions';
 
 export const OpenAerialMapSource: AerialImageryContract = {

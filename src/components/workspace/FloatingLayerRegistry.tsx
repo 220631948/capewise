@@ -1,5 +1,45 @@
 'use client';
-
+/**
+ * ============================================================
+ * FILE: src/components/workspace/FloatingLayerRegistry.tsx
+ * PURPOSE:
+ *   Floating GIS layer registry panel. Lists preset Cape Town
+ *   spatial layers (cadastre, planning, intelligence) with search,
+ *   category tabs, per-layer visibility toggles and opacity
+ *   sliders, and reports the count of active layers.
+ *
+ * RESPONSIBILITIES:
+ *   - Maintain preset GIS layer list state (or accept customLayers)
+ *   - Filter layers by search term and category tab
+ *   - Toggle layer visibility and opacity via callbacks
+ *
+ * ARCHITECTURE ROLE:
+ *   Overlay component rendered by WorkspaceLayout; delegates layer
+ *   changes to the map host through optional callbacks.
+ *
+ * KEY ELEMENTS:
+ *   - FloatingLayerRegistry (React.FC component)
+ *   - GisLayer interface (exported)
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion, AnimatePresence)
+ *   - lucide-react icons
+ *   - @/lib/utils (cn)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     onToggleLayer?, onOpacityChange?, customLayers?, className?
+ *   Output:
+ *     Rendered floating panel; invokes callbacks on layer changes
+ *
+ * CHANGE NOTES:
+ *   - 'use client' directive must remain line 1.
+ *   - Local layer state is initialized from customLayers if given.
+ *
+ * AI AGENT NOTES:
+ *   - Preset layers define the default CapeWise GIS catalog.
+ * ============================================================
+ */
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -189,22 +229,22 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
     <div 
       id="floating-layer-registry"
       className={cn(
-        "flex flex-col w-80 max-h-[85vh] bg-zinc-950/95 border border-zinc-800 rounded-xl overflow-hidden shadow-2xl backdrop-blur-md select-none font-sans text-xs text-zinc-300",
+        "flex flex-col w-80 max-h-[85vh] bg-surface-950/95 border border-surface-800 rounded-xl overflow-hidden shadow-2xl backdrop-blur-md select-none font-sans text-xs text-surface-300",
         className
       )}
     >
       {/* Header Panel */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-900/40">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-800 bg-surface-900/40">
         <div className="flex items-center gap-2">
           <div className="w-5 h-5 rounded-md bg-emerald-500/10 flex items-center justify-center text-emerald-400">
             <Layers className="w-3.5 h-3.5" />
           </div>
           <div>
-            <h3 className="font-semibold text-zinc-100 text-sm">GIS Layer Register</h3>
-            <p className="text-[10px] text-zinc-500">Spatial data sources</p>
+            <h3 className="font-semibold text-surface-100 text-sm">GIS Layer Register</h3>
+            <p className="text-[10px] text-surface-500">Spatial data sources</p>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-full text-[10px] font-semibold text-emerald-400">
+        <div className="flex items-center gap-1.5 bg-surface-900 border border-surface-800 px-2 py-0.5 rounded-full text-[10px] font-semibold text-emerald-400">
           <span className="relative flex h-2 w-2">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
@@ -216,20 +256,20 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
       {/* Internal Search Bar */}
       <div className="px-3 pt-3">
         <div className="relative">
-          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-surface-500" />
           <input
             type="text"
             id="layer-search-input"
             placeholder="Search spatial layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-8 pr-8 py-2 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-700 font-medium"
+            className="w-full bg-surface-900 border border-surface-800 rounded-lg pl-8 pr-8 py-2 text-surface-200 placeholder-surface-500 focus:outline-none focus:border-surface-700 font-medium"
           />
           {searchTerm && (
             <button 
               onClick={() => setSearchTerm('')}
               aria-label="Clear spatial layers search terms"
-              className="absolute right-2.5 top-2.5 text-zinc-500 hover:text-zinc-300 cursor-pointer"
+              className="absolute right-2.5 top-2.5 text-surface-500 hover:text-surface-300 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -238,7 +278,7 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
       </div>
 
       {/* Tabs Filter Bar (Cadastre/Planning/Intelligence) */}
-      <div className="flex gap-1 border-b border-zinc-900 px-3 py-2 pt-2 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+      <div className="flex gap-1 border-b border-surface-900 px-3 py-2 pt-2 text-[10px] font-mono uppercase tracking-wider text-surface-400">
         {(['all', 'cadastre', 'planning', 'intelligence'] as const).map(tab => (
           <button
             key={tab}
@@ -246,8 +286,8 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
             className={cn(
               "px-2 py-1 rounded transition-all cursor-pointer font-semibold",
               activeCategoryTab === tab 
-                ? "bg-zinc-800 text-emerald-400 border-b border-emerald-500" 
-                : "hover:bg-zinc-900 text-zinc-500 hover:text-zinc-300"
+                ? "bg-surface-800 text-emerald-400 border-b border-emerald-500" 
+                : "hover:bg-surface-900 text-surface-500 hover:text-surface-300"
             )}
           >
             {tab}
@@ -265,20 +305,20 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
           const isCollapsed = collapsedCategories[category];
 
           return (
-            <div key={category} className="border border-zinc-900 rounded-lg bg-zinc-950 overflow-hidden">
+            <div key={category} className="border border-surface-900 rounded-lg bg-surface-950 overflow-hidden">
               {/* Accordion Trigger */}
               <button
                 onClick={() => toggleCategorySection(category)}
-                className="w-full flex items-center justify-between px-3 py-2.5 bg-zinc-900/20 hover:bg-zinc-900/40 text-left font-semibold text-zinc-200 transition-colors cursor-pointer border-b border-zinc-900/40"
+                className="w-full flex items-center justify-between px-3 py-2.5 bg-surface-900/20 hover:bg-surface-900/40 text-left font-semibold text-surface-200 transition-colors cursor-pointer border-b border-surface-900/40"
               >
                 <div className="flex items-center gap-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   <span className="capitalize font-medium text-xs tracking-wide">
                     {category === 'cadastre' ? 'Cadastre Registers' : category === 'planning' ? 'Planning Contours' : 'Spatial Intelligence'}
                   </span>
-                  <span className="text-[10px] font-normal text-zinc-500">({categoryLayers.length})</span>
+                  <span className="text-[10px] font-normal text-surface-500">({categoryLayers.length})</span>
                 </div>
-                <ChevronDown className={cn("w-3.5 h-3.5 text-zinc-500 transition-transform duration-200", isCollapsed ? "rotate-180" : "")} />
+                <ChevronDown className={cn("w-3.5 h-3.5 text-surface-500 transition-transform duration-200", isCollapsed ? "rotate-180" : "")} />
               </button>
 
               {/* Accordion Content */}
@@ -291,9 +331,9 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
                     transition={{ duration: 0.2 }}
                     className="overflow-hidden"
                   >
-                    <div className="divide-y divide-zinc-900 px-1">
+                    <div className="divide-y divide-surface-900 px-1">
                       {categoryLayers.map(layer => (
-                        <div key={layer.id} className="p-2 hover:bg-zinc-900/20 transition-all flex flex-col gap-2">
+                        <div key={layer.id} className="p-2 hover:bg-surface-900/20 transition-all flex flex-col gap-2">
                           <div className="flex items-start justify-between gap-2">
                             {/* Layer Toggle Label */}
                             <button
@@ -304,18 +344,18 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
                                 "w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all",
                                 layer.visible 
                                   ? "bg-emerald-600/20 border-emerald-500 text-emerald-400" 
-                                  : "bg-zinc-900 border-zinc-800 text-zinc-600"
+                                  : "bg-surface-900 border-surface-800 text-surface-600"
                               )}>
                                 {layer.visible && <Check className="w-3 h-3 stroke-[3]" />}
                               </div>
                               <div className="min-w-0 flex flex-col">
                                 <span className={cn(
                                   "font-medium truncate transition-colors",
-                                  layer.visible ? "text-zinc-100" : "text-zinc-400"
+                                  layer.visible ? "text-surface-100" : "text-surface-400"
                                 )}>
                                   {layer.name}
                                 </span>
-                                <span className="text-[10px] text-zinc-500 line-clamp-1 mt-0.5 font-normal leading-tight">
+                                <span className="text-[10px] text-surface-500 line-clamp-1 mt-0.5 font-normal leading-tight">
                                   {layer.description}
                                 </span>
                               </div>
@@ -329,8 +369,8 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
                                 className={cn(
                                   "p-1 rounded cursor-pointer transition-colors",
                                   showSlidersForLayer === layer.id 
-                                    ? "bg-zinc-800 text-cyan-400" 
-                                    : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900"
+                                    ? "bg-surface-800 text-cyan-400" 
+                                    : "text-surface-500 hover:text-surface-300 hover:bg-surface-900"
                                 )}
                               >
                                 <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -346,9 +386,9 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
                                 animate={{ opacity: 1, height: 'auto' }}
                                 exit={{ opacity: 0, height: 0 }}
                                 transition={{ duration: 0.15 }}
-                                className="pl-6.5 pr-2 pt-1 pb-2 flex flex-col gap-1.5 border-t border-zinc-900/30 overflow-hidden bg-zinc-900/10 rounded"
+                                className="pl-6.5 pr-2 pt-1 pb-2 flex flex-col gap-1.5 border-t border-surface-900/30 overflow-hidden bg-surface-900/10 rounded"
                               >
-                                <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+                                <div className="flex items-center justify-between text-[10px] text-surface-400 font-mono">
                                   <span>Opacity Mapping</span>
                                   <span className="font-semibold text-cyan-400">{Math.round(layer.opacity * 100)}%</span>
                                 </div>
@@ -360,7 +400,7 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
                                   id={`layer-opacity-slider-${layer.id}`}
                                   value={layer.opacity}
                                   onChange={(e) => handleOpacitySliderChange(layer.id, parseFloat(e.target.value))}
-                                  className="w-full h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                                  className="w-full h-1 bg-surface-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
                                 />
                               </motion.div>
                             )}
@@ -376,17 +416,17 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
         })}
 
         {filteredAndCategorizedLayers.length === 0 && (
-          <div className="text-center py-8 px-4 text-zinc-500 flex flex-col items-center gap-2">
-            <EyeOff className="w-8 h-8 text-zinc-700 stroke-[1.5]" />
+          <div className="text-center py-8 px-4 text-surface-500 flex flex-col items-center gap-2">
+            <EyeOff className="w-8 h-8 text-surface-700 stroke-[1.5]" />
             <p className="font-medium text-[11px]">No matching spatial layers found.</p>
           </div>
         )}
       </div>
 
       {/* Advisory Notice Disclaimer Footer */}
-      <div className="p-3 border-t border-zinc-900 bg-zinc-950/90 text-[10px] text-zinc-500 shrink-0 select-none">
+      <div className="p-3 border-t border-surface-900 bg-surface-950/90 text-[10px] text-surface-500 shrink-0 select-none">
         <div className="flex gap-2">
-          <Info className="w-3.5 h-3.5 text-zinc-600 shrink-0 mt-0.5" />
+          <Info className="w-3.5 h-3.5 text-surface-600 shrink-0 mt-0.5" />
           <p className="leading-normal">
             Advisory Only. Core data corresponds with live City of Cape Town GIS registries. Exact compliance boundaries require onsite verification.
           </p>

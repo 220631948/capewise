@@ -1,3 +1,62 @@
+/**
+ * ============================================================
+ * FILE: src/services/geocodingService.ts
+ * PURPOSE:
+ *   Address <-> coordinate geocoding for CapeWise. It resolves street
+ *   addresses to lat/lng pairs (and vice versa) using OpenCage Geocoding
+ *   as the primary provider and OpenStreetMap Nominatim as an automatic
+ *   fallback, with a failure-based circuit breaker.
+ *
+ * RESPONSIBILITIES:
+ *   - Forward geocoding: address text -> up to 5 GeocodeResult candidates.
+ *   - Reverse geocoding: lat/lng -> single GeocodeResult address.
+ *   - Validate the OpenCage API key from env before use.
+ *   - Track consecutive OpenCage failures and trip the provider off after
+ *     MAX_OPENCAGE_FAILURES.
+ *   - Send a compliant User-Agent header on Nominatim requests.
+ *
+ * ARCHITECTURE ROLE:
+ *   Utility layer used by search components and hooks (e.g., location
+ *   search, fly-to-coordinates flows). All network I/O goes through the
+ *   shared robustFetch wrapper (../lib/robustFetch) for resilience. It is
+ *   stateless aside from the module-level openCageFailedCount counter.
+ *
+ * KEY ELEMENTS:
+ *   - GeocodeResult: output shape (address, lat, lng, source, confidence).
+ *   - geocodeAddress(address): forward geocode with OpenCage->Nominatim
+ *     fallback and circuit breaker.
+ *   - reverseGeocode(lat, lng): reverse geocode with the same fallback.
+ *
+ * DEPENDENCIES:
+ *   - ../lib/robustFetch (fetchJson)
+ *   - https://api.opencagedata.com/geocode/v1/json (OpenCage API)
+ *   - https://nominatim.openstreetmap.org/search and /reverse (OSM)
+ *   - VITE_OPENCAGE_API_KEY (import.meta.env)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Address string, or numeric lat/lng pair.
+ *   Output:
+ *     GeocodeResult[] (forward) or GeocodeResult | null (reverse);
+ *     empty array / null when all providers fail or input is empty.
+ *
+ * CHANGE NOTES:
+ *   - OpenCage is skipped entirely when the key is missing, placeholder,
+ *     dummy, or too short — not merely on runtime failure.
+ *   - Nominatim confidence is approximated as importance * 10.
+ *   - Geocoders return latitude/longitude; downstream consumers must
+ *     reorder to [longitude, latitude] for the EPSG:4326 storage boundary.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the User-Agent header on Nominatim calls or the service gets
+ *     blocked by OSM usage policy.
+ *   - Do not reset openCageFailedCount except inside a successful OpenCage
+ *     response path.
+ *   - Coordinates returned are WGS84; store as [lng, lat] per platform
+ *     convention.
+ * ============================================================
+ */
+
 import { fetchJson } from '../lib/robustFetch';
 
 export interface GeocodeResult {

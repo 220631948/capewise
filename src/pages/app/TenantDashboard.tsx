@@ -1,3 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/TenantDashboard.tsx
+ * PURPOSE:
+ *   Tenant workspace administration dashboard. Summarizes organization
+ *   staff, GIS assets, and pipelines, lists team members with impersonation
+ *   and search, and provides user creation for tenant admins/super admins.
+ *
+ * RESPONSIBILITIES:
+ *   - Load team members from Firestore scoped by tenantId
+ *   - Render workspace stat cards and audit trail
+ *   - Support impersonating tenant users into the map workspace
+ *   - Create users via CreateUserModal (role gated)
+ *
+ * ARCHITECTURE ROLE:
+ *   Tenant admin landing page in the /app section; reads user_profiles
+ *   scoped to the current tenant.
+ *
+ * KEY ELEMENTS:
+ *   - TenantDashboard component (named export)
+ *   - loadData Firestore member loader
+ *   - handleImpersonateUser flow
+ *   - AuditTrail and CreateUserModal composition
+ *
+ * DEPENDENCIES:
+ *   - @/lib/firebase (db), firebase/firestore (collection, query, where, getDocs)
+ *   - @/contexts/useProfile, ImpersonationContext
+ *   - @/components/audit/AuditTrail, @/components/admin/CreateUserModal
+ *   - lucide-react icons; react-router useNavigate
+ *
+ * DATA FLOW:
+ *   Input:
+ *     profile.tenantId; Firestore user_profiles query
+ *   Output:
+ *     Team directory UI; impersonation sessions; user creation
+ *
+ * CHANGE NOTES:
+ *   - Some stat values are hardcoded fallbacks
+ *   - Uses alert() for error feedback in places (existing behavior)
+ *
+ * AI AGENT NOTES:
+ *   - memberCount derives from Firestore query results
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
@@ -7,11 +51,13 @@ import { collection, query, where, getDocs } from 'firebase/firestore';
 import { Building2, Users, FolderKanban, Activity, LogIn, Search, RefreshCw, Key, UserPlus } from 'lucide-react';
 import { AuditTrail } from '@/components/audit/AuditTrail';
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
+import { useToast } from '@/components/ui/useToast';
 
 export const TenantDashboard: React.FC = () => {
   const navigate = useNavigate();
   const { profile, isSuperAdmin } = useProfile();
   const { impersonateUser, isImpersonating } = useImpersonation();
+  const { toast } = useToast();
   const [users, setUsers] = useState<any[]>([]);
   const [stats, setStats] = useState({
     memberCount: 0,
@@ -36,7 +82,8 @@ export const TenantDashboard: React.FC = () => {
         id: doc.id,
         ...doc.data()
       }));
-      setUsers(items);
+      const uniqueItems = Array.from(new Map(items.map(item => [item.id, item])).values());
+      setUsers(uniqueItems);
       setStats({
         memberCount: items.length || 0,
         projectCount: 6,
@@ -45,7 +92,11 @@ export const TenantDashboard: React.FC = () => {
       });
     } catch (e: any) {
       console.warn("Failed to fetch tenant specifics from Firestore:", e);
-      alert(`Error fetching tenant users: ${e.message}`);
+      toast({
+        title: "Load Error",
+        description: `Error fetching tenant users: ${e.message}`,
+        variant: "destructive"
+      });
       setUsers([]);
       setStats({
         memberCount: 0,
@@ -60,7 +111,11 @@ export const TenantDashboard: React.FC = () => {
 
   const handleImpersonateUser = async (targetUid: string, targetEmail: string) => {
     if (isImpersonating) {
-      alert("You are already impersonating a user. Please stop current impersonation session first.");
+      toast({
+        title: "Impersonation Blocked",
+        description: "You are already impersonating a user. Please stop current impersonation session first.",
+        variant: "warning"
+      });
       return;
     }
     setImpingUid(targetUid);
@@ -69,7 +124,11 @@ export const TenantDashboard: React.FC = () => {
       // Switch to General map View to browse on behalf of the user
       navigate('/app/map');
     } catch (err: any) {
-      alert("Could not start impersonation session: " + err.message);
+      toast({
+        title: "Impersonation Error",
+        description: "Could not start impersonation session: " + err.message,
+        variant: "destructive"
+      });
     } finally {
       setImpingUid(null);
     }
@@ -90,7 +149,7 @@ export const TenantDashboard: React.FC = () => {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white font-display flex items-center gap-2">
-            <Building2 className="w-6 h-6 text-emerald-650 dark:text-emerald-500 shrink-0" />
+            <Building2 className="w-6 h-6 text-emerald-600 dark:text-emerald-500 shrink-0" />
             Workspace Administration — {profile?.tenantId || 'City of Cape Town Portal'}
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -110,7 +169,7 @@ export const TenantDashboard: React.FC = () => {
           ) : null}
           <button
             onClick={loadData}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 text-xs font-semibold text-surface-700 dark:text-zinc-350 hover:text-surface-900 dark:hover:text-white cursor-pointer transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-white cursor-pointer transition-colors shadow-xs"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Sync Workspace</span>
@@ -128,7 +187,7 @@ export const TenantDashboard: React.FC = () => {
         ].map((item, index) => (
           <div
             key={item.label}
-            className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 flex items-center justify-between gap-4 shadow-sm"
+            className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 flex items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1.5 min-w-0">
               <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 block">
@@ -137,7 +196,7 @@ export const TenantDashboard: React.FC = () => {
               <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
                 {item.value}
               </span>
-              <span className="text-[10px] text-surface-400 dark:text-zinc-500 block truncate">
+              <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
                 {item.desc}
               </span>
             </div>
@@ -149,8 +208,8 @@ export const TenantDashboard: React.FC = () => {
       </div>
 
       {/* Team Impersonation Portal */}
-      <div className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md space-y-4">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-zinc-900">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
           <div>
             <h3 className="font-semibold text-surface-900 dark:text-white text-sm">Workspace Team Impersonation Portal</h3>
             <p className="text-surface-500 text-[11px] mt-0.5">
@@ -158,21 +217,21 @@ export const TenantDashboard: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-50 dark:bg-zinc-900 w-full sm:max-w-xs border border-surface-200 dark:border-zinc-800 focus-within:border-emerald-500 transition-all shadow-xs">
-            <Search className="w-3.5 h-3.5 text-surface-450 dark:text-zinc-500 shrink-0" />
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 w-full sm:max-w-xs border border-surface-200 dark:border-surface-800 focus-within:border-emerald-500 transition-all shadow-xs">
+            <Search className="w-3.5 h-3.5 text-surface-400 dark:text-surface-500 shrink-0" />
             <input
               type="text"
               placeholder="Search team..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-zinc-600 text-xs w-full"
+              className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs w-full"
             />
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-surface-700 dark:text-zinc-400">
-            <thead className="bg-surface-50 dark:bg-zinc-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-150 dark:border-zinc-900">
+          <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+            <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
                 <th className="py-2.5 px-3">Team Member Details</th>
                 <th className="py-2.5 px-3">Primary Email</th>
@@ -180,7 +239,7 @@ export const TenantDashboard: React.FC = () => {
                 <th className="py-2.5 px-3 text-right">Audit Workspace Session</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-surface-150 dark:divide-zinc-900">
+            <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {loading ? (
                 <tr>
                   <td colSpan={4} className="py-6 text-center text-surface-400">
@@ -194,14 +253,14 @@ export const TenantDashboard: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredTeam.map((user) => {
+                filteredTeam.map((user, index) => {
                   const isSelf = user.id === profile?.uid;
                   return (
-                    <tr key={user.id} className="hover:bg-surface-50 dark:hover:bg-zinc-900/10 transition-colors">
+                    <tr key={`${user.id || user.uid}-${index}`} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
                       <td className="py-3 px-3 font-semibold text-surface-900 dark:text-white">
                         {user.fullName || 'Workspace Analyst'}
                       </td>
-                      <td className="py-3 px-3 font-mono text-[11px] text-surface-600 dark:text-zinc-300">
+                      <td className="py-3 px-3 font-mono text-[11px] text-surface-600 dark:text-surface-300">
                         {user.email}
                       </td>
                       <td className="py-3 px-3">
@@ -215,12 +274,12 @@ export const TenantDashboard: React.FC = () => {
                       </td>
                       <td className="py-3 px-3 text-right">
                         {isSelf ? (
-                          <span className="text-[10px] text-surface-400 dark:text-zinc-500">You (Owner)</span>
+                          <span className="text-[10px] text-surface-400 dark:text-surface-500">You (Owner)</span>
                         ) : (
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
                             disabled={impingUid === user.id}
-                            className="inline-flex items-center gap-1 px-3 py-1 bg-white dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-250 dark:hover:border-emerald-850 text-[10px] font-bold text-surface-700 dark:text-zinc-350 rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
+                            className="inline-flex items-center gap-1 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-200 dark:hover:border-emerald-800 text-[10px] font-bold text-surface-700 dark:text-surface-300 rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
                             <LogIn className="w-3 h-3 shrink-0" />
                             <span>{impingUid === user.id ? 'Starting...' : 'Impersonate Profile'}</span>
@@ -243,7 +302,11 @@ export const TenantDashboard: React.FC = () => {
         <CreateUserModal
           onClose={() => setShowCreateModal(false)}
           onSuccess={() => {
-            alert("User successfully created and initialized.");
+            toast({
+              title: "User Created",
+              description: "User successfully created and initialized.",
+              variant: "success"
+            });
             loadData();
           }}
           fixedTenantId={isSuperAdmin ? undefined : profile?.tenantId}

@@ -1,3 +1,53 @@
+/**
+ * ============================================================
+ * FILE: src/components/algolia/AlgoliaSearchPanel.tsx
+ * PURPOSE:
+ *   Full property search panel over the Algolia index with facet filters
+ *   (municipality, zoning category, risk-score cap) and a callback that
+ *   flies the map to the selected hit's coordinates.
+ *
+ * RESPONSIBILITIES:
+ *   - Runs debounced Algolia searches (5 hits) against the index named
+ *     by VITE_ALGOLIA_INDEX_NAME, requesting `facets` and applying
+ *     `facetFilters` / `numericFilters`.
+ *   - Renders facet UI: municipality select, zoning category, and a risk
+ *     score slider bound to `riskScoreMax`.
+ *   - Persists recent searches via `useRecentSearches(8)` and invokes
+ *     `onLocate(lng, lat, hit)` when a hit is selected.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed in side panels/search drawers for map navigation to parcels;
+ *   the faceted counterpart to SearchAutocomplete/SearchBox.
+ *
+ * KEY ELEMENTS:
+ *   - `AlgoliaSearchPanel` — React.FC<AlgoliaSearchPanelProps> (named
+ *     export); prop `onLocate: (lng: number, lat: number, hit?: any)
+ *     => void`.
+ *
+ * DEPENDENCIES:
+ *   - react, lucide-react (Search, MapPin, Filter, Clock, X, Trash2)
+ *   - `searchClient` from '../../lib/algolia'
+ *   - `useRecentSearches` from '@/hooks/useRecentSearches'
+ *   - Input/Button from '@/components/ui/...'; env VITE_ALGOLIA_INDEX_NAME
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Query; facet state (municipality, zoning, riskScoreMax); Algolia
+ *     hits + facets response.
+ *   Output:
+ *     `onLocate(lng, lat, hit)` on select; recent searches persisted.
+ *
+ * CHANGE NOTES:
+ *   - Facets requested: `municipality`, `zoning_category`; numeric
+ *     filter `risk_score <= riskScoreMax`.
+ *   - Coordinates are read from `hit.lng`/`hit.lat` or `hit._geoloc`.
+ *
+ * AI AGENT NOTES:
+ *   - `onLocate` expects EPSG:4326 `[lng, lat]` per the spatial invariants;
+ *     never swap the argument order.
+ * ============================================================
+ */
+
 import React, { useState, useEffect, useRef } from 'react';
 import { searchClient } from '../../lib/algolia';
 import { Input } from '../ui/Input';
@@ -88,7 +138,7 @@ export const AlgoliaSearchPanel: React.FC<AlgoliaSearchPanelProps> = ({ onLocate
   const showRecent = isOpen && !query.trim() && recentSearches.length > 0;
 
   return (
-    <div className="bg-white dark:bg-surface-900 rounded-lg shadow-lg border border-surface-200 dark:border-surface-800 overflow-hidden text-sm w-full" ref={containerRef}>
+    <div className="bg-surface-50 dark:bg-surface-900 rounded-lg shadow-lg border border-surface-200 dark:border-surface-800 overflow-hidden text-sm w-full" ref={containerRef}>
       <div className="p-3 border-b border-surface-200 dark:border-surface-800 flex items-center gap-2">
         <Search className="w-4 h-4 text-surface-400" />
         <Input 
@@ -120,7 +170,7 @@ export const AlgoliaSearchPanel: React.FC<AlgoliaSearchPanelProps> = ({ onLocate
            <div>
               <label className="text-xs font-medium text-surface-500 dark:text-surface-400">Municipality</label>
               <select 
-                className="mt-1 block w-full rounded-md border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm text-surface-900 dark:text-surface-100"
+                className="mt-1 block w-full rounded-md border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm text-surface-900 dark:text-surface-100"
                 value={selectedMunicipality}
                 onChange={e => setSelectedMunicipality(e.target.value)}
               >

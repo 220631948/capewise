@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useTasks.ts
+ * PURPOSE:
+ *   Manages tasks persisted in the Firestore `tasks` collection, scoped to the
+ *   signed-in user (ownerUid).
+ *   Provides fetch, create, update, delete, and reorder operations plus
+ *   client-side priority filtering and sorting.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch tasks owned by the current user
+ *   - Create, update, delete, and reorder tasks (with subtask support)
+ *   - Apply priority filter and order/priority/dueDate sorting
+ *   - Optimistic reorder updates with Firestore order fields
+ *
+ * ARCHITECTURE ROLE:
+ *   Task pipeline data-access hook used by the task management UI.
+ *
+ * KEY ELEMENTS:
+ *   - Task interface
+ *   - useTasks()
+ *   - createTask / updateTask / deleteTask / reorderTasks
+ *   - filteredAndSortedTasks, rawTasks
+ *
+ * DEPENDENCIES:
+ *   - @/lib/safeFirestore (getDocs, setDoc, updateDoc)
+ *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - firebase/firestore (query, where, doc, deleteDoc, serverTimestamp)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     authenticated user (ownerUid filter); priority/sort preferences
+ *   Output:
+ *     filteredAndSortedTasks list; writes to the `tasks` collection
+ *
+ * CHANGE NOTES:
+ *   - Subtasks are parented via parentId and ordered within their group
+ *   - updateTask/deleteTask apply optimistic local state changes
+ *
+ * AI AGENT NOTES:
+ *   - priorityScore map drives priority sorting (high=3, medium=2, low=1).
+ * ============================================================
+ */
 import { getDocs } from '@/lib/safeFirestore';
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';

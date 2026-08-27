@@ -1,4 +1,74 @@
-import React, { useState, useEffect, useRef, KeyboardEvent } from 'react';
+/**
+ * ============================================================
+ * FILE: src/components/map/SearchBar.tsx
+ * PURPOSE:
+ *   The map's unified search command bar. It merges many data sources -
+ *   erf (parcel) records, user drawings, annotations, Google Places
+ *   autocomplete/details, OpenCage geocoding, and an "Ask AI"
+ *   natural-language filter path - into a single keyboard-navigable
+ *   dropdown and emits a discriminated union of the winning result to
+ *   the parent map.
+ *
+ * RESPONSIBILITIES:
+ *   - Debounce (300ms) the query and fan out to every source hook
+ *   - Render recent searches (persisted via useRecentSearches under key
+ *     'recentPropertySearches') when the query is short
+ *   - Provide full keyboard navigation (Arrow/Enter/Escape) over the list
+ *   - Voice search via the Web Speech API (en-ZA locale)
+ *   - Resolve Google autocomplete suggestions to full place details
+ *     through the /api/maps/places/:placeId proxy
+ *   - Normalize OpenCage hits into google_place-shaped results for the
+ *     parent mapper
+ *   - Offer an "Ask AI" row that parses the query into SpatialQueryFilters
+ *
+ * ARCHITECTURE ROLE:
+ *   Embedded in the map UI (MapContainer/CoreMapViewer family). The
+ *   onSelect callback drives map fly-to / filter actions; getMapCenter
+ *   feeds the current camera into erf suggestion ranking. Result shapes
+ *   are declared locally as the SearchResult union.
+ *
+ * KEY ELEMENTS:
+ *   - SearchBar (exported React.FC<SearchBarProps>)
+ *   - SearchResult union (erf | drawing | annotation | google_place |
+ *     google_suggestion | opencage | ai_filter)
+ *   - SpeechRecognition Web Speech wrapper (module-level)
+ *
+ * DEPENDENCIES:
+ *   - hooks: useErfSearch, useDrawings, useAnnotations, useGooglePlaces,
+ *     useGeminiQuery, useRecentSearches
+ *   - services: geocodingService (geocodeAddress, GeocodeResult),
+ *     geminiService (SpatialQueryFilters type)
+ *   - lib: utils (cn); components/ui/useToast
+ *   - use-debounce; lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     searchTerm + getMapCenter(); >=2 chars triggers erf suggestions,
+ *     OpenCage geocode and local drawing/annotation filters; >=3 chars
+ *     additionally triggers Google Places autocomplete.
+ *   Output:
+ *     onSelect(result) with the chosen SearchResult; recent searches
+ *     written to localStorage; voice transcripts set searchTerm.
+ *
+ * CHANGE NOTES:
+ *   - Google suggestions are re-fetched into full place details and
+ *     returned as google_place results; the session token rotates after
+ *     each use.
+ *   - OpenCage results are re-shaped to google_place so the parent map
+ *     only has to handle one place shape.
+ *   - The final "Ask AI" list index equals totalResults.length and is
+ *     reachable from both mouse and keyboard.
+ *   - Added useId-based dynamic id + aria-label to the combobox search input
+ *     for WCAG accessible-name compliance (component renders twice on page).
+ *
+ * AI AGENT NOTES:
+ *   - The /api/maps/places/:placeId proxy call is an unauthenticated
+ *     fetch - keep server-side key handling in place.
+ *   - SearchResult.data is loosely typed for google_suggestion / ai_filter.
+ *   - Voice search requires a secure context (HTTPS) and Chrome/Edge.
+ * ============================================================
+ */
+import React, { useState, useEffect, useRef, KeyboardEvent, useId } from 'react';
 import { Search, Loader2, Clock, X, Home, Pencil, MessageSquare, Sparkles, Mic, MicOff, Compass, Trash2 } from 'lucide-react';
 import { useErfSearch, ErfRecord } from '../../hooks/useErfSearch';
 import { useDrawings, Drawing } from '../../hooks/useDrawings';
@@ -10,6 +80,7 @@ import { SpatialQueryFilters } from '../../services/geminiService';
 import { cn } from '../../lib/utils';
 import { useDebounce } from 'use-debounce';
 import { MapPin } from 'lucide-react';
+import { useToast } from '../../components/ui/useToast';
 import { geocodeAddress, GeocodeResult } from '../../services/geocodingService';
 
 type SearchResult = 
@@ -41,13 +112,20 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSelect, className, getMa
 
   const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
 
+  const { toast } = useToast();
+
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
+  const searchInputId = useId();
 
   const handleVoiceSearch = () => {
     if (!SpeechRecognition) {
-      alert("Web Speech API recognition is not supported in this browser version. Please try using Google Chrome or Microsoft Edge.");
+      toast({
+        title: "Voice Search Unsupported",
+        description: "Web Speech API recognition is not supported in this browser version. Please try using Google Chrome or Microsoft Edge.",
+        variant: "warning"
+      });
       return;
     }
 
@@ -307,7 +385,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSelect, className, getMa
 
   return (
     <div className={cn("relative z-30 pointer-events-auto", className)} ref={containerRef}>
-      <div className="flex items-center bg-white border border-surface-200 rounded-md shadow-sm px-3 py-2 w-full transition-shadow focus-within:ring-1 focus-within:ring-primary-500 focus-within:border-primary-500">
+      <div className="flex items-center bg-surface-50 border border-surface-200 rounded-md shadow-sm px-3 py-2 w-full transition-shadow focus-within:ring-1 focus-within:ring-primary-500 focus-within:border-primary-500">
         <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
         <input
           ref={inputRef}
@@ -315,7 +393,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSelect, className, getMa
           role="combobox"
           aria-expanded={isOpen}
           aria-controls="search-dropdown"
+          aria-label="GIS property lookup search"
           aria-activedescendant={selectedIndex >= 0 ? `item-${selectedIndex}` : ""}
+          id={searchInputId}
           placeholder="Search properties, or type natural language..."
           className="w-full bg-transparent outline-none text-sm text-surface-900 placeholder:text-surface-400"
           value={searchTerm}
@@ -354,7 +434,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSelect, className, getMa
       </div>
 
       {showRecent && (
-        <div id="search-dropdown" role="listbox" className="absolute top-12 left-0 right-0 bg-white dark:bg-surface-900 shadow-xl border border-surface-200 dark:border-surface-800 z-50 rounded-md overflow-hidden">
+        <div id="search-dropdown" role="listbox" className="absolute top-12 left-0 right-0 bg-surface-50 dark:bg-surface-900 shadow-xl border border-surface-200 dark:border-surface-800 z-50 rounded-md overflow-hidden">
            <div className="px-3 py-2 text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider bg-surface-50 dark:bg-surface-950 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between">
              <span className="flex items-center gap-1.5">
                <Clock className="w-3.5 h-3.5 text-primary-500" />
@@ -401,7 +481,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSelect, className, getMa
       )}
 
       {showResults && (
-        <div id="search-dropdown" role="listbox" className="absolute top-12 left-0 right-0 bg-white shadow-lg border border-surface-200 z-50 max-h-[28rem] overflow-y-auto">
+        <div id="search-dropdown" role="listbox" className="absolute top-12 left-0 right-0 bg-surface-50 shadow-lg border border-surface-200 z-50 max-h-[28rem] overflow-y-auto">
           <div className="py-1">
             <ul className="divide-y divide-surface-100">
               {totalResults.map((result, idx) => (
@@ -458,18 +538,18 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSelect, className, getMa
                 id={`item-${totalResults.length}`}
                 role="option"
                 aria-selected={selectedIndex === totalResults.length}
-                className={cn("px-4 py-2.5 cursor-pointer flex items-center gap-3 transition-all mx-0 border-l-2", selectedIndex === totalResults.length ? "bg-indigo-50 border-indigo-500" : "hover:bg-surface-50 border-transparent")}
+                className={cn("px-4 py-2.5 cursor-pointer flex items-center gap-3 transition-all mx-0 border-l-2", selectedIndex === totalResults.length ? "bg-primary-50 border-primary-500" : "hover:bg-surface-50 border-transparent")}
                 onClick={() => handleAiSearch()}
                 onMouseEnter={() => setSelectedIndex(totalResults.length)}
               >
-                <div className="mt-0.5 shrink-0 rounded p-1.5 bg-indigo-100 text-indigo-600">
+                <div className="mt-0.5 shrink-0 rounded p-1.5 bg-primary-100 text-primary-600">
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-bold text-indigo-900 truncate">
+                  <span className="text-sm font-bold text-primary-900 truncate">
                     Ask AI: "{searchTerm}"
                   </span>
-                  <span className="text-xs text-indigo-500 truncate mt-0.5">
+                  <span className="text-xs text-primary-500 truncate mt-0.5">
                     Filter map using natural language
                   </span>
                 </div>

@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/TenantRoleEditPage.tsx
+ * PURPOSE:
+ *   Create or edit a tenant custom role. Loads an existing role's details,
+ *   exposes the full permission catalog as toggles, and persists via the
+ *   tenancy library. System roles are read-only and non-editable.
+ *
+ * RESPONSIBILITIES:
+ *   - Load role details for editing (or initialize empty for new roles)
+ *   - Toggle dataset CRUD and feature permissions
+ *   - Validate that only organization owners can modify roles
+ *   - Create or update the role via tenancy library
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app/roles/:roleId ('new' for creation); UI over
+ *   @/lib/tenancy role operations.
+ *
+ * KEY ELEMENTS:
+ *   - TenantRoleEditPage component (named export)
+ *   - AVAILABLE_PERMISSIONS constant (permission catalog)
+ *   - togglePermission / handleSave flows
+ *
+ * DEPENDENCIES:
+ *   - @/lib/tenancy (getTenantRoles, createTenantRole, updateTenantRole)
+ *   - @/contexts/useProfile
+ *   - @/components/ui (Button, Input)
+ *   - lucide-react icons; react-router useParams/useNavigate
+ *
+ * DATA FLOW:
+ *   Input:
+ *     roleId route param; selected permission ids; role name/description
+ *   Output:
+ *     createTenantRole / updateTenantRole writes; navigation to /app/roles
+ *
+ * CHANGE NOTES:
+ *   - Only the organization 'owner' role may save changes
+ *   - System roles cannot be edited
+ *
+ * AI AGENT NOTES:
+ *   - Permission ids include both feature and dataset-CRUD (create:parcels) forms
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
@@ -108,7 +151,7 @@ export const TenantRoleEditPage: React.FC = () => {
           name: roleName,
           description: roleDesc,
           permissions: selectedPerms,
-          color: 'bg-indigo-100 text-indigo-700 border-indigo-200'
+          color: 'bg-primary-100 text-primary-700 border-primary-200'
         });
       }
       navigate('/app/roles');
@@ -143,7 +186,7 @@ export const TenantRoleEditPage: React.FC = () => {
         <p className="text-surface-500">Define access permissions for this role.</p>
       </div>
 
-      <div className="bg-white rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+      <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
         <form onSubmit={handleSave} className="p-6 space-y-6">
           {error && (
             <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
@@ -189,18 +232,18 @@ export const TenantRoleEditPage: React.FC = () => {
                     className={cn(
                       "flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer select-none",
                       selectedPerms.includes(perm.id) 
-                        ? "bg-indigo-50 border-indigo-200 shadow-sm" 
-                        : "bg-white border-surface-200 hover:bg-surface-50"
+                        ? "bg-primary-50 border-primary-200 shadow-sm" 
+                        : "bg-surface-50 border-surface-200 hover:bg-surface-50"
                     )}
                   >
                     <input 
                       type="checkbox"
                       checked={selectedPerms.includes(perm.id)}
                       onChange={() => togglePermission(perm.id)}
-                      className="mt-1 h-4 w-4 rounded border-surface-300 text-indigo-600 focus:ring-indigo-500"
+                      className="mt-1 h-4 w-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
                     />
                     <div className="flex-1 min-w-0">
-                      <p className={cn("text-sm font-bold", selectedPerms.includes(perm.id) ? "text-indigo-900" : "text-surface-900")}>
+                      <p className={cn("text-sm font-bold", selectedPerms.includes(perm.id) ? "text-primary-900" : "text-surface-900")}>
                         {perm.name}
                       </p>
                       <p className="text-[11px] text-surface-500 leading-tight mt-0.5">
@@ -217,7 +260,7 @@ export const TenantRoleEditPage: React.FC = () => {
             <Button type="button" variant="ghost" onClick={() => navigate('/app/roles')} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[120px]" disabled={saving || (!!error && roleId !== 'new')}>
+            <Button type="submit" size="lg" className="bg-primary-600 hover:bg-primary-700 text-white min-w-[120px]" disabled={saving || (!!error && roleId !== 'new')}>
               {saving ? 'Saving...' : (roleId === 'new' ? 'Create Role' : 'Save Changes')}
             </Button>
           </div>

@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useSiteReport.ts
+ * PURPOSE:
+ *   Resolves the active parcel context for a site report view. The target
+ *   parcel comes from route params, a shared localStorage selection, or a
+ *   default landmark parcel, and is enriched with a live CCT record fetch.
+ *   Falls back to cached/default parcel data on failure.
+ *
+ * RESPONSIBILITIES:
+ *   - Resolve the active parcel id (params > localStorage > default)
+ *   - Fetch live parcel records from CCT open data
+ *   - Fall back to cached or default parcel data gracefully
+ *   - Expose parcel, isLoading, and error context
+ *
+ * ARCHITECTURE ROLE:
+ *   Parcel-context provider for the site report page and downstream analytics.
+ *
+ * KEY ELEMENTS:
+ *   - SiteReportContext interface
+ *   - useSiteReport()
+ *   - DEFAULT_ACTIVE_PARCEL (Green Point mixed-use landmark parcel)
+ *
+ * DEPENDENCIES:
+ *   - react-router (useParams)
+ *   - react (useState, useEffect)
+ *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     route parcelId; localStorage 'capewise_active_parcel_id' /
+ *     'capewise_active_parcel'
+ *   Output:
+ *     parcel record (any), isLoading, error
+ *
+ * CHANGE NOTES:
+ *   - Spatial source prefixes ('cct-', 'wcgp-') are stripped before lookup
+ *   - localStorage keys: 'capewise_active_parcel_id', 'capewise_active_parcel'
+ *
+ * AI AGENT NOTES:
+ *   - File also carries an inline JSDoc comment describing the resolution order.
+ * ============================================================
+ */
 import { useParams } from 'react-router';
 import { useState, useEffect } from 'react';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';

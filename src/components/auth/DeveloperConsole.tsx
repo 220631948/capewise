@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/auth/DeveloperConsole.tsx
+ * PURPOSE:
+ *   Provides a collapsible developer/telemetry console used during
+ *   onboarding and auth debugging. It visualizes multi-region Firestore
+ *   latency, error trends, and a real-time operation log feed.
+ *
+ * RESPONSIBILITIES:
+ *   - Run live Firestore permission diagnostics via runFirestoreDiagnostics() and plot measured RTT.
+ *   - Maintain a localStorage-backed latency history and simulate region scaling (af-south-1, europe-west2, us-east1).
+ *   - Provide error simulation controls (timeout, unauthorized, no-access) and a logs tab.
+ *   - Display raw auth session context and JWT claims mapping.
+ *
+ * ARCHITECTURE ROLE:
+ *   Auth-side diagnostic overlay consumed by the onboarding/auth screens;
+ *   bridges the auth context to Firestore diagnostic utilities.
+ *
+ * KEY ELEMENTS:
+ *   - DeveloperConsole (exported React.FC) with props for user, claims, logs, and toast wiring.
+ *   - triggerLiveDiagnostics(): runs and records live diagnostic results.
+ *   - LatencyDataPoint interface and localStorage persistence (capewise_latency_telemetry_history).
+ *
+ * DEPENDENCIES:
+ *   - recharts (AreaChart/BarChart), framer-motion, lucide-react icons.
+ *   - @/utils/firestoreDiagnostics (runFirestoreDiagnostics).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     user, claims, recentLogs, simulatedError state, and callback props from parent.
+ *   Output:
+ *     Rendered telemetry UI; latency history persisted to localStorage.
+ *
+ * CHANGE NOTES:
+ *   - History is capped to the last 12 data points.
+ *   - Uses 350ms as the persistent bottleneck threshold for recommendations.
+ *
+ * AI AGENT NOTES:
+ *   - Pure presentational container; all real data flows in via props.
+ *   - Uses @ts-ignore-free typed props; user/claims are loosely typed as any.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { 
   Terminal, 
@@ -183,7 +225,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="w-full max-w-xl bg-slate-900/65 backdrop-blur-2xl rounded-[1.8rem] border border-white/5 shadow-2xl mt-4 overflow-hidden"
+      className="w-full max-w-xl bg-surface-900/65 backdrop-blur-2xl rounded-[1.8rem] border border-white/5 shadow-2xl mt-4 overflow-hidden"
     >
       <button
         type="button"
@@ -192,7 +234,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
       >
         <div className="flex items-center gap-3">
           <div className={`w-6 h-6 rounded-lg flex items-center justify-center transition-all ${
-            isOpen ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400' : 'bg-slate-950/80 border border-white/5 text-slate-500'
+            isOpen ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400' : 'bg-surface-950/80 border border-white/5 text-surface-500'
           }`}>
             <Terminal className="w-3.5 h-3.5 animate-pulse" />
           </div>
@@ -200,20 +242,20 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
             <span className="text-[10px] uppercase font-black tracking-widest text-white block">
               CapeWise Telemetry Console
             </span>
-            <span className="text-[8px] text-slate-450 font-semibold block mt-0.5">
+            <span className="text-[8px] text-surface-400 font-semibold block mt-0.5">
               Live Region Diagnostics, Latency Over Time, and Error Trend Visualization
             </span>
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-950/60 border border-white/5 text-[8.5px] font-mono text-emerald-400">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface-950/60 border border-white/5 text-[8.5px] font-mono text-emerald-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
             {activeLatency}ms ({selectedRegion})
           </div>
           {isOpen ? (
-            <ChevronUp className="w-4 h-4 text-slate-400" />
+            <ChevronUp className="w-4 h-4 text-surface-400" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-slate-400" />
+            <ChevronDown className="w-4 h-4 text-surface-400" />
           )}
         </div>
       </button>
@@ -225,14 +267,14 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="border-t border-white/5 bg-slate-950/40"
+            className="border-t border-white/5 bg-surface-950/40"
           >
             <div className="p-5.5 space-y-4">
               
               {/* Top Configuration Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-950/70 p-3 rounded-2xl border border-white/5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-950/70 p-3 rounded-2xl border border-white/5">
                 <div className="space-y-1">
-                  <span className="text-[8.5px] font-bold text-slate-500 uppercase tracking-widest block">Active Valuation Database Region</span>
+                  <span className="text-[8.5px] font-bold text-surface-500 uppercase tracking-widest block">Active Valuation Database Region</span>
                   <div className="flex gap-1">
                     {(['af-south-1', 'europe-west2', 'us-east1'] as const).map((reg) => (
                       <button
@@ -245,7 +287,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                         className={`text-[8.5px] font-mono font-bold px-2 py-1 rounded-md border transition-all cursor-pointer ${
                           selectedRegion === reg
                             ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-400'
-                            : 'bg-white/5 border-white/5 text-slate-450 hover:bg-white/10 hover:text-white'
+                            : 'bg-white/5 border-white/5 text-surface-400 hover:bg-white/10 hover:text-white'
                         }`}
                       >
                         {reg === 'af-south-1' ? 'Cape Town' : reg === 'europe-west2' ? 'London' : 'US East'}
@@ -283,7 +325,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                       className={`flex-1 pb-2 flex items-center justify-center gap-1.5 text-[9px] uppercase tracking-wider font-bold border-b-2 transition-all cursor-pointer ${
                         activeTab === tab.id
                           ? 'border-emerald-500 text-emerald-400'
-                          : 'border-transparent text-slate-500 hover:text-slate-300'
+                          : 'border-transparent text-surface-500 hover:text-surface-300'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -294,7 +336,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
               </div>
 
               {/* Tab Viewport */}
-              <div className="min-h-[160px] bg-slate-950/55 rounded-2xl border border-white/5 p-4 flex flex-col justify-between">
+              <div className="min-h-[160px] bg-surface-950/55 rounded-2xl border border-white/5 p-4 flex flex-col justify-between">
                 {activeTab === 'latency' && (
                   <div className="space-y-3.5 h-full flex flex-col">
                     <div className="flex items-center justify-between">
@@ -303,12 +345,12 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                           <Activity className="w-3.5 h-3.5 text-emerald-400" />
                           Multi-Region Query Response Time (RTT)
                         </span>
-                        <p className="text-[8px] text-slate-450 font-semibold leading-normal">
+                        <p className="text-[8px] text-surface-400 font-semibold leading-normal">
                           Shows average transaction latency. Persistent bottleneck threshold is 350ms.
                         </p>
                       </div>
                       <div className="text-right font-mono text-[9px]">
-                        <span className="text-slate-500 uppercase block text-[8px]">Selected Region Avg</span>
+                        <span className="text-surface-500 uppercase block text-[8px]">Selected Region Avg</span>
                         <span className="text-emerald-400 font-black">{averageLatency}ms</span>
                       </div>
                     </div>
@@ -351,13 +393,13 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                     </div>
 
                     {/* Bottleneck Recommendation */}
-                    <div className="bg-slate-900/60 p-2.5 rounded-xl border border-white/5 flex items-start gap-2">
+                    <div className="bg-surface-900/60 p-2.5 rounded-xl border border-white/5 flex items-start gap-2">
                       <Cpu className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <div className="space-y-0.5">
-                        <span className="text-[8.5px] uppercase font-bold text-slate-300 block leading-none">
+                        <span className="text-[8.5px] uppercase font-bold text-surface-300 block leading-none">
                           Cape Town Edge-Caching Recommendation
                         </span>
-                        <p className="text-[8.5px] text-slate-450 leading-normal">
+                        <p className="text-[8.5px] text-surface-400 leading-normal">
                           {averageLatency < 100 
                             ? "Ideal database configurations detected. af-south-1 Edge-Caching resolves routing overhead beautifully." 
                             : "Congestion or distant server configurations detected. Consider routing via Cape Town local proxy."}
@@ -375,12 +417,12 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                           <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
                           Diagnostic Rule & Error Trends Over Time
                         </span>
-                        <p className="text-[8px] text-slate-450 font-semibold leading-normal">
+                        <p className="text-[8px] text-surface-400 font-semibold leading-normal">
                           Monitors Firestore exception rate triggered by missing tenant credentials.
                         </p>
                       </div>
                       <div className="text-right font-mono text-[9px]">
-                        <span className="text-slate-500 uppercase block text-[8px]">Failure Points</span>
+                        <span className="text-surface-500 uppercase block text-[8px]">Failure Points</span>
                         <span className="text-rose-400 font-black">{totalErrorsInHistory} Total</span>
                       </div>
                     </div>
@@ -406,10 +448,10 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                     </div>
 
                     {/* Developer Reviewer helper */}
-                    <div className="bg-slate-900/60 p-2.5 rounded-xl border border-white/5 space-y-2">
+                    <div className="bg-surface-900/60 p-2.5 rounded-xl border border-white/5 space-y-2">
                       <div className="flex items-center gap-1.5">
                         <Sliders className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="text-[8.5px] uppercase font-bold text-slate-300 block">
+                        <span className="text-[8.5px] uppercase font-bold text-surface-300 block">
                           Simulate Workspace Listing Errors (Review Testing Tools)
                         </span>
                       </div>
@@ -424,7 +466,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                           className={`text-[8px] font-mono font-bold py-1 px-1.5 rounded border transition-all cursor-pointer ${
                             simulatedError === 'timeout' 
                               ? 'bg-amber-500/15 border-amber-500/45 text-amber-300' 
-                              : 'bg-white/5 border-white/5 text-slate-400 hover:bg-white/10'
+                              : 'bg-white/5 border-white/5 text-surface-400 hover:bg-white/10'
                           }`}
                         >
                           Network Timeout
@@ -439,7 +481,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                           className={`text-[8px] font-mono font-bold py-1 px-1.5 rounded border transition-all cursor-pointer ${
                             simulatedError === 'unauthorized' 
                               ? 'bg-rose-500/15 border-rose-500/45 text-rose-300' 
-                              : 'bg-white/5 border-white/5 text-slate-400 hover:bg-white/10'
+                              : 'bg-white/5 border-white/5 text-surface-400 hover:bg-white/10'
                           }`}
                         >
                           Unauthorized
@@ -454,7 +496,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                           className={`text-[8px] font-mono font-bold py-1 px-1.5 rounded border transition-all cursor-pointer ${
                             simulatedError === 'no-access' 
                               ? 'bg-rose-500/15 border-rose-500/45 text-rose-300' 
-                              : 'bg-white/5 border-white/5 text-slate-400 hover:bg-white/10'
+                              : 'bg-white/5 border-white/5 text-surface-400 hover:bg-white/10'
                           }`}
                         >
                           No Access
@@ -480,32 +522,32 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                 {activeTab === 'logs' && (
                   <div className="space-y-3.5 h-full flex flex-col justify-between">
                     <div className="flex items-center justify-between">
-                      <span className="text-[9px] uppercase font-bold text-slate-500 font-mono">
+                      <span className="text-[9px] uppercase font-bold text-surface-500 font-mono">
                         Real-time Operations & Exception Trace Feed
                       </span>
                       <button
                         type="button"
                         onClick={() => setRecentLogs([{ timestamp: new Date().toLocaleTimeString(), event: 'Logs cleared by user.', type: 'info' }])}
-                        className="text-[8px] text-slate-500 hover:text-slate-300 underline uppercase tracking-wider cursor-pointer"
+                        className="text-[8px] text-surface-500 hover:text-surface-300 underline uppercase tracking-wider cursor-pointer"
                       >
                         Clear Feed
                       </button>
                     </div>
-                    <div className="max-h-[140px] overflow-y-auto space-y-1.5 font-mono text-[8.5px] pr-1 scrollbar-thin scrollbar-thumb-slate-800">
+                    <div className="max-h-[140px] overflow-y-auto space-y-1.5 font-mono text-[8.5px] pr-1 scrollbar-thin scrollbar-thumb-surface-800">
                       {recentLogs.map((log, idx) => (
                         <div key={idx} className="flex items-start gap-2 leading-relaxed">
-                          <span className="text-slate-600 shrink-0 select-none">[{log.timestamp}]</span>
+                          <span className="text-surface-600 shrink-0 select-none">[{log.timestamp}]</span>
                           <span className={`px-1 rounded-[4px] font-bold text-[7px] uppercase tracking-wide shrink-0 ${
                             log.type === 'error' 
                               ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
                               : log.type === 'warn'
                               ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                              : 'bg-slate-900 text-slate-400 border border-white/5'
+                              : 'bg-surface-900 text-surface-400 border border-white/5'
                           }`}>
                             {log.type}
                           </span>
                           <span className={`break-all ${
-                            log.type === 'error' ? 'text-rose-300 font-medium' : log.type === 'warn' ? 'text-amber-200' : 'text-slate-300'
+                            log.type === 'error' ? 'text-rose-300 font-medium' : log.type === 'warn' ? 'text-amber-200' : 'text-surface-300'
                           }`}>
                             {log.event}
                           </span>
@@ -518,39 +560,39 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
 
               {/* Grid for Raw Context Data */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="bg-slate-950 p-3.5 rounded-xl border border-white/5 space-y-1.5 font-mono text-[9px]">
+                <div className="bg-surface-950 p-3.5 rounded-xl border border-white/5 space-y-1.5 font-mono text-[9px]">
                   <div className="flex items-center justify-between border-b border-white/5 pb-1">
-                    <span className="text-[8px] uppercase font-black text-slate-400 block">Raw AuthContext Session</span>
-                    <span className="text-[7.5px] text-slate-500 uppercase tracking-widest font-sans flex items-center gap-0.5">
+                    <span className="text-[8px] uppercase font-black text-surface-400 block">Raw AuthContext Session</span>
+                    <span className="text-[7.5px] text-surface-500 uppercase tracking-widest font-sans flex items-center gap-0.5">
                       <Check className="w-2.5 h-2.5 text-emerald-400" />
                       Active Session
                     </span>
                   </div>
-                  <div className="space-y-1 text-slate-300">
-                    <div><span className="text-slate-500">UID:</span> <span className="text-white font-semibold">{user?.uid || 'N/A'}</span></div>
-                    <div><span className="text-slate-500">Email:</span> <span className="text-slate-200">{user?.email || 'N/A'}</span></div>
-                    <div><span className="text-slate-500">Verified:</span> <span className={user?.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>{user?.emailVerified ? 'TRUE' : 'FALSE'}</span></div>
-                    <div><span className="text-slate-500">Anonymous:</span> <span className="text-slate-350">{user?.isAnonymous ? 'TRUE' : 'FALSE'}</span></div>
+                  <div className="space-y-1 text-surface-300">
+                    <div><span className="text-surface-500">UID:</span> <span className="text-white font-semibold">{user?.uid || 'N/A'}</span></div>
+                    <div><span className="text-surface-500">Email:</span> <span className="text-surface-200">{user?.email || 'N/A'}</span></div>
+                    <div><span className="text-surface-500">Verified:</span> <span className={user?.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>{user?.emailVerified ? 'TRUE' : 'FALSE'}</span></div>
+                    <div><span className="text-surface-500">Anonymous:</span> <span className="text-surface-300">{user?.isAnonymous ? 'TRUE' : 'FALSE'}</span></div>
                   </div>
                 </div>
 
-                <div className="bg-slate-950 p-3.5 rounded-xl border border-white/5 space-y-1.5 font-mono text-[9px]">
+                <div className="bg-surface-950 p-3.5 rounded-xl border border-white/5 space-y-1.5 font-mono text-[9px]">
                   <div className="flex items-center justify-between border-b border-white/5 pb-1">
-                    <span className="text-[8px] uppercase font-black text-slate-400 block">Active JWT Claims Mapping</span>
-                    <span className="text-[7.5px] text-slate-500 uppercase tracking-widest font-sans flex items-center gap-0.5">
+                    <span className="text-[8px] uppercase font-black text-surface-400 block">Active JWT Claims Mapping</span>
+                    <span className="text-[7.5px] text-surface-500 uppercase tracking-widest font-sans flex items-center gap-0.5">
                       <Server className="w-2.5 h-2.5 text-emerald-400" />
                       Token Claims
                     </span>
                   </div>
                   {claims ? (
-                    <div className="space-y-1 text-slate-300">
-                      <div><span className="text-slate-500">Role:</span> <span className="text-emerald-400 font-bold">{claims.role || 'N/A'}</span></div>
-                      <div><span className="text-slate-500">TenantID:</span> <span className="text-cyan-400">{claims.tenantId || 'N/A'}</span></div>
-                      <div><span className="text-slate-500">SuperAdmin:</span> <span className={currentUserIsSuperAdmin ? 'text-emerald-400 font-bold' : 'text-slate-500'}>{currentUserIsSuperAdmin ? 'TRUE' : 'FALSE'}</span></div>
-                      <div><span className="text-slate-500">Issued At:</span> <span className="text-slate-400">{claims.auth_time ? new Date(claims.auth_time * 1000).toLocaleTimeString() : 'N/A'}</span></div>
+                    <div className="space-y-1 text-surface-300">
+                      <div><span className="text-surface-500">Role:</span> <span className="text-emerald-400 font-bold">{claims.role || 'N/A'}</span></div>
+                      <div><span className="text-surface-500">TenantID:</span> <span className="text-cyan-400">{claims.tenantId || 'N/A'}</span></div>
+                      <div><span className="text-surface-500">SuperAdmin:</span> <span className={currentUserIsSuperAdmin ? 'text-emerald-400 font-bold' : 'text-surface-500'}>{currentUserIsSuperAdmin ? 'TRUE' : 'FALSE'}</span></div>
+                      <div><span className="text-surface-500">Issued At:</span> <span className="text-surface-400">{claims.auth_time ? new Date(claims.auth_time * 1000).toLocaleTimeString() : 'N/A'}</span></div>
                     </div>
                   ) : (
-                    <div className="text-slate-500 leading-relaxed pt-1 font-sans text-[8.5px]">
+                    <div className="text-surface-500 leading-relaxed pt-1 font-sans text-[8.5px]">
                       Awaiting initial claims assignment. Join/Create a workspace to bind token contexts.
                     </div>
                   )}

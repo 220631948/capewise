@@ -1,11 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/utils/spatialFilter.ts
+ * PURPOSE:
+ *   Provides optimized client-side spatial filtering: determines whether a feature
+ *   geometry intersects or resides inside the active map viewport bounding box, and
+ *   filters feature collections accordingly.
+ *
+ * RESPONSIBILITIES:
+ *   - Apply null-island and invalid-range guardrails to the bbox
+ *   - Test point-in-bbox and bbox-disjoint conditions via turf
+ *   - Filter a collection of geometry-bearing items by bbox
+ *
+ * ARCHITECTURE ROLE:
+ *   Viewport-clipping optimizer for spatial data streams, reducing rendering cost
+ *   for features outside the visible map area.
+ *
+ * KEY ELEMENTS:
+ *   - isFeatureInBBox()
+ *   - filterCollectionByBBox()
+ *
+ * DEPENDENCIES:
+ *   - @turf/turf (bboxPolygon, point, booleanPointInPolygon, bbox, booleanDisjoint)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     geometry (GeoJSON or JSON string), bbox tuple or null
+ *   Output:
+ *     boolean visibility result, or a filtered array
+ *
+ * CHANGE NOTES:
+ *   - Falls back to true on parse/validation errors to avoid hiding data layers.
+ *   - bbox order is [minLng, minLat, maxLng, maxLat].
+ *
+ * AI AGENT NOTES:
+ *   - A null bbox or geometry short-circuits to true (show everything).
+ * ============================================================
+ */
 import * as turf from '@turf/turf';
 
-/**
- * Highly optimized spatial checker to determine if a dynamic feature's geometry
- * intersects or resides inside the active map viewport Bounding Box (BBOX).
- *
- * This provides robust client-side stream clipping and viewport-cost optimization.
- */
 export function isFeatureInBBox(
   geometry: any,
   bbox: [number, number, number, number] | null

@@ -1,3 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/SuperAdminDashboard.tsx
+ * PURPOSE:
+ *   Global super-admin dashboard presenting platform diagnostics, tenant and
+ *   user statistics, recent system logs, audit dashboards, soft-delete
+ *   management, and tenant usage charts.
+ *
+ * RESPONSIBILITIES:
+ *   - Render global stat cards (tenants, users, indexed parcels, uptime)
+ *   - Fetch recent diagnostics logs from Firestore (super-admin gated)
+ *   - Mount SuperAdminAuditDashboard, SoftDeleteManager, TenantUsageChart,
+ *     UserAuthSqlMismatchPanel, and CreateUserModal
+ *
+ * ARCHITECTURE ROLE:
+ *   Super-admin console landing page in the /app section; reads Firestore
+ *   diagnostics and composes admin management components.
+ *
+ * KEY ELEMENTS:
+ *   - SuperAdminDashboard component (named export)
+ *   - fetchLogs diagnostics loader with fallback logs
+ *   - stats state for global metric cards
+ *
+ * DEPENDENCIES:
+ *   - @/lib/firebase (db), firebase/firestore (collection, getDocs, query, limit, orderBy)
+ *   - @/components/audit/SuperAdminAuditDashboard
+ *   - @/components/admin/SoftDeleteManager, CreateUserModal, TenantUsageChart,
+ *     UserAuthSqlMismatchPanel
+ *   - @/contexts/useProfile
+ *   - motion/react, lucide-react
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Firestore diagnostics collection; profile role checks
+ *   Output:
+ *     Dashboard cards, log tables, management panels UI
+ *
+ * CHANGE NOTES:
+ *   - Fallback logs are hardcoded sample diagnostics
+ *
+ * AI AGENT NOTES:
+ *   - stats values are partially hardcoded defaults
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Building2, Users, Database, Radio, RefreshCw, Activity, ShieldAlert, UserPlus } from 'lucide-react';
@@ -9,9 +53,11 @@ import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { TenantUsageChart } from '@/components/admin/TenantUsageChart';
 import { UserAuthSqlMismatchPanel } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useProfile } from '@/contexts/useProfile';
+import { useToast } from '@/components/ui/useToast';
 
 export const SuperAdminDashboard: React.FC = () => {
   const { profile, isSuperAdmin } = useProfile();
+  const { toast } = useToast();
   const [stats, setStats] = useState({
     totalTenants: 4,
     totalUsers: 28,
@@ -73,7 +119,7 @@ export const SuperAdminDashboard: React.FC = () => {
           )}
           <button
             onClick={fetchLogs}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 text-xs font-semibold text-surface-700 dark:text-zinc-300 hover:text-surface-900 hover:bg-surface-50 dark:hover:bg-zinc-850 cursor-pointer transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Refresh Analytics</span>
@@ -94,7 +140,7 @@ export const SuperAdminDashboard: React.FC = () => {
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.05 }}
-            className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-sm flex items-center justify-between gap-4 transition-all duration-200"
+            className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-sm flex items-center justify-between gap-4 transition-all duration-200"
           >
             <div className="space-y-1.5 min-w-0">
               <span className="text-[11px] font-mono uppercase tracking-wider text-surface-500 block font-medium">
@@ -103,7 +149,7 @@ export const SuperAdminDashboard: React.FC = () => {
               <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
                 {item.value}
               </span>
-              <span className="text-[10px] text-surface-400 dark:text-zinc-500 block truncate">
+              <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
                 {item.desc}
               </span>
             </div>
@@ -126,20 +172,20 @@ export const SuperAdminDashboard: React.FC = () => {
 
         {/* API Health Diagnostic System */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md">
-            <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-zinc-900">
+          <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md">
+            <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2">
                 <Radio className="w-4.5 h-4.5 text-emerald-500 animate-pulse" />
                 <h3 className="font-semibold text-sm text-surface-900 dark:text-white">Centralized API Request Interceptor (Diagnostics Log)</h3>
               </div>
-              <span className="text-[10px] font-mono bg-surface-50 dark:bg-zinc-900 border border-surface-200 dark:border-zinc-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
+              <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
                 firestore-active
               </span>
             </div>
 
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs text-surface-700 dark:text-zinc-400">
-                <thead className="bg-surface-50 dark:bg-zinc-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-150 dark:border-zinc-900">
+              <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+                <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                   <tr>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-3">Method / Endpoint</th>
@@ -147,7 +193,7 @@ export const SuperAdminDashboard: React.FC = () => {
                     <th className="py-2.5 px-3 text-right">Registered At</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-surface-150 dark:divide-zinc-900">
+                <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {loading ? (
                     <tr>
                       <td colSpan={4} className="py-4 text-center text-surface-400">
@@ -164,7 +210,7 @@ export const SuperAdminDashboard: React.FC = () => {
                     logs.map(log => {
                       const isErr = log.status >= 400 || log.status === 0 || log.error;
                       return (
-                        <tr key={log.id} className="hover:bg-surface-50 dark:hover:bg-zinc-900/20 transition-colors">
+                        <tr key={log.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
                           <td className="py-3 px-3">
                             <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold ${
                               isErr 
@@ -174,18 +220,18 @@ export const SuperAdminDashboard: React.FC = () => {
                               {log.status === 0 ? 'FAIL' : log.status}
                             </span>
                           </td>
-                          <td className="py-3 px-3 max-w-[220px] truncate font-mono text-[11px] text-surface-800 dark:text-zinc-300" title={log.url}>
-                            {log.method} <span className="text-surface-400 dark:text-zinc-500">{log.url}</span>
+                          <td className="py-3 px-3 max-w-[220px] truncate font-mono text-[11px] text-surface-800 dark:text-surface-300" title={log.url}>
+                            {log.method} <span className="text-surface-400 dark:text-surface-500">{log.url}</span>
                             {log.error && (
                               <span className="block text-[10px] text-red-500 dark:text-red-400 italic font-sans mt-0.5 max-w-full truncate">
                                 Error: {log.error}
                               </span>
                             )}
                           </td>
-                          <td className="py-3 px-3 font-mono text-surface-600 dark:text-zinc-400">
+                          <td className="py-3 px-3 font-mono text-surface-600 dark:text-surface-400">
                             {Math.round(log.latency)}ms
                           </td>
-                          <td className="py-3 px-3 text-right text-[11px] text-surface-400 dark:text-zinc-600 font-mono">
+                          <td className="py-3 px-3 text-right text-[11px] text-surface-400 dark:text-surface-600 font-mono">
                             {new Date(log.timestamp).toLocaleTimeString()}
                           </td>
                         </tr>
@@ -200,33 +246,33 @@ export const SuperAdminDashboard: React.FC = () => {
 
         {/* Global Security Panel */}
         <div className="space-y-4">
-          <div className="p-5 rounded-xl bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900 shadow-md space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-zinc-900">
+          <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
+            <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
               <ShieldAlert className="w-5 h-5 text-amber-500" />
               <h3 className="font-semibold text-sm text-surface-900 dark:text-white">System Security Gatekeeper</h3>
             </div>
 
             <div className="text-xs space-y-3.5">
               <div className="space-y-1">
-                <span className="text-[10px] font-mono text-surface-400 dark:text-zinc-500 uppercase tracking-wider block">Security Rule Profile</span>
-                <p className="text-surface-800 dark:text-zinc-300 font-medium">Standard Tenant Isolation (ABAC)</p>
-                <p className="text-[11px] text-surface-400 dark:text-zinc-500">Cross-tenant queries are forcefully restricted at the Firestore layer.</p>
+                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">Security Rule Profile</span>
+                <p className="text-surface-800 dark:text-surface-300 font-medium">Standard Tenant Isolation (ABAC)</p>
+                <p className="text-[11px] text-surface-400 dark:text-surface-500">Cross-tenant queries are forcefully restricted at the Firestore layer.</p>
               </div>
 
               <div className="space-y-1">
-                <span className="text-[10px] font-mono text-surface-400 dark:text-zinc-500 uppercase tracking-wider block">Authorized SuperAdmins</span>
+                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">Authorized SuperAdmins</span>
                 <div className="space-y-1">
-                  <span className="font-mono text-[11px] text-surface-700 dark:text-zinc-300 block">fdavids0214@gmail.com</span>
-                  <span className="font-mono text-[11px] text-surface-700 dark:text-zinc-300 block">fdavids02147@gmail.com</span>
+                  <span className="font-mono text-[11px] text-surface-700 dark:text-surface-300 block">fdavids0214@gmail.com</span>
+                  <span className="font-mono text-[11px] text-surface-700 dark:text-surface-300 block">fdavids02147@gmail.com</span>
                 </div>
               </div>
 
-              <div className="p-3 bg-surface-50 dark:bg-zinc-900/40 border border-surface-200 dark:border-zinc-850 rounded-lg space-y-1.5">
+              <div className="p-3 bg-surface-50 dark:bg-surface-900/40 border border-surface-200 dark:border-surface-800 rounded-lg space-y-1.5">
                 <span className="flex items-center gap-1.5 text-xs text-surface-800 dark:text-white font-medium">
                   <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping" />
                   Service Connection status
                 </span>
-                <p className="text-[11px] text-surface-400 dark:text-zinc-500">Google Workspace Scopes and Firebase Integration verified operational.</p>
+                <p className="text-[11px] text-surface-400 dark:text-surface-500">Google Workspace Scopes and Firebase Integration verified operational.</p>
               </div>
             </div>
           </div>
@@ -237,7 +283,11 @@ export const SuperAdminDashboard: React.FC = () => {
         <CreateUserModal
           onClose={() => setShowCreateModal(false)}
           onSuccess={() => {
-            alert("Tenant/User successfully created.");
+            toast({
+              title: "Success",
+              description: "Tenant/User successfully created.",
+              variant: "success"
+            });
             fetchLogs();
           }}
           isSuperAdmin={isSuperAdmin}

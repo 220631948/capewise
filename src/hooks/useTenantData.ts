@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useTenantData.ts
+ * PURPOSE:
+ *   Imports tenant-owned GeoJSON into Firestore: validates RFC 7946 structure
+ *   and WGS84 [lng, lat] coordinate ordering, then creates an
+ *   `imported_geojson` layer document with a `features` subcollection.
+ *   Reports per-feature validation results and import state.
+ *
+ * RESPONSIBILITIES:
+ *   - Parse and validate GeoJSON FeatureCollections (schema + coordinates)
+ *   - Detect missing erfNumber/municipality/zoning fields
+ *   - Detect coordinate-order flips for South African bounds
+ *   - Persist layer metadata and a subset of features to Firestore
+ *
+ * ARCHITECTURE ROLE:
+ *   Ingestion gateway for tenant-custom map layers.
+ *
+ * KEY ELEMENTS:
+ *   - TenantLayer, ValidationResult interfaces
+ *   - useTenantData(), importGeoJSON(file, tenantId)
+ *
+ * DEPENDENCIES:
+ *   - @/lib/safeFirestore (addDoc)
+ *   - ../lib/firebase (db, auth)
+ *   - firebase/firestore (collection, serverTimestamp)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     GeoJSON File, tenantId
+ *   Output:
+ *     layer id; writes to imported_geojson and its features subcollection;
+ *     validationResults summary
+ *
+ * CHANGE NOTES:
+ *   - Feature writes are capped at the first 500 features to avoid quota issues
+ *   - Rejects non-FeatureCollection roots and empty collections
+ *
+ * AI AGENT NOTES:
+ *   - Uses per-feature addDocs (no batch); large imports should add batching.
+ * ============================================================
+ */
 import { useState, useCallback } from 'react';
 import { db, auth } from '../lib/firebase';
 import { collection, serverTimestamp } from 'firebase/firestore';

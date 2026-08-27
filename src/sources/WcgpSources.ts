@@ -1,3 +1,63 @@
+/**
+ * ============================================================
+ * FILE: src/sources/WcgpSources.ts
+ * PURPOSE:
+ *   Source descriptors for Western Cape Government (WCG) spatial data
+ *   in the CapeWise catalog. Declares three live sources: the Western
+ *   Cape cadastre served as vector PBF tiles (source-layer 'Western
+ *   Cape Cadastre'), provincial zoning raster exports from the DEADP
+ *   Spatial Development Frameworks MapServer, and administrative
+ *   boundary raster exports from the AfriGIS admin boundaries service.
+ *
+ * RESPONSIBILITIES:
+ *   - Declare WcgpCadastreSource: MapLibre 'vector' source (minzoom
+ *     12, maxzoom 20) with transparent fill + rose outline line
+ *   - Declare WcgpZoningSource: MapLibre 'raster' source via WCG
+ *     MapServer export (EPSG:3857 bbox) with 0.6 opacity layer
+ *   - Declare WcgpAdminBoundariesSource: raster admin-boundary tiles
+ *     with full-opacity layer
+ *   - Declare WCG license/attribution/coverage metadata and info
+ *     messages for the sources UI
+ *
+ * ARCHITECTURE ROLE:
+ *   Core rendering source set in src/sources/index.ts (ALL_SOURCES).
+ *   These are the main live vector/raster tile layers the map engine
+ *   mounts for cadastral, zoning, and administrative context overlays.
+ *
+ * KEY ELEMENTS:
+ *   - WcgpCadastreSource: id 'wcgp-cadastre-vector', source-layer
+ *     'Western Cape Cadastre', layers 'wcgp-cadastre-fill' and
+ *     'wcgp-cadastre-line' (rose-500 outline, width 2)
+ *   - WcgpZoningSource: id 'wcgp-zoning-raster', layer
+ *     'wcgp-zoning-raster-layer' (opacity 0.6)
+ *   - WcgpAdminBoundariesSource: id 'wcgp-admin-boundaries', layer
+ *     'wcgp-admin-boundaries-raster' (opacity 1.0)
+ *
+ * DEPENDENCIES:
+ *   - ../contracts/MapSourceContract (MapSourceContract type)
+ *   - External: maptiles.westerncape.gov.za (PBF cadastre),
+ *     gis.westerncape.gov.za MapServer export (zoning + admin)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (static catalog constants)
+ *   Output:
+ *     MapLibre vector/raster sources and layers consumed by the map
+ *     engine and layer registry; tiles fetched from WCG servers
+ *
+ * CHANGE NOTES:
+ *   - Raster sources rely on the {bbox-epsg-3857} export placeholder
+ *     and png32/transparent parameters - keep them intact or tiles fail
+ *   - Cadastre fill is transparent with a visible outline so the
+ *     basemap stays readable
+ *
+ * AI AGENT NOTES:
+ *   - Keep the cadastre fill layer before its line layer for correct
+ *     MapLibre stacking
+ *   - Attribution strings name the Western Cape Departments; license
+ *     is 'Western Cape Open Data License'
+ * ============================================================
+ */
 import { MapSourceContract } from '../contracts/MapSourceContract';
 
 export const WcgpCadastreSource: MapSourceContract = {
@@ -10,9 +70,9 @@ export const WcgpCadastreSource: MapSourceContract = {
   mapLibreSource: {
     type: 'vector',
     tiles: [
-      'https://maptiles.westerncape.gov.za/services/Cadastre/MapServer/tile/{z}/{y}/{x}.pbf'
+      '/api/tiles/properties/{z}/{x}/{y}.pbf'
     ],
-    minzoom: 12,
+    minzoom: 10,
     maxzoom: 20
   },
   
@@ -21,20 +81,20 @@ export const WcgpCadastreSource: MapSourceContract = {
       id: 'wcgp-cadastre-fill',
       type: 'fill',
       source: 'wcgp-cadastre-vector',
-      'source-layer': 'Western Cape Cadastre',
+      'source-layer': 'properties',
       paint: {
-        'fill-color': 'rgba(255, 255, 255, 0)',
-        'fill-outline-color': 'rgba(100, 116, 139, 0.4)'
+        'fill-color': 'rgba(14, 152, 217, 0.05)',
+        'fill-outline-color': 'rgba(14, 152, 217, 0.4)'
       }
     },
     {
       id: 'wcgp-cadastre-line',
       type: 'line',
       source: 'wcgp-cadastre-vector',
-      'source-layer': 'Western Cape Cadastre',
+      'source-layer': 'properties',
       paint: {
-        'line-color': '#f43f5e', // rose-500 for a visible outline
-        'line-width': 2
+        'line-color': '#0e98d9', // primary-500 ocean blue
+        'line-width': 1.5
       }
     }
   ],

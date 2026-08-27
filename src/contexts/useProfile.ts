@@ -1,7 +1,48 @@
+/**
+ * ============================================================
+ * FILE: src/contexts/useProfile.ts
+ * PURPOSE:
+ *   Hook that loads and tracks the signed-in user's profile document
+ *   (user_profiles/{uid}) via a real-time listener, providing a
+ *   fallback default profile for new users. Exposes admin role
+ *   flags and an admin/general browse-mode toggle.
+ *
+ * RESPONSIBILITIES:
+ *   - Subscribe to the user profile with onSnapshot
+ *   - Compute admin role flags and browse mode
+ *   - Provide updateProfile writes (merge)
+ *
+ * ARCHITECTURE ROLE:
+ *   Data hook consumed by navigation and layout components for
+ *   role-based UI gating.
+ *
+ * KEY ELEMENTS:
+ *   - useProfile, UserProfile (exported interface)
+ *   - isAdmin / isSuperAdmin / isTenantAdmin, browseMode
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (doc, serverTimestamp, onSnapshot)
+ *   - @/lib/safeFirestore (setDoc), @/lib/firebase (db)
+ *   - @/contexts/AuthContext (useAuth)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (derives from useAuth user)
+ *   Output:
+ *     { profile, loading, error, updateProfile, role flags, browseMode }
+ *
+ * CHANGE NOTES:
+ *   - Known admin emails may be auto-promoted to super_admin.
+ *
+ * AI AGENT NOTES:
+ *   - Browse mode is persisted under localStorage 'capewise_browse_mode'.
+ * ============================================================
+ */
 import { useState, useEffect } from 'react';
 import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
+import { isAdminEmail } from '@/lib/adminEmails';
 import { useAuth } from '@/contexts/AuthContext';
 
 export interface UserProfile {
@@ -39,7 +80,7 @@ export function useProfile() {
     setLoading(true);
     setError(null);
 
-    const emailIsAdmin = user.email === 'fdavids02147@gmail.com' || user.email === 'fdavids0214@gmail.com' || user.email === 'ferdidavids8@gmail.com' || user.email === 'admin@companya.com';
+    const emailIsAdmin = isAdminEmail(user.email) || user.email === 'admin@companya.com';
     const fallbackProfile: UserProfile = {
       uid: user.uid,
       fullName: user.displayName || user.email?.split('@')[0] || 'User Profile',
@@ -91,7 +132,7 @@ export function useProfile() {
     });
   };
 
-  const emailIsAdmin = user?.email === 'fdavids02147@gmail.com' || user?.email === 'fdavids0214@gmail.com' || user?.email === 'ferdidavids8@gmail.com';
+  const emailIsAdmin = isAdminEmail(user?.email);
   const isSuperAdmin = profile?.role === 'super_admin' || emailIsAdmin;
   const isTenantAdmin = profile?.role === 'tenant_admin';
   const isAdmin = isSuperAdmin || isTenantAdmin;

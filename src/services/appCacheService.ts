@@ -1,4 +1,43 @@
 /**
+ * ============================================================
+ * FILE: src/services/appCacheService.ts
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * PURPOSE:
+ *   Implements client-side caching of property details, search queries, and project assets
+ *   using browser-native IndexedDB with an automatic TTL-based expiration policy.
+ *
+ * RESPONSIBILITIES:
+ *   - Set up and manage the IndexedDB database structure with separate object stores.
+ *   - Provide asynchronous get, set, delete, and clear operations for cache entries.
+ *   - Automatically invalidate and purge expired entries during retrieval.
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side utility service serving as an optimization layer to minimize network requests and Firestore read counts.
+ *
+ * KEY ELEMENTS:
+ *   - appCacheService: Exported singleton-like object containing cache operations.
+ *   - openCacheDB: Asynchronous helper initializing and establishing a connection to IndexedDB.
+ *
+ * DEPENDENCIES:
+ *   - Browser-native IndexedDB API
+ *
+ * DATA FLOW:
+ *   Input:
+ *     - Cache keys, database payloads, and cache-store targets ('properties', 'search_queries', 'project_assets').
+ *   Output:
+ *     - Cached objects of generic type T (or null if missing/expired), and asynchronous operation completions.
+ *
+ * CHANGE NOTES:
+ *   - Default TTL maxAgeMs is 24 hours.
+ *   - Contains safety try-catch wrappers to fallback silently with warning logs when IndexedDB is blocked.
+ *
+ * AI AGENT NOTES:
+ *   - Always verify that execution takes place in a client/browser environment before accessing this service.
+ * ============================================================
+ */
+/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */

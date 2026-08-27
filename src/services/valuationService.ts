@@ -1,3 +1,61 @@
+/**
+ * ============================================================
+ * FILE: src/services/valuationService.ts
+ * PURPOSE:
+ *   Estimates a property's market value for CapeWise using a comparable
+ *   sales model (median ZAR/sqm from nearby sales applied to parcel area)
+ *   with a municipal valuation-roll fallback when comparables are absent.
+ *
+ * RESPONSIBILITIES:
+ *   - Compute a median price-per-square-meter from positive nearby sales.
+ *   - Derive estimated value = medianPricePerSqm * parcelAreaSqm.
+ *   - Fall back to landValue + improvementValue when no comparable model
+ *     applies.
+ *   - Score confidence (0-100) from data volume and simplified
+ *     recency/distance/similarity proxies.
+ *   - Map scores to High/Moderate/Low confidence categories and record the
+ *     method used.
+ *
+ * ARCHITECTURE ROLE:
+ *   Pure analytical utility consumed by property-analysis panels and the
+ *   parcel inspector to surface valuation estimates. Distinct from
+ *   rentalService (rental yield) and from SpatialComputationService's
+ *   statutory CoCT rates — this service models market value, not municipal
+ *   tariffs. Stateless; no I/O.
+ *
+ * KEY ELEMENTS:
+ *   - calculatePropertyValuation(parcelAreaSqm?, zoning?, municipality?,
+ *     recentSalesNearby?, landValue?, improvementValue?): ValuationResult.
+ *
+ * DEPENDENCIES:
+ *   - ../types/valuation (ComparableSale, ValuationResult,
+ *     ConfidenceCategory)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Optional parcel area and attributes, optional nearby ComparableSale
+ *     records, optional land/improvement roll values.
+ *   Output:
+ *     ValuationResult with estimatedValue, valuationMethod,
+ *     confidenceScore/category, and valuationTimestamp.
+ *
+ * CHANGE NOTES:
+ *   - Only sales with price > 0 and areaSqm > 0 count as valid comparables.
+ *   - recency/distance/similarity sub-scores are simplified constants, not
+ *     computed from real dates/distances.
+ *   - Municipal-roll fallback scores a flat 50; comparable model can reach
+ *     ~82.5 max given current constants.
+ *   - estimatedValue can be null when neither model yields a number.
+ *
+ * AI AGENT NOTES:
+ *   - Do not reuse this for municipal rates (SpatialComputationService) or
+ *     rental estimates (rentalService) — each service models a distinct
+ *     value.
+ *   - If sales dates/coordinates become available, replace the constant
+ *     sub-scores with real recency/distance computations.
+ * ============================================================
+ */
+
 import { ComparableSale, ValuationResult, ConfidenceCategory } from '../types/valuation';
 
 export function calculatePropertyValuation(

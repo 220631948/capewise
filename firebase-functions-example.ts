@@ -1,3 +1,56 @@
+/**
+ * ============================================================
+ * FILE: firebase-functions-example.ts
+ * PURPOSE:
+ *   Reference example of a Firebase Cloud Function (Gen 2, callable) that
+ *   programmatically assigns `tenantId` and `role` custom claims on a user's
+ *   Auth record after tenant onboarding, then mirrors the assignment to
+ *   Firestore. Demonstrates the attribute-based access control (ABAC) wiring
+ *   that subsequent Firestore rule checks depend on.
+ *
+ * RESPONSIBILITIES:
+ *   - Lazily initializes the firebase-admin SDK in the cloud functions context.
+ *   - Verifies the caller is authenticated and validates tenantId/tenantName.
+ *   - Sets custom claims (`tenantId`, `role`) via admin.auth().setCustomUserClaims.
+ *   - Atomically mirrors the assignment into `users/{uid}` and
+ *     `user_profiles/{uid}` with a Firestore batch.
+ *   - Returns a success payload or throws typed HttpsError responses.
+ *
+ * ARCHITECTURE ROLE:
+ *   Sample for the tenant onboarding flow (three-tier model in AGENTS.md
+ *   section 3: super_admin / tenant_admin / standard_user). Server-side claims
+ *   write is the trusted path that lets client Firestore operations pass
+ *   firestore.rules tenancy checks without client-side role escalation.
+ *
+ * KEY ELEMENTS:
+ *   - export const onboardTenantUser: onCall({cors: true}, ...)
+ *   - HttpsError cases: unauthenticated, invalid-argument, internal
+ *
+ * DEPENDENCIES:
+ *   - firebase-functions/v2/https (onCall, HttpsError)
+ *   - firebase-admin (auth, firestore, FieldValue)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     request.data = { tenantId, tenantName, role? } from authenticated caller.
+ *   Output:
+ *     { success, message, tenantId, role } or HttpsError;
+ *     Writes: Auth custom claims, users/{uid}, user_profiles/{uid}.
+ *
+ * CHANGE NOTES:
+ *   - Defaults role to `tenant_admin` when omitted.
+ *   - defaultMapCenter seeds CoCT (-33.9249, 18.4241) and defaultZoom 12.
+ *   - Example file: verify claim/profile schema against the live deployment
+ *     before wiring into production onboarding.
+ *
+ * AI AGENT NOTES:
+ *   - Server-side role assignment is allowed; clients must never write-escalate
+ *     their own role (AGENTS.md section 3).
+ *   - user_profiles is distinct from the /users collection used by client code.
+ *   - Keep HttpsError codes aligned with the firebase-functions v2 enum.
+ * ============================================================
+ */
+
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
 

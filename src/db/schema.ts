@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/db/schema.ts
+ * PURPOSE:
+ *   Drizzle ORM schema for the application's PostgreSQL database.
+ *   Declares the users, propertyNotes, fieldObservations and
+ *   propertyLeads tables with their columns, types and foreign-key
+ *   relations used by db/operations.ts.
+ *
+ * RESPONSIBILITIES:
+ *   - Define all application tables with pgTable()
+ *   - Declare column defaults, enums and relations
+ *
+ * ARCHITECTURE ROLE:
+ *   Single source of truth for the SQL table structure; consumed by
+ *   the Drizzle client and drizzle-kit migrations.
+ *
+ * KEY ELEMENTS:
+ *   - users, propertyNotes, fieldObservations, propertyLeads tables
+ *   - SQL enums for risk rating and lead status
+ *
+ * DEPENDENCIES:
+ *   - drizzle-orm/pg-core (pgTable, serial, text, integer, ...)
+ *   - drizzle-orm (relations)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (type declarations only)
+ *   Output:
+ *     Schema objects imported by db/index and db/operations
+ *
+ * CHANGE NOTES:
+ *   - propertyLeads added for CRM intake.
+ *
+ * AI AGENT NOTES:
+ *   - Keep column names aligned with db/operations.ts queries.
+ * ============================================================
+ */
 import { relations } from 'drizzle-orm';
 import { integer, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
 

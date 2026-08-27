@@ -1,3 +1,52 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/RecentActivityPanel.tsx
+ * PURPOSE:
+ *   Tracks and displays a user's recent map interactions (parcel views,
+ *   annotation edits, map snapshots) persisted in localStorage, and
+ *   offers one-click restoration of a previous activity via the
+ *   onRestoreActivity callback.
+ *
+ * RESPONSIBILITIES:
+ *   - Persist activity entries under the 'capewise_recent_activities'
+ *     localStorage key (capped at 15, deduped by title+type)
+ *   - Dispatch the 'capewise-activity-updated' CustomEvent so open
+ *     panels refresh without a page reload
+ *   - Render the recent activity list with type icons and a restore
+ *     affordance
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by MapPage.tsx (activity tray) and invoked by
+ *   SaveMapDialog.tsx via recordMapActivity to log snapshot saves.
+ *   recordMapActivity can be called from anywhere to record an event.
+ *
+ * KEY ELEMENTS:
+ *   - RecentActivity interface (type: 'parcel' | 'annotation' |
+ *     'snapshot')
+ *   - recordMapActivity(type, title, metadata): writer utility
+ *   - RecentActivityPanel (component, prop onRestoreActivity)
+ *
+ * DEPENDENCIES:
+ *   - localStorage (activity persistence)
+ *   - lucide-react icons (Clock, Home, Pencil, Map, Navigation, Trash2,
+ *     X)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     onRestoreActivity receives a stored activity for restoration.
+ *   Output:
+ *     Writes localStorage, dispatches a CustomEvent, renders the list,
+ *     and can clear all history.
+ *
+ * CHANGE NOTES:
+ *   - Deduplication is by title+type; identical entries collapse.
+ *   - Records are plain JSON; geometry metadata must stay small.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the CustomEvent name stable; other components listen for it.
+ *   - Do not move storage to Firestore without a migration plan.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Clock, Home, Pencil, Map, Navigation, Trash2, X } from 'lucide-react';
 
@@ -102,7 +151,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       case 'parcel':
         return <Home className="w-3.5 h-3.5 text-emerald-500 shrink-0" />;
       case 'annotation':
-        return <Pencil className="w-3.5 h-3.5 text-indigo-500 shrink-0" />;
+        return <Pencil className="w-3.5 h-3.5 text-primary-500 shrink-0" />;
       case 'snapshot':
         return <Map className="w-3.5 h-3.5 text-amber-500 shrink-0" />;
     }
@@ -113,10 +162,11 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       <button
         id="open-recent-activities-btn"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-4 right-4 z-40 flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/95 dark:bg-zinc-950/95 border border-surface-250 dark:border-zinc-800 text-xs font-semibold text-surface-700 dark:text-zinc-350 hover:text-indigo-600 dark:hover:text-[#42f59e] shadow-lg cursor-pointer transition-colors active:scale-95 duration-200"
+        className="fixed bottom-6 left-80 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-950/90 hover:bg-surface-950 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-white shadow-xl cursor-pointer transition-all active:scale-95 duration-200 backdrop-blur-md font-mono"
+        title="View Recent Map Interaction History"
       >
-        <Clock className="w-3.5 h-3.5 shrink-0 animate-spin-slow text-indigo-505 dark:text-emerald-400" />
-        <span className="font-mono text-[10px] tracking-wide">Recent History ({activities.length})</span>
+        <Clock className="w-3.5 h-3.5 shrink-0 text-primary-400" />
+        <span className="text-[10px] tracking-wide">History ({activities.length})</span>
       </button>
     );
   }
@@ -124,27 +174,27 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
   return (
     <div
       id="recent-activities-side-panel"
-      className="fixed bottom-4 right-4 z-40 w-80 max-h-[460px] flex flex-col rounded-xl bg-white/95 dark:bg-zinc-950/95 border border-surface-250 dark:border-zinc-805 shadow-2xl p-4 overflow-hidden text-xs text-surface-700 dark:text-zinc-350 animate-fade-in"
+      className="fixed bottom-6 left-80 z-40 w-80 max-h-[460px] flex flex-col rounded-2xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-xs text-surface-300 backdrop-blur-md animate-fade-in"
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-surface-150 dark:border-zinc-900 shrink-0">
-        <div className="flex items-center gap-1.5 font-bold tracking-tight text-surface-900 dark:text-white">
-          <Clock className="w-4 h-4 text-indigo-500 dark:text-emerald-400" />
-          <h4 className="text-sm">Recent Interactions</h4>
+      <div className="flex items-center justify-between pb-2.5 border-b border-surface-900 shrink-0">
+        <div className="flex items-center gap-1.5 font-bold tracking-tight text-white">
+          <Clock className="w-4 h-4 text-primary-400" />
+          <h4 className="text-sm font-mono">Recent Interactions</h4>
         </div>
         <div className="flex items-center gap-2">
           {activities.length > 0 && (
             <button
               onClick={clearHistory}
               title="Clear Interaction Vault"
-              className="p-1 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-surface-200 dark:border-zinc-800 rounded text-surface-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-[#ff3e3e]"
+              className="p-1 hover:bg-rose-950/40 border border-surface-800 rounded text-surface-400 hover:text-rose-400 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
           <button
             onClick={() => setIsOpen(false)}
-            className="text-surface-400 dark:text-zinc-500 hover:text-surface-900 dark:hover:text-white cursor-pointer"
+            className="text-surface-400 hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -152,10 +202,10 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       </div>
 
       {/* Activities List */}
-      <div className="flex-1 overflow-y-auto pt-2.5 space-y-2 pr-0.5">
+      <div className="flex-1 overflow-y-auto pt-2.5 space-y-2 pr-0.5 custom-scrollbar">
         {activities.length === 0 ? (
-          <div className="text-center py-10 text-surface-450 dark:text-zinc-600 italic flex flex-col items-center justify-center gap-2">
-            <Clock className="w-8 h-8 text-surface-250 dark:text-zinc-850" />
+          <div className="text-center py-10 text-surface-500 italic flex flex-col items-center justify-center gap-2">
+            <Clock className="w-8 h-8 text-surface-800" />
             <span>Telemetry ledger empty. Browse the GIS Map viewport to log active interactions.</span>
           </div>
         ) : (
@@ -164,40 +214,40 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
               <div
                 key={act.id}
                 onClick={() => onRestoreActivity(act)}
-                className="group p-2.5 rounded-lg border border-surface-150 dark:border-zinc-900/60 bg-surface-50/60 dark:bg-zinc-900/10 hover:bg-surface-50 dark:hover:bg-zinc-900/40 hover:border-surface-250 dark:hover:border-zinc-800 cursor-pointer flex items-start gap-2.5 transition-all text-[11px]"
+                className="group p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 transition-all text-[11px]"
               >
-                <div className="mt-0.5 p-1 rounded-md bg-white dark:bg-zinc-950 border border-surface-200 dark:border-zinc-900/80 shade-inner">
+                <div className="mt-0.5 p-1 rounded-md bg-surface-950 border border-surface-800 shadow-inner">
                   {getActivityIcon(act.type)}
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[9px] font-mono text-surface-400 dark:text-zinc-500 uppercase tracking-widest font-bold">
+                    <span className="text-[9px] font-mono text-surface-500 uppercase tracking-widest font-bold">
                       {act.type}
                     </span>
-                    <span className="text-[9px] font-mono text-surface-400 dark:text-zinc-500 shrink-0">
+                    <span className="text-[9px] font-mono text-surface-500 shrink-0">
                       {formatTime(act.timestamp)}
                     </span>
                   </div>
-                  <p className="font-semibold text-surface-900 dark:text-white truncate group-hover:text-indigo-600 dark:group-hover:text-emerald-400 transition-colors">
+                  <p className="font-semibold text-white truncate group-hover:text-primary-400 transition-colors font-mono">
                     {act.title}
                   </p>
                   {act.type === 'parcel' && act.metadata?.suburb && (
-                    <p className="text-[10px] text-surface-500 dark:text-zinc-500 truncate">
+                    <p className="text-[10px] text-surface-400 truncate">
                       {act.metadata.suburb} {act.metadata.zoning ? `• Zoning: ${act.metadata.zoning}` : ''}
                     </p>
                   )}
                   {act.type === 'annotation' && act.metadata?.body && (
-                    <p className="text-[10px] text-surface-500 dark:text-zinc-500 line-clamp-1 italic">
+                    <p className="text-[10px] text-surface-400 line-clamp-1 italic">
                       "{act.metadata.body}"
                     </p>
                   )}
                   {act.type === 'snapshot' && act.metadata?.zoom && (
-                    <p className="text-[10px] text-surface-500 dark:text-zinc-500">
-                      Zoom: {Math.round(act.metadata.zoom)} • [Lat: {act.metadata.latitude.toFixed(4)}, Lng: {act.metadata.longitude.toFixed(4)}]
+                    <p className="text-[10px] text-surface-400 font-mono">
+                      Zoom: {Math.round(act.metadata.zoom)} • [{act.metadata.latitude.toFixed(4)}, {act.metadata.longitude.toFixed(4)}]
                     </p>
                   )}
                 </div>
-                <Navigation className="w-3.5 h-3.5 text-surface-300 dark:text-zinc-700 group-hover:text-indigo-500 dark:group-hover:text-emerald-400 shrink-0 self-center transition-colors" />
+                <Navigation className="w-3.5 h-3.5 text-surface-600 group-hover:text-primary-400 shrink-0 self-center transition-colors" />
               </div>
             ))}
           </div>

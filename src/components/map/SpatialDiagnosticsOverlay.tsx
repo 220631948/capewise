@@ -1,10 +1,85 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/SpatialDiagnosticsOverlay.tsx
+ * PURPOSE:
+ *   Developer / GIS telemetry HUD for the map. A bottom-left floating
+ *   button expands into a three-tab panel (Performance, Identity & DB,
+ *   Services) showing live FPS, average network latency, filtered HTTP
+ *   logs, diagnostic events, the current user's auth claims, the last
+ *   Firestore safe-write trace, and real-time health checks for the
+ *   Firebase, Google Maps and Algolia backends.
+ *
+ * RESPONSIBILITIES:
+ *   - Poll mapsDiagnostics HTTP logs every 1s + react to the
+ *     'maps-diagnostic-update' window event
+ *   - Track FPS via requestAnimationFrame counting
+ *   - Run/refresh a service health check every 10s (Firestore ping,
+ *     Google Maps script probe, Algolia index search)
+ *   - Render the auth tab from useAuth (uid, email, tenantId, role)
+ *   - Render the last Firestore op trace from window.lastFirestoreOp
+ *   - Provide the compact FAB summary button (FPS | avg ms | AUTH/ANON)
+ *
+ * ARCHITECTURE ROLE:
+ *   Self-contained dev-facing overlay rendered on the map page. Reads
+ *   shared diagnostics state from src/utils/mapsDiagnostics (module-level
+ *   log buffer) and identity from AuthContext. Not used for production
+ *   business logic.
+ *
+ * KEY ELEMENTS:
+ *   - SpatialDiagnosticsOverlay (exported, no props)
+ *   - activeTab: 'perf' | 'auth' | 'services'
+ *   - checkServicesHealth() - Firestore / Google Maps / Algolia probes
+ *
+ * DEPENDENCIES:
+ *   - ../../utils/mapsDiagnostics (getHttpLogs, MapsDiagnostics,
+ *     HttpDiagnosticLog, MapsDiagnosticEvent)
+ *   - ../../contexts/AuthContext (useAuth); ../../lib/firebase (db)
+ *   - dynamic imports: firebase/firestore, ../../lib/algolia
+ *   - lucide-react icons; VITE_ALGOLIA_APP_ID / VITE_ALGOLIA_SEARCH_KEY
+ *
+ * DATA FLOW:
+ *   Input:
+ *     module-level HTTP log buffer, auth claims, window.lastFirestoreOp,
+ *     and live service probes.
+ *   Output:
+ *     Rendered telemetry; no writes. The FAB button is the closed state.
+ *
+ * CHANGE NOTES:
+ *   - A Firestore permission-denied on the ping is treated as 'healthy'
+ *     (rules active), not a failure.
+ *   - Algolia health is 'degraded' when the mock client / no env is used.
+ *   - FPS and latency thresholds drive the emerald/amber/rose coloring.
+ *   - Imports Gauge, Wifi, Terminal, AlertTriangle, User, Database, Shield, RefreshCw, Activity from lucide-react.
+ *
+ * AI AGENT NOTES:
+ *   - Do not put secret checks here; it renders in the client.
+ *   - Keep intervals small (1s logs, 10s services) - they run whenever
+ *     the component is mounted.
+ *   - window.lastFirestoreOp is set by the safe Firestore wrapper.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
+import { 
+  Gauge, 
+  Wifi, 
+  Terminal, 
+  AlertTriangle, 
+  User, 
+  Database, 
+  Shield, 
+  RefreshCw, 
+  Activity 
+} from 'lucide-react';
 import { getHttpLogs, MapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
-import { Gauge, Wifi, AlertTriangle, X, Terminal, Shield, Database, User, Activity, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '../../lib/firebase';
+import { cn } from '@/lib/utils';
 
-export const SpatialDiagnosticsOverlay: React.FC = () => {
+interface SpatialDiagnosticsOverlayProps {
+  className?: string;
+}
+
+export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps> = ({ className }) => {
   const { user, claims, role, loading: authLoading } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'perf' | 'auth' | 'services'>('perf');
@@ -147,7 +222,10 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
 
   // Poll HTTP logs and events
   useEffect(() => {
+    let isMounted = true;
+
     const updateMetrics = () => {
+      if (!isMounted) return;
       // Get all raw logs
       const rawLogs = getHttpLogs();
       
@@ -162,22 +240,24 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
         log.url.includes('auth')
       );
 
-      setLogs(filtered.slice(-5).reverse()); // Top 5 newest
+      if (isMounted) {
+        setLogs(filtered.slice(-5).reverse()); // Top 5 newest
 
-      // Calculate rolling mean latency
-      if (filtered.length > 0) {
-        const sum = filtered.reduce((acc, curr) => acc + curr.latency, 0);
-        setAverageLatency(Math.round(sum / filtered.length));
-      } else {
-        setAverageLatency(0);
-      }
+        // Calculate rolling mean latency
+        if (filtered.length > 0) {
+          const sum = filtered.reduce((acc, curr) => acc + curr.latency, 0);
+          setAverageLatency(Math.round(sum / filtered.length));
+        } else {
+          setAverageLatency(0);
+        }
 
-      // Fetch diagnostic events
-      setEvents(MapsDiagnostics.getEvents().slice(0, 4));
+        // Fetch diagnostic events
+        setEvents(MapsDiagnostics.getEvents().slice(0, 4));
 
-      // Get last Firestore operation from our safe wrapper
-      if (typeof window !== 'undefined' && (window as any).lastFirestoreOp) {
-        setLastFsOp((window as any).lastFirestoreOp);
+        // Get last Firestore operation from our safe wrapper
+        if (typeof window !== 'undefined' && (window as any).lastFirestoreOp) {
+          setLastFsOp((window as any).lastFirestoreOp);
+        }
       }
     };
 
@@ -186,13 +266,14 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
 
     // Listen to custom updates and poll every 1000msecs
     const handleUpdate = () => {
-      updateMetrics();
+      if (isMounted) updateMetrics();
     };
 
     window.addEventListener('maps-diagnostic-update', handleUpdate);
     const interval = setInterval(updateMetrics, 1000);
 
     return () => {
+      isMounted = false;
       window.removeEventListener('maps-diagnostic-update', handleUpdate);
       clearInterval(interval);
     };
@@ -205,7 +286,7 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
   };
 
   const getLatencyColor = (ms: number) => {
-    if (ms === 0) return 'text-zinc-500';
+    if (ms === 0) return 'text-surface-500';
     if (ms < 150) return 'text-emerald-400';
     if (ms < 400) return 'text-amber-400';
     return 'text-rose-400';
@@ -222,7 +303,10 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
       <button
         id="open-spatial-diagnostics-btn"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-4 left-4 z-40 flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-950/95 border border-zinc-800 text-xs font-semibold text-zinc-350 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200"
+        className={cn(
+          "absolute bottom-8 left-4 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-950/95 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200",
+          className
+        )}
         title="Telemetry & GIS Performance Logs"
       >
         <Gauge className="w-3.5 h-3.5 shrink-0 animate-pulse text-rose-500" />
@@ -236,10 +320,13 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
   return (
     <div
       id="spatial-diagnostics-hud-panel"
-      className="fixed bottom-4 left-4 z-40 w-80 max-h-[500px] flex flex-col rounded-xl bg-zinc-950/95 border border-zinc-800 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-zinc-300 select-none animate-fade-in"
+      className={cn(
+        "absolute bottom-8 left-4 z-40 w-80 max-h-[480px] flex flex-col rounded-xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-surface-300 select-none animate-fade-in",
+        className
+      )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2 shrink-0 border-b border-zinc-900">
+      <div className="flex items-center justify-between pb-2 shrink-0 border-b border-surface-900">
         <div className="flex items-center gap-1.5">
           <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()} animate-pulse`} />
           <h4 className="font-bold tracking-tight text-white flex items-center gap-1">
@@ -249,18 +336,18 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
         </div>
         <button
           onClick={() => setIsOpen(false)}
-          className="text-zinc-500 hover:text-white cursor-pointer"
+          className="text-surface-500 hover:text-white cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-zinc-900 text-[10px] font-mono tracking-wider shrink-0 bg-zinc-900/30">
+      <div className="flex border-b border-surface-900 text-[10px] font-mono tracking-wider shrink-0 bg-surface-900/30">
         <button
           onClick={() => setActiveTab('perf')}
           className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
-            activeTab === 'perf' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+            activeTab === 'perf' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-surface-500 hover:text-surface-300'
           }`}
         >
           Performance
@@ -268,7 +355,7 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
         <button
           onClick={() => setActiveTab('auth')}
           className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
-            activeTab === 'auth' ? 'border-rose-500 text-rose-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+            activeTab === 'auth' ? 'border-rose-500 text-rose-400' : 'border-transparent text-surface-500 hover:text-surface-300'
           }`}
         >
           Identity & DB
@@ -276,7 +363,7 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
         <button
           onClick={() => setActiveTab('services')}
           className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
-            activeTab === 'services' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+            activeTab === 'services' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-surface-500 hover:text-surface-300'
           }`}
         >
           Services
@@ -287,47 +374,47 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
       {activeTab === 'perf' && (
         <>
           {/* Main Stats Row */}
-          <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-zinc-900">
-            <div className="bg-zinc-900/40 border border-zinc-850/40 rounded-lg p-2.5 space-y-1">
-              <span className="text-[9px] uppercase tracking-wider text-zinc-500 font-mono block">Render Speed</span>
+          <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-surface-900">
+            <div className="bg-surface-900/40 border border-surface-800/40 rounded-lg p-2.5 space-y-1">
+              <span className="text-[9px] uppercase tracking-wider text-surface-500 font-mono block">Render Speed</span>
               <div className="flex items-baseline gap-1">
                 <span className={`text-lg font-bold font-mono ${getFpsColor(fps)}`}>{fps}</span>
-                <span className="text-[10px] text-zinc-500 uppercase font-mono">fps</span>
+                <span className="text-[10px] text-surface-500 uppercase font-mono">fps</span>
               </div>
-              <span className="text-[9px] text-zinc-500 block truncate">Viewport refresh timing</span>
+              <span className="text-[9px] text-surface-500 block truncate">Viewport refresh timing</span>
             </div>
 
-            <div className="bg-zinc-900/40 border border-zinc-850/40 rounded-lg p-2.5 space-y-1">
-              <span className="text-[9px] uppercase tracking-wider text-zinc-500 font-mono block">Sync Latency</span>
+            <div className="bg-surface-900/40 border border-surface-800/40 rounded-lg p-2.5 space-y-1">
+              <span className="text-[9px] uppercase tracking-wider text-surface-500 font-mono block">Sync Latency</span>
               <div className="flex items-baseline gap-1">
                 <span className={`text-lg font-bold font-mono ${getLatencyColor(averageLatency)}`}>
                   {averageLatency > 0 ? `${averageLatency}` : '0'}
                 </span>
-                <span className="text-[10px] text-zinc-500 uppercase font-mono">ms</span>
+                <span className="text-[10px] text-surface-500 uppercase font-mono">ms</span>
               </div>
-              <span className="text-[9px] text-zinc-500 block truncate">Mean spatial asset pull</span>
+              <span className="text-[9px] text-surface-500 block truncate">Mean spatial asset pull</span>
             </div>
           </div>
 
           {/* Live Data Latencies & Tiles */}
-          <div className="py-2.5 flex-1 overflow-y-auto space-y-2 max-h-36 border-b border-zinc-900">
+          <div className="py-2.5 flex-1 overflow-y-auto space-y-2 max-h-36 border-b border-surface-900">
             <div className="flex items-center justify-between">
-              <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+              <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
                 Data Load Chronology (CCT GIS)
               </span>
-              <Wifi className="w-3 h-3 text-zinc-500" />
+              <Wifi className="w-3 h-3 text-surface-500" />
             </div>
-            <div className="space-y-1.5 font-mono text-[9px] text-zinc-450">
+            <div className="space-y-1.5 font-mono text-[9px] text-surface-400">
               {logs.length === 0 ? (
-                <div className="text-center py-4 text-zinc-500 italic">No network streams captured yet.</div>
+                <div className="text-center py-4 text-surface-500 italic">No network streams captured yet.</div>
               ) : (
                 logs.map((log, index) => {
                   const urlParts = log.url.split('?')[0].split('/');
                   const fileRef = urlParts[urlParts.length - 1] || urlParts[urlParts.length - 2] || 'Resource';
                   const isError = log.status === 0 || log.status >= 400;
                   return (
-                    <div key={`log-${index}-${log.timestamp}`} className="flex justify-between items-center gap-2 bg-zinc-900/20 p-1 rounded-sm border border-zinc-900">
-                      <span className="text-zinc-400 truncate max-w-[170px]" title={log.url}>
+                    <div key={`log-${index}-${log.timestamp}`} className="flex justify-between items-center gap-2 bg-surface-900/20 p-1 rounded-sm border border-surface-900">
+                      <span className="text-surface-400 truncate max-w-[170px]" title={log.url}>
                         {log.method} .../{fileRef.substring(0, 24)}
                       </span>
                       <div className="flex items-center gap-1.5 font-mono">
@@ -349,25 +436,25 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
 
           {/* Diagnostics Events & System Console Warnings */}
           <div className="pt-2.5 space-y-1.5 shrink-0">
-            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               System Verification Event Log
             </span>
             <div className="space-y-1 h-16 overflow-y-auto pr-1">
               {events.length === 0 ? (
-                <div className="text-[9px] italic text-zinc-600 flex items-center gap-1">
+                <div className="text-[9px] italic text-surface-600 flex items-center gap-1">
                   <Terminal className="w-3 h-3 shrink-0" />
                   <span>Verifying system protocols green...</span>
                 </div>
               ) : (
-                events.map((evt) => (
+                events.map((evt, idx) => (
                   <div 
-                    key={evt.id} 
+                    key={evt.id || `evt-${idx}-${evt.timestamp || Date.now()}`} 
                     className={`p-1 rounded text-[9px] flex items-start gap-1 font-mono border ${
                       evt.type === 'error' 
                         ? 'bg-rose-950/20 border-rose-900/30 text-rose-400' 
                         : evt.type === 'warning'
                         ? 'bg-amber-950/20 border-amber-900/30 text-amber-400'
-                        : 'bg-zinc-900/50 border-zinc-800 text-zinc-400'
+                        : 'bg-surface-900/50 border-surface-800 text-surface-400'
                     }`}
                   >
                     {evt.type === 'error' ? (
@@ -375,7 +462,7 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
                     ) : evt.type === 'warning' ? (
                       <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-500" />
                     ) : (
-                      <Terminal className="w-3 h-3 shrink-0 mt-0.5 text-zinc-500" />
+                      <Terminal className="w-3 h-3 shrink-0 mt-0.5 text-surface-500" />
                     )}
                     <div>
                       <span className="font-bold underline uppercase mr-1 text-[8px]">{evt.code}:</span>
@@ -394,14 +481,14 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
         <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
           {/* User Session Info */}
           <div className="space-y-2">
-            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               User Identity Claims
             </span>
-            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2 text-zinc-300">
+            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2 text-surface-300">
               <div className="flex items-center gap-2">
                 <User className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div className="truncate font-mono">
-                  <p className="text-[9px] text-zinc-500 leading-none">AUTH STATUS</p>
+                  <p className="text-[9px] text-surface-500 leading-none">AUTH STATUS</p>
                   <p className="text-[10px] font-semibold text-white leading-normal">
                     {authLoading ? 'Loading auth...' : user ? 'AUTHENTICATED' : 'ANONYMOUS'}
                   </p>
@@ -410,21 +497,21 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
 
               {user && (
                 <>
-                  <div className="border-t border-zinc-900 pt-1.5 flex flex-col gap-1.5 text-[10px] font-mono">
+                  <div className="border-t border-surface-900 pt-1.5 flex flex-col gap-1.5 text-[10px] font-mono">
                     <div className="flex justify-between">
-                      <span className="text-zinc-500">UID:</span>
-                      <span className="text-zinc-300 truncate max-w-[190px]" title={user.uid}>{user.uid}</span>
+                      <span className="text-surface-500">UID:</span>
+                      <span className="text-surface-300 truncate max-w-[190px]" title={user.uid}>{user.uid}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-zinc-500">EMAIL:</span>
-                      <span className="text-zinc-300 truncate max-w-[190px]" title={user.email || ''}>{user.email || 'N/A'}</span>
+                      <span className="text-surface-500">EMAIL:</span>
+                      <span className="text-surface-300 truncate max-w-[190px]" title={user.email || ''}>{user.email || 'N/A'}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-zinc-500">TENANT CLAIM:</span>
+                      <span className="text-surface-500">TENANT CLAIM:</span>
                       <span className="text-white font-bold">{claims?.tenantId || (user as any).tenantId || 'None'}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-zinc-500">ROLE:</span>
+                      <span className="text-surface-500">ROLE:</span>
                       <span className="text-cyan-400 uppercase font-bold">{role || claims?.role || 'viewer'}</span>
                     </div>
                   </div>
@@ -434,15 +521,15 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
           </div>
 
           {/* Firestore Safe Trace Section */}
-          <div className="space-y-2 border-t border-zinc-900 pt-3">
-            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+          <div className="space-y-2 border-t border-surface-900 pt-3">
+            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               Firestore Trace Engine
             </span>
-            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
               <div className="flex items-center gap-2">
                 <Database className="w-4 h-4 text-rose-400 shrink-0" />
                 <div className="truncate">
-                  <p className="text-[9px] text-zinc-500 leading-none">LAST SECURE ACCESS</p>
+                  <p className="text-[9px] text-surface-500 leading-none">LAST SECURE ACCESS</p>
                   <p className="text-[10px] font-semibold text-white leading-normal uppercase">
                     {lastFsOp ? `${lastFsOp.operationType} Operation` : 'No operations trace'}
                   </p>
@@ -450,17 +537,17 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
               </div>
 
               {lastFsOp ? (
-                <div className="border-t border-zinc-900 pt-2 space-y-1.5 text-[10px] font-mono">
+                <div className="border-t border-surface-900 pt-2 space-y-1.5 text-[10px] font-mono">
                   <div className="flex justify-between">
-                    <span className="text-zinc-500">PATH:</span>
-                    <span className="text-zinc-200 font-bold truncate max-w-[180px]" title={lastFsOp.path}>{lastFsOp.path}</span>
+                    <span className="text-surface-500">PATH:</span>
+                    <span className="text-surface-200 font-bold truncate max-w-[180px]" title={lastFsOp.path}>{lastFsOp.path}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-500">TIME:</span>
-                    <span className="text-zinc-400">{lastFsOp.timestamp}</span>
+                    <span className="text-surface-500">TIME:</span>
+                    <span className="text-surface-400">{lastFsOp.timestamp}</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-zinc-500">RESULT:</span>
+                    <span className="text-surface-500">RESULT:</span>
                     <span className={`px-1 rounded-sm text-[8px] font-bold ${
                       lastFsOp.status === 'success' 
                         ? 'bg-emerald-950 text-emerald-400 border border-emerald-900/50' 
@@ -480,7 +567,7 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
                   )}
                 </div>
               ) : (
-                <div className="text-center py-4 text-zinc-600 italic font-mono text-[10px]">
+                <div className="text-center py-4 text-surface-600 italic font-mono text-[10px]">
                   Perform a write, drawing, or workspace save to record dynamic authorization logs.
                 </div>
               )}
@@ -492,14 +579,14 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
       {activeTab === 'services' && (
         /* CRITICAL SERVICES TAB */
         <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
-          <div className="flex items-center justify-between border-b border-zinc-900 pb-2">
-            <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider block font-bold">
+          <div className="flex items-center justify-between border-b border-surface-900 pb-2">
+            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               Real-Time Service Diagnostics
             </span>
             <button
               onClick={checkServicesHealth}
               disabled={isCheckingServices}
-              className="text-zinc-500 hover:text-cyan-400 p-1 rounded transition-all cursor-pointer disabled:opacity-50"
+              className="text-surface-500 hover:text-cyan-400 p-1 rounded transition-all cursor-pointer disabled:opacity-50"
               title="Refresh Services Health"
             >
               <RefreshCw className={`w-3 h-3 ${isCheckingServices ? 'animate-spin text-cyan-400' : ''}`} />
@@ -508,18 +595,18 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
 
           <div className="space-y-3">
             {/* 1. Firebase Service */}
-            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Database className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-emerald-400' : serviceStatus.firebase.status === 'degraded' ? 'text-amber-400' : 'text-rose-400'}`} />
                   <div className="font-mono">
                     <p className="text-[10px] font-bold text-white">Firebase Connection</p>
-                    <p className="text-[9px] text-zinc-400 leading-normal">{serviceStatus.firebase.message}</p>
+                    <p className="text-[9px] text-surface-400 leading-normal">{serviceStatus.firebase.message}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 font-mono text-[9px]">
                   {serviceStatus.firebase.latency > 0 && (
-                    <span className="text-zinc-500">{serviceStatus.firebase.latency}ms</span>
+                    <span className="text-surface-500">{serviceStatus.firebase.latency}ms</span>
                   )}
                   <span className={`w-2 h-2 rounded-full ${serviceStatus.firebase.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.firebase.status === 'degraded' ? 'bg-amber-500' : 'bg-rose-500'}`} />
                 </div>
@@ -527,18 +614,18 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
             </div>
 
             {/* 2. Google Maps Service */}
-            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Activity className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-emerald-400' : serviceStatus.maps.status === 'checking' ? 'text-amber-400 font-bold' : 'text-rose-400'}`} />
                   <div className="font-mono">
                     <p className="text-[10px] font-bold text-white">Google Maps JS API</p>
-                    <p className="text-[9px] text-zinc-400 leading-normal">{serviceStatus.maps.message}</p>
+                    <p className="text-[9px] text-surface-400 leading-normal">{serviceStatus.maps.message}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 font-mono text-[9px]">
                   {serviceStatus.maps.latency > 0 && (
-                    <span className="text-zinc-500">{serviceStatus.maps.latency}ms</span>
+                    <span className="text-surface-500">{serviceStatus.maps.latency}ms</span>
                   )}
                   <span className={`w-2 h-2 rounded-full ${serviceStatus.maps.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.maps.status === 'checking' ? 'bg-amber-500 animate-pulse' : 'bg-rose-500'}`} />
                 </div>
@@ -546,18 +633,18 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
             </div>
 
             {/* 3. Algolia Search Service */}
-            <div className="bg-zinc-900/40 border border-zinc-850 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Terminal className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-emerald-400' : serviceStatus.algolia.status === 'degraded' ? 'text-amber-400 font-bold' : 'text-rose-400'}`} />
                   <div className="font-mono">
                     <p className="text-[10px] font-bold text-white">Algolia Property Index</p>
-                    <p className="text-[9px] text-zinc-400 leading-normal">{serviceStatus.algolia.message}</p>
+                    <p className="text-[9px] text-surface-400 leading-normal">{serviceStatus.algolia.message}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 font-mono text-[9px]">
                   {serviceStatus.algolia.latency > 0 && (
-                    <span className="text-zinc-500">{serviceStatus.algolia.latency}ms</span>
+                    <span className="text-surface-500">{serviceStatus.algolia.latency}ms</span>
                   )}
                   <span className={`w-2 h-2 rounded-full ${serviceStatus.algolia.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.algolia.status === 'degraded' ? 'bg-amber-500' : 'bg-rose-500'}`} />
                 </div>
@@ -565,8 +652,8 @@ export const SpatialDiagnosticsOverlay: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-[9px] font-mono text-zinc-500 border-t border-zinc-900 pt-2 flex items-start gap-1">
-            <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5 text-zinc-500" />
+          <div className="text-[9px] font-mono text-surface-500 border-t border-surface-900 pt-2 flex items-start gap-1">
+            <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5 text-surface-500" />
             <span>
               Real-time telemetry queries check direct API responsiveness and cache sync status. Use these indicators to verify local tenant credentials.
             </span>

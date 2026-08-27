@@ -1,11 +1,42 @@
 
 
+/**
+ * ============================================================
+ * FILE: src/utils/seedTenancy.ts
+ * PURPOSE:
+ *   Triggers backend seeding of initial tenant and demo user data, then logs the
+ *   created credentials for demonstration use.
+ *
+ * RESPONSIBILITIES:
+ *   - POST to /api/seed to (re)seed the tenant and users
+ *   - Throw an Error when the backend returns a non-OK response
+ *   - Log the seeded demo credentials as a console table
+ *
+ * ARCHITECTURE ROLE:
+ *   Demo/bootstrap seeding helper that simulates a "City of Cape Town Analyst Team"
+ *   tenant for development environments.
+ *
+ * KEY ELEMENTS:
+ *   - seedTenantData()
+ *
+ * DEPENDENCIES:
+ *   - backend endpoint /api/seed
+ *
+ * DATA FLOW:
+ *   Input:
+ *     None
+ *   Output:
+ *     Returns the seed response data; logs the users credential table.
+ *
+ * CHANGE NOTES:
+ *   - Throws on failure (unlike checkAndSeedDatabase, which only logs).
+ *
+ * AI AGENT NOTES:
+ *   - The returned data can be surfaced in the UI by the caller.
+ * ============================================================
+ */
 ;
 
-/**
- * Seeds initial tenant and user data for demonstration purposes.
- * This simulates a "City of Cape Town Analyst Team" tenant.
- */
 export async function seedTenantData() {
   console.log('--- Starting System Re-Seeding (from backend) ---');
 

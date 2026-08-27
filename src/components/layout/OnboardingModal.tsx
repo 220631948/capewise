@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/layout/OnboardingModal.tsx
+ * PURPOSE:
+ *   Full-screen onboarding wizard shown on first login (primarily Google
+ *   SSO users). Presents three product-intro screens and persists
+ *   completion to both localStorage and the Firestore user profile.
+ *
+ * RESPONSIBILITIES:
+ *   - Decide whether to show onboarding based on provider, localStorage flag, and profile.hasCompletedOnboarding.
+ *   - Drive a 3-step slider with back/continue and skip controls.
+ *   - Persist completion via localStorage and updateProfile({ hasCompletedOnboarding: true }).
+ *
+ * ARCHITECTURE ROLE:
+ *   First-run experience layer mounted in the authenticated layout.
+ *
+ * KEY ELEMENTS:
+ *   - OnboardingModal (exported React.FC).
+ *   - FLO_SCREENS static array (title, subtitle, description, image, icon, accent).
+ *   - handleDismiss/nextStep/prevStep navigation and persistence logic.
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/AuthContext (useAuth), @/contexts/useProfile (useProfile).
+ *   - motion/react; @/components/ui/Button; lucide-react.
+ *
+ * DATA FLOW:
+ *   Input:
+ *     user and profile from context.
+ *   Output:
+ *     Writes capewise_onboarded_{uid} localStorage key and Firestore profile field.
+ *
+ * CHANGE NOTES:
+ *   - Returns null when not open.
+ *   - Local flag keyed per user uid.
+ *
+ * AI AGENT NOTES:
+ *   - updateProfile call uses a cast (as any) for hasCompletedOnboarding.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -43,7 +82,7 @@ export const OnboardingModal = () => {
     if (!user) return;
     
     // Check if user authenticated via Google SSO provider
-    const isGoogleUser = user.providerData.some(p => p.providerId === 'google.com');
+    const isGoogleUser = user.providerData?.some(p => p.providerId === 'google.com') ?? false;
 
     // Check local storage and Firestore to see if user has already completed onboarding
     const localDone = localStorage.getItem(`capewise_onboarded_${user.uid}`);
@@ -115,7 +154,7 @@ export const OnboardingModal = () => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={handleDismiss}
-          className="absolute inset-0 bg-zinc-950/80 backdrop-blur-md"
+          className="absolute inset-0 bg-surface-950/80 backdrop-blur-md"
         />
 
         {/* Modal body */}
@@ -124,10 +163,10 @@ export const OnboardingModal = () => {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ type: "spring", damping: 30, stiffness: 350 }}
-          className="relative w-full max-w-4xl bg-zinc-950 border border-zinc-900 rounded-[2rem] overflow-hidden shadow-[0_0_50px_rgba(16,185,129,0.15)] flex flex-col md:flex-row h-[90vh] md:h-auto max-h-[640px] z-50 text-zinc-100"
+          className="relative w-full max-w-4xl bg-surface-950 border border-surface-900 rounded-[2rem] overflow-hidden shadow-[0_0_50px_rgba(16,185,129,0.15)] flex flex-col md:flex-row h-[90vh] md:h-auto max-h-[640px] z-50 text-surface-100"
         >
           {/* Left Hero Graphic Section */}
-          <div className="relative w-full md:w-1/2 aspect-[16/9] md:aspect-auto md:h-full overflow-hidden bg-zinc-900 border-b md:border-b-0 md:border-r border-zinc-900">
+          <div className="relative w-full md:w-1/2 aspect-[16/9] md:aspect-auto md:h-full overflow-hidden bg-surface-900 border-b md:border-b-0 md:border-r border-surface-900">
             <AnimatePresence mode="wait">
               <motion.img
                 key={currentStep}
@@ -143,14 +182,14 @@ export const OnboardingModal = () => {
             </AnimatePresence>
             
             {/* Ambient gradients */}
-            <div className={`absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-zinc-950/90 via-zinc-950/30 to-transparent pointer-events-none`} />
+            <div className={`absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-surface-950/90 via-surface-950/30 to-transparent pointer-events-none`} />
             
             {/* Step badges overlay */}
-            <div className="absolute top-4 left-4 flex gap-1.5 items-center bg-zinc-950/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/5">
+            <div className="absolute top-4 left-4 flex gap-1.5 items-center bg-surface-950/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/5">
               {FLO_SCREENS.map((_, idx) => (
                 <div
                   key={idx}
-                  className={`h-2 rounded-full transition-all duration-300 ${idx === currentStep ? 'w-5 bg-emerald-500' : 'w-2 bg-zinc-700'}`}
+                  className={`h-2 rounded-full transition-all duration-300 ${idx === currentStep ? 'w-5 bg-emerald-500' : 'w-2 bg-surface-700'}`}
                 />
               ))}
             </div>
@@ -162,11 +201,11 @@ export const OnboardingModal = () => {
             <div className="flex justify-between items-center mb-6">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-emerald-400 font-black">Agent Handbook Code</span>
-                <span className="text-[10px] text-zinc-650 font-mono">v2.1</span>
+                <span className="text-[10px] text-surface-600 font-mono">v2.1</span>
               </div>
               <button
                 onClick={handleDismiss}
-                className="p-1 px-2.5 rounded-md border border-zinc-800 bg-zinc-900/40 hover:bg-zinc-900 text-zinc-500 hover:text-white transition-all text-xs flex items-center gap-1.5 cursor-pointer"
+                className="p-1 px-2.5 rounded-md border border-surface-800 bg-surface-900/40 hover:bg-surface-900 text-surface-500 hover:text-white transition-all text-xs flex items-center gap-1.5 cursor-pointer"
                 aria-label="Skip onboarding"
               >
                 <span>Skip</span>
@@ -181,7 +220,7 @@ export const OnboardingModal = () => {
                   <IconComponent className="w-5 h-5" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-500">{activeScr.subtitle}</span>
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-surface-500">{activeScr.subtitle}</span>
                   <h2 className="text-xl md:text-2xl font-black font-display text-white tracking-tight leading-none mt-0.5">{activeScr.title}</h2>
                 </div>
               </div>
@@ -191,20 +230,20 @@ export const OnboardingModal = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.1, duration: 0.3 }}
-                className="text-sm text-zinc-400 leading-relaxed font-sans max-w-md"
+                className="text-sm text-surface-400 leading-relaxed font-sans max-w-md"
               >
                 {activeScr.description}
               </motion.p>
             </div>
 
             {/* Bottom Navigation Buttons */}
-            <div className="flex items-center justify-between mt-8 border-t border-zinc-900/80 pt-6">
+            <div className="flex items-center justify-between mt-8 border-t border-surface-900/80 pt-6">
               <div className="flex gap-2">
                 {currentStep > 0 && (
                   <Button
                     onClick={prevStep}
                     variant="outline"
-                    className="border-zinc-800 hover:bg-zinc-900 hover:text-white text-zinc-400 flex items-center gap-1"
+                    className="border-surface-800 hover:bg-surface-900 hover:text-white text-surface-400 flex items-center gap-1"
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span>Back</span>

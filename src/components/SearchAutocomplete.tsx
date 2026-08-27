@@ -1,3 +1,57 @@
+/**
+ * ============================================================
+ * FILE: src/components/SearchAutocomplete.tsx
+ * PURPOSE:
+ *   Compact Algolia-powered property search input with a dropdown
+ *   suggestion list, full keyboard navigation, and recent-search
+ *   history for fast parcel lookup from the app header.
+ *
+ * RESPONSIBILITIES:
+ *   - Runs a 300ms-debounced Algolia search against
+ *     `properties_index` (overridable via VITE_ALGOLIA_INDEX_NAME),
+ *     returning up to 5 hits.
+ *   - Renders recent searches when the input is empty and a hit list
+ *     otherwise, supporting Arrow/Enter/Escape keyboard navigation and
+ *     outside-click dismissal.
+ *   - Persists/removes/clears recent search terms via `useRecentSearches`.
+ *   - Invokes `onSelect(hit)` when the user picks a suggestion.
+ *
+ * ARCHITECTURE ROLE:
+ *   Used in header/navbar chrome as the lightweight search entry point,
+ *   complementary to `SearchBox` and the heavier `AlgoliaSearchPanel`.
+ *
+ * KEY ELEMENTS:
+ *   - `SearchAutocomplete` — React.FC<SearchAutocompleteProps> (named
+ *     export); prop `onSelect?: (hit: any) => void`.
+ *
+ * DEPENDENCIES:
+ *   - react (useEffect, useRef, useState)
+ *   - lucide-react (Search, Loader2, Clock, X, Trash2)
+ *   - `searchClient` from '../lib/algolia'
+ *   - `useRecentSearches` from '../hooks/useRecentSearches'
+ *   - `cn` from '@/lib/utils'
+ *   - Env: VITE_ALGOLIA_INDEX_NAME
+ *
+ * DATA FLOW:
+ *   Input:
+ *     User query; recent-search terms from the localStorage-backed hook;
+ *     Algolia hitset from `searchClient.search`.
+ *   Output:
+ *     Dropdown suggestions; `onSelect(hit)` callback; recent searches
+ *     written back through the hook.
+ *
+ * CHANGE NOTES:
+ *   - Enter with a highlighted hit selects it; Enter with text only
+ *     saves the query into the recent-search list.
+ *   - Hit results are capped via `hitsPerPage: 5`.
+ *
+ * AI AGENT NOTES:
+ *   - Hit objects are untyped `any`; keep property access defensive
+ *     (name, address.street/suburb/city, id, objectID).
+ *   - File mixes `@/` and relative imports; preserve existing style.
+ * ============================================================
+ */
+
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Loader2, Clock, X, Trash2 } from 'lucide-react';
 import { searchClient } from '../lib/algolia';
@@ -110,7 +164,7 @@ export const SearchAutocomplete = ({ onSelect }: { onSelect?: (hit: any) => void
                }}
                onFocus={() => setIsOpen(true)}
                placeholder="Search indexed properties with Algolia..."
-               className="w-full pl-9 pr-8 py-2 bg-white dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-md text-sm text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
+               className="w-full pl-9 pr-8 py-2 bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-md text-sm text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-colors"
             />
             {isLoading ? (
                <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400 animate-spin" />
@@ -126,10 +180,10 @@ export const SearchAutocomplete = ({ onSelect }: { onSelect?: (hit: any) => void
          </div>
 
          {showRecent && (
-            <div className="absolute top-full mt-1 w-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md shadow-lg overflow-hidden z-50 animate-in fade-in duration-150">
+            <div className="absolute top-full mt-1 w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md shadow-lg overflow-hidden z-50 animate-in fade-in duration-150">
                <div className="px-3 py-2 text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider bg-surface-50 dark:bg-surface-950 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                     <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                     <Clock className="w-3.5 h-3.5 text-primary-500" />
                      Recent Searches
                   </span>
                   <button
@@ -166,7 +220,7 @@ export const SearchAutocomplete = ({ onSelect }: { onSelect?: (hit: any) => void
          )}
 
          {showResults && (
-            <div className="absolute top-full mt-1 w-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md shadow-lg overflow-hidden z-50 animate-in fade-in duration-150">
+            <div className="absolute top-full mt-1 w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md shadow-lg overflow-hidden z-50 animate-in fade-in duration-150">
                {results.map((hit, index) => (
                   <div 
                      key={hit.objectID} 
@@ -175,7 +229,7 @@ export const SearchAutocomplete = ({ onSelect }: { onSelect?: (hit: any) => void
                      className={cn(
                         "p-3 cursor-pointer border-b last:border-0 border-surface-100 dark:border-surface-800 transition-all",
                         index === highlightedIndex 
-                           ? "bg-indigo-500/10 dark:bg-indigo-500/20 ring-2 ring-indigo-500 z-10 relative text-indigo-900 dark:text-indigo-200" 
+                           ? "bg-primary-500/10 dark:bg-primary-500/20 ring-2 ring-primary-500 z-10 relative text-primary-900 dark:text-primary-200" 
                            : "hover:bg-surface-50 dark:hover:bg-surface-800 text-surface-900 dark:text-surface-100"
                      )}
                   >
@@ -189,7 +243,7 @@ export const SearchAutocomplete = ({ onSelect }: { onSelect?: (hit: any) => void
          )}
 
          {isOpen && query.trim().length >= 2 && results.length === 0 && !isLoading && (
-            <div className="absolute top-full mt-1 w-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md shadow-lg p-4 text-center text-sm text-surface-500 dark:text-surface-400 z-50">
+            <div className="absolute top-full mt-1 w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-md shadow-lg p-4 text-center text-sm text-surface-500 dark:text-surface-400 z-50">
                No properties found.
             </div>
          )}

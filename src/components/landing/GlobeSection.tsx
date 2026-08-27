@@ -1,3 +1,36 @@
+/**
+ * ============================================================
+ * FILE: src/components/landing/GlobeSection.tsx
+ * PURPOSE:
+ *   Landing-page section pairing an interactive globe visualization with
+ *   marketing copy about global coverage and the Cape Town primary node.
+ *
+ * RESPONSIBILITIES:
+ *   - Embed the InteractiveGlobe component.
+ *   - Render headline, description, and primary-node badge with animations.
+ *
+ * ARCHITECTURE ROLE:
+ *   Marketing landing-page section.
+ *
+ * KEY ELEMENTS:
+ *   - GlobeSection (exported React.FC).
+ *
+ * DEPENDENCIES:
+ *   - ./InteractiveGlobe; motion/react (motion); lucide-react (Compass).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     None (static content).
+ *   Output:
+ *     Rendered landing section embedding the interactive globe.
+ *
+ * CHANGE NOTES:
+ *   - Presentational only; globe data is self-contained in InteractiveGlobe.
+ *
+ * AI AGENT NOTES:
+ *   - No "use client" directive here; InteractiveGlobe handles client logic.
+ * ============================================================
+ */
 import { InteractiveGlobe } from "./InteractiveGlobe";
 import { motion } from "motion/react";
 import { Compass } from "lucide-react";
@@ -23,18 +56,18 @@ export const GlobeSection = () => {
             </div>
             
             <h2 className="text-4xl md:text-5xl font-bold tracking-tight text-white mb-6 font-display">
-              Navigate the <span className="text-slate-500">World.</span>
+              Navigate the <span className="text-surface-500">World.</span>
             </h2>
             
-            <p className="text-xl text-slate-400 mb-8 leading-relaxed font-light">
+            <p className="text-xl text-surface-400 mb-8 leading-relaxed font-light">
               Explore our comprehensive coverage map, centered around our operational hub in the Western Cape. Interact with the globe to view real-time data nodes.
             </p>
             
             <div className="flex flex-col sm:flex-row items-center lg:items-start gap-4">
-               <div className="flex items-center gap-3 bg-slate-900/50 border border-white/5 rounded-2xl px-6 py-4">
+               <div className="flex items-center gap-3 bg-surface-900/50 border border-white/5 rounded-2xl px-6 py-4">
                  <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                  <div className="text-left">
-                   <div className="text-[10px] uppercase font-bold tracking-widest text-slate-500 font-mono">Primary Node</div>
+                   <div className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono">Primary Node</div>
                    <div className="text-sm font-bold text-white">Cape Town HQ</div>
                  </div>
                </div>

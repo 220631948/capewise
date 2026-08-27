@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/TenantUserRolePage.tsx
+ * PURPOSE:
+ *   Edit a single tenant member's role and CRUD permissions. Loads the
+ *   target user and available tenant roles, then persists the selection via
+ *   the tenancy library, with self-demotion safeguards.
+ *
+ * RESPONSIBILITIES:
+ *   - Load the target user and tenant role catalog
+ *   - Toggle selected role and dataset CRUD permissions
+ *   - Guard against unauthorized edits (owner/admin only)
+ *   - Warn before self-demotion away from owner
+ *   - Save via updateMemberRole
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app/team/:uid/role; UI over @/lib/tenancy.
+ *
+ * KEY ELEMENTS:
+ *   - TenantUserRolePage component (named export)
+ *   - loadData parallel fetch of users and roles
+ *   - handleSave role persistence
+ *   - PermissionToggle usage
+ *
+ * DEPENDENCIES:
+ *   - @/lib/tenancy (getTenantUsers, getTenantRoles, updateMemberRole, TenantRole)
+ *   - @/contexts/useProfile
+ *   - @/components/ui/Button, PermissionToggle
+ *   - lucide-react icons; react-router useParams/useNavigate
+ *
+ * DATA FLOW:
+ *   Input:
+ *     uid route param; selected role id and CRUD permission ids
+ *   Output:
+ *     updateMemberRole write; navigation to /app/team
+ *
+ * CHANGE NOTES:
+ *   - Uses confirm() for self-demotion warning (existing behavior)
+ *
+ * AI AGENT NOTES:
+ *   - selectedRole matches either role id or role name
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { Shield, ArrowLeft, User, Check, AlertTriangle } from 'lucide-react';
@@ -5,6 +48,7 @@ import { Button } from '@/components/ui/Button';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 export const TenantUserRolePage: React.FC = () => {
   const { uid } = useParams();
@@ -18,6 +62,7 @@ export const TenantUserRolePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showSelfDemotionConfirm, setShowSelfDemotionConfirm] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -46,7 +91,7 @@ export const TenantUserRolePage: React.FC = () => {
     loadData();
   }, [profile, uid]);
 
-  const handleSave = async () => {
+  const handleSave = async (force: boolean = false) => {
     if (!profile?.tenantId || !uid) return;
     
     if (profile?.role !== 'owner' && profile?.role !== 'admin') {
@@ -54,12 +99,9 @@ export const TenantUserRolePage: React.FC = () => {
       return;
     }
     
-    // Prevent self-demotion from owner if they are the only owner, but for safety just let backend handle it,
-    // or add a simple check:
-    if (user?.uid === profile.uid && selectedRole !== 'owner' && profile.role === 'owner') {
-       if (!confirm("You are changing your own role away from Owner. You may lose access to these settings. Continue?")) {
-         return;
-       }
+    if (!force && user?.uid === profile.uid && selectedRole !== 'owner' && profile.role === 'owner') {
+       setShowSelfDemotionConfirm(true);
+       return;
     }
 
     setSaving(true);
@@ -72,6 +114,11 @@ export const TenantUserRolePage: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSelfDemotionConfirm = () => {
+    setShowSelfDemotionConfirm(false);
+    handleSave(true);
   };
 
   const activeRoleConfig = roles.find(r => r.id === selectedRole) || roles.find(r => r.name.toLowerCase() === selectedRole) || null;
@@ -107,7 +154,7 @@ export const TenantUserRolePage: React.FC = () => {
           Back to Team
         </button>
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center text-indigo-700">
+          <div className="w-12 h-12 bg-primary-100 rounded-full flex items-center justify-center text-primary-700">
             <User className="w-6 h-6" />
           </div>
           <div>
@@ -125,7 +172,7 @@ export const TenantUserRolePage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-1 space-y-6">
-          <div className="bg-white rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="bg-surface-50 px-6 py-4 border-b border-surface-200">
               <h3 className="font-bold text-surface-900 text-sm">Assign Role</h3>
               <p className="text-xs text-surface-500 mt-1">Select the user's primary role</p>
@@ -154,7 +201,7 @@ export const TenantUserRolePage: React.FC = () => {
         </div>
 
         <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
               <div>
                 <h3 className="font-bold text-surface-900 text-sm flex items-center gap-2">
@@ -195,11 +242,11 @@ export const TenantUserRolePage: React.FC = () => {
           </div>
 
           {/* Granular CRUD Overrides Matrix */}
-          <div className="bg-white rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 border-b border-surface-200 flex justify-between items-center bg-surface-50">
               <div>
                 <h3 className="font-bold text-surface-900 text-sm flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-indigo-650 text-indigo-600" />
+                  <Shield className="w-4 h-4 text-primary-600 text-primary-600" />
                   Granular CRUD Overrides Matrix
                 </h3>
                 <p className="text-xs text-surface-500 mt-1">
@@ -212,10 +259,10 @@ export const TenantUserRolePage: React.FC = () => {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-surface-150 text-[10px] font-mono uppercase tracking-wider text-surface-405 text-zinc-500">
+                    <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-400 text-surface-500">
                       <th className="py-2.5 px-4 font-semibold">Authoritative Dataset</th>
                       <th className="py-2.5 px-4 text-center font-semibold text-emerald-600">Create</th>
-                      <th className="py-2.5 px-4 text-center font-semibold text-indigo-600">Read</th>
+                      <th className="py-2.5 px-4 text-center font-semibold text-primary-600">Read</th>
                       <th className="py-2.5 px-4 text-center font-semibold text-amber-600">Update</th>
                       <th className="py-2.5 px-4 text-center font-semibold text-rose-600">Delete</th>
                     </tr>
@@ -228,10 +275,10 @@ export const TenantUserRolePage: React.FC = () => {
                       { id: 'leads', label: 'Commercial Real-Estate Leads' }
                     ].map((dataset) => {
                       return (
-                        <tr key={dataset.id} className="hover:bg-zinc-55 hover:bg-zinc-50/50">
+                        <tr key={dataset.id} className="hover:bg-surface-50 hover:bg-surface-50/50">
                           <td className="py-3.5 px-4 text-xs font-semibold text-surface-800">
                             {dataset.label}
-                            <code className="text-[9px] font-mono text-zinc-400 block mt-0.5 font-normal">
+                            <code className="text-[9px] font-mono text-surface-400 block mt-0.5 font-normal">
                               registry:{dataset.id}
                             </code>
                           </td>
@@ -267,7 +314,7 @@ export const TenantUserRolePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-surface-200 overflow-hidden shadow-sm p-6 flex justify-between items-center">
+          <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm p-6 flex justify-between items-center">
             <div>
               <p className="text-sm font-bold text-surface-900">Save changes</p>
               <p className="text-xs text-surface-500 mt-1">Changes are applied immediately.</p>
@@ -276,13 +323,23 @@ export const TenantUserRolePage: React.FC = () => {
               <Button variant="outline" onClick={() => navigate('/app/team')} disabled={saving}>
                 Cancel
               </Button>
-              <Button onClick={handleSave} disabled={saving}>
+              <Button onClick={() => handleSave()} disabled={saving}>
                 {saving ? 'Saving...' : 'Save Assignments'}
               </Button>
             </div>
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showSelfDemotionConfirm}
+        onOpenChange={setShowSelfDemotionConfirm}
+        onConfirm={handleSelfDemotionConfirm}
+        title="Confirm Self-Demotion"
+        description="You are changing your own role away from Owner. You may lose access to these settings. Continue?"
+        confirmText="Continue"
+        variant="destructive"
+      />
     </div>
   );
 };

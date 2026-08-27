@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/WebGLBackground.tsx
+ * PURPOSE:
+ *   Full-screen animated background with scroll-parallax gradient
+ *   blobs, a moving grid, and floating dust particles; falls back to a
+ *   static gradient on mobile, low-GPU, or reduced-motion setups.
+ *
+ * RESPONSIBILITIES:
+ *   - Render scroll-linked parallax motion blobs and grid
+ *   - Spawn and animate floating particle elements
+ *   - Detect low-GPU/mobile/reduced-motion and render a static fallback
+ *
+ * ARCHITECTURE ROLE:
+ *   Ambient backdrop for hero/landing surfaces (fixed, z-index -1).
+ *
+ * KEY ELEMENTS:
+ *   - WebGLBackground component
+ *   - Particle internal component (parallax motion per particle)
+ *
+ * DEPENDENCIES:
+ *   - motion/react (motion, useScroll, useTransform, useSpring, useReducedMotion)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     className, optional scrollYProgress
+ *   Output:
+ *     Fixed background layers with animated gradient/particles
+ *
+ * CHANGE NOTES:
+ *   - Uses navigator.hardwareConcurrency + window.innerWidth for capability gating
+ *
+ * AI AGENT NOTES:
+ *   - Fallback path must always render so content remains legible
+ * ============================================================
+ */
 import React, { useRef, useMemo, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { motion, useScroll, useTransform, useSpring, useReducedMotion } from 'motion/react';
@@ -7,7 +44,7 @@ interface WebGLBackgroundProps {
   scrollYProgress?: any; // optional if passed from outside
 }
 
-const Particle = ({ p, smoothProgress }: { p: any, smoothProgress: any }) => {
+const Particle = ({ p, smoothProgress }: { key?: any, p: any, smoothProgress: any }) => {
   const y = useTransform(smoothProgress, [0, 1], [0, p.yMultiplier]);
   return (
     <motion.div
@@ -16,7 +53,7 @@ const Particle = ({ p, smoothProgress }: { p: any, smoothProgress: any }) => {
          top: `${p.top}vh`,
          y
       }}
-      className="absolute w-1 h-1 bg-white rounded-full opacity-20 blur-[1px]"
+      className="absolute w-1 h-1 bg-surface-50 rounded-full opacity-20 blur-[1px]"
     />
   );
 };
@@ -56,7 +93,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
   if (isMobile || isLowGPU || prefersReducedMotion) {
     return (
       <div 
-        className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 z-[-1]", className)}
+        className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-gradient-to-b from-surface-950 via-surface-900 to-surface-950 z-[-1]", className)}
       >
          <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20" />
       </div>
@@ -64,7 +101,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
   }
 
   return (
-    <div ref={containerRef} className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-slate-950 z-[-1]", className)}>
+    <div ref={containerRef} className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-surface-950 z-[-1]", className)}>
        <motion.div
          style={{ y: y1 }}
          className="absolute top-[10%] left-[-10%] w-[70vw] h-[70vw] rounded-full bg-cyan-900/30 blur-[120px] mix-blend-screen"
@@ -77,7 +114,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
        />
        <motion.div
          style={{ y: y2 }}
-         className="absolute top-[40%] right-[-10%] w-[60vw] h-[60vw] rounded-full bg-indigo-900/40 blur-[120px] mix-blend-screen"
+         className="absolute top-[40%] right-[-10%] w-[60vw] h-[60vw] rounded-full bg-primary-900/40 blur-[120px] mix-blend-screen"
          animate={{ 
            scale: [1, 1.1, 1],
            opacity: [0.2, 0.4, 0.2],

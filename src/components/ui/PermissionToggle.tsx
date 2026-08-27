@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/PermissionToggle.tsx
+ * PURPOSE:
+ *   Toggle switch that grants/revokes a specific user's permission on
+ *   a dataset by POSTing to the /api/user/permissions endpoint with a
+ *   Firebase auth token.
+ *
+ * RESPONSIBILITIES:
+ *   - Render a controlled on/off toggle for a (userId, datasetId, permissionType) triple
+ *   - Call /api/user/permissions with an ID token on toggle
+ *   - Show inline success/error toast feedback and loading state
+ *
+ * ARCHITECTURE ROLE:
+ *   Admin-facing control for managing dataset access grants.
+ *
+ * KEY ELEMENTS:
+ *   - PermissionToggle component
+ *   - PermissionToggleProps interface (userId, datasetId, permissionType, initialState, onToggleSuccess)
+ *
+ * DEPENDENCIES:
+ *   - @/lib/firebase (auth)
+ *   - lucide-react (Loader2, CheckCircle2, XCircle)
+ *   - motion/react (motion, AnimatePresence)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     userId + datasetId + permissionType + initialState
+ *   Output:
+ *     POST /api/user/permissions {userId, datasetId, permissionType, value};
+ *     updates local checked state and fires onToggleSuccess
+ *
+ * CHANGE NOTES:
+ *   - Requires an authenticated user; fetches a fresh ID token per toggle
+ *
+ * AI AGENT NOTES:
+ *   - Endpoint lives behind the app's backend; keep Bearer token flow intact
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { auth } from '@/lib/firebase';
 import { Loader2, CheckCircle2, XCircle } from 'lucide-react';
@@ -92,8 +131,8 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
         onClick={handleToggle}
         className={`
           relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent 
-          transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:ring-offset-2
-          ${checked ? 'bg-indigo-650 bg-indigo-600' : 'bg-surface-200'}
+          transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-600 focus:ring-offset-2
+          ${checked ? 'bg-primary-600 bg-primary-600' : 'bg-surface-200'}
           ${loading ? 'opacity-60 cursor-not-allowed' : ''}
         `}
         id={`toggle-${userId}-${datasetId}-${permissionType}`}
@@ -101,13 +140,13 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
         <span className="sr-only">Toggle permission</span>
         <span
           className={`
-            pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 
+            pointer-events-none relative inline-block h-5 w-5 transform rounded-full bg-surface-50 shadow ring-0 
             transition duration-200 ease-in-out flex items-center justify-center
             ${checked ? 'translate-x-5' : 'translate-x-0'}
           `}
         >
           {loading && (
-            <Loader2 className="h-3 w-3 animate-spin text-indigo-600" />
+            <Loader2 className="h-3 w-3 animate-spin text-primary-600" />
           )}
         </span>
       </button>

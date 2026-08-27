@@ -1,3 +1,46 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/PropertyStreetViewFrame.tsx
+ * PURPOSE:
+ *   Wraps the StreetViewCard in a framed panel with an address header,
+ *   a "Static Proxy Secure" badge, and an external Google Maps street
+ *   view link, presenting street-level imagery for a parcel.
+ *
+ * RESPONSIBILITIES:
+ *   - Render a header with the property address and secure badge
+ *   - Delegate panorama rendering to StreetViewCard (lat/lng)
+ *   - Offer a link to the external Google Maps street view for the
+ *     property location
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by RightDetailDrawer.tsx inside the property environment
+ *   tab. Adds chrome around the reusable StreetViewCard.
+ *
+ * KEY ELEMENTS:
+ *   - PropertyStreetViewFrame (default component)
+ *   - Props: location ({ lat, lng }), propertyId?, address?, className?
+ *
+ * DEPENDENCIES:
+ *   - StreetViewCard from './StreetViewCard'
+ *   - lucide-react icons (external link, map pin)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Parcel center lat/lng plus optional propertyId/address from the
+ *     parent drawer.
+ *   Output:
+ *     StreetViewCard fetches proxy imagery for lat/lng; external link
+ *     opens Google Maps in a new tab.
+ *
+ * CHANGE NOTES:
+ *   - StreetViewCard internally calls the streetview proxy endpoints.
+ *   - address is optional; header falls back to coordinates.
+ *
+ * AI AGENT NOTES:
+ *   - Do not bypass StreetViewCard to call streetview endpoints directly.
+ *   - Keep coordinate handling in [lng, lat] order when passing geometry.
+ * ============================================================
+ */
 import React from 'react';
 import { StreetViewCard } from './StreetViewCard';
 import { Camera, ShieldCheck, ExternalLink } from 'lucide-react';

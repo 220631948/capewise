@@ -1,3 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/ProjectPulseLayer.tsx
+ * PURPOSE:
+ *   Overlays a live heatmap of project activity on the MapLibre GL map.
+ *   Converts project engagement data from useProjectHeatmap into a
+ *   GeoJSON source rendered as a heatmap layer, giving a visual "pulse"
+ *   of where project effort is concentrated.
+ *
+ * RESPONSIBILITIES:
+ *   - Build a GeoJSON feature collection from useProjectHeatmap data
+ *   - Mount a MapLibre Source (type geojson) with a heatmap Layer
+ *   - Toggle visibility via the visible prop and return null while
+ *     loading or when there is no data
+ *
+ * ARCHITECTURE ROLE:
+ *   Map layer component consumed by MapPage.tsx alongside the parcel and
+ *   buffer layers. Renders inside the react-map-gl/maplibre <Map>.
+ *
+ * KEY ELEMENTS:
+ *   - ProjectPulseLayer (default component)
+ *   - Props: projectId?, visible? (default true)
+ *   - Source + Layer from 'react-map-gl/maplibre'
+ *
+ * DEPENDENCIES:
+ *   - useProjectHeatmap(projectId) hook
+ *   - Source, Layer from 'react-map-gl/maplibre'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId scopes the heatmap; visible gates rendering.
+ *   Output:
+ *     Injects a geojson Source + heatmap Layer into the map's GL style;
+ *     layer is removed/disabled when visible is false.
+ *
+ * CHANGE NOTES:
+ *   - Heatmap intensity comes from the hook's per-point magnitude values.
+ *   - Points must be EPSG:4326 [lng, lat] per the spatial invariant.
+ *
+ * AI AGENT NOTES:
+ *   - Mount raster/vector order per AGENTS.md §2: avoid beforeId churn.
+ *   - Do not add data fetching; useProjectHeatmap owns the query.
+ * ============================================================
+ */
 import React from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useProjectHeatmap } from '@/hooks/useProjectHeatmap';

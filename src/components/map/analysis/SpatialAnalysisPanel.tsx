@@ -1,3 +1,39 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/analysis/SpatialAnalysisPanel.tsx
+ * PURPOSE:
+ *   Top-level geospatial analysis panel that tabs between Buffer,
+ *   Measure, and Query modes. Currently hosts the BufferAnalysisTool
+ *   and provides placeholder states for measurement and point-in-
+ *   polygon queries.
+ *
+ * RESPONSIBILITIES:
+ *   - Provide a tabbed container for spatial analysis tools
+ *   - Mount BufferAnalysisTool using the map viewport center
+ *   - Forward analysis results to onAnalysisResult callback
+ *
+ * ARCHITECTURE ROLE:
+ *   Orchestrating surface for the analysis feature set; owns tool
+ *   selection state and forwards results up to the map page.
+ *
+ * KEY ELEMENTS:
+ *   - SpatialAnalysisPanel component (props: onClose, onAnalysisResult, mapRef)
+ *   - activeTab state: 'buffer' | 'measure' | 'query'
+ *
+ * DEPENDENCIES:
+ *   - BufferAnalysisTool (./BufferAnalysisTool)
+ *   - lucide-react icons, Card, cn utility
+ *
+ * DATA FLOW:
+ *   Input:
+ *     mapRef.current.getCenter() to derive the buffer origin
+ *   Output:
+ *     onAnalysisResult(result) with generated buffer GeoJSON
+ *
+ * CHANGE NOTES:
+ *   - Measure and Query tabs are visual placeholders only
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { Ruler, X, MapPin } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
@@ -18,7 +54,7 @@ export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
   const [activeTab, setActiveTab] = useState<'buffer' | 'measure' | 'query'>('buffer');
 
   return (
-    <Card className="p-4 shadow-xl w-80 pointer-events-auto border border-surface-200 bg-white">
+    <Card className="p-4 shadow-xl w-80 pointer-events-auto border border-surface-200 bg-surface-50">
       <div className="flex items-center justify-between mb-4">
          <h2 className="text-sm font-bold text-surface-900">Geospatial Analysis</h2>
          <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
@@ -29,19 +65,19 @@ export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
       <div className="flex bg-surface-100 rounded-md p-1 mb-4">
          <button 
            onClick={() => setActiveTab('buffer')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-all", activeTab === 'buffer' ? 'bg-white shadow-sm text-indigo-600' : 'text-surface-500 hover:text-surface-900')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-all", activeTab === 'buffer' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
          >
            Buffer
          </button>
          <button 
            onClick={() => setActiveTab('measure')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-all", activeTab === 'measure' ? 'bg-white shadow-sm text-indigo-600' : 'text-surface-500 hover:text-surface-900')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-all", activeTab === 'measure' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
          >
            Measure
          </button>
          <button 
            onClick={() => setActiveTab('query')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-all", activeTab === 'query' ? 'bg-white shadow-sm text-indigo-600' : 'text-surface-500 hover:text-surface-900')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm transition-all", activeTab === 'query' ? 'bg-surface-50 shadow-sm text-primary-600' : 'text-surface-500 hover:text-surface-900')}
          >
            Query
          </button>

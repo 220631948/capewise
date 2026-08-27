@@ -1,3 +1,58 @@
+/**
+ * ============================================================
+ * FILE: src/sources/RiskSources.ts
+ * PURPOSE:
+ *   Source descriptors for analytical risk overlays in the CapeWise
+ *   catalog. Defines the composite flood hazard layer and the zoning &
+ *   planning compliance overlay. Both are currently declared
+ *   failed/offline with empty GeoJSON sources - real data would come
+ *   from a WFS/FeatureServer - and ship informational user messages
+ *   explaining they are indicative/precautionary.
+ *
+ * RESPONSIBILITIES:
+ *   - Declare FloodRiskSource: empty GeoJSON source plus a fill layer
+ *     (sky-blue #0ea5e9 at 0.3) and a dashed outline line layer
+ *   - Declare ComplianceRiskSource: empty GeoJSON source plus a
+ *     rose fill layer (#f43f5e at 0.2)
+ *   - Declare status/health/capabilities and user messaging for the
+ *     sources UI
+ *
+ * ARCHITECTURE ROLE:
+ *   Part of the map data-source catalog aggregated by
+ *   src/sources/index.ts (ALL_SOURCES). These analytical-imagery
+ *   overlays are non-renderable/non-queryable today pending a real
+ *   WFS/FeatureServer implementation.
+ *
+ * KEY ELEMENTS:
+ *   - FloodRiskSource: id 'flood-risk', layers 'flood-risk-fill' and
+ *     'flood-risk-line' (dasharray [2,2])
+ *   - ComplianceRiskSource: id 'compliance-risk', layer
+ *     'compliance-risk-fill'
+ *
+ * DEPENDENCIES:
+ *   - ../contracts/MapSourceContract (MapSourceContract type)
+ *   - Future: CoCT / WCG WFS or FeatureServer for real geometries
+ *
+ * DATA FLOW:
+ *   Input:
+ *     none (static catalog constants; empty GeoJSON feature sets)
+ *   Output:
+ *     GeoJSON source + style descriptors consumed by the layer engine
+ *     once live geometry is injected
+ *
+ * CHANGE NOTES:
+ *   - Both sources are deliberately status 'failed' / health 'offline';
+ *     do not mark live until a real data feed exists
+ *   - Flood hazard ships an info message: "Indicative mapping of flood
+ *     hazard/precautionary zones."
+ *
+ * AI AGENT NOTES:
+ *   - Keep the empty 'FeatureCollection' shape; code may assume
+ *     sources are mutable
+ *   - Attribution is 'City of Cape Town / WCG' (flood) and
+ *     'City of Cape Town' (compliance), CC-BY-4.0
+ * ============================================================
+ */
 import { MapSourceContract } from '../contracts/MapSourceContract';
 
 export const FloodRiskSource: MapSourceContract = {

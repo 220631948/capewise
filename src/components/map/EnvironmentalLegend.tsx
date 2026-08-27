@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/EnvironmentalLegend.tsx
+ * PURPOSE:
+ *   Legend component for environmental raster layers (e.g. solar potential,
+ *   elevation). Explains color scales and values for active environmental
+ *   overlays on the map.
+ *
+ * RESPONSIBILITIES:
+ *   - Render color/scale legends for environmental layers
+ *   - Indicate which environmental layer the legend describes
+ *
+ * ARCHITECTURE ROLE:
+ *   Map legend entry scoped to environmental intelligence layers.
+ *
+ * KEY ELEMENTS:
+ *   - EnvironmentalLegend component
+ *   - Environmental layer scale/color metadata
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - EnvironmentalContext / layer metadata
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Active environmental layer id.
+ *   Output:
+ *     Legend UI describing the layer scale.
+ *
+ * CHANGE NOTES:
+ *   - Legend colors must match the raster styling used on the map.
+ *
+ * AI AGENT NOTES:
+ *   - Reuse legend primitives from the shared map legend.
+ * ============================================================
+ */
 import React from 'react';
 import { useEnvironmentalContext } from '@/contexts/EnvironmentalContext';
 import { Layers } from 'lucide-react';

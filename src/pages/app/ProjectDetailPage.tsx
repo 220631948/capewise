@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/ProjectDetailPage.tsx
+ * PURPOSE:
+ *   Project detail view aggregating linked saved maps, bookmarks, drawings,
+ *   annotations, and evidence for a saved project. Supports deleting the
+ *   project and uploading evidence images via storage.
+ *
+ * RESPONSIBILITIES:
+ *   - Resolve the current project from the projects hook by route ID
+ *   - Render linked maps, bookmarks, drawings, and annotations sections
+ *   - Upload project evidence images and list existing evidence
+ *   - Delete the project with navigation back to the projects list
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page under /app/projects/:projectId; composes project-scoped
+ *   hooks for each asset type.
+ *
+ * KEY ELEMENTS:
+ *   - ProjectDetailPage component (named export)
+ *   - useProjects / useBookmarks / useDrawings / useAnnotations / useProjectEvidence / useStorage
+ *   - Evidence upload handling
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useProjects (SavedProject), useBookmarks, useDrawings,
+ *     useAnnotations, useProjectEvidence, useStorage
+ *   - @/components/ui (Button, Skeleton, Card, DataStatusBanner)
+ *   - lucide-react icons; react-router
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId route param; Firestore project and asset documents
+ *   Output:
+ *     Project detail UI; delete/evidence-upload Firestore + Storage writes
+ *
+ * CHANGE NOTES:
+ *   - Loading and not-found states handled separately
+ *
+ * AI AGENT NOTES:
+ *   - project.linkedSavedMapIds drives the linked-maps section
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import { ArrowLeft, Map, Bookmark as BookmarkIcon, Link as LinkIcon, Trash2, Settings, ShieldCheck, Pencil, MessageSquare, Camera, Plus, Loader2, Image as ImageIcon } from 'lucide-react';
@@ -48,7 +90,7 @@ export const ProjectDetailPage = () => {
    return (
       <div className="flex flex-col h-full bg-surface-50 overflow-y-auto">
          {/* Detail Header */}
-         <div className="bg-white border-b border-surface-200 shrink-0 sticky top-0 z-10">
+         <div className="bg-surface-50 border-b border-surface-200 shrink-0 sticky top-0 z-10">
             <div className="max-w-5xl mx-auto px-6 py-6 border-b border-surface-100 flex items-start gap-4">
                <Button variant="ghost" size="icon" onClick={() => navigate('/app/projects')} className="mt-1 text-surface-400 hover:text-surface-900 shrink-0">
                   <ArrowLeft className="h-5 w-5" />
@@ -95,7 +137,7 @@ export const ProjectDetailPage = () => {
                   </div>
                   
                   {project.linkedSavedMapIds.length === 0 ? (
-                     <div className="bg-white border-2 border-dashed border-surface-200 rounded-xl p-8 text-center">
+                     <div className="bg-surface-50 border-2 border-dashed border-surface-200 rounded-xl p-8 text-center">
                         <p className="text-surface-500 font-medium mb-1">No saved maps linked yet.</p>
                         <p className="text-surface-400 text-sm">Attach an existing saved map to start building this project.</p>
                      </div>
@@ -133,7 +175,7 @@ export const ProjectDetailPage = () => {
                   {isLoadingBookmarks ? (
                      <Skeleton className="h-24 w-full" />
                   ) : bookmarks.length === 0 ? (
-                     <div className="bg-white border text-center border-surface-200 rounded-xl p-8">
+                     <div className="bg-surface-50 border text-center border-surface-200 rounded-xl p-8">
                         <p className="text-surface-500 mb-2">No bookmarks specifically saved to this project.</p>
                         <DataStatusBanner variant="warning" className="inline-flex text-left max-w-sm mt-2" />
                      </div>
@@ -179,7 +221,7 @@ export const ProjectDetailPage = () => {
                   {isLoadingDrawings ? (
                      <Skeleton className="h-24 w-full" />
                   ) : drawings.length === 0 ? (
-                     <div className="bg-white border text-center border-surface-200 rounded-xl p-6">
+                     <div className="bg-surface-50 border text-center border-surface-200 rounded-xl p-6">
                         <p className="text-surface-500 text-sm italic">No custom drawings attached to this project.</p>
                      </div>
                   ) : (
@@ -213,7 +255,7 @@ export const ProjectDetailPage = () => {
                   {isLoadingAnnotations ? (
                      <Skeleton className="h-24 w-full" />
                   ) : annotations.length === 0 ? (
-                     <div className="bg-white border text-center border-surface-200 rounded-xl p-6">
+                     <div className="bg-surface-50 border text-center border-surface-200 rounded-xl p-6">
                         <p className="text-surface-500 text-sm italic">No annotations found for this project.</p>
                      </div>
                   ) : (
@@ -276,7 +318,7 @@ export const ProjectDetailPage = () => {
                        {[1, 2, 3].map(i => <Skeleton key={i} className="aspect-square w-full rounded-xl" />)}
                      </div>
                   ) : evidence.length === 0 ? (
-                     <div className="bg-white border text-center border-surface-200 rounded-xl p-8">
+                     <div className="bg-surface-50 border text-center border-surface-200 rounded-xl p-8">
                         <div className="h-12 w-12 bg-surface-50 rounded-full flex items-center justify-center mx-auto mb-3">
                           <ImageIcon className="h-6 w-6 text-surface-300" />
                         </div>

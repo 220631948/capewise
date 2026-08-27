@@ -1,7 +1,40 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Exponential backoff retry utility function for Firestore data fetches and operations.
- * Gracefully handles transient network issues, authorization propagation delays, and stream reconnects.
+ * ============================================================
+ * FILE: src/lib/firestoreRetry.ts
+ * PURPOSE:
+ *   Generic exponential-backoff retry wrapper for Firestore operations.
+ *   Retries transient failures (offline, stream, permission-propagation
+ *   errors) a configurable number of times before rethrowing.
+ *
+ * RESPONSIBILITIES:
+ *   - Wrap an async Firestore operation with bounded retries
+ *   - Classify transient vs fatal errors to decide retry eligibility
+ *   - Notify via optional onRetry callback or default console warnings
+ *
+ * ARCHITECTURE ROLE:
+ *   Reusable resilience utility applied around Firestore reads/writes that
+ *   may fail on startup or during permission-propagation delays.
+ *
+ * KEY ELEMENTS:
+ *   - withFirestoreRetry (exported generic async function)
+ *
+ * DEPENDENCIES:
+ *   - None (no imports)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     operation (() => Promise<T>), options (maxRetries, initialDelayMs, backoffFactor, onRetry)
+ *   Output:
+ *     resolved operation result, or rethrown error after exhausting retries
+ *
+ * CHANGE NOTES:
+ *   - eslint-disable @typescript-eslint/no-explicit-any preserved at line 1
+ *   - Added Unauthenticated to transient classification for retry during auth propagation
+ *
+ * AI AGENT NOTES:
+ *   - Non-transient errors are rethrown immediately (no retry)
+ * ============================================================
  */
 export async function withFirestoreRetry<T>(
   operation: () => Promise<T>,
@@ -24,9 +57,14 @@ export async function withFirestoreRetry<T>(
     } catch (error: any) {
       const isPermissionOrTransient =
         error?.message?.includes('permissions') ||
+        error?.message?.includes('permission-denied') ||
+        error?.message?.includes('Unauthenticated') ||
+        error?.message?.includes('unauthenticated') ||
+        error?.message?.includes('auth/') ||
         error?.message?.includes('offline') ||
         error?.message?.includes('stream') ||
         error?.code === 'permission-denied' ||
+        error?.code === 'unauthenticated' ||
         error?.code === 'unavailable';
 
       if (attempt === maxRetries || !isPermissionOrTransient) {

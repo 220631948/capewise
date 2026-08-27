@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useSpatialValidation.ts
+ * PURPOSE:
+ *   Validates geometry structures using SpatialComputationService, exposing a
+ *   structured validation state and async-style results.
+ *   Supports resetting validation state between checks.
+ *
+ * RESPONSIBILITIES:
+ *   - Run geometry validation through the spatial computation service
+ *   - Track validity, self-intersections, coordinate counts, and bbox
+ *   - Surface crash-level errors as invalid results
+ *   - Reset validation state
+ *
+ * ARCHITECTURE ROLE:
+ *   UI-facing wrapper over spatial topology validation, feeding drawing/import
+ *   workflows.
+ *
+ * KEY ELEMENTS:
+ *   - SpatialValidationState interface
+ *   - useSpatialValidation(), validateGeometry, resetValidation
+ *
+ * DEPENDENCIES:
+ *   - react (useState, useCallback)
+ *   - ../services/SpatialComputationService (validateGeometry)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     geometry (any GeoJSON-style object)
+ *   Output:
+ *     SpatialValidationState fields + validation result
+ *
+ * CHANGE NOTES:
+ *   - Service exceptions are mapped to isValid:false with a descriptive reason
+ *   - Designed for async callers even though the service call is synchronous
+ *
+ * AI AGENT NOTES:
+ *   - Keep result fields aligned with SpatialComputationService.validateGeometry.
+ * ============================================================
+ */
 import { useState, useCallback } from 'react';
 import { SpatialComputationService } from '../services/SpatialComputationService';
 

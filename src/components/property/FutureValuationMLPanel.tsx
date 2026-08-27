@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/FutureValuationMLPanel.tsx
+ * PURPOSE:
+ *   Interactive ML-style future valuation forecasting panel. Projects
+ *   property value forward using suburb momentum, selected model,
+ *   and macro scenarios, then charts historical rolls (2018-2023)
+ *   against projected growth with confidence bands.
+ *
+ * RESPONSIBILITIES:
+ *   - Derive suburb momentum and scenario/model multipliers
+ *   - Generate historical and projected valuation data points
+ *   - Render KPI cards, forecast area chart, and attribution weights
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side analytical visualizer in the property report stack;
+ *   provides scenario exploration over statutory valuation baselines.
+ *
+ * KEY ELEMENTS:
+ *   - FutureValuationMLPanel component (props: parcelData, currentValuation, zoning, suburb, areaSqm)
+ *   - projectionData useMemo: builds 2018/2021/2023 rolls + 10-yr projections
+ *   - ModelType ('ensemble' | 'cagr_spatial' | 'gradient_boost') and ScenarioType unions
+ *
+ * DEPENDENCIES:
+ *   - recharts (AreaChart, Area, axes, tooltip, legend)
+ *   - Badge UI component, cn utility, lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     currentValuation, zoning, suburb; model/scenario/horizon state
+ *   Output:
+ *     Projected value KPIs and AreaChart series (ZAR)
+ *
+ * CHANGE NOTES:
+ *   - Forecasts are heuristic/simulated, not a trained model output
+ *   - suburbMomentum uses keyword-matching against known suburbs
+ * ============================================================
+ */
 import React, { useState, useMemo } from 'react';
 import { 
   TrendingUp, 
@@ -151,35 +189,35 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden space-y-6 p-6">
+    <div className="bg-surface-50 rounded-2xl border border-surface-200/80 shadow-sm overflow-hidden space-y-6 p-6">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-100 pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-100">
+            <span className="p-1.5 rounded-lg bg-primary-50 text-primary-600 border border-primary-100">
               <Brain className="w-4 h-4" />
             </span>
-            <h3 className="text-lg font-bold text-slate-900 tracking-tight">
+            <h3 className="text-lg font-bold text-surface-900 tracking-tight">
               Machine Learning Future Valuation Engine
             </h3>
             <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 font-mono text-[10px]">
               CoCT Spatial Model v4.2
             </Badge>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-surface-500">
             Predictive spatial regression incorporating historical CoCT general valuation rolls (2018–2023), neighborhood CAGR, and micro-location urban proxies.
           </p>
         </div>
 
         {/* Model Selector Pills */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl shrink-0 self-start md:self-auto">
+        <div className="flex items-center gap-1 bg-surface-100 p-1 rounded-xl shrink-0 self-start md:self-auto">
           <button
             onClick={() => setModelType('ensemble')}
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               modelType === 'ensemble'
-                ? "bg-white text-indigo-600 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-surface-50 text-primary-600 shadow-sm"
+                : "text-surface-600 hover:text-surface-900"
             )}
           >
             Spatial Ensemble
@@ -189,8 +227,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               modelType === 'gradient_boost'
-                ? "bg-white text-indigo-600 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-surface-50 text-primary-600 shadow-sm"
+                : "text-surface-600 hover:text-surface-900"
             )}
           >
             XGBoost Cadastre
@@ -200,8 +238,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               modelType === 'cagr_spatial'
-                ? "bg-white text-indigo-600 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-surface-50 text-primary-600 shadow-sm"
+                : "text-surface-600 hover:text-surface-900"
             )}
           >
             Linear CAGR
@@ -210,15 +248,15 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
       </div>
 
       {/* Control Bar: Horizon & Scenarios */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/80 p-4 rounded-xl border border-slate-200/60">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-50/80 p-4 rounded-xl border border-surface-200/60">
         {/* Horizon Slider */}
         <div className="space-y-2">
           <div className="flex justify-between items-center text-xs">
-            <span className="font-semibold text-slate-700 flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-slate-500" />
+            <span className="font-semibold text-surface-700 flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5 text-surface-500" />
               Forecast Horizon
             </span>
-            <span className="font-bold text-indigo-600 font-mono bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+            <span className="font-bold text-primary-600 font-mono bg-primary-50 px-2 py-0.5 rounded border border-primary-100">
               +{horizonYears} Years ({currentYear + horizonYears})
             </span>
           </div>
@@ -230,8 +268,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                 className={cn(
                   "flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-all",
                   horizonYears === yr
-                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                    ? "bg-primary-600 text-white border-primary-600 shadow-sm"
+                    : "bg-surface-50 text-surface-600 border-surface-200 hover:border-surface-300"
                 )}
               >
                 {yr} Yr
@@ -242,7 +280,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
 
         {/* Macro Scenarios */}
         <div className="space-y-2">
-          <span className="font-semibold text-slate-700 text-xs flex items-center gap-1.5">
+          <span className="font-semibold text-surface-700 text-xs flex items-center gap-1.5">
             <Zap className="w-3.5 h-3.5 text-amber-500" />
             Macroeconomic & Zoning Scenario
           </span>
@@ -252,8 +290,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
                 scenario === 'base'
-                  ? "bg-indigo-50 border-indigo-300 text-indigo-900 font-bold"
-                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                  ? "bg-primary-50 border-primary-300 text-primary-900 font-bold"
+                  : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-100"
               )}
             >
               📊 Baseline Trend
@@ -264,7 +302,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
                 scenario === 'optimistic_infra'
                   ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-bold"
-                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                  : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-100"
               )}
             >
               🚀 Infra & Transit TOD
@@ -275,7 +313,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
                 scenario === 'rezoning_uplift'
                   ? "bg-purple-50 border-purple-300 text-purple-900 font-bold"
-                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                  : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-100"
               )}
             >
               🏗️ High-Density Rezoning
@@ -286,7 +324,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
                 scenario === 'high_interest_rates'
                   ? "bg-rose-50 border-rose-300 text-rose-900 font-bold"
-                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                  : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-100"
               )}
             >
               📉 Macro Headwinds
@@ -298,18 +336,18 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
       {/* KPI Highlight Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Current Valuation */}
-        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Present Value (2026)</div>
-          <div className="text-xl font-bold text-slate-900 mt-1">{formatZar(baseVal)}</div>
-          <div className="text-[10px] text-slate-400 mt-1">CoCT Cadastre Benchmark</div>
+        <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
+          <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Present Value (2026)</div>
+          <div className="text-xl font-bold text-surface-900 mt-1">{formatZar(baseVal)}</div>
+          <div className="text-[10px] text-surface-400 mt-1">CoCT Cadastre Benchmark</div>
         </div>
 
         {/* Projected Value */}
-        <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-100">
-          <div className="text-[11px] font-semibold text-indigo-700 uppercase tracking-wider">
+        <div className="p-4 rounded-xl bg-primary-50/60 border border-primary-100">
+          <div className="text-[11px] font-semibold text-primary-700 uppercase tracking-wider">
             Target ({currentYear + horizonYears})
           </div>
-          <div className="text-xl font-bold text-indigo-950 mt-1">{formatZar(projectedValue)}</div>
+          <div className="text-xl font-bold text-primary-950 mt-1">{formatZar(projectedValue)}</div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 mt-1">
             <TrendingUp className="w-3.5 h-3.5" />
             <span>+{percentageGain}% total</span>
@@ -317,33 +355,33 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         </div>
 
         {/* CAGR % */}
-        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Annual CAGR</div>
-          <div className="text-xl font-bold text-slate-900 mt-1">{compoundAnnualGrowth}% p.a.</div>
-          <div className="text-[10px] text-slate-500 mt-1">Model suburb index: {(suburbMomentum * 100).toFixed(1)}%</div>
+        <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
+          <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Annual CAGR</div>
+          <div className="text-xl font-bold text-surface-900 mt-1">{compoundAnnualGrowth}% p.a.</div>
+          <div className="text-[10px] text-surface-500 mt-1">Model suburb index: {(suburbMomentum * 100).toFixed(1)}%</div>
         </div>
 
         {/* Confidence Band Range */}
-        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Est. Range (±1.5σ)</div>
-          <div className="text-xs font-mono font-bold text-slate-800 mt-1.5">
+        <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
+          <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Est. Range (±1.5σ)</div>
+          <div className="text-xs font-mono font-bold text-surface-800 mt-1.5">
             {formatZar(targetPoint?.lowerBound || projectedValue * 0.9)} – {formatZar(targetPoint?.upperBound || projectedValue * 1.1)}
           </div>
-          <div className="text-[10px] text-slate-400 mt-1">85% Confidence Interval</div>
+          <div className="text-[10px] text-surface-400 mt-1">85% Confidence Interval</div>
         </div>
       </div>
 
       {/* Main ML Forecast Chart */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-indigo-600" />
+          <h4 className="text-xs font-bold text-surface-700 uppercase tracking-wider flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-primary-600" />
             Valuation Curve (2018 Historical Roll to {currentYear + horizonYears} Projection)
           </h4>
-          <span className="text-[10px] text-slate-400 italic">Values expressed in ZAR (Rand)</span>
+          <span className="text-[10px] text-surface-400 italic">Values expressed in ZAR (Rand)</span>
         </div>
 
-        <div className="h-64 w-full bg-slate-50/50 p-3 rounded-xl border border-slate-200/70 relative">
+        <div className="h-64 w-full bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart 
               data={projectionData.filter(p => p.year <= currentYear + horizonYears)} 
@@ -378,13 +416,13 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                     const data = payload[0].payload as ProjectionDataPoint;
                     const val = data.projectedBase || data.historical || 0;
                     return (
-                      <div className="bg-slate-900 text-white p-3 rounded-xl border border-slate-800 shadow-2xl text-xs space-y-1">
-                        <div className="font-bold text-indigo-400">{data.year} ({data.label})</div>
+                      <div className="bg-surface-900 text-white p-3 rounded-xl border border-surface-800 shadow-2xl text-xs space-y-1">
+                        <div className="font-bold text-primary-400">{data.year} ({data.label})</div>
                         <div className="font-mono font-bold text-sm text-emerald-400">
                           {formatZar(val)}
                         </div>
                         {data.upperBound && (
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-[10px] text-surface-400">
                             Range: {formatZar(data.lowerBound || 0)} – {formatZar(data.upperBound)}
                           </div>
                         )}
@@ -423,46 +461,46 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
 
       {/* Key Model Weight Indicators */}
       <div className="space-y-3 pt-2">
-        <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+        <h4 className="text-xs font-bold text-surface-700 uppercase tracking-wider flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-amber-500" />
           Primary Value Attribution Features (ML Weighting)
         </h4>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/60 flex items-center justify-between">
+          <div className="p-3 rounded-lg bg-surface-50 border border-surface-200/60 flex items-center justify-between">
             <div>
-              <div className="font-semibold text-slate-800">Suburb Historical Momentum ({suburb})</div>
-              <div className="text-[10px] text-slate-500">CoCT 5-year compound growth vector</div>
+              <div className="font-semibold text-surface-800">Suburb Historical Momentum ({suburb})</div>
+              <div className="text-[10px] text-surface-500">CoCT 5-year compound growth vector</div>
             </div>
             <span className="font-mono font-bold text-emerald-600">
               +{(suburbMomentum * 100).toFixed(1)}% / yr
             </span>
           </div>
 
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/60 flex items-center justify-between">
+          <div className="p-3 rounded-lg bg-surface-50 border border-surface-200/60 flex items-center justify-between">
             <div>
-              <div className="font-semibold text-slate-800">Zoning Redevelopment Capacity</div>
-              <div className="text-[10px] text-slate-500">{zoning} Bulk & Density</div>
+              <div className="font-semibold text-surface-800">Zoning Redevelopment Capacity</div>
+              <div className="text-[10px] text-surface-500">{zoning} Bulk & Density</div>
             </div>
-            <span className="font-mono font-bold text-indigo-600">
+            <span className="font-mono font-bold text-primary-600">
               {scenario === 'rezoning_uplift' ? '+4.2%' : '+1.8%'}
             </span>
           </div>
 
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/60 flex items-center justify-between">
+          <div className="p-3 rounded-lg bg-surface-50 border border-surface-200/60 flex items-center justify-between">
             <div>
-              <div className="font-semibold text-slate-800">Infrastructure & Transit Index</div>
-              <div className="text-[10px] text-slate-500">MyCiTi & Arterial Road Access</div>
+              <div className="font-semibold text-surface-800">Infrastructure & Transit Index</div>
+              <div className="text-[10px] text-surface-500">MyCiTi & Arterial Road Access</div>
             </div>
             <span className="font-mono font-bold text-emerald-600">
               {scenario === 'optimistic_infra' ? '+3.5%' : '+1.2%'}
             </span>
           </div>
 
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/60 flex items-center justify-between">
+          <div className="p-3 rounded-lg bg-surface-50 border border-surface-200/60 flex items-center justify-between">
             <div>
-              <div className="font-semibold text-slate-800">Macroeconomic & Rate Tariff Index</div>
-              <div className="text-[10px] text-slate-500">Repo Rate & Utility Tariff Escalation</div>
+              <div className="font-semibold text-surface-800">Macroeconomic & Rate Tariff Index</div>
+              <div className="text-[10px] text-surface-500">Repo Rate & Utility Tariff Escalation</div>
             </div>
             <span className={cn(
               "font-mono font-bold",

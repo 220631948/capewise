@@ -1,5 +1,47 @@
+/**
+ * ============================================================
+ * FILE: src/utils/firestoreDiagnostics.ts
+ * PURPOSE:
+ *   Runs a client-side Firestore read and Auth token integrity audit, testing
+ *   whether the current session's reads would be permitted by Firestore security
+ *   rules and logging recommendations without triggering runtime crashes.
+ *
+ * RESPONSIBILITIES:
+ *   - Decode the ID token JWT payload locally to surface custom claims
+ *   - Test reads on user_profiles, saved_projects, and drawings
+ *   - Validate super_admin authorization and impersonation delegation claims
+ *   - Register runFirestoreDiagnostics on window for browser-console auditing
+ *
+ * ARCHITECTURE ROLE:
+ *   Security/diagnostics audit tool for validating Firestore rule alignment against
+ *   the live user session during development.
+ *
+ * KEY ELEMENTS:
+ *   - DecodedTokenClaims, SecurityAuditResult interfaces
+ *   - decodeJwtPayload(), runFirestoreDiagnostics()
+ *
+ * DEPENDENCIES:
+ *   - firebase/auth and firebase/firestore (doc, getDoc, collection, limit, query, getDocs)
+ *   - auth / db from '@/lib/firebase'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Current Firebase auth session
+ *   Output:
+ *     SecurityAuditResult; console groups; window.lastFirestoreDiagnostic
+ *
+ * CHANGE NOTES:
+ *   - Contains a hardcoded super admin email allowlist.
+ *   - tenantId claim falls back to the user's uid in queries.
+ *
+ * AI AGENT NOTES:
+ *   - Binds window.runFirestoreDiagnostics on module load so it can be invoked
+ *     directly in the browser console.
+ * ============================================================
+ */
 import { auth, db } from '@/lib/firebase';
 import { doc, getDoc, collection, limit, query, getDocs } from 'firebase/firestore';
+import { isAdminEmail } from '@/lib/adminEmails';
 
 export interface DecodedTokenClaims {
   uid?: string;
@@ -95,9 +137,7 @@ export async function runFirestoreDiagnostics(): Promise<SecurityAuditResult> {
     }
   }
 
-  const emailIsSuperAdmin = currentUser?.email === 'fdavids0214@gmail.com' || 
-                            currentUser?.email === 'fdavids02147@gmail.com' || 
-                            currentUser?.email === 'admin@system.local';
+  const emailIsSuperAdmin = isAdminEmail(currentUser?.email);
   
   const claimsIsSuperAdmin = tokenClaims?.role === 'super_admin' || 
                              tokenClaims?.role === 'superadmin' || 

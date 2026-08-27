@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useSavedMaps.ts
+ * PURPOSE:
+ *   Manages saved map views persisted in the Firestore `saved_views` collection,
+ *   scoped to the user's tenant and an optional project.
+ *   Provides a real-time subscription plus create/update/delete operations.
+ *
+ * RESPONSIBILITIES:
+ *   - Subscribe to tenant/project-scoped saved view queries
+ *   - Create, update, and delete saved map views
+ *   - Sanitize writes for Firestore compatibility
+ *
+ * ARCHITECTURE ROLE:
+ *   Data-access hook for saved viewport snapshots, enabling quick map restores.
+ *
+ * KEY ELEMENTS:
+ *   - ViewportState, SavedMap interfaces
+ *   - useSavedMaps(projectId?)
+ *   - createSavedMap / updateSavedMap / deleteSavedMap / fetchSavedMaps
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore
+ *   - @/lib/safeFirestore (setDoc, updateDoc)
+ *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - @/lib/firestoreUtils (sanitizeForFirestore)
+ *   - @/hooks/useSafeFirestoreListener
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId?, authenticated user tenant context
+ *   Output:
+ *     savedMaps list + CRUD operations writing to the `saved_views` collection
+ *
+ * CHANGE NOTES:
+ *   - Subscriptions use useSafeFirestoreListener for graceful error handling
+ *   - fetchSavedMaps is a no-op stub; the listener keeps the list fresh
+ *
+ * AI AGENT NOTES:
+ *   - SavedMap.viewport drives a MapLibre viewport restore on selection.
+ * ============================================================
+ */
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;

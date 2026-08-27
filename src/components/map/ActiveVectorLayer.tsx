@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/ActiveVectorLayer.tsx
+ * PURPOSE:
+ *   Renders an active vector data source as a MapLibre GL source and layer pair
+ *   within the map canvas. Provides schema-validated dynamic rendering of live
+ *   vector layers toggled from the layer panel.
+ *
+ * RESPONSIBILITIES:
+ *   - Resolve the active layer configuration from the vector layer registry
+ *   - Render a MapLibre Source + Layer with the configured style
+ *   - Validate incoming GeoJSON feature schema before rendering
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side layer renderer that bridges the vector layer registry to the
+ *   MapLibre GL map instance inside the main map container.
+ *
+ * KEY ELEMENTS:
+ *   - ActiveVectorLayer component
+ *   - VECTOR_LAYERS registry (source of layer configs)
+ *   - useVectorLayer hook (active layer resolution)
+ *   - useVectorSchemaValidation hook (GeoJSON schema guard)
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl / maplibre-gl (Source, Layer)
+ *   - Vector layer registry and hooks (useVectorLayer, useVectorSchemaValidation)
+ *   - GeoJSON features passed from the layer state
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Active layer id / vector layer config; GeoJSON feature collection.
+ *   Output:
+ *     MapLibre Source + Layer elements mounted under the map.
+ *
+ * CHANGE NOTES:
+ *   - Renders nothing when no active vector layer is configured.
+ *   - Layer paint/typography properties are driven by the registry, not hardcoded.
+ *
+ * AI AGENT NOTES:
+ *   - To add a new renderable layer, extend the registry rather than this component.
+ * ============================================================
+ */
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, VECTOR_LAYERS } from '../../hooks/useVectorLayer';
@@ -70,8 +112,8 @@ export const ActiveVectorLayer: React.FC<{
   
   if (loading && (!data || !data.features || data.features.length === 0)) {
     return (
-      <div className="absolute top-8 left-1/2 -translate-x-1/2 bg-white border border-surface-200 px-4 py-2 rounded-full shadow-lg z-[100] text-sm font-medium text-surface-700 flex items-center gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-indigo-500 shrink-0" />
+      <div className="absolute top-8 left-1/2 -translate-x-1/2 bg-surface-50 border border-surface-200 px-4 py-2 rounded-full shadow-lg z-[100] text-sm font-medium text-surface-700 flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-primary-500 shrink-0" />
         Loading {config.name}...
       </div>
     );

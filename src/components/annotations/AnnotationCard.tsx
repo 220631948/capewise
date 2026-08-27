@@ -1,3 +1,53 @@
+/**
+ * ============================================================
+ * FILE: src/components/annotations/AnnotationCard.tsx
+ * PURPOSE:
+ *   Renders a single annotation record as a Card summary with its
+ *   title, body, author, timestamp, and a target-type icon. Used to
+ *   display analyst notes on both the dedicated Annotations page and
+ *   the Analyst Notebook tab inside the parcel detail drawer.
+ *
+ * RESPONSIBILITIES:
+ *   - Display annotation metadata (title, body, updated timestamp, target type)
+ *   - Render an appropriate lucide icon for each annotation target type
+ *   - Surface Edit and Delete action buttons via parent callbacks
+ *   - Preserve the parent-provided display name for the owning project
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational leaf component consumed by AnnotationsPage.tsx (list
+ *   rows) and by RightDetailDrawer.tsx (notes tab). Parent owns mutation
+ *   and navigation; this component only renders and fires callbacks.
+ *
+ * KEY ELEMENTS:
+ *   - AnnotationCard (default component)
+ *   - getTargetIcon(targetType): maps targetType to a lucide icon
+ *   - Props: annotation (Annotation), onEdit, onDelete, onView,
+ *     projectName? (string)
+ *
+ * DEPENDENCIES:
+ *   - Annotation type from '@/hooks/useAnnotations'
+ *   - Card / CardContent and Button from '@/components/ui'
+ *   - lucide-react icons (MessageSquare, Clock, Trash2, MousePointer2,
+ *     Map, Layers, FileText, Building2)
+ *   - date-fns format for timestamp rendering
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Annotation object from the useAnnotations() store plus callbacks
+ *     supplied by the parent list/notes container.
+ *   Output:
+ *     Rendered Card; Edit/Delete/View invoke the supplied callbacks.
+ *
+ * CHANGE NOTES:
+ *   - Icon mapping keys off annotation.targetType; new target types must
+ *     be added here to render an icon.
+ *   - Delete is invoked directly on the parent; no confirm dialog here.
+ *
+ * AI AGENT NOTES:
+ *   - Do not add Firestore reads/writes; all data comes through props.
+ *   - Keep styling on surface-* tokens; no raw hex or white/black.
+ * ============================================================
+ */
 import React from 'react';
 import { Annotation } from '@/hooks/useAnnotations';
 import { Card, CardContent } from '@/components/ui/Card';

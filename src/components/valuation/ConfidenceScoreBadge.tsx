@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/valuation/ConfidenceScoreBadge.tsx
+ * PURPOSE:
+ *   Renders a compact confidence badge for an estimated property
+ *   value, color-coded by High/Moderate/Low category. Provides a
+ *   hover tooltip explaining that the score reflects estimate
+ *   reliability based on available data.
+ *
+ * RESPONSIBILITIES:
+ *   - Display the confidence category and percentage score
+ *   - Color-code the badge by confidence tier
+ *   - Show an explanatory tooltip on hover
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational component used inside the valuation panels to
+ *   communicate estimate reliability at a glance.
+ *
+ * KEY ELEMENTS:
+ *   - ConfidenceScoreBadge (React.FC component)
+ *
+ * DEPENDENCIES:
+ *   - lucide-react icons (ShieldCheck, ShieldAlert, Shield)
+ *   - src/types/valuation (ConfidenceCategory)
+ *   - src/lib/utils (cn)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     score: number | null, category: ConfidenceCategory | null
+ *   Output:
+ *     Rendered badge div (or null when score/category are null)
+ *
+ * CHANGE NOTES:
+ *   - Returns null when either prop is null.
+ *
+ * AI AGENT NOTES:
+ *   - Styling is driven by the bgStyles and Icons lookup maps.
+ * ============================================================
+ */
 import React from 'react';
 import { ConfidenceCategory } from '../../types/valuation';
 import { cn } from '../../lib/utils';

@@ -1,4 +1,47 @@
 /* eslint-disable */
+/**
+ * ============================================================
+ * FILE: src/hooks/useDrawings.ts
+ * PURPOSE:
+ *   Manages vector drawings (points, lines, polygons) persisted in the
+ *   Firestore `drawings` collection, scoped to tenant and optional project.
+ *   Provides fetch, create, update, delete, and optimistic reorder operations,
+ *   serializing geometries to JSON for storage.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch tenant/project-scoped drawings with retry logic
+ *   - Create/update/delete drawings
+ *   - Persist geometry as a JSON string; parse on load
+ *   - Optimistic reordering with Firestore order fields
+ *
+ * ARCHITECTURE ROLE:
+ *   Core data-access hook for the drawing/annotation canvas layer.
+ *
+ * KEY ELEMENTS:
+ *   - Drawing, DrawingStyle interfaces
+ *   - useDrawings(projectId?)
+ *   - fetchDrawings / createDrawing / updateDrawing / deleteDrawing / reorderDrawings
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore
+ *   - @/lib/safeFirestore (setDoc, updateDoc, getDocs)
+ *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - @/lib/firestoreRetry (withFirestoreRetry)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     projectId?, authenticated user tenant context
+ *   Output:
+ *     drawings list + CRUD/reorder operations writing to the `drawings` collection
+ *
+ * CHANGE NOTES:
+ *   - Starts with an eslint-disable directive (preserved by tooling)
+ *   - Geometry stored as JSON strings to comply with Firestore field types
+ *
+ * AI AGENT NOTES:
+ *   - Reorder uses per-document updateDocs (no batch exposed by safeFirestore).
+ * ============================================================
+ */
 import { useState, useCallback, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc, getDocs } from '@/lib/safeFirestore';

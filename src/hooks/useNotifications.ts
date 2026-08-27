@@ -1,3 +1,40 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useNotifications.ts
+ * PURPOSE:
+ *   Subscribes to unread match-log notifications for the current user and
+ *   exposes the unread count.
+ *   Used to drive notification badges in the UI.
+ *
+ * RESPONSIBILITIES:
+ *   - Query match_logs for unread entries owned by the user
+ *   - Keep an up-to-date unreadCount via onSnapshot
+ *
+ * ARCHITECTURE ROLE:
+ *   Real-time notification counter bridging Firestore to the UI shell.
+ *
+ * KEY ELEMENTS:
+ *   - useNotifications()
+ *   - returned { unreadCount }
+ *
+ * DEPENDENCIES:
+ *   - firebase/firestore (collection, query, where, onSnapshot)
+ *   - @/lib/firebase (db)
+ *   - @/contexts/AuthContext (user)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     authenticated user uid
+ *   Output:
+ *     unreadCount number derived from the match_logs collection
+ *
+ * CHANGE NOTES:
+ *   - Count resets to 0 when the user logs out.
+ *
+ * AI AGENT NOTES:
+ *   - Notification read state lives on match_logs.read (see useWatchlists).
+ * ============================================================
+ */
 import { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';

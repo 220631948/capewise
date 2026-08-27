@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/CollaborationPanel.tsx
+ * PURPOSE:
+ *   Panel for managing collaborative map sessions and sharing context with team
+ *   members. Lists active collaborators and session controls for the current
+ *   project workspace.
+ *
+ * RESPONSIBILITIES:
+ *   - Display active collaborators and their presence
+ *   - Provide session/share actions for the workspace
+ *   - Surface collaboration status and errors
+ *
+ * ARCHITECTURE ROLE:
+ *   Workspace-level collaboration UI layered over the map application shell.
+ *
+ * KEY ELEMENTS:
+ *   - CollaborationPanel component
+ *   - Collaborator/session state
+ *   - Share/presence actions
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - lucide-react icons
+ *   - UI primitives (Card, Button)
+ *   - Collaboration/session data source
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Session/collaborator data, workspace context.
+ *   Output:
+ *     Share/session actions; presence rendering.
+ *
+ * CHANGE NOTES:
+ *   - Depends on workspace membership from the active tenant context.
+ *
+ * AI AGENT NOTES:
+ *   - Keep realtime presence updates debounced to avoid churn.
+ * ============================================================
+ */
 import React, { useState } from 'react';
 import { Video, Users, Link as LinkIcon, Plus, Copy, Check, ExternalLink, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -30,7 +70,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
   };
 
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="flex flex-col h-full bg-surface-50">
       <div className="flex items-center justify-between p-4 border-b border-surface-200">
         <div className="flex items-center gap-2 text-surface-900">
           <Users className="w-5 h-5" />
@@ -73,7 +113,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
             </Button>
           ) : (
             <div className="space-y-3">
-              <div className="bg-white border border-surface-200 rounded-lg p-3 flex justify-between items-center text-sm">
+              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 flex justify-between items-center text-sm">
                 <span className="text-surface-700 font-mono turncate overflow-hidden">{meetingUrl}</span>
                 <button 
                   onClick={copyLink}

@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/ComparePage.tsx
+ * PURPOSE:
+ *   Side-by-side comparison view for up to four compare items (parcels,
+ *   areas, saved maps, bookmarks). Renders live comparison columns plus an
+ *   AI-generated comparison summary.
+ *
+ * RESPONSIBILITIES:
+ *   - Render compare columns from CompareContext state
+ *   - Show AI comparison summary via AIComparisonSummary
+ *   - Provide clear-all and per-column remove actions
+ *   - Show project attribution and add-item affordance
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page consuming the global CompareContext; delegates heavy
+ *   rendering to compare components.
+ *
+ * KEY ELEMENTS:
+ *   - ComparePage component (named export)
+ *   - getIcon type-to-icon mapping
+ *   - LiveCompareColumn / AIComparisonSummary composition
+ *
+ * DEPENDENCIES:
+ *   - @/contexts/CompareContext (useCompareState, CompareItemType)
+ *   - @/components/compare/LiveCompareColumn, AIComparisonSummary
+ *   - @/hooks/useProjects
+ *   - @/components/ui (Button, DataStatusBanner)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     compareItems from CompareContext; projects for name lookup
+ *   Output:
+ *     Comparison columns UI; compare-tray mutations; navigation
+ *
+ * CHANGE NOTES:
+ *   - Compare list capped at four items (add column hidden beyond that)
+ *
+ * AI AGENT NOTES:
+ *   - CompareItemType union drives both icons and LiveCompareColumn behavior
+ * ============================================================
+ */
 import React from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info } from 'lucide-react';
@@ -15,7 +57,7 @@ export const ComparePage = () => {
 
   const getIcon = (type: CompareItemType) => {
     switch (type) {
-      case 'parcel': return <Component className="w-5 h-5 text-indigo-500" />;
+      case 'parcel': return <Component className="w-5 h-5 text-primary-500" />;
       case 'area': return <Map className="w-5 h-5 text-emerald-500" />;
       case 'saved-map': return <LayoutDashboard className="w-5 h-5 text-blue-500" />;
       case 'bookmark': return <Bookmark className="w-5 h-5 text-amber-500" />;
@@ -31,7 +73,7 @@ export const ComparePage = () => {
 
   return (
     <div className="flex flex-col h-full bg-surface-50 overflow-hidden">
-      <header className="bg-white border-b border-surface-200 shrink-0">
+      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">

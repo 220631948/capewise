@@ -1,3 +1,59 @@
+/**
+ * ============================================================
+ * FILE: src/backend/searchApi.ts
+ * PURPOSE:
+ *   Express request handlers for property search and autocomplete
+ *   against Algolia. `searchProperties` runs filtered, paginated,
+ *   optionally geo-scoped full-text search; `autocompleteProperties`
+ *   serves fast prefix suggestions from the autocomplete index.
+ *
+ * RESPONSIBILITIES:
+ *   - searchProperties: enforce tenantId (multi-tenant isolation),
+ *     compose Algolia filters from price/bedrooms/propertyType/status,
+ *     apply aroundLatLng/aroundRadius geo search, map cursor -> page,
+ *     and emit Cache-Control headers (5 min) with paginated hits
+ *   - autocompleteProperties: require tenantId and a >=2-char query,
+ *     normalize the prefix, filter on tenantId + searchPrefix, emit
+ *     Cache-Control (1 min)
+ *   - Translate all failures into proper HTTP status codes (400/503/500)
+ *
+ * ARCHITECTURE ROLE:
+ *   Read-side of the search pipeline, consuming the indices produced by
+ *   src/backend/indexingTrigger.ts. Mounted on an Express server
+ *   (server.ts) as the search/autocomplete endpoints for the client.
+ *   Exported via the src/backend barrel.
+ *
+ * KEY ELEMENTS:
+ *   - searchProperties (req, res)
+ *   - autocompleteProperties (req, res)
+ *   - PROPERTIES_INDEX / PROPERTIES_AUTOCOMPLETE (from ./algolia)
+ *
+ * DEPENDENCIES:
+ *   - express (Request, Response)
+ *   - ./algolia (getAlgoliaClient, PROPERTIES_INDEX, PROPERTIES_AUTOCOMPLETE)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Query params: tenantId (required), q, lat, lng, radius, priceMin,
+ *     priceMax, bedrooms, propertyType, status, limit, cursor
+ *   Output:
+ *     JSON { hits, nbHits, page, nbPages } (search) or { hits }
+ *     (autocomplete) with Cache-Control set; errors as JSON + status.
+ *
+ * CHANGE NOTES:
+ *   - tenantId is a hard requirement — missing it returns 400 to keep
+ *     cross-tenant leakage impossible.
+ *   - Autocomplete returns an empty hit list (200) when the query is
+ *     shorter than 2 chars rather than erroring.
+ *   - Pagination is page-based via the `cursor` param (not Algolia's
+ *     cursor API) and defaults hitsPerPage to 20.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the 5-min / 1-min cache headers; they are tuned for search
+ *     freshness and cost.
+ *   - radius defaults to 5000 m when lat+lng are supplied without one.
+ * ============================================================
+ */
 import { Request, Response } from 'express';
 import { getAlgoliaClient, PROPERTIES_INDEX, PROPERTIES_AUTOCOMPLETE } from './algolia';
 

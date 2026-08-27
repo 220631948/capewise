@@ -1,3 +1,60 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/SaveMapDialog.tsx
+ * PURPOSE:
+ *   Modal dialog that lets an analyst persist the current map viewport
+ *   and active layer set as a named, re-loadable "saved map" snapshot in
+ *   Firestore. Captures a title, description, an optional project link,
+ *   the viewport state, the visible layers and an (unused) activeFilters
+ *   bucket.
+ *
+ * RESPONSIBILITIES:
+ *   - Collect title / description / linked project via controlled inputs
+ *   - Persist the snapshot through useSavedMaps.createSavedMap
+ *   - Record a 'snapshot' entry in the RecentActivityPanel activity feed
+ *   - Surface success / failure feedback through useToast
+ *   - Render a layered overlay (backdrop-blur) modal, null when closed
+ *
+ * ARCHITECTURE ROLE:
+ *   Mounted by the map page as a controlled overlay (isOpen / onClose
+ *   driven by the parent). Consumes the workspace's active project to
+ *   pre-select a projectId and lists every project from useProjects for
+ *   the dropdown. The viewport + visibleLayers payload is later read by
+ *   the saved-maps consumer to restore a camera position and layer stack.
+ *
+ * KEY ELEMENTS:
+ *   - SaveMapDialog (exported React.FC<SaveMapDialogProps>)
+ *   - SaveMapDialogProps { isOpen, onClose, viewport, visibleLayers }
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useSavedMaps (createSavedMap)
+ *   - @/hooks/useProjects (project dropdown list)
+ *   - @/contexts/WorkspaceContext (activeProject)
+ *   - ./RecentActivityPanel (recordMapActivity)
+ *   - @/components/ui/Button, @/components/ui/useToast
+ *   - lucide-react (X, LayoutDashboard)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     viewport (any: lat/lng/zoom), visibleLayers: string[], and the
+ *     form fields; activeProject.id is seeded into projectId on mount.
+ *   Output:
+ *     createSavedMap({ title, description, projectId, viewport,
+ *     visibleLayers, activeFilters: {} }) Firestore write, plus a
+ *     recordMapActivity('snapshot', ...) feed entry and toast.
+ *
+ * CHANGE NOTES:
+ *   - Falls back to Cape Town CBD (-33.9249, 18.4241) / zoom 12 when
+ *     viewport fields are missing at snapshot time.
+ *   - projectId resets to '' after a successful save.
+ *   - Errors are swallowed into a destructive toast (no rethrow).
+ *
+ * AI AGENT NOTES:
+ *   - Do not persist anything new here without extending useSavedMaps.
+ *   - The viewport prop is loosely typed (any) - guard before use.
+ *   - Keep the modal purely presentational; data writes stay in the hook.
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { X, LayoutDashboard } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -5,6 +62,7 @@ import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { recordMapActivity } from './RecentActivityPanel';
+import { useToast } from '@/components/ui/useToast';
 
 interface SaveMapDialogProps {
   isOpen: boolean;
@@ -22,6 +80,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
   
   const { createSavedMap } = useSavedMaps();
   const { projects } = useProjects();
+  const { toast } = useToast();
 
   useEffect(() => {
     if (activeProject && !projectId) {
@@ -51,13 +110,22 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
         zoom: viewport.zoom || 12,
         viewport
       });
+      toast({
+        title: "Map Saved",
+        description: `Successfully saved map view "${title}".`,
+        variant: "success",
+      });
       setTitle('');
       setDescription('');
       setProjectId('');
       onClose();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert('Failed to save map view.');
+      toast({
+        title: "Save Failed",
+        description: err.message || "Failed to save map view.",
+        variant: "destructive",
+      });
     } finally {
       setIsSaving(false);
     }
@@ -65,7 +133,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-900/40 backdrop-blur-sm">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200">
           <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
             <LayoutDashboard className="w-5 h-5 text-surface-400" /> Save Map View
@@ -102,7 +170,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
           <div className="space-y-1.5 flex flex-col">
             <label className="text-sm font-medium text-surface-700">Link to Project</label>
             <select
-               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-white"
+               className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-surface-50"
                value={projectId}
                onChange={e => setProjectId(e.target.value)}
             >

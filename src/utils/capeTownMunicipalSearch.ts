@@ -1,3 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/utils/capeTownMunicipalSearch.ts
+ * PURPOSE:
+ *   Provides Cape Town municipal area metadata and search helpers that turn user
+ *   queries into direct property navigation, including synthesis of ErfRecords
+ *   for ERF-based searches when no live cadastral record is available.
+ *
+ * RESPONSIBILITIES:
+ *   - Define static municipal area codes with centers, bounding boxes, zoning and valuations
+ *   - Parse ERF / PRTY / PARCEL / numeric property query patterns
+ *   - Search municipal areas by code, suburb, region, or description
+ *   - Generate a synthetic high-fidelity ErfRecord with deterministic geometry and valuation
+ *
+ * ARCHITECTURE ROLE:
+ *   Client-side lookup and synthesis layer bridging the ERF search UI with
+ *   spatial/property displays and the ErfRecord domain type.
+ *
+ * KEY ELEMENTS:
+ *   - MunicipalAreaCode interface
+ *   - CAPE_TOWN_MUNICIPAL_AREAS registry
+ *   - parseErfQuery(), searchMunicipalAreas(), generateSyntheticErfRecord()
+ *
+ * DEPENDENCIES:
+ *   - @turf/turf (point, buffer)
+ *   - ErfRecord type from '@/hooks/useErfSearch'
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Search query string / erf number (+ optional area hint)
+ *   Output:
+ *     Parsed query parts, matching MunicipalAreaCode list, or a generated ErfRecord
+ *
+ * CHANGE NOTES:
+ *   - Synthetic records are generated deterministically, never fetched.
+ *   - Parcel geometry is a turf buffer around the area center with tiny offsets.
+ *   - Valuation is derived from the area's average land value.
+ *
+ * AI AGENT NOTES:
+ *   - Deterministic offsets and area selection use the erf number modulo operations.
+ * ============================================================
+ */
 import { ErfRecord } from '@/hooks/useErfSearch';
 import * as turf from '@turf/turf';
 

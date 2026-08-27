@@ -1,5 +1,45 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/**
+ * ============================================================
+ * FILE: src/lib/arcgis.ts
+ * PURPOSE:
+ *   Client-side loader that fetches ArcGIS Feature Server layers and returns a
+ *   sanitized GeoJSON FeatureCollection. Handles pagination (objectIds or
+ *   resultOffset batching), retries with exponential backoff, and validates
+ *   /re-pairs geometries against South African coordinate bounds.
+ *
+ * RESPONSIBILITIES:
+ *   - Paginate /query requests in bounded chunks with retry/backoff
+ *   - Sanitize, deduplicate, and re-pair Point geometries to SA bounds
+ *   - Route requests through the backend /api/proxy endpoint
+ *
+ * ARCHITECTURE ROLE:
+ *   Spatial data acquisition service feeding map layers; used when importing
+ *   ArcGIS-hosted datasets into the CapeWise workspace.
+ *
+ * KEY ELEMENTS:
+ *   - fetchArcGISLayerAsGeoJSON (exported async function)
+ *   - proxiedFetch (internal helper)
+ *
+ * DEPENDENCIES:
+ *   - Backend /api/proxy endpoint, ArcGIS REST query API
+ *   - window.fetch, URLSearchParams, AbortSignal
+ *
+ * DATA FLOW:
+ *   Input:
+ *     layer url, outFields, optional bbox, onProgress callback, AbortSignal
+ *   Output:
+ *     GeoJSON FeatureCollection (EPSG:4326) with cleaned features
+ *
+ * CHANGE NOTES:
+ *   - eslint-disable @typescript-eslint/no-explicit-any preserved at line 1
+ *   - Hard cap of 100,000 features to protect browser memory
+ *
+ * AI AGENT NOTES:
+ *   - Geometry repair assumes South African extent (lon 16-33, lat -35..-22)
+ * ============================================================
+ */
 async function proxiedFetch(url: string, options: RequestInit = {}) {
   const proxyUrl = new URL('/api/proxy', window.location.origin);
   proxyUrl.searchParams.set('url', url);
@@ -122,7 +162,13 @@ export async function fetchArcGISLayerAsGeoJSON(
            }
            const data = await req.json();
            
-           if (data.error) throw new Error(`ArcGIS Error: ${data.error.message}`);
+           if (data.error) {
+             if (data.error.code === 499 || data.error.message?.includes('Token Required')) {
+               console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
+               break;
+             }
+             throw new Error(`ArcGIS Error: ${data.error.message}`);
+           }
            
            if (data.features) {
              allFeatures = allFeatures.concat(data.features);
@@ -131,6 +177,10 @@ export async function fetchArcGISLayerAsGeoJSON(
            if (onProgress) onProgress(allFeatures.length, totalCount);
          } catch(err: any) {
            if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
+           if (err.message?.includes('Token Required')) {
+             console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
+             break;
+           }
            console.error(err);
            retryCount++;
            if (retryCount > maxRetries) {
@@ -187,6 +237,11 @@ export async function fetchArcGISLayerAsGeoJSON(
         const data = await req.json();
         
         if (data.error) {
+          if (data.error.code === 499 || data.error.message?.includes('Token Required')) {
+            console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
+            hasMore = false;
+            break;
+          }
           throw new Error(`ArcGIS Error: ${data.error.message}`);
         }
 
@@ -212,6 +267,11 @@ export async function fetchArcGISLayerAsGeoJSON(
         }
       } catch (err: any) {
         if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
+        if (err.message?.includes('Token Required')) {
+          console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
+          hasMore = false;
+          break;
+        }
         console.error(err);
         retryCount++;
         if (retryCount > maxRetries) {

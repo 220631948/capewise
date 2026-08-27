@@ -1,9 +1,45 @@
+/**
+ * ============================================================
+ * FILE: src/utils/authRetry.ts
+ * PURPOSE:
+ *   Wraps Firebase email/password sign-in with resilient exponential backoff
+ *   retries for transient network/backend signals, while immediately rejecting
+ *   hard invalid-credential failures without retrying.
+ *
+ * RESPONSIBILITIES:
+ *   - Attempt signInWithEmailAndPassword against the provided Auth instance
+ *   - Classify errors as retryable (network/unreachable) or hard (invalid credentials)
+ *   - Dispatch an 'auth-invalid-credentials' CustomEvent and tag isInvalidCredential on hard failure
+ *   - Retry recursively with a doubling delay until retries are exhausted
+ *
+ * ARCHITECTURE ROLE:
+ *   Authentication resilience helper used by login flows to survive transient
+ *   backend unavailability.
+ *
+ * KEY ELEMENTS:
+ *   - signInWithRetry()
+ *
+ * DEPENDENCIES:
+ *   - firebase/auth (signInWithEmailAndPassword, Auth)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     auth: Auth, email, password, retries (default 3), delay (default 1000)
+ *   Output:
+ *     Resolved Firebase user credential, or throws the final error.
+ *
+ * CHANGE NOTES:
+ *   - Retryable codes: auth/network-request-failed, auth/internal-error,
+ *     auth/service-unavailable, or a "backend unreachable" message.
+ *   - Invalid-credential codes are never retried.
+ *
+ * AI AGENT NOTES:
+ *   - The err.isInvalidCredential flag and window CustomEvent allow UI listeners
+ *     to render a specific "User Alert" card.
+ * ============================================================
+ */
 import { signInWithEmailAndPassword, Auth } from 'firebase/auth';
 
-/**
- * Signs in a user using Firebase Email & Password authentication with resilient
- * exponential backoff retries when encountering backend unreachable or network signals.
- */
 export async function signInWithRetry(
   auth: Auth,
   email: string,

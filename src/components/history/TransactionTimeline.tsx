@@ -1,3 +1,41 @@
+/**
+ * ============================================================
+ * FILE: src/components/history/TransactionTimeline.tsx
+ * PURPOSE:
+ *   Renders a chronological line chart of property transaction events,
+ *   flagging price anomalies (price delta >30% within 6 months) with
+ *   dashed reference lines and a summary callout.
+ *
+ * RESPONSIBILITIES:
+ *   - Sort/filter transactions into a valid time series.
+ *   - Detect short-interval high-volatility price anomalies.
+ *   - Render the chart with a custom tooltip and anomaly markers.
+ *
+ * ARCHITECTURE ROLE:
+ *   History visualization widget for property transaction records.
+ *
+ * KEY ELEMENTS:
+ *   - TransactionTimeline (exported React.FC) and TransactionTimelineProps.
+ *   - CustomTooltip render prop and anomaly detection logic.
+ *
+ * DEPENDENCIES:
+ *   - ../../types/history (TransactionEvent).
+ *   - recharts (LineChart, Line, ReferenceLine); ../../lib/utils (cn).
+ *
+ * DATA FLOW:
+ *   Input:
+ *     transactions: TransactionEvent[].
+ *   Output:
+ *     Rendered timeline; empty/empty-valid states render messages.
+ *
+ * CHANGE NOTES:
+ *   - Anomaly rule: price delta >30% AND <=6 months between transactions.
+ *   - Dates localized to en-ZA.
+ *
+ * AI AGENT NOTES:
+ *   - Filters out rows with NaN dates or non-numeric prices.
+ * ============================================================
+ */
 import { useState, useEffect } from 'react';
 import React from 'react';
 import { cn } from '../../lib/utils';
@@ -58,7 +96,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     if (active && payload && payload.length) {
       const point = payload[0].payload;
       return (
-        <div className="bg-white p-2 border border-surface-200 shadow-md rounded text-xs">
+        <div className="bg-surface-50 p-2 border border-surface-200 shadow-md rounded text-xs">
           <p className="font-bold">{point.date}</p>
           <p className="font-semibold text-emerald-600">R {point.price.toLocaleString()}</p>
           <p className="text-surface-500 mt-1">{point.type}</p>

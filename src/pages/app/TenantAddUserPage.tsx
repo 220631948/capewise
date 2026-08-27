@@ -1,3 +1,43 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/TenantAddUserPage.tsx
+ * PURPOSE:
+ *   Tenant admin page for inviting a new organization member. Selects an
+ *   email and an initial role, then calls the tenancy library to add the
+ *   member, navigating back to the team page on success.
+ *
+ * RESPONSIBILITIES:
+ *   - Load available tenant roles for the invite form
+ *   - Validate permissions (owner/admin) before inviting
+ *   - Invite member via addMemberToTenant
+ *
+ * ARCHITECTURE ROLE:
+ *   Route-level page in the tenant workspace; thin UI over @/lib/tenancy.
+ *
+ * KEY ELEMENTS:
+ *   - TenantAddUserPage component (named export)
+ *   - handleInvite form submission
+ *   - roles role-radio selection
+ *
+ * DEPENDENCIES:
+ *   - @/lib/tenancy (addMemberToTenant, getTenantRoles, TenantRole)
+ *   - @/contexts/useProfile
+ *   - @/components/ui (Button, Input)
+ *   - lucide-react icons; react-router useNavigate
+ *
+ * DATA FLOW:
+ *   Input:
+ *     inviteEmail, inviteRole, tenant roles list
+ *   Output:
+ *     addMemberToTenant write; navigation to /app/team
+ *
+ * CHANGE NOTES:
+ *   - Only profile role 'owner' or 'admin' may invite
+ *
+ * AI AGENT NOTES:
+ *   - TenantRole shape comes from @/lib/tenancy
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Mail, Info } from 'lucide-react';
@@ -63,7 +103,7 @@ export const TenantAddUserPage: React.FC = () => {
         <p className="text-surface-500">Add a new member to your organization.</p>
       </div>
 
-      <div className="bg-white rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
+      <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
         <form onSubmit={handleInvite} className="p-6 space-y-6">
           {error && (
             <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
@@ -78,8 +118,7 @@ export const TenantAddUserPage: React.FC = () => {
                 <Mail className="w-5 h-5 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   type="email"
-                  placeholder="colleague@example.com"
-                  pattern="[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$"
+                  placeholder="user@organization.co.za"
                   value={inviteEmail}
                   onChange={e => setInviteEmail(e.target.value)}
                   className="pl-10"
@@ -99,7 +138,7 @@ export const TenantAddUserPage: React.FC = () => {
                     key={role.id}
                     className={`
                       relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus:outline-none 
-                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 bg-white hover:bg-surface-50'}
+                      ${inviteRole === role.id ? 'border-primary-600 ring-1 ring-primary-600 bg-primary-50' : 'border-surface-200 bg-surface-50 hover:bg-surface-50'}
                     `}
                   >
                     <input

@@ -1,3 +1,42 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/AIZoningPanel.tsx
+ * PURPOSE:
+ *   AI-powered zoning analysis card for Cape Town properties. Sends
+ *   the selected zoning designation and parcel context to the
+ *   /api/gemini proxy and renders the returned Markdown analysis of
+ *   DMS permitted uses, consent uses, and development parameters.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch Gemini zoning insights on mount and when zoning changes
+ *   - Render Markdown analysis, loading state, and error/retry UI
+ *   - Provide copy-to-clipboard and re-analyse actions
+ *
+ * ARCHITECTURE ROLE:
+ *   Client consumer of the Gemini API proxy; converts statutory
+ *   zoning attributes into a human-readable planning synthesis.
+ *
+ * KEY ELEMENTS:
+ *   - AIZoningPanel component (props: zoningCode, zoningCategory, municipality, parcelData)
+ *   - fetchAIZoningExplanation: /api/gemini POST with action 'insights'
+ *   - handleCopy: clipboard copy of generated insight
+ *
+ * DEPENDENCIES:
+ *   - react-markdown for rendering insight text
+ *   - Card, Button UI components
+ *   - lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     zoningCode, zoningCategory, municipality, parcelData
+ *   Output:
+ *     insight string state rendered as Markdown (via /api/gemini)
+ *
+ * CHANGE NOTES:
+ *   - Handles isQuotaExceeded from the proxy with a friendly message
+ *   - Analysis content is advisory, based on standard DMS rules
+ * ============================================================
+ */
 import React, { useState, useEffect } from 'react';
 import { Sparkles, MessageSquare, AlertCircle, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';

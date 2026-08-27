@@ -1,3 +1,37 @@
+/**
+ * ============================================================
+ * FILE: src/components/property/NeighborhoodProfileCard.tsx
+ * PURPOSE:
+ *   Card that presents a property's neighborhood profile, combining
+ *   amenity summaries and an accessibility score for a given
+ *   location. Returns null when no location is supplied.
+ *
+ * RESPONSIBILITIES:
+ *   - Render neighborhood header (suburb + ERF code)
+ *   - Compose AmenitiesSummary and AccessibilityScoreCard children
+ *
+ * ARCHITECTURE ROLE:
+ *   Composite presentational card inside the property insight stack;
+ *   groups location-derived neighborhood widgets.
+ *
+ * KEY ELEMENTS:
+ *   - NeighborhoodProfileCard component (props: location, erfCode, suburb)
+ *
+ * DEPENDENCIES:
+ *   - AmenitiesSummary (./AmenitiesSummary)
+ *   - AccessibilityScoreCard (./AccessibilityScoreCard)
+ *   - Card UI component, lucide-react icons
+ *
+ * DATA FLOW:
+ *   Input:
+ *     location, optional erfCode, suburb
+ *   Output:
+ *     Rendered neighborhood card with child widgets
+ *
+ * CHANGE NOTES:
+ *   - Accessibility score is passed as a fixed value (85)
+ * ============================================================
+ */
 import React from 'react';
 import { Building2, MapPin } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
@@ -18,9 +52,9 @@ export const NeighborhoodProfileCard: React.FC<NeighborhoodProfileCardProps> = (
   if (!location) return null;
 
   return (
-    <Card className="p-4 border-surface-200 shadow-sm flex flex-col gap-4 bg-white/50 backdrop-blur-sm">
+    <Card className="p-4 border-surface-200 shadow-sm flex flex-col gap-4 bg-surface-50/50 backdrop-blur-sm">
       <div className="flex items-center gap-3 border-b border-surface-100 pb-3">
-         <div className="bg-indigo-100 p-2 rounded-md text-indigo-600">
+         <div className="bg-primary-100 p-2 rounded-md text-primary-600">
            <Building2 className="w-5 h-5" />
          </div>
          <div>

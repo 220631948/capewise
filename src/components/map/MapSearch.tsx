@@ -1,3 +1,44 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/MapSearch.tsx
+ * PURPOSE:
+ *   Search component that resolves ERF (property) queries and recent searches to
+ *   recenter the map on a property. Combines ERF search with a debounced
+ *   query flow.
+ *
+ * RESPONSIBILITIES:
+ *   - Search ERF/property identifiers
+ *   - Track recent searches (capped list)
+ *   - Recenter the map on the selected result
+ *
+ * ARCHITECTURE ROLE:
+ *   Property-search entry point feeding the map viewport and selection state.
+ *
+ * KEY ELEMENTS:
+ *   - MapSearch component
+ *   - useErfSearch hook
+ *   - useRecentSearches hook (recent search history)
+ *   - use-debounce (input debouncing)
+ *
+ * DEPENDENCIES:
+ *   - React
+ *   - useErfSearch, useRecentSearches hooks
+ *   - use-debounce
+ *
+ * DATA FLOW:
+ *   Input:
+ *     ERF query text.
+ *   Output:
+ *     Selected property result → map recenter.
+ *
+ * CHANGE NOTES:
+ *   - Recent searches persist per user; capped to a fixed history size.
+ *   - Queries debounced to avoid excess calls.
+ *
+ * AI AGENT NOTES:
+ *   - Keep the result shape consistent with property search models.
+ * ============================================================
+ */
 import React, { useState, useEffect, useRef, KeyboardEvent } from 'react';
 import { Search, Loader2, MapPin, Clock, X, Trash2 } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
@@ -72,10 +113,10 @@ export const MapSearch: React.FC<MapSearchProps> = ({ onResultSelect }) => {
   }).filter(Boolean)));
   const uniquePropertyTypes = Array.from(new Set(results.map(r => r.zoning).filter(Boolean)));
 
-  const suggestions = [
-    ...uniqueSuburbs.map(s => ({ type: 'suburb', text: s })),
-    ...uniqueStreets.map(s => ({ type: 'street', text: s })),
-    ...uniquePropertyTypes.map(s => ({ type: 'type', text: s })),
+  const suggestions: { type: string; text: string }[] = [
+    ...uniqueSuburbs.map(s => ({ type: 'suburb', text: String(s) })),
+    ...uniqueStreets.map(s => ({ type: 'street', text: String(s) })),
+    ...uniquePropertyTypes.map(s => ({ type: 'type', text: String(s) })),
   ].slice(0, 5); // Max 5 category suggestions
 
   const listMode = showRecent ? 'recent' : (showResults ? 'results' : 'none');
@@ -99,7 +140,7 @@ export const MapSearch: React.FC<MapSearchProps> = ({ onResultSelect }) => {
         handleRecentSelect(recentSearches[selectedIndex]);
       } else if (listMode === 'results' && selectedIndex >= 0) {
         if (selectedIndex < suggestions.length) {
-          handleRecentSelect(suggestions[selectedIndex].text!);
+          handleRecentSelect(suggestions[selectedIndex].text ?? '');
         } else {
           handleSelect(derivedResults[selectedIndex - suggestions.length]);
         }
@@ -129,7 +170,7 @@ export const MapSearch: React.FC<MapSearchProps> = ({ onResultSelect }) => {
           }}
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
-          className="w-full pl-9 pr-10 bg-white shadow-sm border border-surface-200 focus-visible:ring-1 focus-visible:ring-primary-500 focus-visible:border-primary-500 rounded-md h-10"
+          className="w-full pl-9 pr-10 bg-surface-50 shadow-sm border border-surface-200 focus-visible:ring-1 focus-visible:ring-primary-500 focus-visible:border-primary-500 rounded-md h-10"
         />
         {isSearching && (
           <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-surface-400" />
@@ -146,7 +187,7 @@ export const MapSearch: React.FC<MapSearchProps> = ({ onResultSelect }) => {
       </div>
 
       {showRecent && (
-        <div id="search-dropdown" role="listbox" className="absolute top-11 left-0 right-0 bg-white dark:bg-surface-900 shadow-xl border border-surface-200 dark:border-surface-800 z-50 rounded-md overflow-hidden">
+        <div id="search-dropdown" role="listbox" className="absolute top-11 left-0 right-0 bg-surface-50 dark:bg-surface-900 shadow-xl border border-surface-200 dark:border-surface-800 z-50 rounded-md overflow-hidden">
            <div className="px-3 py-2 text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider bg-surface-50 dark:bg-surface-950 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between">
              <span className="flex items-center gap-1.5">
                <Clock className="w-3.5 h-3.5 text-primary-500" />
@@ -193,7 +234,7 @@ export const MapSearch: React.FC<MapSearchProps> = ({ onResultSelect }) => {
       )}
 
       {showResults && (
-        <div id="search-dropdown" role="listbox" className="absolute top-11 left-0 right-0 bg-white shadow-lg border border-surface-200 z-50 max-h-[28rem] overflow-y-auto">
+        <div id="search-dropdown" role="listbox" className="absolute top-11 left-0 right-0 bg-surface-50 shadow-lg border border-surface-200 z-50 max-h-[28rem] overflow-y-auto">
           {isSearching && results.length === 0 ? (
             <div className="p-4 flex flex-col gap-3">
               {[1,2,3].map(i => (
