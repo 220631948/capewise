@@ -182,10 +182,10 @@ export const SourcesPage = () => {
           <div>
             <div className="bg-surface-900/40 border border-surface-800/80 p-8 rounded-2xl backdrop-blur-md h-full flex flex-col justify-between space-y-6">
               <div className="space-y-4">
-                <h3 className="text-xs font-semibold text-rose-400 uppercase tracking-widest font-mono flex items-center gap-2">
+                <h2 className="text-xs font-semibold text-rose-400 uppercase tracking-widest font-mono flex items-center gap-2">
                   <HelpCircle className="h-4.5 w-4.5 text-rose-400 shrink-0" />
                   Data Custody Policy
-                </h3>
+                </h2>
                 <p className="text-sm text-surface-200 leading-relaxed font-light">
                   CapeWise maintains real-time sync with statutory City of Cape Town GIS nodes. System integration statuses are monitored hourly. 
                   Third-party layers require secure OAuth or active subscription claims.
@@ -201,7 +201,7 @@ export const SourcesPage = () => {
 
         <DataStatusBanner
           variant="info"
-          className="w-full border-l-4 border-l-cyan-500 bg-surface-900/30 border-surface-800"
+          className="w-full border-l-4 border-l-cyan-500 bg-surface-900/60 border-surface-800 text-surface-200"
           title="Catalog Service Availability"
           description="City of Cape Town Land Parcels and Zoning boundaries are fully active. Commercial, spatial-financial buffers, and internal property registry vectors are currently locked under sandbox tenancy rules. Verify live tokens using the catalog dashboard cards below."
         />
