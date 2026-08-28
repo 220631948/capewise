@@ -262,6 +262,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           placeholder="Filter platform users by name, email, tenant, or role..."
           value={search}
           onChange={e => setSearch(e.target.value)}
+          aria-label="Filter platform users by name, email, tenant, or role"
           className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>

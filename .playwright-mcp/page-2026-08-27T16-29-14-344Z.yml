@@ -1,0 +1,81 @@
+- generic [ref=f14e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f14e3]:
+    - link "Skip to main content" [ref=f14e4] [cursor=pointer]:
+      - /url: "#main-content"
+    - complementary "Workspace Sidebar" [ref=f14e5]:
+      - generic [ref=f14e6]:
+        - generic [ref=f14e14]:
+          - generic [ref=f14e15]: CAPEWISE GIS
+          - generic [ref=f14e16]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f14e17] [cursor=pointer]
+      - navigation "Sidebar Navigation" [ref=f14e20]:
+        - generic [ref=f14e21]:
+          - button "Spatial Suite" [ref=f14e22] [cursor=pointer]
+          - generic [ref=f14e26]:
+            - link "Interactive Map" [ref=f14e27] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f14e31] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f14e36] [cursor=pointer]:
+              - /url: /app/areas
+        - button "Pipelines & Work" [ref=f14e43] [cursor=pointer]
+        - button "Studio & Save" [ref=f14e48] [cursor=pointer]
+      - generic [ref=f14e52]:
+        - generic [ref=f14e53]:
+          - link "Source Catalog" [ref=f14e54] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f14e60] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f14e66]:
+          - generic [ref=f14e67]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f14e69] [cursor=pointer]':
+            - generic [ref=f14e76]:
+              - generic [ref=f14e77]: Company A
+              - generic [ref=f14e78]: "ID: tenant_companya"
+        - generic [ref=f14e81]:
+          - generic [ref=f14e82]: S
+          - generic [ref=f14e83]:
+            - generic [ref=f14e84]: Standard User
+            - generic [ref=f14e85]: user@companya.com
+        - button "Sign Out Session" [ref=f14e86] [cursor=pointer]
+    - generic [ref=f14e91]:
+      - banner [ref=f14e92]:
+        - textbox "Search properties or Erf numbers..." [ref=f14e100]
+        - generic [ref=f14e101]:
+          - button "Systems Normal | EPSG:4326" [ref=f14e102]:
+            - generic [ref=f14e104]: Systems Normal
+            - generic [ref=f14e105]: "|"
+            - generic [ref=f14e106]: EPSG:4326
+          - button "Direct Geo-Sync Live" [ref=f14e107] [cursor=pointer]
+          - button "Watchlist alerts" [ref=f14e113] [cursor=pointer]
+          - button "Open profile settings" [ref=f14e117] [cursor=pointer]:
+            - generic [ref=f14e118]: S
+          - button "Sign Out Session" [ref=f14e119] [cursor=pointer]
+      - main [ref=f14e124]:
+        - generic [ref=f14e126]:
+          - generic [ref=f14e128]:
+            - heading "Roles & Custom Permissions" [level=1] [ref=f14e129]
+            - paragraph [ref=f14e132]: Control data segregation, GIS layers isolation levels, and team capabilities.
+            - generic [ref=f14e133]:
+              - generic [ref=f14e134]: "Current Session Active Role:"
+              - generic [ref=f14e135]: standard_user
+          - generic [ref=f14e138]:
+            - generic [ref=f14e139]:
+              - heading "Enterprise ABAC Enforcement" [level=3] [ref=f14e143]
+              - paragraph [ref=f14e144]: Permissions are actively asserted across standard client routing and deep inside secure server API proxy layers. Multi-tenant segmentation ensures strict data boundaries.
+            - generic [ref=f14e145]:
+              - heading "Usage Instructions" [level=3] [ref=f14e146]
+              - generic [ref=f14e150]:
+                - generic [ref=f14e151]:
+                  - generic [ref=f14e152]: "1"
+                  - paragraph [ref=f14e153]:
+                    - strong [ref=f14e154]: Standard Analysts
+                    - text: should be assigned the general analysis and spatial draw permissions.
+                - generic [ref=f14e155]:
+                  - generic [ref=f14e156]: "2"
+                  - paragraph [ref=f14e157]:
+                    - text: Avoid giving
+                    - strong [ref=f14e158]: Viewer
+                    - text: accounts import and write privileges to safeguard original CoCT statutory valuation registries.

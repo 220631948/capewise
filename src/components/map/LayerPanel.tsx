@@ -171,7 +171,8 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             if (onExport) onExport(id, name);
           }}
           title="Export layer as GeoJSON"
-          className="shrink-0 p-1 rounded hover:bg-surface-200 text-surface-500 hover:text-surface-700 transition"
+          aria-label={`Export ${name} layer as GeoJSON`}
+          className="shrink-0 p-1 rounded hover:bg-surface-200 text-surface-500 hover:text-surface-700 transition cursor-pointer"
         >
           <Download className="h-3.5 w-3.5" />
         </button>
@@ -202,6 +203,7 @@ interface LayerPanelProps {
   showProjectPulse?: boolean;
   setShowProjectPulse?: (v: boolean) => void;
   onPropertySelect?: (result: any) => void;
+  showInlineHeader?: boolean;
 }
 
 export const LayerPanel: React.FC<LayerPanelProps> = ({
@@ -225,7 +227,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
   onOpacityChange = (layerId: string, opacity: number) => {},
-  onPropertySelect
+  onPropertySelect,
+  showInlineHeader = false
 }: LayerPanelProps) => {
   const [isOpen, setIsOpen] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -649,7 +652,7 @@ className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer a
     );
   };
 
-  if (!isOpen) {
+  if (showInlineHeader && !isOpen) {
     return (
       <div
         className={cn(
@@ -673,35 +676,37 @@ className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer a
   return (
     <div
       className={cn(
-        "w-72 bg-surface-50 border-r border-surface-200 shadow-sm flex flex-col h-full z-10 transition-all",
+        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
         className,
       )}
     >
-      <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0">
-        <div className="flex items-center gap-2 font-semibold text-surface-900">
-          <Layers className="h-4 w-4 text-surface-500" />
-          <span>Workspace Layers</span>
+      {showInlineHeader && (
+        <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0">
+          <div className="flex items-center gap-2 font-semibold text-surface-900">
+            <Layers className="h-4 w-4 text-surface-500" />
+            <span>Workspace Layers</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsAddLayerOpen(true)}
+            className="text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+            aria-label="Add custom layer"
+            title="Add custom layer"
+          >
+            <Plus className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsOpen(false)}
+            aria-label="Collapse layer panel"
+            className="-mr-2 text-surface-400 hover:text-surface-900"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </Button>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setIsAddLayerOpen(true)}
-          className="text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
-          aria-label="Add custom layer"
-          title="Add custom layer"
-        >
-          <Plus className="h-5 w-5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setIsOpen(false)}
-          aria-label="Collapse layer panel"
-          className="-mr-2 text-surface-400 hover:text-surface-900"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </Button>
-      </div>
+      )}
 
       {isAddLayerOpen && (
         <AddLayerDialog 

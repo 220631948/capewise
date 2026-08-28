@@ -1,0 +1,115 @@
+- generic [ref=f10e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f10e3]:
+    - link "Skip to main content" [ref=f10e4] [cursor=pointer]:
+      - /url: "#main-content"
+    - complementary "Workspace Sidebar" [ref=f10e5]:
+      - generic [ref=f10e6]:
+        - generic [ref=f10e14]:
+          - generic [ref=f10e15]: CAPEWISE GIS
+          - generic [ref=f10e16]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f10e17] [cursor=pointer]
+      - navigation "Sidebar Navigation" [ref=f10e20]:
+        - generic [ref=f10e21]:
+          - button "Spatial Suite" [ref=f10e22] [cursor=pointer]
+          - generic [ref=f10e26]:
+            - link "Interactive Map" [ref=f10e27] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f10e31] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f10e36] [cursor=pointer]:
+              - /url: /app/areas
+        - button "Pipelines & Work" [ref=f10e43] [cursor=pointer]
+        - button "Studio & Save" [ref=f10e48] [cursor=pointer]
+      - generic [ref=f10e52]:
+        - generic [ref=f10e53]:
+          - link "Source Catalog" [ref=f10e54] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f10e60] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f10e66]:
+          - generic [ref=f10e67]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f10e69] [cursor=pointer]':
+            - generic [ref=f10e76]:
+              - generic [ref=f10e77]: Company A
+              - generic [ref=f10e78]: "ID: tenant_companya"
+        - generic [ref=f10e81]:
+          - generic [ref=f10e82]: S
+          - generic [ref=f10e83]:
+            - generic [ref=f10e84]: Standard User
+            - generic [ref=f10e85]: user@companya.com
+        - button "Sign Out Session" [ref=f10e86] [cursor=pointer]
+    - generic [ref=f10e91]:
+      - banner [ref=f10e92]:
+        - textbox "Search properties or Erf numbers..." [ref=f10e100]
+        - generic [ref=f10e101]:
+          - button "Systems Normal | EPSG:4326" [ref=f10e102]:
+            - generic [ref=f10e104]: Systems Normal
+            - generic [ref=f10e105]: "|"
+            - generic [ref=f10e106]: EPSG:4326
+          - button "Direct Geo-Sync Live" [ref=f10e107] [cursor=pointer]
+          - button "Watchlist alerts" [ref=f10e113] [cursor=pointer]
+          - button "Open profile settings" [ref=f10e117] [cursor=pointer]:
+            - generic [ref=f10e118]: S
+          - button "Sign Out Session" [ref=f10e119] [cursor=pointer]
+      - main [ref=f10e124]:
+        - generic [ref=f10e126]:
+          - generic [ref=f10e127]:
+            - heading "Identity Matrices & Role Access Control Schemes" [level=1] [ref=f10e128]
+            - paragraph [ref=f10e129]: Review structural custom claims assigned dynamically by Firebase Auth.
+          - generic [ref=f10e130]:
+            - generic [ref=f10e131]:
+              - generic [ref=f10e132]:
+                - generic [ref=f10e137]:
+                  - heading "SuperAdmin Representative" [level=3] [ref=f10e138]
+                  - generic [ref=f10e139]: "ID: super_admin"
+                - generic [ref=f10e140]: Global System-level Portals
+              - paragraph [ref=f10e141]: Deep platform administrator status. Full multi-tenant directory manipulation, global settings override, security diagnostic logs audits, and read-only Tenant session impersonations.
+              - generic [ref=f10e142]:
+                - generic [ref=f10e143]: Privileges Claim Token Keys
+                - generic [ref=f10e144]:
+                  - generic [ref=f10e145]: read:all_tenants
+                  - generic [ref=f10e146]: write:all_tenants
+                  - generic [ref=f10e147]: audit:impersonations
+                  - generic [ref=f10e148]: bypass:isolation
+            - generic [ref=f10e149]:
+              - generic [ref=f10e150]:
+                - generic [ref=f10e155]:
+                  - heading "Tenant Admin Representative" [level=3] [ref=f10e156]
+                  - generic [ref=f10e157]: "ID: tenant_admin"
+                - generic [ref=f10e158]: Organization-level Container
+              - paragraph [ref=f10e159]: Owner of organization workspaces. Manages organizational roles, team registries, custom map server configurations, and general asset deployments inside tenant scope.
+              - generic [ref=f10e160]:
+                - generic [ref=f10e161]: Privileges Claim Token Keys
+                - generic [ref=f10e162]:
+                  - generic [ref=f10e163]: read:tenant_scope
+                  - generic [ref=f10e164]: write:tenant_scope
+                  - generic [ref=f10e165]: invite:team_members
+                  - generic [ref=f10e166]: impersonate:tenant_users
+            - generic [ref=f10e167]:
+              - generic [ref=f10e168]:
+                - generic [ref=f10e173]:
+                  - heading "GIS Spatial Analyst" [level=3] [ref=f10e174]
+                  - generic [ref=f10e175]: "ID: analyst"
+                - generic [ref=f10e176]: Organization GIS Project
+              - paragraph [ref=f10e177]: General technical mapping scope. Computes real-time parcel rates, plots parcel buffers, creates geospatial buffers, and exports structural zoning evaluations and comparisons.
+              - generic [ref=f10e178]:
+                - generic [ref=f10e179]: Privileges Claim Token Keys
+                - generic [ref=f10e180]:
+                  - generic [ref=f10e181]: read:maps_intelligence
+                  - generic [ref=f10e182]: create:drawings
+                  - generic [ref=f10e183]: export:gis_reports
+            - generic [ref=f10e184]:
+              - generic [ref=f10e185]:
+                - generic [ref=f10e190]:
+                  - heading "Standard User (General)" [level=3] [ref=f10e191]
+                  - generic [ref=f10e192]: "ID: user"
+                - generic [ref=f10e193]: Organization GIS Viewer
+              - paragraph [ref=f10e194]: Default organizational analyst profile. Accesses basic map visualization tools, toggles built-in layers, and creates localized bookmarks/notes for approved properties.
+              - generic [ref=f10e195]:
+                - generic [ref=f10e196]: Privileges Claim Token Keys
+                - generic [ref=f10e197]:
+                  - generic [ref=f10e198]: read:maps_intelligence
+                  - generic [ref=f10e199]: create:notes
+                  - generic [ref=f10e200]: create:bookmarks

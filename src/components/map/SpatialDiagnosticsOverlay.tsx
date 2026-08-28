@@ -49,7 +49,7 @@
  *     (rules active), not a failure.
  *   - Algolia health is 'degraded' when the mock client / no env is used.
  *   - FPS and latency thresholds drive the emerald/amber/rose coloring.
- *   - Imports Gauge, Wifi, Terminal, AlertTriangle, User, Database, Shield, RefreshCw, Activity from lucide-react.
+ *   - Imports Gauge, Wifi, Terminal, AlertTriangle, User, Database, Shield, RefreshCw, Activity, X from lucide-react.
  *
  * AI AGENT NOTES:
  *   - Do not put secret checks here; it renders in the client.
@@ -68,7 +68,8 @@ import {
   Database, 
   Shield, 
   RefreshCw, 
-  Activity 
+  Activity,
+  X
 } from 'lucide-react';
 import { getHttpLogs, MapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
 import { useAuth } from '../../contexts/AuthContext';
@@ -304,13 +305,13 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         id="open-spatial-diagnostics-btn"
         onClick={() => setIsOpen(true)}
         className={cn(
-          "absolute bottom-8 left-4 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-950/95 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200",
-          className
+          "w-auto max-w-max flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-950/95 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto",
+          className ? className : "absolute bottom-1 left-4 z-30"
         )}
         title="Telemetry & GIS Performance Logs"
       >
         <Gauge className="w-3.5 h-3.5 shrink-0 animate-pulse text-rose-500" />
-        <span className="font-mono text-[10px] tracking-wide">
+        <span className="font-mono text-[10px] tracking-wide whitespace-nowrap">
           {fps} FPS | Avg: {averageLatency > 0 ? `${averageLatency}ms` : '0ms'} | {user ? 'AUTH' : 'ANON'}
         </span>
       </button>
@@ -321,8 +322,8 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     <div
       id="spatial-diagnostics-hud-panel"
       className={cn(
-        "absolute bottom-8 left-4 z-40 w-80 max-h-[480px] flex flex-col rounded-xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-surface-300 select-none animate-fade-in",
-        className
+        "w-80 max-h-[480px] flex flex-col rounded-xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-surface-300 select-none animate-fade-in pointer-events-auto",
+        className ? className : "absolute bottom-10 left-4 z-50"
       )}
     >
       {/* Header */}
@@ -337,6 +338,8 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         <button
           onClick={() => setIsOpen(false)}
           className="text-surface-500 hover:text-white cursor-pointer"
+          title="Close telemetry overlay"
+          aria-label="Close telemetry overlay"
         >
           <X className="w-3.5 h-3.5" />
         </button>

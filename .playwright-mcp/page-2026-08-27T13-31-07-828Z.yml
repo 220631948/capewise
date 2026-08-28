@@ -1,0 +1,265 @@
+- generic [ref=f12e1]:
+  - generic [ref=f12e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f12e10]:
+      - link "Skip to main content" [ref=f12e11] [cursor=pointer]:
+        - /url: "#main-content"
+      - complementary "Workspace Sidebar" [ref=f12e12]:
+        - generic [ref=f12e13]:
+          - generic [ref=f12e21]:
+            - generic [ref=f12e22]: CAPEWISE GIS
+            - generic [ref=f12e23]: SYSTEM PORTAL
+          - button "Collapse sidebar" [ref=f12e24] [cursor=pointer]
+        - navigation "Sidebar Navigation" [ref=f12e27]:
+          - generic [ref=f12e28]:
+            - button "Spatial Suite" [ref=f12e29] [cursor=pointer]
+            - generic [ref=f12e33]:
+              - link "Interactive Map" [ref=f12e34] [cursor=pointer]:
+                - /url: /app/map
+              - link "3D Explorer" [ref=f12e38] [cursor=pointer]:
+                - /url: /app/map3d
+              - link "Areas & Precincts" [ref=f12e43] [cursor=pointer]:
+                - /url: /app/areas
+          - generic [ref=f12e49]:
+            - button "Pipelines & Work" [ref=f12e50] [cursor=pointer]
+            - generic [ref=f12e171]:
+              - link "Market Analytics" [active] [ref=f12e172] [cursor=pointer]:
+                - /url: /app/analytics
+              - link "Deal Board" [ref=f12e177] [cursor=pointer]:
+                - /url: /app/deals
+              - link "Projects" [ref=f12e181] [cursor=pointer]:
+                - /url: /app/projects
+              - link "Tasks & Checklists" [ref=f12e185] [cursor=pointer]:
+                - /url: /app/tasks
+          - button "Studio & Save" [ref=f12e55] [cursor=pointer]
+        - generic [ref=f12e59]:
+          - generic [ref=f12e60]:
+            - link "Source Catalog" [ref=f12e61] [cursor=pointer]:
+              - /url: /sources
+            - link "Profile Settings" [ref=f12e67] [cursor=pointer]:
+              - /url: /app/profile
+          - generic [ref=f12e73]:
+            - generic [ref=f12e74]: Municipal Boundary
+            - 'button "Company A ID: tenant_companya" [ref=f12e76] [cursor=pointer]':
+              - generic [ref=f12e83]:
+                - generic [ref=f12e84]: Company A
+                - generic [ref=f12e85]: "ID: tenant_companya"
+          - generic [ref=f12e88]:
+            - generic [ref=f12e89]: S
+            - generic [ref=f12e90]:
+              - generic [ref=f12e91]: Standard User
+              - generic [ref=f12e92]: user@companya.com
+          - button "Sign Out Session" [ref=f12e93] [cursor=pointer]
+      - generic [ref=f12e98]:
+        - banner [ref=f12e99]:
+          - textbox "Search properties or Erf numbers..." [ref=f12e107]
+          - generic [ref=f12e108]:
+            - button "Systems Normal | EPSG:4326" [ref=f12e109]:
+              - generic [ref=f12e111]: Systems Normal
+              - generic [ref=f12e112]: "|"
+              - generic [ref=f12e113]: EPSG:4326
+            - button "Direct Geo-Sync Live" [ref=f12e114] [cursor=pointer]
+            - button "Watchlist alerts" [ref=f12e120] [cursor=pointer]
+            - button "Open profile settings" [ref=f12e124] [cursor=pointer]:
+              - generic [ref=f12e125]: S
+            - button "Sign Out Session" [ref=f12e126] [cursor=pointer]
+        - main [ref=f12e131]:
+          - generic [ref=f12e191]:
+            - generic [ref=f12e192]:
+              - generic [ref=f12e193]:
+                - generic [ref=f12e194]:
+                  - generic [ref=f12e195]: Intelligence Dashboard
+                  - generic [ref=f12e196]: ● MARKET DATA LIVE
+                - heading "Property Market Analytics" [level=1] [ref=f12e197]
+                - paragraph [ref=f12e198]: Spatial distribution, value progression indices, and zoning breakdown dashboards for Cape Town Metro.
+              - generic [ref=f12e199]:
+                - combobox "Select Cape Town Metro Region" [ref=f12e204] [cursor=pointer]:
+                  - option "Atlantic Seaboard" [selected]
+                  - option "City Bowl"
+                  - option "Southern Suburbs"
+                  - option "Northern Suburbs"
+                  - option "Cape Flats & Surrounds"
+                  - option "Helderberg Basin"
+                  - option "Winelands Portion"
+                - button "Export Report (CSV)" [ref=f12e205]
+            - generic [ref=f12e209]:
+              - button "Property Market Intelligence" [ref=f12e210]
+              - button [ref=f12e214]
+              - button "Jupyter Python Workbench" [ref=f12e220]
+            - generic [ref=f12e225]:
+              - generic [ref=f12e226]:
+                - text: Currently Analyzing
+                - heading "Atlantic Seaboard (Clifton, Camps Bay, Sea Point)" [level=2] [ref=f12e227]
+              - generic [ref=f12e228]:
+                - generic [ref=f12e229]:
+                  - generic [ref=f12e230]: Listings Index
+                  - text: 432 Active
+                - generic [ref=f12e231]:
+                  - generic [ref=f12e232]: Volume (12M)
+                  - text: R 3.42B
+            - generic [ref=f12e233]:
+              - generic [ref=f12e234]:
+                - generic [ref=f12e235]: Average Valuation
+                - generic [ref=f12e243]:
+                  - heading "R 12 450 000" [level=3] [ref=f12e244]
+                  - paragraph [ref=f12e245]:
+                    - generic [ref=f12e246]: +8.4%
+                    - generic [ref=f12e250]: YoY Capital Gain
+              - generic [ref=f12e251]:
+                - generic [ref=f12e252]: Median Price / Sqm
+                - generic [ref=f12e260]:
+                  - heading "R 54 300 /sqm" [level=3] [ref=f12e261]
+                  - paragraph [ref=f12e262]:
+                    - generic [ref=f12e263]: +9.1%
+                    - generic [ref=f12e267]: YoY Space Value
+              - generic [ref=f12e268]:
+                - generic [ref=f12e269]: Transaction Activity
+                - generic [ref=f12e274]:
+                  - heading "Stable" [level=3] [ref=f12e275]
+                  - paragraph [ref=f12e276]:
+                    - generic [ref=f12e277]: High liquidity
+                    - generic [ref=f12e278]: Active registrations
+              - generic [ref=f12e279]:
+                - generic [ref=f12e280]: Local Affordability
+                - generic [ref=f12e286]:
+                  - heading "Exclusive" [level=3] [ref=f12e287]
+                  - paragraph [ref=f12e288]:
+                    - generic [ref=f12e289]: Segmented Index
+                    - generic [ref=f12e290]: Affordability tier
+            - generic [ref=f12e291]:
+              - generic [ref=f12e292]:
+                - generic [ref=f12e293]:
+                  - generic [ref=f12e294]:
+                    - heading "Average Valuation Progression Trend (2020 - 2025)" [level=3] [ref=f12e295]
+                    - generic [ref=f12e296]: Indexed value
+                  - paragraph [ref=f12e297]: Six-year historical value trend based on deeds data and municipal general valuations (GV).
+                - application [ref=f12e301]:
+                  - generic [ref=f12e312]:
+                    - generic [ref=f12e313]:
+                      - generic [ref=f12e314]: "2020"
+                      - generic [ref=f12e316]: "2021"
+                      - generic [ref=f12e318]: "2022"
+                      - generic [ref=f12e320]: "2023"
+                      - generic [ref=f12e322]: "2024"
+                      - generic [ref=f12e324]: "2025"
+                    - generic [ref=f12e326]:
+                      - generic [ref=f12e327]: R0.0M
+                      - generic [ref=f12e329]: R3.5M
+                      - generic [ref=f12e331]: R7.0M
+                      - generic [ref=f12e333]: R10.5M
+                      - generic [ref=f12e335]: R14.0M
+              - generic [ref=f12e337]:
+                - generic [ref=f12e338]:
+                  - generic [ref=f12e339]:
+                    - heading "Zoning Classification Share" [level=3] [ref=f12e340]
+                    - generic [ref=f12e341]: City Land Use
+                  - paragraph [ref=f12e342]: Spatial distribution of Single Residential (SR1), General Residential (GR), and Commercial zoning codes.
+                - generic [ref=f12e343]:
+                  - application [ref=f12e347]
+                  - generic [ref=f12e348]:
+                    - generic [ref=f12e349]:
+                      - generic [ref=f12e350]: General Residential (GR)
+                      - generic [ref=f12e353]:
+                        - generic [ref=f12e354]: 48%
+                        - generic [ref=f12e355]: 207 parcels
+                    - generic [ref=f12e356]:
+                      - generic [ref=f12e357]: Single Residential (SR1)
+                      - generic [ref=f12e360]:
+                        - generic [ref=f12e361]: 32%
+                        - generic [ref=f12e362]: 138 parcels
+                    - generic [ref=f12e363]:
+                      - generic [ref=f12e364]: General Business (GB)
+                      - generic [ref=f12e367]:
+                        - generic [ref=f12e368]: 15%
+                        - generic [ref=f12e369]: 65 parcels
+                    - generic [ref=f12e370]:
+                      - generic [ref=f12e371]: Mixed Use (MU)
+                      - generic [ref=f12e374]:
+                        - generic [ref=f12e375]: 5%
+                        - generic [ref=f12e376]: 22 parcels
+              - generic [ref=f12e377]:
+                - generic [ref=f12e378]:
+                  - generic [ref=f12e379]:
+                    - heading "Investment Segment Share (Property Type Distribution)" [level=3] [ref=f12e380]
+                    - generic [ref=f12e381]: Asset Classes
+                  - paragraph [ref=f12e382]: Segmented representation of suburban housing, premium apartments, and retail/industrial categories.
+                - application [ref=f12e386]:
+                  - generic [ref=f12e391]:
+                    - generic [ref=f12e392]: CoastalPremium
+                    - generic [ref=f12e394]: Suburban Villa
+                    - generic [ref=f12e396]: High-DensityApartment
+                    - generic [ref=f12e398]: Mixed-Use/Commercial
+              - generic [ref=f12e400]:
+                - generic [ref=f12e401]:
+                  - generic [ref=f12e402]:
+                    - heading "Sub-Market Valuation Benchmark (Average Price By Area)" [level=3] [ref=f12e403]
+                    - generic [ref=f12e404]: Sub-areas
+                  - paragraph [ref=f12e405]: Average estimated pricing comparison across primary residential nodes in the selected sector.
+                - application [ref=f12e409]:
+                  - generic [ref=f12e413]:
+                    - generic [ref=f12e414]:
+                      - generic [ref=f12e415]: Clifton
+                      - generic [ref=f12e417]: Camps Bay
+                      - generic [ref=f12e419]: Bantry Bay
+                      - generic [ref=f12e421]: Green Point
+                      - generic [ref=f12e423]: Sea Point
+                    - generic [ref=f12e425]:
+                      - generic [ref=f12e426]: R0.0M
+                      - generic [ref=f12e428]: R7.5M
+                      - generic [ref=f12e430]: R15.0M
+                      - generic [ref=f12e432]: R22.5M
+                      - generic [ref=f12e434]: R30.0M
+            - generic [ref=f12e436]:
+              - generic [ref=f12e437]:
+                - generic [ref=f12e438]:
+                  - heading "Commercial & Residential Price Tranche Distribution (Price Range Breakdown)" [level=3] [ref=f12e439]
+                  - paragraph [ref=f12e440]: Inventory breakdown showing the distribution of active properties across market valuation bands.
+                - generic [ref=f12e441]: Affordability Curve
+              - generic [ref=f12e442]:
+                - generic [ref=f12e443]:
+                  - generic [ref=f12e444]: Band 1
+                  - generic [ref=f12e445]: < R3M
+                  - generic [ref=f12e446]:
+                    - generic [ref=f12e447]: "48"
+                    - generic [ref=f12e448]: properties
+                - generic [ref=f12e451]:
+                  - generic [ref=f12e452]: Band 2
+                  - generic [ref=f12e453]: R3M - R6M
+                  - generic [ref=f12e454]:
+                    - generic [ref=f12e455]: "86"
+                    - generic [ref=f12e456]: properties
+                - generic [ref=f12e459]:
+                  - generic [ref=f12e460]: Band 3
+                  - generic [ref=f12e461]: R6M - R12M
+                  - generic [ref=f12e462]:
+                    - generic [ref=f12e463]: "112"
+                    - generic [ref=f12e464]: properties
+                - generic [ref=f12e467]:
+                  - generic [ref=f12e468]: Band 4
+                  - generic [ref=f12e469]: R12M - R20M
+                  - generic [ref=f12e470]:
+                    - generic [ref=f12e471]: "104"
+                    - generic [ref=f12e472]: properties
+                - generic [ref=f12e475]:
+                  - generic [ref=f12e476]: Band 5
+                  - generic [ref=f12e477]: "> R20M"
+                  - generic [ref=f12e478]:
+                    - generic [ref=f12e479]: "82"
+                    - generic [ref=f12e480]: properties
+            - generic [ref=f12e483]:
+              - generic [ref=f12e484]:
+                - generic [ref=f12e490]:
+                  - generic [ref=f12e491]:
+                    - heading "Embedded AI Analyst" [level=3] [ref=f12e492]
+                    - generic [ref=f12e493]: Gemini Pro Agent
+                  - paragraph [ref=f12e494]: Request a customized high-context urban planner & value prediction outlook brief for Atlantic Seaboard.
+                - button "Generate AI Market Report (Atlantic Seaboard)" [ref=f12e495]
+              - paragraph [ref=f12e500]:
+                - text: No report loaded. Click
+                - strong [ref=f12e501]: "\"Generate AI Market Report\""
+                - text: to trigger real-time Cape Town property insights using the server-side Gemini API.
+              - generic [ref=f12e502]: AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f12e168]:
+    - button "Dismiss" [ref=f12e170] [cursor=pointer]
+  - generic [ref=f12e506]: R0.0M

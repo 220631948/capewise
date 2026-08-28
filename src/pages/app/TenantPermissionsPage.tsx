@@ -72,9 +72,9 @@ export const TenantPermissionsPage: React.FC = () => {
       <div className="space-y-6">
         {categories.map(cat => (
           <div key={cat.group} className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden">
-            <h3 className="px-6 py-4 bg-surface-50 border-b border-surface-200 text-xs font-bold uppercase tracking-widest text-surface-500">
+            <h2 className="px-6 py-4 bg-surface-50 border-b border-surface-200 text-xs font-bold uppercase tracking-widest text-surface-500">
               {cat.group}
-            </h3>
+            </h2>
             <div className="divide-y divide-surface-100">
               {cat.perms.map(p => (
                 <div key={p.id} className="p-6 flex items-start justify-between">

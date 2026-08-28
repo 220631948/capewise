@@ -163,8 +163,9 @@ export const MapCompass: React.FC<MapCompassProps> = ({
         <button
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="p-1 rounded-lg hover:bg-surface-800 text-surface-400 hover:text-white transition-colors shrink-0"
+          className="p-1 rounded-lg hover:bg-surface-800 text-surface-400 hover:text-white transition-colors shrink-0 cursor-pointer"
           title={isExpanded ? "Collapse controls" : "Expand orientation controls"}
+          aria-label={isExpanded ? "Collapse controls" : "Expand orientation controls"}
         >
           {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
@@ -180,6 +181,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
               onClick={() => handleRotate(-45)}
               className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-white text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer"
               title="Rotate 45° CCW"
+              aria-label="Rotate 45 degrees counter-clockwise"
             >
               <RotateCcw className="w-3 h-3 text-cyan-400" />
               -45°
@@ -189,6 +191,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
               onClick={onResetNorth}
               className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-rose-400 text-[10px] font-mono flex items-center justify-center gap-1 transition-colors font-bold cursor-pointer"
               title="Reset View to True North"
+              aria-label="Reset View to True North"
             >
               <Navigation className="w-3 h-3 text-rose-500" />
               North
@@ -198,6 +201,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
               onClick={() => handleRotate(45)}
               className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-white text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer"
               title="Rotate 45° CW"
+              aria-label="Rotate 45 degrees clockwise"
             >
               <RotateCw className="w-3 h-3 text-cyan-400" />
               +45°

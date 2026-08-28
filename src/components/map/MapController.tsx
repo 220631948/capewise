@@ -84,6 +84,25 @@ export const MapController: React.FC<MapControllerProps> = ({
   const [isMinimized, setIsMinimized] = React.useState(true);
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
 
+  React.useEffect(() => {
+    const handleExclusive = (e: any) => {
+      if (e.detail?.source && e.detail.source !== 'map-controller') {
+        setIsMinimized(true);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isMinimized) {
+        setIsMinimized(true);
+      }
+    };
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMinimized]);
+
   // Handle Zoom operations programmatically
   const handleZoomIn = () => {
     if (mapRef.current) {
@@ -119,7 +138,10 @@ export const MapController: React.FC<MapControllerProps> = ({
         aria-label="Map Controller Minimized"
       >
         <button
-          onClick={() => setIsMinimized(false)}
+          onClick={() => {
+            setIsMinimized(false);
+            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-controller' } }));
+          }}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface-900 hover:bg-surface-800 text-xs font-bold text-surface-200 transition-colors cursor-pointer"
           title="Expand Map Controller Engine"
         >

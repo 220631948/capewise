@@ -119,7 +119,13 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   const currentUser = getEffectiveUser();
 
   if (errMsg.includes('Unauthenticated') || errMsg.includes('unauthenticated') || errMsg.includes('auth/')) {
-    try { currentUser?.getIdToken?.(true).catch(() => {}); } catch {}
+    try {
+      currentUser?.getIdToken?.(true).catch(() => {
+        // Token background fetch error ignored
+      });
+    } catch {
+      // Synchronous getIdToken execution error ignored
+    }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('auth-required', { detail: { operationType, path, error: errMsg } }));
     }

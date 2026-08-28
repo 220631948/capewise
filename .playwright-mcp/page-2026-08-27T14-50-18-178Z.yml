@@ -1,0 +1,170 @@
+- generic:
+  - generic:
+    - list
+    - generic:
+      - link:
+        - /url: "#main-content"
+        - text: Skip to main content
+      - complementary:
+        - generic:
+          - generic:
+            - generic:
+              - generic: CAPEWISE GIS
+              - generic: SYSTEM PORTAL
+          - button
+        - navigation:
+          - generic:
+            - button:
+              - generic: Spatial Suite
+            - generic:
+              - link:
+                - /url: /app/map
+                - generic: Interactive Map
+              - link:
+                - /url: /app/map3d
+                - generic: 3D Explorer
+              - link:
+                - /url: /app/areas
+                - generic: Areas & Precincts
+          - generic:
+            - button:
+              - generic: Pipelines & Work
+            - generic:
+              - link:
+                - /url: /app/analytics
+                - generic: Market Analytics
+              - link:
+                - /url: /app/deals
+                - generic: Deal Board
+              - link:
+                - /url: /app/projects
+                - generic: Projects
+              - link:
+                - /url: /app/tasks
+                - generic: Tasks & Checklists
+          - generic:
+            - button:
+              - generic: Studio & Save
+        - generic:
+          - generic:
+            - link:
+              - /url: /sources
+              - generic: Source Catalog
+            - link:
+              - /url: /app/profile
+              - generic: Profile Settings
+          - generic:
+            - generic:
+              - generic: Municipal Boundary
+              - button:
+                - generic:
+                  - generic:
+                    - generic: Company A
+                    - generic: "ID: tenant_companya"
+          - generic:
+            - generic: S
+            - generic:
+              - generic: Standard User
+              - generic: user@companya.com
+          - button:
+            - generic: Sign Out Session
+      - generic:
+        - banner:
+          - generic:
+            - generic:
+              - generic:
+                - generic:
+                  - textbox:
+                    - /placeholder: Search properties or Erf numbers...
+          - generic:
+            - button:
+              - generic: Systems Normal
+              - generic: "|"
+              - generic: EPSG:4326
+            - button:
+              - generic: Direct Geo-Sync Live
+            - button
+            - button:
+              - generic: S
+            - button:
+              - generic: Sign Out Session
+        - main:
+          - generic:
+            - generic:
+              - generic:
+                - generic:
+                  - heading [level=1]: CapeWise Deal Pipeline
+                  - paragraph: Track acquisitions, strategic parcel options, and client transactions across Cape Town.
+                - button: Add New Listing
+              - generic:
+                - generic:
+                  - generic:
+                    - paragraph: Total Pipeline Value
+                    - paragraph: R 0
+                - generic:
+                  - generic:
+                    - paragraph: Average Deal Price
+                    - paragraph: R 0
+                - generic:
+                  - generic:
+                    - paragraph: Active Offer Phase
+                    - paragraph: 0 Listed
+                - generic:
+                  - generic:
+                    - paragraph: Active Deals
+                    - paragraph: 0 Opportunities
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - heading [level=2]: Prospect Intake
+                      - paragraph: 0 Deals · R 0
+                  - generic: No deals in this stage
+                - generic:
+                  - generic:
+                    - generic:
+                      - heading [level=2]: Contacted & Pitch
+                      - paragraph: 0 Deals · R 0
+                  - generic: No deals in this stage
+                - generic:
+                  - generic:
+                    - generic:
+                      - heading [level=2]: Offer & Negotiate
+                      - paragraph: 0 Deals · R 0
+                  - generic: No deals in this stage
+                - generic:
+                  - generic:
+                    - generic:
+                      - heading [level=2]: Closed/SLA Signed
+                      - paragraph: 0 Deals · R 0
+                  - generic: No deals in this stage
+  - dialog [ref=f3e759]:
+    - heading "Add Pipeline Listing" [level=2] [ref=f3e761]
+    - generic [ref=f3e764]:
+      - generic [ref=f3e765]:
+        - text: Project Reference / ERF Name
+        - textbox "e.g. ERF 18239 (Claremont Redevelopment)" [active] [ref=f3e766]
+      - generic [ref=f3e767]:
+        - text: Parcel/ERF ID Reference
+        - textbox "e.g. cct-18239" [ref=f3e768]
+      - generic [ref=f3e769]:
+        - text: Physical Address
+        - textbox "e.g. 12 Main Road, Claremont" [ref=f3e770]
+      - generic [ref=f3e771]:
+        - generic [ref=f3e772]:
+          - text: Listing Stage
+          - combobox [ref=f3e773]:
+            - option "Prospect Intake" [selected]
+            - option "Contacted & Pitch"
+            - option "Offer Phase"
+            - option "Closed Deal"
+        - generic [ref=f3e774]:
+          - text: Value (ZAR)
+          - spinbutton "e.g. 12500000" [ref=f3e775]
+      - generic [ref=f3e776]:
+        - text: Pipeline Notes / Intelligence Brief
+        - textbox "Brief on current planning restrictions, director contact details, structure options, target valuation..." [ref=f3e777]
+      - generic [ref=f3e778]:
+        - button "Cancel" [ref=f3e779]
+        - button "Create Deal Card" [ref=f3e780]
+    - button "Close" [ref=f3e781]

@@ -105,6 +105,7 @@ export const SavedMapsPage = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter maps..."
+            aria-label="Filter maps"
             className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
          />
       </div>
@@ -130,7 +131,7 @@ export const SavedMapsPage = () => {
                   <div className="flex justify-between items-start">
                      <div className="flex items-center gap-2">
                         <LayoutDashboard className="h-4 w-4 text-surface-400 shrink-0" />
-                        <h3 className="font-semibold text-surface-900 group-hover:text-blue-600 transition-colors line-clamp-1" title={map.title}>{map.title}</h3>
+                        <h2 className="font-semibold text-surface-900 group-hover:text-blue-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
                      </div>
                   </div>
                   

@@ -1,0 +1,84 @@
+- generic [active] [ref=f9e1]:
+  - generic [ref=f9e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f9e3]:
+      - generic [ref=f9e4]:
+        - generic [ref=f9e5]:
+          - generic [ref=f9e12]:
+            - generic [ref=f9e13]: 1. Authentication
+            - generic [ref=f9e14]: Account session verified
+          - generic [ref=f9e24]:
+            - generic [ref=f9e25]: 2. Workspace Selection
+            - generic [ref=f9e26]: Bind municipal workspace
+          - generic [ref=f9e43]:
+            - generic [ref=f9e44]: 3. Profile Finalization
+            - generic [ref=f9e45]: Synchronize analyst preferences
+        - generic [ref=f9e46]:
+          - generic [ref=f9e47]:
+            - heading "Property Intelligence Onboarding" [level=1] [ref=f9e51]
+            - paragraph [ref=f9e52]: Link your session to a City of Cape Town statutory partition or establish a customized GIS research jurisdiction.
+          - generic [ref=f9e53]:
+            - generic [ref=f9e54]:
+              - generic [ref=f9e55]: Identity & Role Assignment Status
+              - generic [ref=f9e56]: Pending Assignment
+            - generic [ref=f9e58]:
+              - generic [ref=f9e59]:
+                - generic [ref=f9e60]: Authenticated User
+                - generic "analyst@capewise.dev" [ref=f9e61]
+              - generic [ref=f9e62]:
+                - generic [ref=f9e63]: Assigned Role
+                - generic [ref=f9e64]: Awaiting Selection (Guest)
+            - paragraph [ref=f9e65]:
+              - strong [ref=f9e66]: "Awaiting Assignment:"
+              - text: Your account is registered. Select one of the available statutory partitions below to map your workspace, or register a verification claim code.
+          - generic [ref=f9e67]:
+            - generic [ref=f9e68]:
+              - generic [ref=f9e69]: Available Municipal Partition Hubs
+              - button "New Workspace" [ref=f9e75] [cursor=pointer]
+            - generic [ref=f9e77]:
+              - textbox "Search workspaces by name or ID (e.g. CoCT)..." [ref=f9e79]
+              - button [ref=f9e85] [cursor=pointer]
+            - generic [ref=f9e91]:
+              - generic [ref=f9e94] [cursor=pointer]:
+                - heading "CoCT Statutory Valuation Services" [level=4] [ref=f9e99]
+                - generic [ref=f9e100]: "Tenant ID: tenant_coct_statutory"
+              - generic [ref=f9e106] [cursor=pointer]:
+                - heading "Cape Town Southern Suburbs Property Hub" [level=4] [ref=f9e111]
+                - generic [ref=f9e112]: "Tenant ID: tenant_primary"
+              - generic [ref=f9e119] [cursor=pointer]:
+                - heading "TygerValley Urban Planning Hub" [level=4] [ref=f9e124]
+                - generic [ref=f9e125]: "Tenant ID: tenant_tygervalley"
+          - generic [ref=f9e130]:
+            - generic [ref=f9e131]:
+              - generic [ref=f9e132]: Secure Invitation Credentials
+              - generic [ref=f9e137]: Real-time check
+            - paragraph [ref=f9e141]: Enter your designated CapeWise invite token below to securely link your workspace profile and receive authentic rbac privileges.
+            - generic [ref=f9e142]:
+              - textbox "Enter token (e.g. COCT-MEM-998)" [ref=f9e144]
+              - button "Verify Token" [disabled] [ref=f9e145] [cursor=pointer]
+            - generic [ref=f9e152]:
+              - text: For review testing, use codes
+              - strong [ref=f9e153]: COCT-MEM-998
+              - text: (active) or
+              - strong [ref=f9e154]: EXPIRED-777
+              - text: (expired)
+          - generic [ref=f9e155]:
+            - generic [ref=f9e164]:
+              - generic [ref=f9e165]: Statutory Rates Mapping Active
+              - text: In the selected division, property appraisal analyses and tax calculation mechanisms conform strictly to the City of Cape Town municipality frameworks.
+            - generic [ref=f9e166]: Firebase ID token has no "kid" claim. See https://firebase.google.com/docs/auth/admin/verify-id-tokens for details on how to retrieve an ID token.
+            - button "Join Selected Partition Hub" [ref=f9e171]
+          - generic [ref=f9e174]:
+            - generic [ref=f9e175]: "Identity ID: EOeaJ0z0No..."
+            - button "Sign Out Session" [ref=f9e176] [cursor=pointer]
+      - button "CapeWise Telemetry Console Live Region Diagnostics, Latency Over Time, and Error Trend Visualization 53ms (af-south-1)" [ref=f9e178] [cursor=pointer]:
+        - generic [ref=f9e183]:
+          - generic [ref=f9e184]: CapeWise Telemetry Console
+          - generic [ref=f9e185]: Live Region Diagnostics, Latency Over Time, and Error Trend Visualization
+        - generic [ref=f9e186]: 53ms (af-south-1)
+      - generic [ref=f9e191]:
+        - generic [ref=f9e194]: Firebase ID token has no "kid" claim. See https://firebase.google.com/docs/auth/admin/verify-id-tokens for details on how to retrieve an ID token.
+        - button [ref=f9e195] [cursor=pointer]
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f9e199]:
+    - button "Dismiss" [ref=f9e201] [cursor=pointer]

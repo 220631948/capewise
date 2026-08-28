@@ -1,0 +1,124 @@
+- generic [ref=f6e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f6e3]:
+    - link "Skip to main content" [ref=f6e4] [cursor=pointer]:
+      - /url: "#main-content"
+    - complementary "Workspace Sidebar" [ref=f6e5]:
+      - generic [ref=f6e6]:
+        - generic [ref=f6e14]:
+          - generic [ref=f6e15]: CAPEWISE GIS
+          - generic [ref=f6e16]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f6e17] [cursor=pointer]
+      - navigation "Sidebar Navigation" [ref=f6e20]:
+        - generic [ref=f6e21]:
+          - button "Spatial Suite" [ref=f6e22] [cursor=pointer]
+          - generic [ref=f6e26]:
+            - link "Interactive Map" [ref=f6e27] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f6e31] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f6e36] [cursor=pointer]:
+              - /url: /app/areas
+        - button "Pipelines & Work" [ref=f6e43] [cursor=pointer]
+        - button "Studio & Save" [ref=f6e48] [cursor=pointer]
+      - generic [ref=f6e52]:
+        - generic [ref=f6e53]:
+          - link "Source Catalog" [ref=f6e54] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f6e60] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f6e66]:
+          - generic [ref=f6e67]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f6e69] [cursor=pointer]':
+            - generic [ref=f6e76]:
+              - generic [ref=f6e77]: Company A
+              - generic [ref=f6e78]: "ID: tenant_companya"
+        - generic [ref=f6e81]:
+          - generic [ref=f6e82]: S
+          - generic [ref=f6e83]:
+            - generic [ref=f6e84]: Standard User
+            - generic [ref=f6e85]: user@companya.com
+        - button "Sign Out Session" [ref=f6e86] [cursor=pointer]
+    - generic [ref=f6e91]:
+      - banner [ref=f6e92]:
+        - textbox "Search properties or Erf numbers..." [ref=f6e100]
+        - generic [ref=f6e101]:
+          - button "Systems Normal | EPSG:4326" [ref=f6e102]:
+            - generic [ref=f6e104]: Systems Normal
+            - generic [ref=f6e105]: "|"
+            - generic [ref=f6e106]: EPSG:4326
+          - button "Direct Geo-Sync Live" [ref=f6e107] [cursor=pointer]
+          - button "Watchlist alerts" [ref=f6e113] [cursor=pointer]
+          - button "Open profile settings" [ref=f6e117] [cursor=pointer]:
+            - generic [ref=f6e118]: S
+          - button "Sign Out Session" [ref=f6e119] [cursor=pointer]
+      - main [ref=f6e124]:
+        - generic [ref=f6e126]:
+          - generic [ref=f6e128]:
+            - heading "Team Directory" [level=1] [ref=f6e129]
+            - paragraph [ref=f6e134]:
+              - text: Configure access credentials, roles, and administrative bypasses for
+              - strong [ref=f6e135]: Company A
+              - text: .
+            - generic [ref=f6e136]:
+              - generic [ref=f6e137]: "Current Session Active Role:"
+              - generic [ref=f6e138]: standard_user
+          - generic [ref=f6e139]:
+            - generic [ref=f6e140]:
+              - generic [ref=f6e141]:
+                - heading "Role Segregation" [level=3] [ref=f6e142]
+                - generic [ref=f6e145]:
+                  - button "All Teammates 2" [ref=f6e146] [cursor=pointer]:
+                    - generic [ref=f6e147]: All Teammates
+                    - generic [ref=f6e148]: "2"
+                  - button "Owners 0" [ref=f6e149] [cursor=pointer]:
+                    - generic [ref=f6e150]: Owners
+                    - generic [ref=f6e151]: "0"
+                  - button "Admins 1" [ref=f6e152] [cursor=pointer]:
+                    - generic [ref=f6e153]: Admins
+                    - generic [ref=f6e154]: "1"
+                  - button "Analysts 0" [ref=f6e155] [cursor=pointer]:
+                    - generic [ref=f6e156]: Analysts
+                    - generic [ref=f6e157]: "0"
+                  - button "Viewers 0" [ref=f6e158] [cursor=pointer]:
+                    - generic [ref=f6e159]: Viewers
+                    - generic [ref=f6e160]: "0"
+              - generic [ref=f6e161]:
+                - heading "Regulatory Security" [level=4] [ref=f6e165]
+                - paragraph [ref=f6e166]: Every member assigned to this spatial boundary must undergo validation check-ups. Use direct credentials impersonation only with active audit protocols.
+            - generic [ref=f6e167]:
+              - textbox "Search by full name, email alias, or user UID..." [ref=f6e172]
+              - generic [ref=f6e173]:
+                - heading "Interactive Records (2 listed)" [level=3] [ref=f6e176]
+                - table [ref=f6e178]:
+                  - rowgroup [ref=f6e179]:
+                    - row [ref=f6e180]:
+                      - columnheader "System Identifiers & Profile" [ref=f6e181]
+                      - columnheader "Security Role" [ref=f6e182]
+                      - columnheader "Access State" [ref=f6e183]
+                      - columnheader "Activity Period" [ref=f6e184]
+                      - columnheader "Database Actions" [ref=f6e185]
+                  - rowgroup [ref=f6e186]:
+                    - row [ref=f6e187]:
+                      - cell "St Standard User user@companya.com" [ref=f6e188]:
+                        - generic [ref=f6e189]:
+                          - generic [ref=f6e190]: St
+                          - generic [ref=f6e191]:
+                            - generic [ref=f6e192]: Standard User
+                            - generic [ref=f6e193]: user@companya.com
+                      - cell "standard_user" [ref=f6e194]
+                      - cell "Active" [ref=f6e199]
+                      - cell "8/21/2026" [ref=f6e204]
+                      - cell "Read Only" [ref=f6e205]
+                    - row [ref=f6e208]:
+                      - cell "Or Organization Admin admin@companya.com" [ref=f6e209]:
+                        - generic [ref=f6e210]:
+                          - generic [ref=f6e211]: Or
+                          - generic [ref=f6e212]:
+                            - generic [ref=f6e213]: Organization Admin
+                            - generic [ref=f6e214]: admin@companya.com
+                      - cell "tenant_admin" [ref=f6e215]
+                      - cell "Active" [ref=f6e220]
+                      - cell "8/21/2026" [ref=f6e225]
+                      - cell "Read Only" [ref=f6e226]

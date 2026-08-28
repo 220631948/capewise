@@ -1,0 +1,11 @@
+- generic [active] [ref=f2e1]:
+  - generic [ref=f2e2]:
+    - region "Notifications (F8)":
+      - list
+    - status [ref=f2e86]:
+      - generic [ref=f2e89]:
+        - heading "Verifying GIS Credentials" [level=3] [ref=f2e90]
+        - paragraph [ref=f2e91]: Loading secure workspace session...
+        - generic [ref=f2e92]: Verifying your GIS credentials and loading your workspace...
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f2e93]:
+    - button "Dismiss" [ref=f2e95] [cursor=pointer]

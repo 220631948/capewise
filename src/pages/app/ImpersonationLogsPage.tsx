@@ -115,6 +115,7 @@ export const ImpersonationLogsPage: React.FC = () => {
           placeholder="Filter audit logs by ID, admin/target UID, or emails..."
           value={search}
           onChange={e => setSearch(e.target.value)}
+          aria-label="Filter audit logs by ID, admin/target UID, or emails"
           className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>

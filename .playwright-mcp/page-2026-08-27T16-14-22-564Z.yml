@@ -1,0 +1,136 @@
+- generic [active] [ref=f7e1]:
+  - generic [ref=f7e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f7e3]:
+      - link "Skip to main content" [ref=f7e4] [cursor=pointer]:
+        - /url: "#main-content"
+      - complementary "Workspace Sidebar" [ref=f7e5]:
+        - generic [ref=f7e6]:
+          - generic [ref=f7e14]:
+            - generic [ref=f7e15]: CAPEWISE GIS
+            - generic [ref=f7e16]: SYSTEM PORTAL
+          - button "Collapse sidebar" [ref=f7e17] [cursor=pointer]
+        - navigation "Sidebar Navigation" [ref=f7e20]:
+          - generic [ref=f7e21]:
+            - button "Spatial Suite" [ref=f7e22] [cursor=pointer]
+            - generic [ref=f7e26]:
+              - link "Interactive Map" [ref=f7e27] [cursor=pointer]:
+                - /url: /app/map
+              - link "3D Explorer" [ref=f7e31] [cursor=pointer]:
+                - /url: /app/map3d
+              - link "Areas & Precincts" [ref=f7e36] [cursor=pointer]:
+                - /url: /app/areas
+          - button "Pipelines & Work" [ref=f7e43] [cursor=pointer]
+          - button "Studio & Save" [ref=f7e48] [cursor=pointer]
+        - generic [ref=f7e52]:
+          - generic [ref=f7e53]:
+            - link "Source Catalog" [ref=f7e54] [cursor=pointer]:
+              - /url: /sources
+            - link "Profile Settings" [ref=f7e60] [cursor=pointer]:
+              - /url: /app/profile
+          - generic [ref=f7e66]:
+            - generic [ref=f7e67]: Municipal Boundary
+            - 'button "Company A ID: tenant_companya" [ref=f7e69] [cursor=pointer]':
+              - generic [ref=f7e76]:
+                - generic [ref=f7e77]: Company A
+                - generic [ref=f7e78]: "ID: tenant_companya"
+          - generic [ref=f7e81]:
+            - generic [ref=f7e82]: S
+            - generic [ref=f7e83]:
+              - generic [ref=f7e84]: Standard User
+              - generic [ref=f7e85]: user@companya.com
+          - button "Sign Out Session" [ref=f7e86] [cursor=pointer]
+      - generic [ref=f7e91]:
+        - banner [ref=f7e92]:
+          - textbox "Search properties or Erf numbers..." [ref=f7e100]
+          - generic [ref=f7e101]:
+            - button "Systems Normal | EPSG:4326" [ref=f7e102]:
+              - generic [ref=f7e104]: Systems Normal
+              - generic [ref=f7e105]: "|"
+              - generic [ref=f7e106]: EPSG:4326
+            - button "Direct Geo-Sync Live" [ref=f7e107] [cursor=pointer]
+            - button "Watchlist alerts" [ref=f7e113] [cursor=pointer]
+            - button "Open profile settings" [ref=f7e117] [cursor=pointer]:
+              - generic [ref=f7e118]: S
+            - button "Sign Out Session" [ref=f7e119] [cursor=pointer]
+        - main [ref=f7e124]:
+          - generic [ref=f7e126]:
+            - generic [ref=f7e127]:
+              - generic [ref=f7e128]:
+                - heading "CapeWise Urban Property Intelligence — SuperAdmin Dashboard" [level=1] [ref=f7e129]
+                - paragraph [ref=f7e130]: Global diagnostic metrics, system performance, and tenant activity.
+              - button "Refresh Analytics" [ref=f7e132] [cursor=pointer]
+            - generic [ref=f7e139]:
+              - generic [ref=f7e141]:
+                - generic [ref=f7e142]: Registered Tenants
+                - text: "4"
+                - generic [ref=f7e143]: Enterprise organizations
+              - generic [ref=f7e150]:
+                - generic [ref=f7e151]: Active Users
+                - text: "28"
+                - generic [ref=f7e152]: Across all workspaces
+              - generic [ref=f7e160]:
+                - generic [ref=f7e161]: Indexed Parcels
+                - text: "412"
+                - generic [ref=f7e162]: Live GIS coordinate buffers
+              - generic [ref=f7e169]:
+                - generic [ref=f7e170]: System Uptime Status
+                - text: 98.4%
+                - generic [ref=f7e171]: Zero-fault connection index
+            - generic [ref=f7e175]:
+              - generic [ref=f7e177]:
+                - generic [ref=f7e181]:
+                  - heading "Tenant Usage Telemetry" [level=3] [ref=f7e182]
+                  - paragraph [ref=f7e183]: Cross-tenant resource utilization over last 7 days.
+                - generic [ref=f7e186]:
+                  - list [ref=f7e188]:
+                    - listitem [ref=f7e189]:
+                      - img "API Interactions legend icon" [ref=f7e190]
+                      - text: API Interactions
+                    - listitem [ref=f7e192]:
+                      - img "Active Users legend icon" [ref=f7e193]
+                      - text: Active Users
+                  - application [ref=f7e195]:
+                    - generic [ref=f7e230]:
+                      - generic [ref=f7e231]:
+                        - generic [ref=f7e232]: CoCT (Main)
+                        - generic [ref=f7e234]: Stellenbosch
+                        - generic [ref=f7e236]: Drakenstein
+                        - generic [ref=f7e238]: Overstrand
+                      - generic [ref=f7e240]:
+                        - generic [ref=f7e241]: "0"
+                        - generic [ref=f7e243]: "350"
+                        - generic [ref=f7e245]: "700"
+                        - generic [ref=f7e247]: "1050"
+                        - generic [ref=f7e249]: "1400"
+              - generic [ref=f7e252]:
+                - generic [ref=f7e253]:
+                  - heading "Centralized API Request Interceptor (Diagnostics Log)" [level=3] [ref=f7e261]
+                  - generic [ref=f7e262]: firestore-active
+                - table [ref=f7e264]:
+                  - rowgroup [ref=f7e265]:
+                    - row [ref=f7e266]:
+                      - columnheader "Status" [ref=f7e267]
+                      - columnheader "Method / Endpoint" [ref=f7e268]
+                      - columnheader "Latency" [ref=f7e269]
+                      - columnheader "Registered At" [ref=f7e270]
+                  - rowgroup [ref=f7e271]:
+                    - row [ref=f7e272]:
+                      - cell "Querying diagnostics data..." [ref=f7e273]
+              - generic [ref=f7e275]:
+                - heading "System Security Gatekeeper" [level=3] [ref=f7e279]
+                - generic [ref=f7e280]:
+                  - generic [ref=f7e281]:
+                    - generic [ref=f7e282]: Security Rule Profile
+                    - paragraph [ref=f7e283]: Standard Tenant Isolation (ABAC)
+                    - paragraph [ref=f7e284]: Cross-tenant queries are forcefully restricted at the Firestore layer.
+                  - generic [ref=f7e285]:
+                    - generic [ref=f7e286]: Authorized SuperAdmins
+                    - generic [ref=f7e287]:
+                      - generic [ref=f7e288]: fdavids0214@gmail.com
+                      - generic [ref=f7e289]: fdavids02147@gmail.com
+                  - generic [ref=f7e290]:
+                    - generic [ref=f7e291]: Service Connection status
+                    - paragraph [ref=f7e293]: Google Workspace Scopes and Firebase Integration verified operational.
+  - generic [ref=f7e294]: "0"

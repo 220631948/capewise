@@ -226,6 +226,7 @@ export const TenantsPage: React.FC = () => {
             onClick={fetchTenants}
             className="p-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
             title="Refresh list"
+            aria-label="Refresh tenants list"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -248,6 +249,7 @@ export const TenantsPage: React.FC = () => {
           placeholder="Filter tenants by name, ID or primary email..."
           value={search}
           onChange={e => setSearch(e.target.value)}
+          aria-label="Filter tenants by name, ID or primary email"
           className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>

@@ -45,12 +45,13 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
+import { withFirestoreRetry } from '@/lib/firestoreRetry';
 
 export interface Annotation {
   id: string;
@@ -81,7 +82,36 @@ export function useAnnotations(projectId?: string, targetId?: string) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchAnnotations = useCallback(async () => {}, []);
+  const fetchAnnotations = useCallback(async () => {
+    if (!user) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      let baseQ = query(
+        collection(db, 'annotations'),
+        where('tenantId', '==', user.tenantId || user.uid)
+      );
+      if (projectId) {
+        baseQ = query(baseQ, where('projectId', '==', projectId));
+      }
+      if (targetId) {
+        baseQ = query(baseQ, where('targetId', '==', targetId));
+      }
+      const snap = await withFirestoreRetry(() => getDocs(baseQ));
+      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Annotation));
+      data.sort((a, b) => {
+        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
+        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        return timeB - timeA;
+      });
+      setAnnotations(data);
+    } catch (err: any) {
+      console.warn('Annotations load error (handled gracefully):', err);
+      setError(err.message || 'Failed to load annotations.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, projectId, targetId]);
 
   useEffect(() => {
     if (!user) {
@@ -89,10 +119,9 @@ export function useAnnotations(projectId?: string, targetId?: string) {
       setIsLoading(false);
       setError(null);
     } else {
-      setIsLoading(true);
-      setError(null);
+      fetchAnnotations();
     }
-  }, [user, projectId, targetId]);
+  }, [user, projectId, targetId, fetchAnnotations]);
 
   const q = user ? (() => {
     let baseQ = query(

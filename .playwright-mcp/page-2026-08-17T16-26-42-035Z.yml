@@ -1,0 +1,91 @@
+- generic [active] [ref=f3e1]:
+  - generic [ref=f3e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f3e89]:
+      - link "Skip to main content" [ref=f3e90] [cursor=pointer]:
+        - /url: "#main-content"
+      - generic [ref=f3e93]:
+        - img "Welcome to CapeWise" [ref=f3e95]
+        - generic [ref=f3e100]:
+          - generic [ref=f3e101]:
+            - generic [ref=f3e102]:
+              - generic [ref=f3e103]: Agent Handbook Code
+              - generic [ref=f3e104]: v2.1
+            - button "Skip onboarding" [ref=f3e105] [cursor=pointer]:
+              - generic [ref=f3e106]: Skip
+          - generic [ref=f3e110]:
+            - generic [ref=f3e116]:
+              - generic [ref=f3e117]: Urban Property Intelligence
+              - heading "Welcome to CapeWise" [level=2] [ref=f3e118]
+            - paragraph [ref=f3e119]: Welcome to the elite GIS analysis platform for the City of Cape Town. Analyze municipal property dynamics, statutory valuations, and real-time spatial indicators with extreme mathematical precision.
+          - button "Continue" [ref=f3e121]
+      - complementary "Workspace Sidebar" [ref=f3e125]:
+        - generic [ref=f3e126]:
+          - generic [ref=f3e134]:
+            - generic [ref=f3e135]: CAPEWISE GIS
+            - generic [ref=f3e136]: SYSTEM PORTAL
+          - button "Collapse sidebar" [ref=f3e137] [cursor=pointer]
+        - generic [ref=f3e141]:
+          - generic [ref=f3e142]:
+            - generic [ref=f3e143]: View Mode
+            - generic [ref=f3e144]: ADMIN PANEL
+          - button "Browse General Map" [ref=f3e145] [cursor=pointer]
+        - generic [ref=f3e151]:
+          - button "Super Admin Suite" [ref=f3e152] [cursor=pointer]
+          - generic [ref=f3e156]:
+            - link "SuperAdmin Dashboard" [ref=f3e157] [cursor=pointer]:
+              - /url: /app/admin-dashboard
+            - link "Tenants Directory" [ref=f3e164] [cursor=pointer]:
+              - /url: /app/admin-tenants
+            - link "All Platform Users" [ref=f3e170] [cursor=pointer]:
+              - /url: /app/admin-users
+            - link "Security & Roles" [ref=f3e177] [cursor=pointer]:
+              - /url: /app/admin-roles
+            - link "Impersonation Logs" [ref=f3e181] [cursor=pointer]:
+              - /url: /app/admin-impersonation-logs
+        - generic [ref=f3e187]:
+          - generic [ref=f3e188]:
+            - link "Source Catalog" [ref=f3e189] [cursor=pointer]:
+              - /url: /sources
+            - link "Profile Settings" [ref=f3e195] [cursor=pointer]:
+              - /url: /app/profile
+          - generic [ref=f3e201]:
+            - generic [ref=f3e202]: Municipal Boundary
+            - button "CoCT Statutory Valuation Global Root Control" [ref=f3e204] [cursor=pointer]:
+              - generic [ref=f3e209]:
+                - generic [ref=f3e210]: CoCT Statutory Valuation
+                - generic [ref=f3e211]: Global Root Control
+          - generic [ref=f3e214]:
+            - generic [ref=f3e215]: S
+            - generic [ref=f3e216]:
+              - generic [ref=f3e217]: System SuperAdmin
+              - generic [ref=f3e218]: fdavids0214@gmail.com
+          - button "Sign Out Session" [ref=f3e219] [cursor=pointer]
+      - generic [ref=f3e224]:
+        - banner [ref=f3e225]:
+          - textbox "Search properties or Erf numbers..." [ref=f3e233]
+          - generic [ref=f3e234]:
+            - button "Systems Normal | EPSG:4326" [ref=f3e235]:
+              - generic [ref=f3e237]: Systems Normal
+              - generic [ref=f3e238]: "|"
+              - generic [ref=f3e239]: EPSG:4326
+            - button "Direct Geo-Sync Live" [ref=f3e240] [cursor=pointer]
+            - button "Watchlist alerts" [ref=f3e246] [cursor=pointer]
+            - button "Open profile settings" [ref=f3e250] [cursor=pointer]:
+              - generic [ref=f3e251]: S
+            - button "Sign Out Session" [ref=f3e252] [cursor=pointer]
+        - main [ref=f3e257]:
+          - generic [ref=f3e260]:
+            - generic [ref=f3e264]:
+              - heading "SuperAdmin Map Barrier Mode" [level=2] [ref=f3e265]
+              - paragraph [ref=f3e266]: System Invariant Enforced
+            - paragraph [ref=f3e267]: The Interactive GIS Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
+            - generic [ref=f3e268]:
+              - generic [ref=f3e269]: "💡 Administrative Guidelines:"
+              - text: To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the User Directory and trigger an Impersonation Session for a tenant administration account.
+            - generic [ref=f3e270]:
+              - button "Go to SuperAdmin Dashboard" [ref=f3e271] [cursor=pointer]
+              - button "Control Center Users" [ref=f3e272] [cursor=pointer]
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f3e86]:
+    - button "Dismiss" [ref=f3e88] [cursor=pointer]

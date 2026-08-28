@@ -88,7 +88,7 @@ export const SuperAdminRolesPage: React.FC = () => {
                   <Shield className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-surface-900 dark:text-white text-xs">{role.name}</h3>
+                  <h2 className="font-semibold text-surface-900 dark:text-white text-xs">{role.name}</h2>
                   <span className="font-mono text-[9px] uppercase text-surface-400 dark:text-surface-500 tracking-widest block mt-0.5">
                     ID: {role.id}
                   </span>

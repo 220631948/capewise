@@ -1,0 +1,105 @@
+- generic [ref=f8e1]:
+  - generic [ref=f8e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f8e89]:
+      - link "Skip to main content" [ref=f8e90] [cursor=pointer]:
+        - /url: "#main-content"
+      - complementary "Workspace Sidebar" [ref=f8e91]:
+        - generic [ref=f8e92]:
+          - generic [ref=f8e100]:
+            - generic [ref=f8e101]: CAPEWISE GIS
+            - generic [ref=f8e102]: SYSTEM PORTAL
+          - button "Collapse sidebar" [ref=f8e103] [cursor=pointer]
+        - generic [ref=f8e107]:
+          - generic [ref=f8e108]:
+            - generic [ref=f8e109]: View Mode
+            - generic [ref=f8e110]: ADMIN PANEL
+          - button "Browse General Map" [ref=f8e111] [cursor=pointer]
+        - generic [ref=f8e117]:
+          - button "Super Admin Suite" [ref=f8e118] [cursor=pointer]
+          - generic [ref=f8e122]:
+            - link "SuperAdmin Dashboard" [ref=f8e123] [cursor=pointer]:
+              - /url: /app/admin-dashboard
+            - link "Tenants Directory" [ref=f8e130] [cursor=pointer]:
+              - /url: /app/admin-tenants
+            - link "All Platform Users" [ref=f8e136] [cursor=pointer]:
+              - /url: /app/admin-users
+            - link "Security & Roles" [ref=f8e143] [cursor=pointer]:
+              - /url: /app/admin-roles
+            - link "Impersonation Logs" [active] [ref=f8e147] [cursor=pointer]:
+              - /url: /app/admin-impersonation-logs
+        - generic [ref=f8e153]:
+          - generic [ref=f8e154]:
+            - link "Source Catalog" [ref=f8e155] [cursor=pointer]:
+              - /url: /sources
+            - link "Profile Settings" [ref=f8e161] [cursor=pointer]:
+              - /url: /app/profile
+          - generic [ref=f8e167]:
+            - generic [ref=f8e168]: Municipal Boundary
+            - button "CoCT Statutory Valuation Global Root Control" [ref=f8e170] [cursor=pointer]:
+              - generic [ref=f8e175]:
+                - generic [ref=f8e176]: CoCT Statutory Valuation
+                - generic [ref=f8e177]: Global Root Control
+          - generic [ref=f8e180]:
+            - generic [ref=f8e181]: S
+            - generic [ref=f8e182]:
+              - generic [ref=f8e183]: System SuperAdmin
+              - generic [ref=f8e184]: fdavids0214@gmail.com
+          - button "Sign Out Session" [ref=f8e185] [cursor=pointer]
+      - generic [ref=f8e190]:
+        - banner [ref=f8e191]:
+          - textbox "Search properties or Erf numbers..." [ref=f8e199]
+          - generic [ref=f8e200]:
+            - button "Systems Normal | EPSG:4326" [ref=f8e201]:
+              - generic [ref=f8e203]: Systems Normal
+              - generic [ref=f8e204]: "|"
+              - generic [ref=f8e205]: EPSG:4326
+            - button "Direct Geo-Sync Live" [ref=f8e206] [cursor=pointer]
+            - button "Watchlist alerts" [ref=f8e212] [cursor=pointer]
+            - button "Open profile settings" [ref=f8e216] [cursor=pointer]:
+              - generic [ref=f8e217]: S
+            - button "Sign Out Session" [ref=f8e218] [cursor=pointer]
+        - main [ref=f8e223]:
+          - generic [ref=f8e810]:
+            - generic [ref=f8e811]:
+              - generic [ref=f8e812]:
+                - heading "Platform Session Impersonation Logs" [level=1] [ref=f8e813]
+                - paragraph [ref=f8e814]: Real-time audit trailing of administrative logins and cross-user browsing tasks.
+              - button "Refresh Audit Vault" [ref=f8e815] [cursor=pointer]
+            - textbox "Filter audit logs by ID, admin/target UID, or emails..." [ref=f8e826]
+            - table [ref=f8e829]:
+              - rowgroup [ref=f8e830]:
+                - row [ref=f8e831]:
+                  - columnheader "Log Reference ID" [ref=f8e832]
+                  - columnheader "Authorized Admin" [ref=f8e833]
+                  - columnheader "Target User" [ref=f8e834]
+                  - columnheader "Log Action Mode" [ref=f8e835]
+                  - columnheader "Time Registered" [ref=f8e836]
+              - rowgroup [ref=f8e837]:
+                - row [ref=f8e838]:
+                  - cell "log-1" [ref=f8e839]
+                  - 'cell "fdavids0214@gmail.com UID: superadmin_rep_1" [ref=f8e840]':
+                    - generic [ref=f8e841]:
+                      - generic [ref=f8e842]: fdavids0214@gmail.com
+                      - generic [ref=f8e843]: "UID: superadmin_rep_1"
+                  - 'cell "cct-gis@capetown.gov.za UID: cct_admin_user_2" [ref=f8e844]':
+                    - generic [ref=f8e845]:
+                      - generic [ref=f8e846]: cct-gis@capetown.gov.za
+                      - generic [ref=f8e847]: "UID: cct_admin_user_2"
+                  - cell "READ-ONLY" [ref=f8e848]
+                  - cell "8/17/2026, 5:34:19 PM" [ref=f8e850]
+                - row [ref=f8e851]:
+                  - cell "log-2" [ref=f8e852]
+                  - 'cell "cct-gis@capetown.gov.za UID: cct_admin_user_2" [ref=f8e853]':
+                    - generic [ref=f8e854]:
+                      - generic [ref=f8e855]: cct-gis@capetown.gov.za
+                      - generic [ref=f8e856]: "UID: cct_admin_user_2"
+                  - 'cell "analyst@capetown.gov.za UID: field_analyst_3" [ref=f8e857]':
+                    - generic [ref=f8e858]:
+                      - generic [ref=f8e859]: analyst@capetown.gov.za
+                      - generic [ref=f8e860]: "UID: field_analyst_3"
+                  - cell "BROWSE-GENERAL-USER" [ref=f8e861]
+                  - cell "8/17/2026, 4:34:19 PM" [ref=f8e863]
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f8e86]:
+    - button "Dismiss" [ref=f8e88] [cursor=pointer]

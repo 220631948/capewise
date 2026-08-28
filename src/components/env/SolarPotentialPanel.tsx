@@ -38,7 +38,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
-import { Sun, Battery, Zap, AlertCircle } from 'lucide-react';
+import { Sun, Battery, Zap } from 'lucide-react';
 
 interface SolarPotentialPanelProps {
   center: { lat: number; lng: number };

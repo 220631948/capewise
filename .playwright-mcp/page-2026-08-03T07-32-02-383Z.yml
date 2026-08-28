@@ -1,0 +1,361 @@
+- generic [ref=f7e1]:
+  - generic [ref=f7e9]:
+    - complementary "Workspace Sidebar" [ref=f7e10]:
+      - generic [ref=f7e11]:
+        - generic [ref=f7e19]:
+          - generic [ref=f7e20]: CAPEWISE GIS
+          - generic [ref=f7e21]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f7e22] [cursor=pointer]
+      - generic [ref=f7e26]:
+        - generic [ref=f7e27]:
+          - generic [ref=f7e28]: View Mode
+          - generic [ref=f7e29]: MAP & GIS
+        - button "Go to Admin Suite" [ref=f7e30] [cursor=pointer]
+      - generic [ref=f7e35]:
+        - generic [ref=f7e36]:
+          - button "Spatial Suite" [ref=f7e37] [cursor=pointer]
+          - generic [ref=f7e41]:
+            - link "Interactive Map" [ref=f7e42] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f7e46] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f7e51] [cursor=pointer]:
+              - /url: /app/areas
+        - button "Pipelines & Work" [ref=f7e58] [cursor=pointer]
+        - button "Studio & Save" [ref=f7e63] [cursor=pointer]
+      - generic [ref=f7e67]:
+        - generic [ref=f7e68]:
+          - link "Source Catalog" [ref=f7e69] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f7e75] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f7e81]:
+          - generic [ref=f7e82]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f7e84] [cursor=pointer]':
+            - generic [ref=f7e91]:
+              - generic [ref=f7e92]: Company A
+              - generic [ref=f7e93]: "ID: tenant_companya"
+        - generic [ref=f7e96]:
+          - generic [ref=f7e97]: O
+          - generic [ref=f7e98]:
+            - generic [ref=f7e99]: Organization Admin
+            - generic [ref=f7e100]: admin@companya.com
+        - button "Sign Out Session" [ref=f7e101] [cursor=pointer]
+    - generic [ref=f7e106]:
+      - generic [ref=f7e108]:
+        - generic [ref=f7e113]:
+          - generic [ref=f7e114]:
+            - generic [ref=f7e115]: Impersonating Session
+            - generic [ref=f7e117]: Read-Only
+          - generic [ref=f7e121]:
+            - generic "Organization Admin" [ref=f7e126]
+            - generic [ref=f7e127]: "(Admin: o2U7PpFq2ofuPvVXNtxF9foxZdw1 • super_admin)"
+        - generic [ref=f7e128]:
+          - generic [ref=f7e129]: Audit Logging Active
+          - button "End Impersonation" [ref=f7e133] [cursor=pointer]
+      - banner [ref=f7e138]:
+        - generic [ref=f7e141]:
+          - generic [ref=f7e142]:
+            - textbox "Search properties or Erf numbers..." [active] [ref=f7e146]: Belmont Road
+            - button [ref=f7e839]
+          - generic [ref=f7e836]: Search failed. Please try again.
+        - generic [ref=f7e147]:
+          - generic "Click to re-ping gateways" [ref=f7e148] [cursor=pointer]:
+            - generic [ref=f7e150]: Systems Normal
+            - generic [ref=f7e151]: "|"
+            - generic [ref=f7e152]: EPSG:4326
+          - generic "Connection status with geospatial providers" [ref=f7e153] [cursor=pointer]: Direct Geo-Sync Live
+          - button "Watchlist alerts" [ref=f7e159] [cursor=pointer]
+          - generic [ref=f7e163] [cursor=pointer]: O
+          - button "Sign Out Session" [ref=f7e165] [cursor=pointer]
+      - main [ref=f7e170]:
+        - generic [ref=f7e173]:
+          - generic [ref=f7e174]:
+            - generic [ref=f7e175]:
+              - heading "Property Intelligence" [level=2] [ref=f7e181]
+              - button "Collapse Panel" [ref=f7e182] [cursor=pointer]
+            - generic [ref=f7e185]:
+              - generic [ref=f7e186]: Universal GIS Lookup & Voice AI
+              - generic [ref=f7e188]:
+                - combobox "Search properties, or type natural language..." [ref=f7e192]
+                - button "Voice search properties" [ref=f7e193] [cursor=pointer]
+            - generic [ref=f7e197]:
+              - button [ref=f7e199]
+              - generic [ref=f7e205]:
+                - button [ref=f7e206]
+                - generic [ref=f7e215]:
+                  - generic [ref=f7e216]:
+                    - generic [ref=f7e217]: Workspace Layers
+                    - button "Add custom layer" [ref=f7e223]
+                    - button [ref=f7e225]
+                  - generic [ref=f7e228]:
+                    - generic [ref=f7e229]: Property & Cadastre Search
+                    - generic [ref=f7e231]:
+                      - combobox "Search properties, or type natural language..." [ref=f7e235]
+                      - button "Voice search properties" [ref=f7e236] [cursor=pointer]
+                  - textbox "Search layers..." [ref=f7e245]
+                  - generic [ref=f7e246]:
+                    - generic [ref=f7e247]:
+                      - button [ref=f7e248]
+                      - generic [ref=f7e256]:
+                        - paragraph [ref=f7e257]: Drag layers to reorder them on the map. Top layers render above bottom layers.
+                        - generic [ref=f7e258]:
+                          - generic [ref=f7e259]:
+                            - generic [ref=f7e260]: Spatial Project Pulse
+                            - button [ref=f7e263]
+                          - generic [ref=f7e265] [cursor=pointer]:
+                            - button [ref=f7e266]
+                            - button "Hide layer" [ref=f7e274]
+                            - generic "Western Cape Cadastre" [ref=f7e278]
+                            - slider "Adjust opacity" [ref=f7e280]: "1"
+                            - button "Export layer as GeoJSON" [ref=f7e281]
+                          - generic [ref=f7e285] [cursor=pointer]:
+                            - button [ref=f7e286]
+                            - button "Hide layer" [ref=f7e294]
+                            - generic "Western Cape Zoning" [ref=f7e298]
+                            - slider "Adjust opacity" [ref=f7e300]: "1"
+                            - button "Export layer as GeoJSON" [ref=f7e301]
+                        - status [ref=f7e305]
+                    - button [ref=f7e307]
+                    - button [ref=f7e315]
+                    - group [ref=f7e323]:
+                      - generic "Cadastral Boundaries 1/3 Enable All" [ref=f7e324] [cursor=pointer]:
+                        - generic [ref=f7e325]:
+                          - generic [ref=f7e329]: Cadastral Boundaries
+                          - generic [ref=f7e330]: 1/3
+                        - button "Enable All" [ref=f7e331]
+                    - group [ref=f7e334]:
+                      - generic "Zoning Schemes & Land Use 0/6 Enable All" [ref=f7e335] [cursor=pointer]:
+                        - generic [ref=f7e336]:
+                          - generic [ref=f7e341]: Zoning Schemes & Land Use
+                          - generic [ref=f7e342]: 0/6
+                        - button "Enable All" [ref=f7e343]
+                    - group [ref=f7e346]:
+                      - generic "Public Infrastructure & Utilities 0/4 Enable All" [ref=f7e347] [cursor=pointer]:
+                        - generic [ref=f7e348]:
+                          - generic [ref=f7e353]: Public Infrastructure & Utilities
+                          - generic [ref=f7e354]: 0/4
+                        - button "Enable All" [ref=f7e355]
+                    - group [ref=f7e358]:
+                      - generic "Public Facilities & Amenities 0/5 Enable All" [ref=f7e359] [cursor=pointer]:
+                        - generic [ref=f7e360]:
+                          - generic [ref=f7e365]: Public Facilities & Amenities
+                          - generic [ref=f7e366]: 0/5
+                        - button "Enable All" [ref=f7e367]
+                    - group [ref=f7e370]:
+                      - generic "Spatial Intelligence & Risk 0/5 Enable All" [ref=f7e371] [cursor=pointer]:
+                        - generic [ref=f7e372]:
+                          - generic [ref=f7e376]: Spatial Intelligence & Risk
+                          - generic [ref=f7e377]: 0/5
+                        - button "Enable All" [ref=f7e378]
+                    - group [ref=f7e381]:
+                      - generic "Environmental Context 0/3 Enable All" [ref=f7e382] [cursor=pointer]:
+                        - generic [ref=f7e383]:
+                          - generic [ref=f7e386]: Environmental Context
+                          - generic [ref=f7e387]: 0/3
+                        - button "Enable All" [ref=f7e388]
+                    - group [ref=f7e391]:
+                      - generic "Western Cape Provincial 2/3 Enable All" [ref=f7e392] [cursor=pointer]:
+                        - generic [ref=f7e393]:
+                          - generic [ref=f7e398]: Western Cape Provincial
+                          - generic [ref=f7e399]: 2/3
+                        - button "Enable All" [ref=f7e400]
+                    - generic [ref=f7e403]:
+                      - generic [ref=f7e404]:
+                        - heading "Private Tenant Data" [level=3] [ref=f7e405]
+                        - generic [ref=f7e410]: TENANT SC OPED
+                      - generic [ref=f7e411]:
+                        - generic [ref=f7e412]:
+                          - text: Imported GeoJSON layers are isolated to
+                          - strong [ref=f7e413]: Organization Admin
+                          - text: .
+                        - group [ref=f7e414]:
+                          - generic "Custom Overlays 0/1 Enable All" [ref=f7e415] [cursor=pointer]:
+                            - generic [ref=f7e416]:
+                              - generic [ref=f7e419]: Custom Overlays
+                              - generic [ref=f7e420]: 0/1
+                            - button "Enable All" [ref=f7e421]
+                        - generic [ref=f7e424]:
+                          - button "File" [ref=f7e425]
+                          - button "URL" [ref=f7e427]
+                    - group [ref=f7e431]:
+                      - generic "Facilities & Transport 0/4 Enable All" [ref=f7e432] [cursor=pointer]:
+                        - generic [ref=f7e433]:
+                          - generic [ref=f7e437]: Facilities & Transport
+                          - generic [ref=f7e438]: 0/4
+                        - button "Enable All" [ref=f7e439]
+                    - group [ref=f7e442]:
+                      - generic "Saved Overlays 0/1 Enable All" [ref=f7e443] [cursor=pointer]:
+                        - generic [ref=f7e444]:
+                          - generic [ref=f7e447]: Saved Overlays
+                          - generic [ref=f7e448]: 0/1
+                        - button "Enable All" [ref=f7e449]
+              - button [ref=f7e453]
+              - button [ref=f7e460]
+              - button [ref=f7e468]
+              - generic [ref=f7e478]:
+                - button "Select tool" [ref=f7e480]
+                - generic [ref=f7e485]:
+                  - button "Draw Point" [ref=f7e486]
+                  - button "Draw Line" [ref=f7e490]
+                  - button "Draw Polygon" [ref=f7e495]
+                  - button "Draw Square" [ref=f7e498]
+                  - button "Radius Analysis" [ref=f7e501]
+                - generic [ref=f7e512]:
+                  - button "Zoom In" [ref=f7e513]
+                  - button "Zoom Out" [ref=f7e515]
+                  - button "Reset North" [ref=f7e517]
+                - generic "Layer Opacity" [ref=f7e522]:
+                  - slider [ref=f7e528] [cursor=pointer]: "1"
+                  - generic [ref=f7e529]: 100%
+                  - generic: Map Layer Opacity
+                - generic [ref=f7e531]:
+                  - button "Save Bookmark" [ref=f7e532]
+                  - button "Save Map View" [ref=f7e535]
+          - button [ref=f7e542]
+          - generic:
+            - generic:
+              - generic [ref=f7e548]: GIS Tools
+              - generic [ref=f7e557]:
+                - region "Map" [ref=f7e558]
+                - generic:
+                  - generic: 3 km
+                  - group [ref=f7e560]:
+                    - generic "Toggle attribution" [ref=f7e561] [cursor=pointer]
+                    - link "MapLibre" [ref=f7e563] [cursor=pointer]:
+                      - /url: https://maplibre.org/
+              - generic "Cape Town Spatial Orientation Compass" [ref=f7e566]:
+                - generic [ref=f7e567]:
+                  - button "N S E W" [ref=f7e568]:
+                    - generic [ref=f7e569]:
+                      - generic [ref=f7e570]: "N"
+                      - generic [ref=f7e571]: S
+                      - generic [ref=f7e572]: E
+                      - generic [ref=f7e573]: W
+                  - generic [ref=f7e578] [cursor=pointer]:
+                    - generic [ref=f7e579]: 0° N
+                    - generic [ref=f7e581]: Cape Town True North
+                  - button "Expand orientation controls" [ref=f7e582]
+              - generic [ref=f7e586]:
+                - button [ref=f7e587]
+                - generic [ref=f7e595]:
+                  - button "Active (2)" [ref=f7e596]
+                  - button "Reference Guide" [ref=f7e597]
+                - generic [ref=f7e598]:
+                  - generic [ref=f7e599]:
+                    - heading [level=5] [ref=f7e600]
+                    - generic [ref=f7e604]:
+                      - generic [ref=f7e605]: Erf Boundary / Plot Limit
+                      - generic [ref=f7e608]: Public Open Space (OS)
+                      - generic [ref=f7e611]: Municipal Utility Reserve
+                  - generic [ref=f7e614]:
+                    - heading [level=5] [ref=f7e615]
+                    - generic [ref=f7e619]:
+                      - generic [ref=f7e620]: Single Residential (SR)
+                      - generic [ref=f7e623]: General Business (GB)
+                      - generic [ref=f7e626]: Mixed Use (MU)
+                      - generic [ref=f7e629]: General Industrial (GI)
+              - generic [ref=f7e633]:
+                - generic "Drag to Resize" [ref=f7e634]
+                - generic [ref=f7e636]:
+                  - generic [ref=f7e637]: Overview Map
+                  - generic [ref=f7e642]:
+                    - generic [ref=f7e643]: 220x180
+                    - button [ref=f7e644]
+                - generic [ref=f7e650]:
+                  - region "Map" [ref=f7e652]
+                  - generic: COCT • -33.9249, 18.4241
+              - generic "Map Controls Overlay" [ref=f7e654]:
+                - generic [ref=f7e655]:
+                  - generic [ref=f7e656]:
+                    - generic [ref=f7e657]: Map Controller Engine
+                    - generic [ref=f7e658]: Live GIS Session
+                  - generic [ref=f7e663]:
+                    - generic [ref=f7e664]:
+                      - generic [ref=f7e665]: API Requests Limit
+                      - generic [ref=f7e669]: 0 / 5000
+                    - generic [ref=f7e671]: Standard enterprise allocation active
+                - generic [ref=f7e672]:
+                  - generic [ref=f7e673]: "Active Preset:"
+                  - button "Map Presets" [ref=f7e675]
+                - generic [ref=f7e678]:
+                  - generic [ref=f7e679]: Basemap Projection Layer
+                  - generic [ref=f7e680]:
+                    - button "Hybrid" [ref=f7e681] [cursor=pointer]
+                    - button "Satellite" [ref=f7e682] [cursor=pointer]
+                    - button "Roadmap" [ref=f7e683] [cursor=pointer]
+                    - button "Terrain" [ref=f7e684] [cursor=pointer]
+                - generic [ref=f7e685]:
+                  - generic [ref=f7e686]:
+                    - button "Traffic" [ref=f7e687] [cursor=pointer]
+                    - button "Maximize" [ref=f7e693]
+                    - button "Crosshair" [ref=f7e700]
+                    - button "North" [ref=f7e706]
+                  - generic [ref=f7e711]:
+                    - button "Zoom In" [ref=f7e712] [cursor=pointer]
+                    - button "Zoom Out" [ref=f7e717] [cursor=pointer]
+              - 'button "6 FPS | Avg: 0ms | AUTH" [ref=f7e844] [cursor=pointer]'
+              - button "Recent History (0)" [ref=f7e726] [cursor=pointer]
+              - generic [ref=f7e732]:
+                - generic [ref=f7e733]:
+                  - generic [ref=f7e739]:
+                    - generic [ref=f7e740]:
+                      - heading "Spatial Time-Series Filter" [level=4] [ref=f7e741]
+                      - generic [ref=f7e742]: CoCT Deeds & GIS
+                    - paragraph [ref=f7e743]: Filter property transactions & historical urban growth layers by year
+                  - generic [ref=f7e744]:
+                    - button "Configure Filter Strategy & Target Mode" [ref=f7e745]
+                    - button "Minimize Overlay" [ref=f7e747]
+                    - button "Close Overlay" [ref=f7e750]
+                - generic [ref=f7e754]:
+                  - generic [ref=f7e755]:
+                    - generic [ref=f7e756]:
+                      - generic [ref=f7e757]: "Selected Era:"
+                      - generic [ref=f7e758]: "2026"
+                      - generic [ref=f7e759]: Showing All History
+                    - generic [ref=f7e760]:
+                      - generic [ref=f7e761]:
+                        - generic [ref=f7e762]: CoCT Avg Sales Index
+                        - generic [ref=f7e763]: R 7.35M
+                      - generic [ref=f7e765]:
+                        - generic [ref=f7e766]: Registered Deeds
+                        - generic [ref=f7e767]: 940 / yr
+                  - generic [ref=f7e768]:
+                    - slider [ref=f7e769] [cursor=pointer]: "2026"
+                    - generic [ref=f7e770]:
+                      - button "2010" [ref=f7e771] [cursor=pointer]
+                      - button "2015" [ref=f7e772] [cursor=pointer]
+                      - button "2018" [ref=f7e773] [cursor=pointer]
+                      - button "2022" [ref=f7e774] [cursor=pointer]
+                      - button "2026" [ref=f7e775] [cursor=pointer]
+                - generic [ref=f7e776]:
+                  - generic [ref=f7e777]:
+                    - button "Previous Year (-1)" [ref=f7e778]
+                    - button "Animate" [ref=f7e782]
+                    - button "Next Year (+1)" [ref=f7e786]
+                    - generic [ref=f7e791]:
+                      - button "0.5x" [ref=f7e792]
+                      - button "1x" [ref=f7e793]
+                      - button "2x" [ref=f7e794]
+                      - button "4x" [ref=f7e795]
+                    - button "Reset to All Historical Data" [ref=f7e797]
+                  - generic:
+                    - button "2010" [ref=f7e801]
+                    - button "2015" [ref=f7e802]
+                    - button "2018" [ref=f7e803]
+                    - button "2022" [ref=f7e804]
+                    - button "2026" [ref=f7e805]
+                - generic [ref=f7e810]:
+                  - strong [ref=f7e811]: "2026 Urban Insight:"
+                  - text: Current spatial intelligence valuation baseline
+              - button "Toggle Geospatial FAB Menu" [ref=f7e813]
+              - generic: Basemap mode • No analytical layers active
+            - generic [ref=f7e818]:
+              - generic [ref=f7e819]:
+                - generic "Current Zoom Level" [ref=f7e820]: z12.0
+                - generic "Center Coordinates" [ref=f7e823]: "-33.9249, 18.4241"
+              - generic [ref=f7e826]:
+                - generic [ref=f7e827]: EPSG:4326 (WGS84)
+                - generic [ref=f7e828]: Cape Town Urban Property Intelligence
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f7e829]:
+    - button "Dismiss" [ref=f7e831] [cursor=pointer]

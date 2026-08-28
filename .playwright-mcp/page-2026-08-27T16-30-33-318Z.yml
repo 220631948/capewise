@@ -1,0 +1,108 @@
+- generic [ref=f15e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f15e3]:
+    - link "Skip to main content" [ref=f15e4] [cursor=pointer]:
+      - /url: "#main-content"
+    - complementary "Workspace Sidebar" [ref=f15e5]:
+      - generic [ref=f15e6]:
+        - generic [ref=f15e14]:
+          - generic [ref=f15e15]: CAPEWISE GIS
+          - generic [ref=f15e16]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f15e17] [cursor=pointer]
+      - navigation "Sidebar Navigation" [ref=f15e20]:
+        - generic [ref=f15e21]:
+          - button "Spatial Suite" [ref=f15e22] [cursor=pointer]
+          - generic [ref=f15e26]:
+            - link "Interactive Map" [ref=f15e27] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f15e31] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f15e36] [cursor=pointer]:
+              - /url: /app/areas
+        - button "Pipelines & Work" [ref=f15e43] [cursor=pointer]
+        - button "Studio & Save" [ref=f15e48] [cursor=pointer]
+      - generic [ref=f15e52]:
+        - generic [ref=f15e53]:
+          - link "Source Catalog" [ref=f15e54] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f15e60] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f15e66]:
+          - generic [ref=f15e67]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f15e69] [cursor=pointer]':
+            - generic [ref=f15e76]:
+              - generic [ref=f15e77]: Company A
+              - generic [ref=f15e78]: "ID: tenant_companya"
+        - generic [ref=f15e81]:
+          - generic [ref=f15e82]: S
+          - generic [ref=f15e83]:
+            - generic [ref=f15e84]: Standard User
+            - generic [ref=f15e85]: user@companya.com
+        - button "Sign Out Session" [ref=f15e86] [cursor=pointer]
+    - generic [ref=f15e91]:
+      - banner [ref=f15e92]:
+        - textbox "Search properties or Erf numbers..." [ref=f15e100]
+        - generic [ref=f15e101]:
+          - button "Systems Normal | EPSG:4326" [ref=f15e102]:
+            - generic [ref=f15e104]: Systems Normal
+            - generic [ref=f15e105]: "|"
+            - generic [ref=f15e106]: EPSG:4326
+          - button "Direct Geo-Sync Live" [ref=f15e107] [cursor=pointer]
+          - button "Watchlist alerts" [ref=f15e113] [cursor=pointer]
+          - button "Open profile settings" [ref=f15e117] [cursor=pointer]:
+            - generic [ref=f15e118]: S
+          - button "Sign Out Session" [ref=f15e119] [cursor=pointer]
+      - main [ref=f15e124]:
+        - generic [ref=f15e126]:
+          - generic [ref=f15e127]:
+            - heading "Platform Permissions" [level=1] [ref=f15e128]
+            - paragraph [ref=f15e129]: A detailed breakdown of all available system privileges.
+          - generic [ref=f15e130]:
+            - generic [ref=f15e131]:
+              - heading "Map & Data" [level=3] [ref=f15e132]
+              - generic [ref=f15e133]:
+                - generic [ref=f15e135]:
+                  - generic [ref=f15e136]:
+                    - text: View public layers
+                    - code [ref=f15e137]: read_map
+                  - paragraph [ref=f15e138]: Required for all users.
+                - generic [ref=f15e143]:
+                  - generic [ref=f15e144]:
+                    - text: Import GeoJSON
+                    - code [ref=f15e145]: import_geojson
+                  - paragraph [ref=f15e146]: Upload private organization data.
+                - generic [ref=f15e151]:
+                  - generic [ref=f15e152]:
+                    - text: Export Data
+                    - code [ref=f15e153]: export_data
+                  - paragraph [ref=f15e154]: Download CSV/GeoJSON from layers.
+            - generic [ref=f15e158]:
+              - heading "Analytical Tools" [level=3] [ref=f15e159]
+              - generic [ref=f15e160]:
+                - generic [ref=f15e162]:
+                  - generic [ref=f15e163]:
+                    - text: Environmental Intelligence
+                    - code [ref=f15e164]: run_analysis
+                  - paragraph [ref=f15e165]: Run NDWI/NDVI assessments.
+                - generic [ref=f15e170]:
+                  - generic [ref=f15e171]:
+                    - text: Verify OSINT
+                    - code [ref=f15e172]: verify_osint
+                  - paragraph [ref=f15e173]: Mark reports as ground-truth.
+            - generic [ref=f15e177]:
+              - heading "Administration" [level=3] [ref=f15e178]
+              - generic [ref=f15e179]:
+                - generic [ref=f15e181]:
+                  - generic [ref=f15e182]:
+                    - text: Manage Team
+                    - code [ref=f15e183]: manage_users
+                  - paragraph [ref=f15e184]: Invite or remove members.
+                - generic [ref=f15e189]:
+                  - generic [ref=f15e190]:
+                    - text: Edit Workspace
+                    - code [ref=f15e191]: edit_settings
+                  - paragraph [ref=f15e192]: Modify org name and domain.
+          - generic [ref=f15e199]:
+            - paragraph [ref=f15e200]: System Level Restrictions
+            - paragraph [ref=f15e201]: Some permissions are hard-coded to your subscription tier (Spark Enterprise) and cannot be assigned to Viewer roles.

@@ -133,6 +133,16 @@ export const wrappedDiagnosticFetch = async (input: RequestInfo | URL, init?: Re
 // Store this wrapper in globalThis.__mapsDiagnosticsFetch
 (globalThis as any).__mapsDiagnosticsFetch = wrappedDiagnosticFetch;
 
+let dispatchDebounceTimer: any = null;
+function scheduleDiagnosticDispatch(detail?: any) {
+  if (typeof window === 'undefined') return;
+  if (dispatchDebounceTimer) return;
+  dispatchDebounceTimer = setTimeout(() => {
+    dispatchDebounceTimer = null;
+    window.dispatchEvent(new CustomEvent('maps-diagnostic-update', { detail }));
+  }, 100);
+}
+
 export class MapsDiagnostics {
   static getEvents(): MapsDiagnosticEvent[] {
     try {
@@ -160,20 +170,14 @@ export class MapsDiagnostics {
     } catch (e) {
       console.warn("sessionStorage failed for maps diagnostics:", e);
     }
-    // Dispatch event asynchronously via macrotask to avoid synchronous React state updates during render/mount
-    if (typeof window !== 'undefined') {
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('maps-diagnostic-update', { detail: newEvent }));
-      }, 0);
-    }
+    // Dispatch event asynchronously and debounced to avoid rapid React re-render cascades
+    scheduleDiagnosticDispatch(newEvent);
   }
 
   static clearEvents() {
     try {
       sessionStorage.removeItem(STORAGE_KEY);
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('maps-diagnostic-update'));
-      }, 0);
+      scheduleDiagnosticDispatch();
     } catch (e) {
       console.warn("Failed to clear sessionStorage diagnostics", e);
     }

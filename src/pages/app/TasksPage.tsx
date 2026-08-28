@@ -183,6 +183,7 @@ const SortableTaskItem = ({
             onChange={(e) => setEditTitle(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSaveEdit()}
             placeholder="Task title"
+            aria-label="Edit task title"
             autoFocus
             className="font-medium"
           />
@@ -190,6 +191,7 @@ const SortableTaskItem = ({
             value={editDesc}
             onChange={(e) => setEditDesc(e.target.value)}
             placeholder="Task description (optional)"
+            aria-label="Edit task description"
             rows={2}
             className="text-sm"
           />
@@ -199,6 +201,7 @@ const SortableTaskItem = ({
               <select
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
+                aria-label="Edit task priority"
                 className="w-full text-xs bg-surface-50 border border-surface-200 rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="low">Low</option>
@@ -212,6 +215,7 @@ const SortableTaskItem = ({
                 type="date" 
                 value={editDueDate}
                 onChange={(e) => setEditDueDate(e.target.value)}
+                aria-label="Edit task due date"
                 className="text-[10px] h-8 py-1"
               />
             </div>
@@ -468,6 +472,7 @@ export const TasksPage = () => {
             placeholder="Search tasks by title or description..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search tasks by title or description"
           />
         </div>
 
@@ -491,6 +496,7 @@ export const TasksPage = () => {
                   value={newTaskTitle}
                   onChange={(e) => setNewTaskTitle(e.target.value)}
                   placeholder="Task title"
+                  aria-label="New task title"
                   className="font-medium"
                 />
               </div>
@@ -499,6 +505,7 @@ export const TasksPage = () => {
                   value={newTaskDesc}
                   onChange={(e) => setNewTaskDesc(e.target.value)}
                   placeholder="Details or description (optional)"
+                  aria-label="New task description"
                   rows={3}
                   className="text-sm"
                 />
@@ -509,6 +516,7 @@ export const TasksPage = () => {
                   <select
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
+                    aria-label="New task priority"
                     className="w-full text-sm bg-surface-50 border border-surface-200 rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="low">Low</option>
@@ -522,6 +530,7 @@ export const TasksPage = () => {
                     type="date" 
                     value={newTaskDueDate}
                     onChange={(e) => setNewTaskDueDate(e.target.value)}
+                    aria-label="New task due date"
                     className="text-sm"
                   />
                 </div>

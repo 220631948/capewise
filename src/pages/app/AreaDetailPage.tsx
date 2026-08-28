@@ -137,7 +137,7 @@ export const AreaDetailPage = () => {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div role="region" aria-label="Area Detail Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-4xl mx-auto space-y-6">
           <DataStatusBanner 
             status="Dataset status: Live data is available from authoritative sources. Analytical layers provide environmental context."
@@ -151,20 +151,20 @@ export const AreaDetailPage = () => {
                </h2>
                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                  <div>
-                   <dt className="text-sm font-medium text-surface-500">Area Name</dt>
-                   <dd className="mt-1 text-sm text-surface-900 capitalize">{areaId?.replace('-', ' ')}</dd>
+                   <span className="text-sm font-medium text-surface-500">Area Name</span>
+                   <span className="mt-1 text-sm text-surface-900 capitalize block">{areaId?.replace('-', ' ')}</span>
                  </div>
                  <div>
-                   <dt className="text-sm font-medium text-surface-500">Description</dt>
-                   <dd className="mt-1 text-sm text-surface-900">Not available from source</dd>
+                   <span className="text-sm font-medium text-surface-500">Description</span>
+                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
                  </div>
                  <div>
-                   <dt className="text-sm font-medium text-surface-500">Boundary Context</dt>
-                   <dd className="mt-1 text-sm text-surface-900">Not available from source</dd>
+                   <span className="text-sm font-medium text-surface-500">Boundary Context</span>
+                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
                  </div>
                  <div>
-                   <dt className="text-sm font-medium text-surface-500">Population & Density</dt>
-                   <dd className="mt-1 text-sm text-surface-900">Not available from source</dd>
+                   <span className="text-sm font-medium text-surface-500">Population & Density</span>
+                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
                  </div>
                </div>
              </div>
@@ -203,30 +203,30 @@ export const AreaDetailPage = () => {
                   Infrastructure & Services
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                  <div>
-                    <dt className="text-sm font-medium text-surface-500">Transport Links</dt>
-                    <dd className="mt-1 text-sm text-surface-900">Not available from source</dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium text-surface-500">Schools & Clinics</dt>
-                    <dd className="mt-1 text-sm text-surface-900">Not available from source</dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium text-surface-500">Utilities</dt>
-                    <dd className="mt-1 text-sm text-surface-900 mt-1">Not available from source</dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium text-surface-500">Public Facilities</dt>
-                    <dd className="mt-1 text-sm text-surface-900">Not available from source</dd>
-                  </div>
-                </div>
+                   <div>
+                     <span className="text-sm font-medium text-surface-500">Transport Links</span>
+                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   </div>
+                   <div>
+                     <span className="text-sm font-medium text-surface-500">Schools & Clinics</span>
+                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   </div>
+                   <div>
+                     <span className="text-sm font-medium text-surface-500">Utilities</span>
+                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   </div>
+                   <div>
+                     <span className="text-sm font-medium text-surface-500">Public Facilities</span>
+                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
+                   </div>
+                 </div>
              </div>
           )}
 
           {activeTab === 'projects' && (
              <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
                 <FolderPlus className="w-12 h-12 text-surface-300 mb-4" />
-                <h3 className="text-lg font-semibold text-surface-900">Projects & Activity</h3>
+                <h2 className="text-lg font-semibold text-surface-900">Projects & Activity</h2>
                 <p className="text-surface-500 max-w-md">
                   No linked user projects, saved maps, or drawings found for this area. Features will populate once connected by user workflows.
                 </p>
@@ -253,7 +253,7 @@ export const AreaDetailPage = () => {
           )}
 
         </div>
-      </main>
+      </div>
 
       <AddBookmarkDialog 
         isOpen={bookmarkDialogOpen} 

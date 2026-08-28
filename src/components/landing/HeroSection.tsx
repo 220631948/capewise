@@ -89,7 +89,7 @@ export const HeroSection = () => {
             initial={{ opacity: 0, y: 50 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.5, duration: 0.8 }}
-            className="absolute left-1/2 -transurface-x-1/2 top-4 w-full max-w-lg bg-white/10 border border-white/10 backdrop-blur-xl rounded-full p-2 shadow-2xl flex items-center gap-3"
+            className="absolute left-1/2 -translate-x-1/2 top-4 w-full max-w-lg bg-white/10 border border-white/10 backdrop-blur-xl rounded-full p-2 shadow-2xl flex items-center gap-3"
             aria-hidden="true"
           >
             <div className="bg-white/5 rounded-full p-3 text-white/60">

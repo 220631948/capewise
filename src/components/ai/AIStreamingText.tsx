@@ -99,7 +99,13 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
 
   return (
     <div className={cn("markdown-body text-sm text-surface-700 leading-relaxed", className)}>
-      <ReactMarkdown>{text}</ReactMarkdown>
+      <ReactMarkdown
+        components={{
+          h1: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
+          h2: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
+          h3: ({ children, ...props }) => <h3 {...props}>{children}</h3>,
+        }}
+      >{text}</ReactMarkdown>
       {isStreaming && (
         <div className="flex items-center gap-2 mt-3 text-primary-500">
           <Loader2 className="w-3 h-3 animate-spin" />
@@ -107,7 +113,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
         </div>
       )}
       {!isStreaming && text && (
-         <div className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-400">
+         <div className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600">
            <Sparkles className="w-3 h-3" />
            <span>AI-generated insight based on available data</span>
          </div>

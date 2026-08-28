@@ -1,0 +1,369 @@
+- generic [active] [ref=f8e1]:
+  - generic [ref=f8e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f8e89]:
+      - link "Skip to main content" [ref=f8e90] [cursor=pointer]:
+        - /url: "#main-content"
+      - complementary "Workspace Sidebar" [ref=f8e91]:
+        - generic [ref=f8e92]:
+          - generic [ref=f8e100]:
+            - generic [ref=f8e101]: CAPEWISE GIS
+            - generic [ref=f8e102]: SYSTEM PORTAL
+          - button "Collapse sidebar" [ref=f8e103] [cursor=pointer]
+        - generic [ref=f8e107]:
+          - generic [ref=f8e108]:
+            - generic [ref=f8e109]: View Mode
+            - generic [ref=f8e110]: ADMIN PANEL
+          - button "Browse General Map" [ref=f8e111] [cursor=pointer]
+        - generic [ref=f8e117]:
+          - button "Super Admin Suite" [ref=f8e118] [cursor=pointer]
+          - generic [ref=f8e122]:
+            - link "SuperAdmin Dashboard" [ref=f8e123] [cursor=pointer]:
+              - /url: /app/admin-dashboard
+            - link "Tenants Directory" [ref=f8e130] [cursor=pointer]:
+              - /url: /app/admin-tenants
+            - link "All Platform Users" [ref=f8e136] [cursor=pointer]:
+              - /url: /app/admin-users
+            - link "Security & Roles" [ref=f8e143] [cursor=pointer]:
+              - /url: /app/admin-roles
+            - link "Impersonation Logs" [ref=f8e147] [cursor=pointer]:
+              - /url: /app/admin-impersonation-logs
+        - generic [ref=f8e153]:
+          - generic [ref=f8e154]:
+            - link "Source Catalog" [ref=f8e155] [cursor=pointer]:
+              - /url: /sources
+            - link "Profile Settings" [ref=f8e161] [cursor=pointer]:
+              - /url: /app/profile
+          - generic [ref=f8e167]:
+            - generic [ref=f8e168]: Municipal Boundary
+            - button "CoCT Statutory Valuation Global Root Control" [ref=f8e170] [cursor=pointer]:
+              - generic [ref=f8e175]:
+                - generic [ref=f8e176]: CoCT Statutory Valuation
+                - generic [ref=f8e177]: Global Root Control
+          - generic [ref=f8e180]:
+            - generic [ref=f8e181]: S
+            - generic [ref=f8e182]:
+              - generic [ref=f8e183]: System SuperAdmin
+              - generic [ref=f8e184]: fdavids0214@gmail.com
+          - button "Sign Out Session" [ref=f8e185] [cursor=pointer]
+      - generic [ref=f8e190]:
+        - banner [ref=f8e191]:
+          - textbox "Search properties or Erf numbers..." [ref=f8e199]
+          - generic [ref=f8e200]:
+            - button "Systems Normal | EPSG:4326" [ref=f8e201]:
+              - generic [ref=f8e203]: Systems Normal
+              - generic [ref=f8e204]: "|"
+              - generic [ref=f8e205]: EPSG:4326
+            - button "Direct Geo-Sync Live" [ref=f8e206] [cursor=pointer]
+            - button "Watchlist alerts" [ref=f8e212] [cursor=pointer]
+            - button "Open profile settings" [ref=f8e216] [cursor=pointer]:
+              - generic [ref=f8e217]: S
+            - button "Sign Out Session" [ref=f8e218] [cursor=pointer]
+        - main [ref=f8e223]:
+          - generic [ref=f8e225]:
+            - generic [ref=f8e226]:
+              - generic [ref=f8e227]:
+                - heading "CapeWise User Identity & Access (Global View)" [level=1] [ref=f8e228]
+                - paragraph [ref=f8e229]: Global directories, role delegations, and administrative session impersonation portals.
+              - generic [ref=f8e230]:
+                - button "Sync All Roles" [ref=f8e231] [cursor=pointer]
+                - button "Sync Profiles" [ref=f8e236] [cursor=pointer]
+            - textbox "Filter platform users by name, email, tenant, or role..." [ref=f8e247]
+            - table [ref=f8e250]:
+              - rowgroup [ref=f8e251]:
+                - row [ref=f8e252]:
+                  - columnheader "User Details" [ref=f8e253]
+                  - columnheader "Organization / Tenant" [ref=f8e254]
+                  - columnheader "Role & Identity Integrity" [ref=f8e255]
+                  - columnheader "Administrative Actions" [ref=f8e256]
+              - rowgroup [ref=f8e257]:
+                - row [ref=f8e258]:
+                  - cell "S Standard User user@companya.com" [ref=f8e259]:
+                    - generic [ref=f8e260]:
+                      - generic [ref=f8e261]: S
+                      - generic [ref=f8e262]:
+                        - generic [ref=f8e263]: Standard User
+                        - generic [ref=f8e264]: user@companya.com
+                  - cell "tenant_companya" [ref=f8e268]:
+                    - generic "tenant_companya" [ref=f8e273]
+                  - cell "STANDARD_USER Auth & SQL Synced" [ref=f8e274]:
+                    - generic [ref=f8e275]:
+                      - generic [ref=f8e276]: STANDARD_USER
+                      - generic [ref=f8e277]: Auth & SQL Synced
+                  - cell "Sync Roles Restricted" [ref=f8e281]:
+                    - generic [ref=f8e282]:
+                      - button "Sync Roles" [ref=f8e283] [cursor=pointer]
+                      - generic "SuperAdmins can impersonate Tenant Admins cleanly" [ref=f8e288]: Restricted
+                - row [ref=f8e289]:
+                  - cell "O Organization Admin admin@companya.com" [ref=f8e290]:
+                    - generic [ref=f8e291]:
+                      - generic [ref=f8e292]: O
+                      - generic [ref=f8e293]:
+                        - generic [ref=f8e294]: Organization Admin
+                        - generic [ref=f8e295]: admin@companya.com
+                  - cell "tenant_companya" [ref=f8e299]:
+                    - generic "tenant_companya" [ref=f8e304]
+                  - cell "TENANT_ADMIN Auth & SQL Synced" [ref=f8e305]:
+                    - generic [ref=f8e306]:
+                      - generic [ref=f8e307]: TENANT_ADMIN
+                      - generic [ref=f8e308]: Auth & SQL Synced
+                  - cell [ref=f8e312]:
+                    - generic [ref=f8e313]:
+                      - button "Sync Roles" [ref=f8e314] [cursor=pointer]
+                      - button "Impersonate" [ref=f8e319] [cursor=pointer]
+                - row [ref=f8e323]:
+                  - cell "S System SuperAdmin fdavids0214@gmail.com" [ref=f8e324]:
+                    - generic [ref=f8e325]:
+                      - generic [ref=f8e326]: S
+                      - generic [ref=f8e327]:
+                        - generic [ref=f8e328]: System SuperAdmin
+                        - generic [ref=f8e329]: fdavids0214@gmail.com
+                  - cell "Standalone Workspace" [ref=f8e333]
+                  - cell "SUPER_ADMIN Auth & SQL Synced" [ref=f8e339]:
+                    - generic [ref=f8e340]:
+                      - generic [ref=f8e341]: SUPER_ADMIN
+                      - generic [ref=f8e342]: Auth & SQL Synced
+                  - cell "Sync Roles Self" [ref=f8e346]:
+                    - generic [ref=f8e347]:
+                      - button "Sync Roles" [ref=f8e348] [cursor=pointer]
+                      - generic [ref=f8e353]: Self
+                - row [ref=f8e354]:
+                  - cell "C Cape Town Analyst" [ref=f8e355]:
+                    - generic [ref=f8e356]:
+                      - generic [ref=f8e357]: C
+                      - generic [ref=f8e359]:
+                        - text: Cape Town Analyst
+                        - generic "Role or identity mismatch detected across stores" [ref=f8e360]
+                  - cell "Alpha Properties" [ref=f8e367]:
+                    - generic "Alpha Properties" [ref=f8e372]
+                  - cell "STANDARD_USER Missing in Firebase Auth" [ref=f8e373]:
+                    - generic [ref=f8e374]:
+                      - generic [ref=f8e375]: STANDARD_USER
+                      - generic [ref=f8e376]: Missing in Firebase Auth
+                  - cell "Sync Roles Restricted" [ref=f8e380]:
+                    - generic [ref=f8e381]:
+                      - button "Sync Roles" [ref=f8e382] [cursor=pointer]
+                      - generic "SuperAdmins can impersonate Tenant Admins cleanly" [ref=f8e387]: Restricted
+                - row [ref=f8e388]:
+                  - cell "R Read Only User" [ref=f8e389]:
+                    - generic [ref=f8e390]:
+                      - generic [ref=f8e391]: R
+                      - generic [ref=f8e393]:
+                        - text: Read Only User
+                        - generic "Role or identity mismatch detected across stores" [ref=f8e394]
+                  - cell "Alpha Properties" [ref=f8e401]:
+                    - generic "Alpha Properties" [ref=f8e406]
+                  - cell "STANDARD_USER Missing in Firebase Auth" [ref=f8e407]:
+                    - generic [ref=f8e408]:
+                      - generic [ref=f8e409]: STANDARD_USER
+                      - generic [ref=f8e410]: Missing in Firebase Auth
+                  - cell "Sync Roles Restricted" [ref=f8e414]:
+                    - generic [ref=f8e415]:
+                      - button "Sync Roles" [ref=f8e416] [cursor=pointer]
+                      - generic "SuperAdmins can impersonate Tenant Admins cleanly" [ref=f8e421]: Restricted
+                - row [ref=f8e422]:
+                  - cell "S Super Admin" [ref=f8e423]:
+                    - generic [ref=f8e424]:
+                      - generic [ref=f8e425]: S
+                      - generic [ref=f8e427]:
+                        - text: Super Admin
+                        - generic "Role or identity mismatch detected across stores" [ref=f8e428]
+                  - cell "Alpha Properties" [ref=f8e435]:
+                    - generic "Alpha Properties" [ref=f8e440]
+                  - cell "SUPER_ADMIN Missing in Firebase Auth" [ref=f8e441]:
+                    - generic [ref=f8e442]:
+                      - generic [ref=f8e443]: SUPER_ADMIN
+                      - generic [ref=f8e444]: Missing in Firebase Auth
+                  - cell [ref=f8e448]:
+                    - generic [ref=f8e449]:
+                      - button "Sync Roles" [ref=f8e450] [cursor=pointer]
+                      - button "Impersonate" [ref=f8e455] [cursor=pointer]
+                - row [ref=f8e459]:
+                  - cell "T Tenant Admin Alpha" [ref=f8e460]:
+                    - generic [ref=f8e461]:
+                      - generic [ref=f8e462]: T
+                      - generic [ref=f8e464]:
+                        - text: Tenant Admin Alpha
+                        - generic "Role or identity mismatch detected across stores" [ref=f8e465]
+                  - cell "Alpha Properties" [ref=f8e472]:
+                    - generic "Alpha Properties" [ref=f8e477]
+                  - cell "TENANT_ADMIN Missing in Firebase Auth" [ref=f8e478]:
+                    - generic [ref=f8e479]:
+                      - generic [ref=f8e480]: TENANT_ADMIN
+                      - generic [ref=f8e481]: Missing in Firebase Auth
+                  - cell [ref=f8e485]:
+                    - generic [ref=f8e486]:
+                      - button "Sync Roles" [ref=f8e487] [cursor=pointer]
+                      - button "Impersonate" [ref=f8e492] [cursor=pointer]
+                - row [ref=f8e496]:
+                  - cell "B Beta Admin" [ref=f8e497]:
+                    - generic [ref=f8e498]:
+                      - generic [ref=f8e499]: B
+                      - generic [ref=f8e501]:
+                        - text: Beta Admin
+                        - generic "Role or identity mismatch detected across stores" [ref=f8e502]
+                  - cell "Beta Developments" [ref=f8e509]:
+                    - generic "Beta Developments" [ref=f8e514]
+                  - cell "TENANT_ADMIN Missing in Firebase Auth" [ref=f8e515]:
+                    - generic [ref=f8e516]:
+                      - generic [ref=f8e517]: TENANT_ADMIN
+                      - generic [ref=f8e518]: Missing in Firebase Auth
+                  - cell [ref=f8e522]:
+                    - generic [ref=f8e523]:
+                      - button "Sync Roles" [ref=f8e524] [cursor=pointer]
+                      - button "Impersonate" [ref=f8e529] [cursor=pointer]
+            - generic [ref=f8e533]:
+              - generic [ref=f8e534]:
+                - generic [ref=f8e535]:
+                  - heading "Firebase Auth vs. SQL User Identity Diagnostic Panel" [level=3] [ref=f8e539]
+                  - paragraph [ref=f8e540]:
+                    - text: Queries Firebase Authentication against PostgreSQL
+                    - code [ref=f8e541]: users
+                    - text: table and Firestore
+                    - code [ref=f8e542]: user_profiles
+                    - text: to diagnose impersonation errors (e.g. usr-3).
+                - generic [ref=f8e543]:
+                  - button "Run Auth/SQL Audit" [ref=f8e544] [cursor=pointer]
+                  - button "Resolve All Mismatches" [ref=f8e551] [cursor=pointer]
+              - generic [ref=f8e555]:
+                - generic [ref=f8e557]:
+                  - generic [ref=f8e558]: Firebase Auth Users
+                  - text: "3"
+                - generic [ref=f8e565]:
+                  - generic [ref=f8e566]: SQL Users Table Rows
+                  - text: "0"
+                - generic [ref=f8e572]:
+                  - generic [ref=f8e573]: Discrepancies Count
+                  - text: "5"
+                - generic [ref=f8e577]:
+                  - generic [ref=f8e578]: usr-3 Impersonation Blocker
+                  - generic [ref=f8e579]: ✅ READY / RESOLVED
+              - generic [ref=f8e583]:
+                - generic [ref=f8e584]:
+                  - heading "Identified Identity Discrepancies (5)" [level=4] [ref=f8e585]
+                  - textbox "Filter mismatches by UID, email, or issue..." [ref=f8e586]
+                - table [ref=f8e588]:
+                  - rowgroup [ref=f8e589]:
+                    - row [ref=f8e590]:
+                      - columnheader "Severity / Type" [ref=f8e591]
+                      - columnheader "Target UID / Identifier" [ref=f8e592]
+                      - columnheader "Email Address" [ref=f8e593]
+                      - columnheader "Issue Description" [ref=f8e594]
+                      - columnheader "Recommended Fix" [ref=f8e595]
+                  - rowgroup [ref=f8e596]:
+                    - row [ref=f8e597]:
+                      - cell "MEDIUM ORPHANED_FIRESTORE_PROFILE" [ref=f8e598]:
+                        - generic [ref=f8e599]:
+                          - generic [ref=f8e600]: MEDIUM
+                          - generic [ref=f8e601]: ORPHANED_FIRESTORE_PROFILE
+                      - cell "user-standard-001" [ref=f8e602]
+                      - cell "<None>" [ref=f8e603]
+                      - 'cell "Firestore profile ''user-standard-001'' does not match any active Firebase Auth UID. Impact: Profile appears in user lists but impersonation fails." [ref=f8e604]':
+                        - paragraph [ref=f8e605]: Firestore profile 'user-standard-001' does not match any active Firebase Auth UID.
+                        - generic [ref=f8e606]: "Impact: Profile appears in user lists but impersonation fails."
+                      - cell "Re-link Firestore document ID to valid Firebase Auth UID." [ref=f8e607]
+                    - row [ref=f8e608]:
+                      - cell "MEDIUM ORPHANED_FIRESTORE_PROFILE" [ref=f8e609]:
+                        - generic [ref=f8e610]:
+                          - generic [ref=f8e611]: MEDIUM
+                          - generic [ref=f8e612]: ORPHANED_FIRESTORE_PROFILE
+                      - cell "user-standard-002" [ref=f8e613]
+                      - cell "<None>" [ref=f8e614]
+                      - 'cell "Firestore profile ''user-standard-002'' does not match any active Firebase Auth UID. Impact: Profile appears in user lists but impersonation fails." [ref=f8e615]':
+                        - paragraph [ref=f8e616]: Firestore profile 'user-standard-002' does not match any active Firebase Auth UID.
+                        - generic [ref=f8e617]: "Impact: Profile appears in user lists but impersonation fails."
+                      - cell "Re-link Firestore document ID to valid Firebase Auth UID." [ref=f8e618]
+                    - row [ref=f8e619]:
+                      - cell "MEDIUM ORPHANED_FIRESTORE_PROFILE" [ref=f8e620]:
+                        - generic [ref=f8e621]:
+                          - generic [ref=f8e622]: MEDIUM
+                          - generic [ref=f8e623]: ORPHANED_FIRESTORE_PROFILE
+                      - cell "user-superadmin-001" [ref=f8e624]
+                      - cell "<None>" [ref=f8e625]
+                      - 'cell "Firestore profile ''user-superadmin-001'' does not match any active Firebase Auth UID. Impact: Profile appears in user lists but impersonation fails." [ref=f8e626]':
+                        - paragraph [ref=f8e627]: Firestore profile 'user-superadmin-001' does not match any active Firebase Auth UID.
+                        - generic [ref=f8e628]: "Impact: Profile appears in user lists but impersonation fails."
+                      - cell "Re-link Firestore document ID to valid Firebase Auth UID." [ref=f8e629]
+                    - row [ref=f8e630]:
+                      - cell "MEDIUM ORPHANED_FIRESTORE_PROFILE" [ref=f8e631]:
+                        - generic [ref=f8e632]:
+                          - generic [ref=f8e633]: MEDIUM
+                          - generic [ref=f8e634]: ORPHANED_FIRESTORE_PROFILE
+                      - cell "user-tenantadmin-001" [ref=f8e635]
+                      - cell "<None>" [ref=f8e636]
+                      - 'cell "Firestore profile ''user-tenantadmin-001'' does not match any active Firebase Auth UID. Impact: Profile appears in user lists but impersonation fails." [ref=f8e637]':
+                        - paragraph [ref=f8e638]: Firestore profile 'user-tenantadmin-001' does not match any active Firebase Auth UID.
+                        - generic [ref=f8e639]: "Impact: Profile appears in user lists but impersonation fails."
+                      - cell "Re-link Firestore document ID to valid Firebase Auth UID." [ref=f8e640]
+                    - row [ref=f8e641]:
+                      - cell "MEDIUM ORPHANED_FIRESTORE_PROFILE" [ref=f8e642]:
+                        - generic [ref=f8e643]:
+                          - generic [ref=f8e644]: MEDIUM
+                          - generic [ref=f8e645]: ORPHANED_FIRESTORE_PROFILE
+                      - cell "user-tenantadmin-002" [ref=f8e646]
+                      - cell "<None>" [ref=f8e647]
+                      - 'cell "Firestore profile ''user-tenantadmin-002'' does not match any active Firebase Auth UID. Impact: Profile appears in user lists but impersonation fails." [ref=f8e648]':
+                        - paragraph [ref=f8e649]: Firestore profile 'user-tenantadmin-002' does not match any active Firebase Auth UID.
+                        - generic [ref=f8e650]: "Impact: Profile appears in user lists but impersonation fails."
+                      - cell "Re-link Firestore document ID to valid Firebase Auth UID." [ref=f8e651]
+            - generic [ref=f8e652]:
+              - generic [ref=f8e653]:
+                - heading "Active Sessions & Impersonation States" [level=3] [ref=f8e661]
+                - paragraph [ref=f8e663]: No active impersonation sessions tracked.
+              - generic [ref=f8e664]:
+                - generic [ref=f8e665]:
+                  - heading "RBAC Diagnostic Logs & Failures" [level=3] [ref=f8e669]
+                  - generic [ref=f8e670]: events-tracker
+                - paragraph [ref=f8e672]: No failed events found. System RBAC is healthy.
+            - generic [ref=f8e673]:
+              - generic [ref=f8e674]:
+                - heading "Active Firebase Auth Contexts" [level=3] [ref=f8e678]
+                - button "Refresh Auth Store" [ref=f8e679]
+              - table [ref=f8e681]:
+                - rowgroup [ref=f8e682]:
+                  - row [ref=f8e683]:
+                    - columnheader "UID / Email" [ref=f8e684]
+                    - columnheader "Status & Login" [ref=f8e685]
+                    - columnheader "Context Role" [ref=f8e686]
+                    - columnheader "Context Tenant" [ref=f8e687]
+                    - columnheader "Created" [ref=f8e688]
+                - rowgroup [ref=f8e689]:
+                  - row [ref=f8e690]:
+                    - cell "JknQAR4KwQat2hHELdVoMrUs6rk2 user@companya.com" [ref=f8e691]:
+                      - generic [ref=f8e692]:
+                        - generic [ref=f8e693]: JknQAR4KwQat2hHELdVoMrUs6rk2
+                        - generic [ref=f8e694]: user@companya.com
+                    - cell "Active 8/17/2026" [ref=f8e695]:
+                      - generic [ref=f8e696]:
+                        - generic [ref=f8e697]: Active
+                        - generic [ref=f8e698]: 8/17/2026
+                    - cell "standard_user" [ref=f8e702]
+                    - cell "tenant_companya" [ref=f8e703]
+                    - cell "8/17/2026" [ref=f8e704]
+                  - row [ref=f8e705]:
+                    - cell "eKcr8xABVOR2STqPaptsMP3nAUZ2 admin@companya.com" [ref=f8e706]:
+                      - generic [ref=f8e707]:
+                        - generic [ref=f8e708]: eKcr8xABVOR2STqPaptsMP3nAUZ2
+                        - generic [ref=f8e709]: admin@companya.com
+                    - cell "Active 8/17/2026" [ref=f8e710]:
+                      - generic [ref=f8e711]:
+                        - generic [ref=f8e712]: Active
+                        - generic [ref=f8e713]: 8/17/2026
+                    - cell "tenant_admin" [ref=f8e717]
+                    - cell "tenant_companya" [ref=f8e718]
+                    - cell "8/17/2026" [ref=f8e719]
+                  - row [ref=f8e720]:
+                    - cell "o2U7PpFq2ofuPvVXNtxF9foxZdw1 fdavids0214@gmail.com" [ref=f8e721]:
+                      - generic [ref=f8e722]:
+                        - generic [ref=f8e723]: o2U7PpFq2ofuPvVXNtxF9foxZdw1
+                        - generic [ref=f8e724]: fdavids0214@gmail.com
+                    - cell "Active 8/17/2026" [ref=f8e725]:
+                      - generic [ref=f8e726]:
+                        - generic [ref=f8e727]: Active
+                        - generic [ref=f8e728]: 8/17/2026
+                    - cell "super_admin" [ref=f8e732]
+                    - cell "Global / None" [ref=f8e733]
+                    - cell "8/17/2026" [ref=f8e734]
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f8e86]:
+    - button "Dismiss" [ref=f8e88] [cursor=pointer]

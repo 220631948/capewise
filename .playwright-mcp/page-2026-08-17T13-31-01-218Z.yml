@@ -1,0 +1,478 @@
+- generic [active] [ref=f1e1]:
+  - generic [ref=f1e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f1e3]:
+      - link "Skip to main content" [ref=f1e4] [cursor=pointer]:
+        - /url: "#main-content"
+      - banner [ref=f1e5]:
+        - generic [ref=f1e6]:
+          - link [ref=f1e7] [cursor=pointer]:
+            - /url: /
+            - generic [ref=f1e12]: CapeTown UrbanSpatial System
+          - navigation [ref=f1e13]:
+            - link "Catalog" [ref=f1e14] [cursor=pointer]:
+              - /url: /sources
+          - generic [ref=f1e15]:
+            - link "Sign In" [ref=f1e16] [cursor=pointer]:
+              - /url: /sign-in
+            - link "Access" [ref=f1e17] [cursor=pointer]:
+              - /url: /sign-up
+      - main [ref=f1e18]:
+        - generic [ref=f1e19]:
+          - generic [ref=f1e21]:
+            - generic [ref=f1e22]: Authoritative Provenance Engine
+            - generic [ref=f1e27]:
+              - heading "Spatial Data Catalog" [level=1] [ref=f1e28]
+              - paragraph [ref=f1e33]: We operate on a model of absolute data transparency. Every parcel boundary, zoning declaration, and spatial metadata point in the CapeWise workspace traces directly back to a verifiable municipal or national geographic source.
+            - textbox "Search datasets, providers, or layer schemes..." [ref=f1e35]
+          - generic [ref=f1e36]:
+            - generic [ref=f1e37]:
+              - generic [ref=f1e39]:
+                - generic [ref=f1e40]:
+                  - heading "Live System Diagnostics" [level=3] [ref=f1e41]
+                  - button "Retry Connections" [ref=f1e44]
+                - generic [ref=f1e50]:
+                  - generic [ref=f1e51]:
+                    - generic [ref=f1e56]:
+                      - paragraph [ref=f1e57]: Firebase Database
+                      - paragraph [ref=f1e58]: Firestore
+                    - generic [ref=f1e59]:
+                      - generic [ref=f1e60]: operational
+                      - generic [ref=f1e61]: 3:31:00 PM
+                  - generic [ref=f1e65]:
+                    - generic [ref=f1e70]:
+                      - paragraph [ref=f1e71]: CCT Cadastral Parcels (Open Data)
+                      - paragraph [ref=f1e72]: https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/57?f=json
+                    - generic [ref=f1e73]:
+                      - generic [ref=f1e74]: operational
+                      - generic [ref=f1e75]: 3:30:59 PM
+                  - generic [ref=f1e79]:
+                    - generic [ref=f1e84]:
+                      - paragraph [ref=f1e85]: CCT Zoning Base (Open Data)
+                      - paragraph [ref=f1e86]: https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59?f=json
+                    - generic [ref=f1e87]:
+                      - generic [ref=f1e88]: operational
+                      - generic [ref=f1e89]: 3:31:00 PM
+                  - generic [ref=f1e93]:
+                    - generic [ref=f1e98]:
+                      - paragraph [ref=f1e99]: Google Earth Engine API
+                      - paragraph [ref=f1e100]: https://earthengine.googleapis.com/$discovery/rest?version=v1alpha
+                    - generic [ref=f1e101]:
+                      - generic [ref=f1e102]: operational
+                      - generic [ref=f1e103]: 3:31:00 PM
+              - generic [ref=f1e108]:
+                - generic [ref=f1e109]:
+                  - heading "Data Custody Policy" [level=3] [ref=f1e110]
+                  - paragraph [ref=f1e114]: CapeWise maintains real-time sync with statutory City of Cape Town GIS nodes. System integration statuses are monitored hourly. Third-party layers require secure OAuth or active subscription claims.
+                - generic [ref=f1e115]:
+                  - generic [ref=f1e116]: Update Cadence
+                  - generic [ref=f1e117]: Hourly Poll
+            - generic [ref=f1e121]:
+              - strong [ref=f1e122]: Catalog Service Availability
+              - generic [ref=f1e123]: City of Cape Town Land Parcels and Zoning boundaries are fully active. Commercial, spatial-financial buffers, and internal property registry vectors are currently locked under sandbox tenancy rules. Verify live tokens using the catalog dashboard cards below.
+            - generic [ref=f1e124]:
+              - generic [ref=f1e125]:
+                - heading "Authoritative Public Registries" [level=2] [ref=f1e126]
+                - generic [ref=f1e130]: 5 sources
+              - generic [ref=f1e131]:
+                - generic [ref=f1e133] [cursor=pointer]:
+                  - generic [ref=f1e135]:
+                    - heading "City of Cape Town Zoning Public Auth" [level=3] [ref=f1e136]:
+                      - text: City of Cape Town Zoning
+                      - generic "Authoritative Public Source" [ref=f1e137]: Public Auth
+                    - link "Visit Source Website" [ref=f1e138]:
+                      - /url: https://odp.capetown.gov.za/
+                  - generic [ref=f1e143]:
+                    - generic [ref=f1e147]:
+                      - strong [ref=f1e148]: System Status
+                      - generic [ref=f1e149]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e150]:
+                      - generic [ref=f1e155]:
+                        - paragraph [ref=f1e156]: Quality / License
+                        - paragraph [ref=f1e157]: Authoritative · City of Cape Town Open Data License
+                      - generic [ref=f1e163]:
+                        - paragraph [ref=f1e164]: Coverage / Category
+                        - paragraph [ref=f1e165]: Cape Town Metro · zoning
+                      - generic [ref=f1e169]:
+                        - paragraph [ref=f1e170]: Verification Status
+                        - paragraph [ref=f1e171]: Verified System Integration
+                    - paragraph [ref=f1e173]: Zoning layer reference to determine permissible land uses.
+                - generic [ref=f1e175] [cursor=pointer]:
+                  - generic [ref=f1e177]:
+                    - heading "City of Cape Town Land Parcels Public Auth" [level=3] [ref=f1e178]:
+                      - text: City of Cape Town Land Parcels
+                      - generic "Authoritative Public Source" [ref=f1e179]: Public Auth
+                    - link "Visit Source Website" [ref=f1e180]:
+                      - /url: https://odp.capetown.gov.za/
+                  - generic [ref=f1e185]:
+                    - generic [ref=f1e189]:
+                      - strong [ref=f1e190]: System Status
+                      - generic [ref=f1e191]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e192]:
+                      - generic [ref=f1e197]:
+                        - paragraph [ref=f1e198]: Quality / License
+                        - paragraph [ref=f1e199]: Authoritative · City of Cape Town Open Data License
+                      - generic [ref=f1e205]:
+                        - paragraph [ref=f1e206]: Coverage / Category
+                        - paragraph [ref=f1e207]: Cape Town Metro · cadastre
+                      - generic [ref=f1e211]:
+                        - paragraph [ref=f1e212]: Verification Status
+                        - paragraph [ref=f1e213]: Verified System Integration
+                    - paragraph [ref=f1e215]: Cadastre/parcel layer reference for geographical boundaries.
+                - generic [ref=f1e217] [cursor=pointer]:
+                  - generic [ref=f1e219]:
+                    - heading "Western Cape Government Open Data Public Auth" [level=3] [ref=f1e220]:
+                      - text: Western Cape Government Open Data
+                      - generic "Authoritative Public Source" [ref=f1e221]: Public Auth
+                    - link "Visit Source Website" [ref=f1e222]:
+                      - /url: https://westerncape.gov.za/
+                  - generic [ref=f1e227]:
+                    - generic [ref=f1e231]:
+                      - strong [ref=f1e232]: System Status
+                      - generic [ref=f1e233]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e234]:
+                      - generic [ref=f1e239]:
+                        - paragraph [ref=f1e240]: Quality / License
+                        - paragraph [ref=f1e241]: Authoritative · Western Cape Open Data License
+                      - generic [ref=f1e247]:
+                        - paragraph [ref=f1e248]: Coverage / Category
+                        - paragraph [ref=f1e249]: Western Cape Province · cadastre
+                      - generic [ref=f1e253]:
+                        - paragraph [ref=f1e254]: Verification Status
+                        - paragraph [ref=f1e255]: Verified System Integration
+                    - paragraph [ref=f1e257]: Province-wide cadastral and contextual layers.
+                - generic [ref=f1e259] [cursor=pointer]:
+                  - generic [ref=f1e261]:
+                    - heading "Western Cape Zoning Public Auth" [level=3] [ref=f1e262]:
+                      - text: Western Cape Zoning
+                      - generic "Authoritative Public Source" [ref=f1e263]: Public Auth
+                    - link "Visit Source Website" [ref=f1e264]:
+                      - /url: https://westerncape.gov.za/
+                  - generic [ref=f1e269]:
+                    - generic [ref=f1e273]:
+                      - strong [ref=f1e274]: System Status
+                      - generic [ref=f1e275]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e276]:
+                      - generic [ref=f1e281]:
+                        - paragraph [ref=f1e282]: Quality / License
+                        - paragraph [ref=f1e283]: Authoritative · Western Cape Open Data License
+                      - generic [ref=f1e289]:
+                        - paragraph [ref=f1e290]: Coverage / Category
+                        - paragraph [ref=f1e291]: Western Cape Province · zoning
+                      - generic [ref=f1e295]:
+                        - paragraph [ref=f1e296]: Verification Status
+                        - paragraph [ref=f1e297]: Verified System Integration
+                    - paragraph [ref=f1e299]: Province-wide zoning information.
+                - generic [ref=f1e301] [cursor=pointer]:
+                  - generic [ref=f1e303]:
+                    - heading "SANBI BGIS (Western Cape Critical Biodiversity Areas) Public Auth" [level=3] [ref=f1e304]:
+                      - text: SANBI BGIS (Western Cape Critical Biodiversity Areas)
+                      - generic "Authoritative Public Source" [ref=f1e305]: Public Auth
+                    - link "Visit Source Website" [ref=f1e306]:
+                      - /url: https://bgis.sanbi.org/
+                  - generic [ref=f1e311]:
+                    - generic [ref=f1e315]:
+                      - strong [ref=f1e316]: System Status
+                      - generic [ref=f1e317]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e318]:
+                      - generic [ref=f1e323]:
+                        - paragraph [ref=f1e324]: Quality / License
+                        - paragraph [ref=f1e325]: Critical Biodiversity Overlay · SANBI Intellectual Property & Open Access Framework
+                      - generic [ref=f1e331]:
+                        - paragraph [ref=f1e332]: Coverage / Category
+                        - paragraph [ref=f1e333]: Western Cape Province · zoning
+                      - generic [ref=f1e337]:
+                        - paragraph [ref=f1e338]: Verification Status
+                        - paragraph [ref=f1e339]: Verified System Integration
+                    - paragraph [ref=f1e341]: WMS Raster Tile Source integrating high-performance biodiversity buffers and ecological protection scheme rules natively with the client map canvas.
+            - generic [ref=f1e342]:
+              - generic [ref=f1e343]:
+                - heading "Open Contextual Datasets" [level=2] [ref=f1e344]
+                - generic [ref=f1e349]: 5 sources
+              - generic [ref=f1e350]:
+                - generic [ref=f1e352] [cursor=pointer]:
+                  - generic [ref=f1e354]:
+                    - heading "Google Places API Public Auth" [level=3] [ref=f1e355]:
+                      - text: Google Places API
+                      - generic "Authoritative Public Source" [ref=f1e356]: Public Auth
+                    - link "Visit Source Website" [ref=f1e357]:
+                      - /url: https://developers.google.com/maps/documentation/places/web-service/overview
+                  - generic [ref=f1e362]:
+                    - generic [ref=f1e366]:
+                      - strong [ref=f1e367]: System Status
+                      - generic [ref=f1e368]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e369]:
+                      - generic [ref=f1e374]:
+                        - paragraph [ref=f1e375]: Quality / License
+                        - paragraph [ref=f1e376]: Authoritative · Google Maps Platform Terms of Service
+                      - generic [ref=f1e382]:
+                        - paragraph [ref=f1e383]: Coverage / Category
+                        - paragraph [ref=f1e384]: Global · contextual
+                      - generic [ref=f1e388]:
+                        - paragraph [ref=f1e389]: Verification Status
+                        - paragraph [ref=f1e390]: Verified System Integration
+                    - paragraph [ref=f1e392]: Standard for local POI intelligence, autocomplete, and place details.
+                - generic [ref=f1e394] [cursor=pointer]:
+                  - generic [ref=f1e396]:
+                    - heading "City of Cape Town Open Data Portal Public Auth" [level=3] [ref=f1e397]:
+                      - text: City of Cape Town Open Data Portal
+                      - generic "Authoritative Public Source" [ref=f1e398]: Public Auth
+                    - link "Visit Source Website" [ref=f1e399]:
+                      - /url: https://odp.capetown.gov.za/
+                  - generic [ref=f1e404]:
+                    - generic [ref=f1e408]:
+                      - strong [ref=f1e409]: System Status
+                      - generic [ref=f1e410]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e411]:
+                      - generic [ref=f1e416]:
+                        - paragraph [ref=f1e417]: Quality / License
+                        - paragraph [ref=f1e418]: Authoritative · City of Cape Town Open Data License
+                      - generic [ref=f1e424]:
+                        - paragraph [ref=f1e425]: Coverage / Category
+                        - paragraph [ref=f1e426]: Cape Town Metro · contextual
+                      - generic [ref=f1e430]:
+                        - paragraph [ref=f1e431]: Verification Status
+                        - paragraph [ref=f1e432]: Verified System Integration
+                    - paragraph [ref=f1e434]: Authoritative public municipal data catalog for spatial base layers.
+                - generic [ref=f1e436] [cursor=pointer]:
+                  - generic [ref=f1e438]:
+                    - heading "OSM Overpass API (Cape Town Transit & Public Amenities) Public Auth" [level=3] [ref=f1e439]:
+                      - text: OSM Overpass API (Cape Town Transit & Public Amenities)
+                      - generic "Authoritative Public Source" [ref=f1e440]: Public Auth
+                    - link "Visit Source Website" [ref=f1e441]:
+                      - /url: https://overpass-api.de/
+                  - generic [ref=f1e446]:
+                    - generic [ref=f1e450]:
+                      - strong [ref=f1e451]: System Status
+                      - generic [ref=f1e452]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e453]:
+                      - generic [ref=f1e458]:
+                        - paragraph [ref=f1e459]: Quality / License
+                        - paragraph [ref=f1e460]: Real-Time Transit · OpenStreetMap Contributors (ODbL)
+                      - generic [ref=f1e466]:
+                        - paragraph [ref=f1e467]: Coverage / Category
+                        - paragraph [ref=f1e468]: Cape Town Metro (Transit points & public spaces) · contextual
+                      - generic [ref=f1e472]:
+                        - paragraph [ref=f1e473]: Verification Status
+                        - paragraph [ref=f1e474]: Verified System Integration
+                    - paragraph [ref=f1e476]: Client-side Overpass QL bounding box spatial query stream for railway stations, transit hubs, and public amenities.
+                - generic [ref=f1e478] [cursor=pointer]:
+                  - generic [ref=f1e480]:
+                    - heading "CoCT Municipal Infrastructure, Clinics & Wards Portal Public Auth" [level=3] [ref=f1e481]:
+                      - text: CoCT Municipal Infrastructure, Clinics & Wards Portal
+                      - generic "Authoritative Public Source" [ref=f1e482]: Public Auth
+                    - link "Visit Source Website" [ref=f1e483]:
+                      - /url: https://odp.capetown.gov.za/
+                  - generic [ref=f1e488]:
+                    - generic [ref=f1e492]:
+                      - strong [ref=f1e493]: System Status
+                      - generic [ref=f1e494]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e495]:
+                      - generic [ref=f1e500]:
+                        - paragraph [ref=f1e501]: Quality / License
+                        - paragraph [ref=f1e502]: Proxied Infrastructure · City of Cape Town Open Data License
+                      - generic [ref=f1e508]:
+                        - paragraph [ref=f1e509]: Coverage / Category
+                        - paragraph [ref=f1e510]: Cape Town Metro · contextual
+                      - generic [ref=f1e514]:
+                        - paragraph [ref=f1e515]: Verification Status
+                        - paragraph [ref=f1e516]: Verified System Integration
+                    - paragraph [ref=f1e518]: Proxied ArcGIS REST FeatureServer queries serving cached spatial collections to client symbol maps, dodging municipal CORS blocks and system timeouts.
+                - generic [ref=f1e520] [cursor=pointer]:
+                  - generic [ref=f1e522]:
+                    - heading "Western Cape Government Facilities WFS Index (Health & Schools) Public Auth" [level=3] [ref=f1e523]:
+                      - text: Western Cape Government Facilities WFS Index (Health & Schools)
+                      - generic "Authoritative Public Source" [ref=f1e524]: Public Auth
+                    - link "Visit Source Website" [ref=f1e525]:
+                      - /url: https://gis.westerncape.gov.za/
+                  - generic [ref=f1e530]:
+                    - generic [ref=f1e534]:
+                      - strong [ref=f1e535]: System Status
+                      - generic [ref=f1e536]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e537]:
+                      - generic [ref=f1e542]:
+                        - paragraph [ref=f1e543]: Quality / License
+                        - paragraph [ref=f1e544]: Provincial Facility Clusters · WCG Open Spatial Data Agreement
+                      - generic [ref=f1e550]:
+                        - paragraph [ref=f1e551]: Coverage / Category
+                        - paragraph [ref=f1e552]: Western Cape Province · contextual
+                      - generic [ref=f1e556]:
+                        - paragraph [ref=f1e557]: Verification Status
+                        - paragraph [ref=f1e558]: Verified System Integration
+                    - paragraph [ref=f1e560]: Server-side aggregated, client-side clustered diagnostic facility points compiled via Web Feature Service responses for extreme rendering fidelity.
+            - generic [ref=f1e561]:
+              - generic [ref=f1e562]:
+                - heading "Analytical Remote Sensing & Imagery" [level=2] [ref=f1e563]
+                - generic [ref=f1e567]: 4 sources
+              - generic [ref=f1e568]:
+                - generic [ref=f1e570] [cursor=pointer]:
+                  - generic [ref=f1e572]:
+                    - heading "Google Maps Platform Public Auth" [level=3] [ref=f1e573]:
+                      - text: Google Maps Platform
+                      - generic "Authoritative Public Source" [ref=f1e574]: Public Auth
+                    - link "Visit Source Website" [ref=f1e575]:
+                      - /url: https://mapsplatform.google.com/
+                  - generic [ref=f1e580]:
+                    - generic [ref=f1e584]:
+                      - strong [ref=f1e585]: System Status
+                      - generic [ref=f1e586]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e587]:
+                      - generic [ref=f1e592]:
+                        - paragraph [ref=f1e593]: Quality / License
+                        - paragraph [ref=f1e594]: Primary Engine · Google Maps Platform Terms of Service
+                      - generic [ref=f1e600]:
+                        - paragraph [ref=f1e601]: Coverage / Category
+                        - paragraph [ref=f1e602]: Global · imagery
+                      - generic [ref=f1e606]:
+                        - paragraph [ref=f1e607]: Verification Status
+                        - paragraph [ref=f1e608]: Verified System Integration
+                    - paragraph [ref=f1e610]: Primary GIS ecosystem providing high-resolution satellite imagery, road networks, and elevation data.
+                - generic [ref=f1e612] [cursor=pointer]:
+                  - generic [ref=f1e614]:
+                    - heading "Google Street View Static API Public Auth" [level=3] [ref=f1e615]:
+                      - text: Google Street View Static API
+                      - generic "Authoritative Public Source" [ref=f1e616]: Public Auth
+                    - link "Visit Source Website" [ref=f1e617]:
+                      - /url: https://developers.google.com/maps/documentation/streetview/overview
+                  - generic [ref=f1e622]:
+                    - generic [ref=f1e626]:
+                      - strong [ref=f1e627]: System Status
+                      - generic [ref=f1e628]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e629]:
+                      - generic [ref=f1e634]:
+                        - paragraph [ref=f1e635]: Quality / License
+                        - paragraph [ref=f1e636]: Primary Perspective · Google Maps Platform Terms of Service
+                      - generic [ref=f1e642]:
+                        - paragraph [ref=f1e643]: Coverage / Category
+                        - paragraph [ref=f1e644]: Global (Extensive) · imagery
+                      - generic [ref=f1e648]:
+                        - paragraph [ref=f1e649]: Verification Status
+                        - paragraph [ref=f1e650]: Verified System Integration
+                    - paragraph [ref=f1e652]: Static 360° panoramas for frontage verification and site context.
+                - generic [ref=f1e654] [cursor=pointer]:
+                  - generic [ref=f1e656]:
+                    - heading "Google Solar (Project Sunroof) Public Auth" [level=3] [ref=f1e657]:
+                      - text: Google Solar (Project Sunroof)
+                      - generic "Authoritative Public Source" [ref=f1e658]: Public Auth
+                    - link "Visit Source Website" [ref=f1e659]:
+                      - /url: https://developers.google.com/maps/documentation/solar/overview
+                  - generic [ref=f1e664]:
+                    - generic [ref=f1e668]:
+                      - strong [ref=f1e669]: System Status
+                      - generic [ref=f1e670]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e671]:
+                      - generic [ref=f1e676]:
+                        - paragraph [ref=f1e677]: Quality / License
+                        - paragraph [ref=f1e678]: Primary Energy Intel · Google Maps Platform Terms of Service
+                      - generic [ref=f1e684]:
+                        - paragraph [ref=f1e685]: Coverage / Category
+                        - paragraph [ref=f1e686]: Metros (Select) · imagery
+                      - generic [ref=f1e690]:
+                        - paragraph [ref=f1e691]: Verification Status
+                        - paragraph [ref=f1e692]: Verified System Integration
+                    - paragraph [ref=f1e694]: Highly granular rooftop solar potential and environmental intelligence.
+                - generic [ref=f1e696] [cursor=pointer]:
+                  - generic [ref=f1e698]:
+                    - heading "Open-Meteo Real-Time Weather & Torrential Flood Risk Score Public Auth" [level=3] [ref=f1e699]:
+                      - text: Open-Meteo Real-Time Weather & Torrential Flood Risk Score
+                      - generic "Authoritative Public Source" [ref=f1e700]: Public Auth
+                    - link "Visit Source Website" [ref=f1e701]:
+                      - /url: https://open-meteo.com/
+                  - generic [ref=f1e706]:
+                    - generic [ref=f1e710]:
+                      - strong [ref=f1e711]: System Status
+                      - generic [ref=f1e712]: Verified sources are live. Application is performing normally.
+                    - generic [ref=f1e713]:
+                      - generic [ref=f1e718]:
+                        - paragraph [ref=f1e719]: Quality / License
+                        - paragraph [ref=f1e720]: Environmental Intel · Creative Commons Attribution 4.0 International
+                      - generic [ref=f1e726]:
+                        - paragraph [ref=f1e727]: Coverage / Category
+                        - paragraph [ref=f1e728]: Global Grid (CoCT Centroids) · imagery
+                      - generic [ref=f1e732]:
+                        - paragraph [ref=f1e733]: Verification Status
+                        - paragraph [ref=f1e734]: Verified System Integration
+                    - paragraph [ref=f1e736]: Captures centroid coordinates of active property polygons on-the-fly to calculate real-time precipitation, moisture vectors, and flash-flood index ratings.
+            - generic [ref=f1e737]:
+              - generic [ref=f1e738]:
+                - heading "Enterprise Registries & Market Layers" [level=2] [ref=f1e739]
+                - generic [ref=f1e743]: 3 sources
+              - generic [ref=f1e744]:
+                - generic [ref=f1e746] [cursor=pointer]:
+                  - generic [ref=f1e748]:
+                    - heading "SA Deeds Registration Public Auth" [level=3] [ref=f1e749]:
+                      - text: SA Deeds Registration
+                      - generic "Authoritative Public Source" [ref=f1e750]: Public Auth
+                    - link "Visit Source Website" [ref=f1e751]:
+                      - /url: https://deeds.gov.za/
+                  - generic [ref=f1e756]:
+                    - generic [ref=f1e760]:
+                      - strong [ref=f1e761]: Dataset status
+                      - generic [ref=f1e762]: Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape.
+                    - generic [ref=f1e764]:
+                      - generic [ref=f1e769]:
+                        - paragraph [ref=f1e770]: Quality / License
+                        - paragraph [ref=f1e771]: Authoritative · Official Registry / Regulated
+                      - generic [ref=f1e777]:
+                        - paragraph [ref=f1e778]: Coverage / Category
+                        - paragraph [ref=f1e779]: South Africa · registry
+                      - generic [ref=f1e783]:
+                        - paragraph [ref=f1e784]: Verification Status
+                        - paragraph [ref=f1e785]: Metadata Only / Registry
+                    - paragraph [ref=f1e787]: Official registry reference for future lawful verification workflows.
+                - generic [ref=f1e789] [cursor=pointer]:
+                  - generic [ref=f1e791]:
+                    - heading "Property24 Index Contextual" [level=3] [ref=f1e792]:
+                      - text: Property24 Index
+                      - generic "Contextual Source" [ref=f1e793]: Contextual
+                    - link "Visit Source Website" [ref=f1e794]:
+                      - /url: https://www.property24.com/
+                  - generic [ref=f1e799]:
+                    - generic [ref=f1e803]:
+                      - strong [ref=f1e804]: Dataset status
+                      - generic [ref=f1e805]: Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape.
+                    - generic [ref=f1e807]:
+                      - generic [ref=f1e812]:
+                        - paragraph [ref=f1e813]: Quality / License
+                        - paragraph [ref=f1e814]: Commercial / Reference · Commercial License Required
+                      - generic [ref=f1e820]:
+                        - paragraph [ref=f1e821]: Coverage / Category
+                        - paragraph [ref=f1e822]: South Africa · market
+                      - generic [ref=f1e826]:
+                        - paragraph [ref=f1e827]: Verification Status
+                        - paragraph [ref=f1e828]: Metadata Only / Registry
+                    - paragraph [ref=f1e830]: Commercial market-data reference for contextual analysis.
+                - generic [ref=f1e832] [cursor=pointer]:
+                  - generic [ref=f1e834]:
+                    - heading "Property24 Dev Sandbox Pending" [level=3] [ref=f1e835]:
+                      - text: Property24 Dev Sandbox
+                      - generic "Pending System Integration" [ref=f1e836]: Pending
+                    - link "Visit Source Website" [ref=f1e837]:
+                      - /url: https://www.property24.com/
+                  - generic [ref=f1e842]:
+                    - generic [ref=f1e846]:
+                      - strong [ref=f1e847]: Dataset status
+                      - generic [ref=f1e848]: Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape.
+                    - generic [ref=f1e850]:
+                      - generic [ref=f1e855]:
+                        - paragraph [ref=f1e856]: Quality / License
+                        - paragraph [ref=f1e857]: Sandbox Environment · Commercial License Required
+                      - generic [ref=f1e863]:
+                        - paragraph [ref=f1e864]: Coverage / Category
+                        - paragraph [ref=f1e865]: South Africa · market
+                      - generic [ref=f1e869]:
+                        - paragraph [ref=f1e870]: Verification Status
+                        - paragraph [ref=f1e871]: Pending System Integration
+                    - paragraph [ref=f1e873]: Integration sandbox for commercial development API.
+      - contentinfo [ref=f1e874]:
+        - generic [ref=f1e875]:
+          - generic [ref=f1e876]:
+            - generic [ref=f1e877]: CPT-URBAN Spatial Node
+            - paragraph [ref=f1e883]: © 2026 CapeTown Urban Property Intelligence. Verified geospatial provenance.
+          - generic [ref=f1e884]:
+            - link "Catalog" [ref=f1e885] [cursor=pointer]:
+              - /url: /sources
+            - generic [ref=f1e887]: Service Active
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f1e888]:
+    - button "Dismiss" [ref=f1e890] [cursor=pointer]

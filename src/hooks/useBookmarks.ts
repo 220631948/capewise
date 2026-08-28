@@ -42,12 +42,13 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { sanitizeForFirestore } from '@/lib/firestoreUtils';
 import { useSafeFirestoreListener } from '@/hooks/useSafeFirestoreListener';
+import { withFirestoreRetry } from '@/lib/firestoreRetry';
 
 export interface Bookmark {
   id: string;
@@ -71,7 +72,33 @@ export function useBookmarks(projectId?: string) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchBookmarks = useCallback(async () => {}, []);
+  const fetchBookmarks = useCallback(async () => {
+    if (!user) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      let baseQ = query(
+        collection(db, 'bookmarks'),
+        where('tenantId', '==', user.tenantId || user.uid)
+      );
+      if (projectId) {
+         baseQ = query(baseQ, where('projectId', '==', projectId));
+      }
+      const snap = await withFirestoreRetry(() => getDocs(baseQ));
+      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Bookmark));
+      data.sort((a, b) => {
+        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
+        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
+        return timeB - timeA;
+      });
+      setBookmarks(data);
+    } catch (err: any) {
+      console.warn('Bookmarks load error (handled gracefully):', err);
+      setError(err.message || 'Failed to load bookmarks.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, projectId]);
 
   useEffect(() => {
     if (!user) {
@@ -79,10 +106,9 @@ export function useBookmarks(projectId?: string) {
       setIsLoading(false);
       setError(null);
     } else {
-      setIsLoading(true);
-      setError(null);
+      fetchBookmarks();
     }
-  }, [user, projectId]);
+  }, [user, projectId, fetchBookmarks]);
 
   const q = user ? (() => {
     let baseQ = query(

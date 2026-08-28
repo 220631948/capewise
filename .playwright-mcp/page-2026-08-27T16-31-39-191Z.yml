@@ -1,0 +1,122 @@
+- generic [ref=f16e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f16e3]:
+    - link "Skip to main content" [ref=f16e4] [cursor=pointer]:
+      - /url: "#main-content"
+    - complementary "Workspace Sidebar" [ref=f16e5]:
+      - generic [ref=f16e6]:
+        - generic [ref=f16e14]:
+          - generic [ref=f16e15]: CAPEWISE GIS
+          - generic [ref=f16e16]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f16e17] [cursor=pointer]
+      - navigation "Sidebar Navigation" [ref=f16e20]:
+        - generic [ref=f16e21]:
+          - button "Spatial Suite" [ref=f16e22] [cursor=pointer]
+          - generic [ref=f16e26]:
+            - link "Interactive Map" [ref=f16e27] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f16e31] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f16e36] [cursor=pointer]:
+              - /url: /app/areas
+        - button "Pipelines & Work" [ref=f16e43] [cursor=pointer]
+        - button "Studio & Save" [ref=f16e48] [cursor=pointer]
+      - generic [ref=f16e52]:
+        - generic [ref=f16e53]:
+          - link "Source Catalog" [ref=f16e54] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f16e60] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f16e66]:
+          - generic [ref=f16e67]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f16e69] [cursor=pointer]':
+            - generic [ref=f16e76]:
+              - generic [ref=f16e77]: Company A
+              - generic [ref=f16e78]: "ID: tenant_companya"
+        - generic [ref=f16e81]:
+          - generic [ref=f16e82]: S
+          - generic [ref=f16e83]:
+            - generic [ref=f16e84]: Standard User
+            - generic [ref=f16e85]: user@companya.com
+        - button "Sign Out Session" [ref=f16e86] [cursor=pointer]
+    - generic [ref=f16e91]:
+      - banner [ref=f16e92]:
+        - textbox "Search properties or Erf numbers..." [ref=f16e100]
+        - generic [ref=f16e101]:
+          - button "Systems Normal | EPSG:4326" [ref=f16e102]:
+            - generic [ref=f16e104]: Systems Normal
+            - generic [ref=f16e105]: "|"
+            - generic [ref=f16e106]: EPSG:4326
+          - button "Direct Geo-Sync Live" [ref=f16e107] [cursor=pointer]
+          - button "Watchlist alerts" [ref=f16e113] [cursor=pointer]
+          - button "Open profile settings" [ref=f16e117] [cursor=pointer]:
+            - generic [ref=f16e118]: S
+          - button "Sign Out Session" [ref=f16e119] [cursor=pointer]
+      - main [ref=f16e124]:
+        - generic [ref=f16e126]:
+          - generic [ref=f16e127]:
+            - generic [ref=f16e128]:
+              - heading "Organization Control Center" [level=1] [ref=f16e129]
+              - paragraph [ref=f16e130]: Review spatial boundaries, administrative access policies, API profiles, and tenant alignments.
+            - generic [ref=f16e131]: "Tenant: tenant_companya"
+          - generic [ref=f16e133]:
+            - generic [ref=f16e134]:
+              - generic [ref=f16e135]:
+                - heading "Settings Navigation" [level=3] [ref=f16e136]
+                - generic [ref=f16e137]:
+                  - button "General Identity" [ref=f16e138]
+                  - button "Security Policies" [ref=f16e143]
+                  - button "API & Developer" [ref=f16e146]
+                  - button "Visual Theme" [ref=f16e151]
+              - generic [ref=f16e158]:
+                - generic [ref=f16e159]: Storage & Seats
+                - generic [ref=f16e163]:
+                  - generic [ref=f16e165]:
+                    - generic [ref=f16e166]: Active Seats
+                    - generic [ref=f16e167]: 1 / 50
+                  - generic [ref=f16e171]:
+                    - generic [ref=f16e172]: GeoJSON Buffer
+                    - generic [ref=f16e173]: 240MB / 1GB
+                - button "Upgrade Workspace" [ref=f16e176]
+            - generic [ref=f16e179]:
+              - generic [ref=f16e180]:
+                - heading "Workspace Identity & Localization" [level=2] [ref=f16e181]
+                - paragraph [ref=f16e186]: Manage corporate tenant identifiers, public registry domains, and local municipal currency defaults.
+              - generic [ref=f16e187]:
+                - generic [ref=f16e188]:
+                  - generic [ref=f16e189]: Organization Name
+                  - textbox "e.g. Cape Town Property Analysts" [ref=f16e190]: Company A
+                - generic [ref=f16e191]:
+                  - generic [ref=f16e192]: Primary Sub-domain
+                  - textbox "e.g. cityanalysts.com" [ref=f16e193]: cityanalysts.com
+              - generic [ref=f16e194]:
+                - generic [ref=f16e195]:
+                  - generic [ref=f16e196]: Primary Currency
+                  - combobox [ref=f16e197]:
+                    - option "South African Rand (ZAR - R)" [selected]
+                    - option "United States Dollar (USD - $)"
+                    - option "British Pound (GBP - £)"
+                - generic [ref=f16e198]:
+                  - generic [ref=f16e199]: Platform Language
+                  - combobox [ref=f16e200]:
+                    - option "English (EN-ZA)" [selected]
+                    - option "Afrikaans (AFR)"
+                    - option "isiXhosa (XHO)"
+                - generic [ref=f16e201]:
+                  - generic [ref=f16e202]: Administrative Time Zone
+                  - combobox [ref=f16e203]:
+                    - option "SAST (UTC+02:00) Cape Town" [selected]
+                    - option "GMT (UTC+00:00) London"
+                    - option "EST (UTC-05:00) New York"
+              - generic [ref=f16e204]:
+                - generic [ref=f16e205]: Geographic Region (Statutory Lock)
+                - textbox [ref=f16e206]: Western Cape Municipality (CoCT Invariant EPSG:4326)
+                - generic [ref=f16e207]: This workspace is anchored to standard CoCT Municipal structures. It is non-modifiable to enforce mathematical coordinate system properties.
+          - generic [ref=f16e209]:
+            - generic [ref=f16e210]:
+              - generic [ref=f16e211]: Unsaved Panel Configurations
+              - generic [ref=f16e212]: Discarding changes will reset the entire form state.
+            - generic [ref=f16e213]:
+              - button "Cancel" [ref=f16e214] [cursor=pointer]
+              - button "Save Configurations" [ref=f16e215] [cursor=pointer]

@@ -118,7 +118,7 @@ export const RBACDiagnosticView: React.FC = () => {
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <Users className="w-4.5 h-4.5 text-blue-500" />
-            <h3 className="font-semibold text-sm text-surface-900 dark:text-white">Active Sessions & Impersonation States</h3>
+            <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Active Sessions & Impersonation States</h2>
           </div>
           {isImpersonating && (
             <button 
@@ -201,7 +201,7 @@ export const RBACDiagnosticView: React.FC = () => {
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4.5 h-4.5 text-amber-500" />
-            <h3 className="font-semibold text-sm text-surface-900 dark:text-white">RBAC Diagnostic Logs & Failures</h3>
+            <h2 className="font-semibold text-sm text-surface-900 dark:text-white">RBAC Diagnostic Logs & Failures</h2>
           </div>
           <span className="text-[9px] font-mono bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 px-2 py-0.5 rounded text-amber-600 dark:text-amber-400 uppercase tracking-widest font-bold">
             events-tracker
