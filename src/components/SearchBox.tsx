@@ -138,6 +138,7 @@ export default function SearchBox({ onSelect }: { onSelect?: (hit: any) => void 
   return (
     <div className="relative w-full max-w-lg mx-auto" ref={containerRef}>
       <div className="relative flex items-center bg-surface-50 dark:bg-surface-950 rounded-xl shadow-lg border border-surface-200 dark:border-surface-800 focus-within:ring-2 focus-within:ring-primary-500/20 focus-within:border-primary-500 transition-all overflow-hidden">
+        <label htmlFor="banner-property-search" className="sr-only">Search properties or Erf numbers</label>
         <Search className="absolute left-3 w-4 h-4 text-surface-400" />
         <input
           id="banner-property-search"

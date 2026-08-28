@@ -234,7 +234,9 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             <div className="hidden sm:flex flex-col items-center py-2 relative group" title="Layer Opacity">
               <Layers className="w-4 h-4 text-surface-400 mb-2" />
               <div className="h-24 w-4 flex flex-col items-center justify-center">
+                <label htmlFor="draw-toolbar-layer-opacity" className="sr-only">Layer Opacity</label>
                 <input
+                  id="draw-toolbar-layer-opacity"
                   type="range"
                   aria-label="Layer Opacity"
                   min="0"

@@ -57,17 +57,9 @@ export function QuotaMonitor() {
     const today = new Date().toISOString().split('T')[0];
     const key = `gmp_quota_${today}`;
     const used = parseInt(localStorage.getItem(key) || '0', 10);
-    setQuotaUsed(used);
-
-    // Mock an interval that increments usage if MapPage is active
-    const interval = setInterval(() => {
-      const current = parseInt(localStorage.getItem(key) || '0', 10);
-      const next = current + Math.floor(Math.random() * 5); // Simulating tile requests
-      localStorage.setItem(key, next.toString());
-      setQuotaUsed(next);
-    }, 15000);
-
-    return () => clearInterval(interval);
+    // Read existing quota usage from localStorage
+    const stored = parseInt(localStorage.getItem(key) || '0', 10);
+    setQuotaUsed(stored);
   }, []);
 
   const percentage = quotaUsed / DAILY_QUOTA_LIMIT;

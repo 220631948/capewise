@@ -285,7 +285,6 @@ export class FirebaseAiLogic {
   constructor(options: FirebaseAiOptions) {
     this.options = options;
     console.log(`[FirebaseAI] Initialised with config: ${JSON.stringify(this.options)}`);
-    this.syncConfigToFirestore();
   }
 
   /** Synchronises active settings to Firestore for logging and portability. */

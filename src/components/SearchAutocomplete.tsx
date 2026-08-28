@@ -154,8 +154,10 @@ export const SearchAutocomplete = ({ onSelect }: { onSelect?: (hit: any) => void
    return (
       <div className="relative w-full max-w-md" ref={containerRef}>
          <div className="relative">
+            <label htmlFor="header-property-search" className="sr-only">Search indexed properties with Algolia</label>
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
             <input
+               id="header-property-search"
                type="text"
                value={query}
                onChange={(e) => {
@@ -163,6 +165,7 @@ export const SearchAutocomplete = ({ onSelect }: { onSelect?: (hit: any) => void
                   setIsOpen(true);
                }}
                onFocus={() => setIsOpen(true)}
+               aria-label="Search indexed properties with Algolia"
                placeholder="Search indexed properties with Algolia..."
                className="w-full pl-9 pr-8 py-2 bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-md text-sm text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-colors"
             />

@@ -386,6 +386,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSelect, className, getMa
   return (
     <div className={cn("relative z-30 pointer-events-auto", className)} ref={containerRef}>
       <div className="flex items-center bg-surface-50 border border-surface-200 rounded-md shadow-sm px-3 py-2 w-full transition-shadow focus-within:ring-1 focus-within:ring-primary-500 focus-within:border-primary-500">
+        <label htmlFor={searchInputId} className="sr-only">GIS property lookup search</label>
         <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
         <input
           ref={inputRef}

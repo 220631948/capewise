@@ -56,17 +56,27 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
   const { activeProject, updateProject } = useWorkspace();
   const [debouncedMapState] = useDebounce(currentMapState, 2000); // 2-second debounce
   const isFirstRender = useRef(true);
+  const lastSavedStateRef = useRef<MapState | null>(null);
 
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
+      if (activeProject?.mapState) {
+        lastSavedStateRef.current = activeProject.mapState as unknown as MapState;
+      }
       return;
     }
 
     if (activeProject && debouncedMapState) {
-      const s1 = activeProject.mapState;
+      const s1 = lastSavedStateRef.current || (activeProject.mapState as unknown as MapState);
       const s2 = debouncedMapState;
       
+      if (!s1) {
+        // Initial baseline capture without triggering write unless user actually moves
+        lastSavedStateRef.current = s2;
+        return;
+      }
+
       const zoomDiff = Math.abs((s1?.zoom || 0) - (s2.zoom || 0));
       const pitchDiff = Math.abs((s1?.pitch || 0) - (s2.pitch || 0));
       const bearingDiff = Math.abs((s1?.bearing || 0) - (s2.bearing || 0));
@@ -75,34 +85,21 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
       const latDiff = Math.abs((s1?.center?.lat || 0) - (s2.center?.lat || 0));
       const lngDiff = Math.abs((s1?.center?.lng || 0) - (s2.center?.lng || 0));
 
-      const isChanged = !s1 || 
-        zoomDiff > 0.1 ||
-        pitchDiff > 1.0 ||
-        bearingDiff > 1.0 ||
+      const isChanged = 
+        zoomDiff > 0.2 ||
+        pitchDiff > 2.0 ||
+        bearingDiff > 2.0 ||
         mapTypeDiff ||
         is3DDiff ||
-        latDiff > 0.0001 ||
-        lngDiff > 0.0001;
-
-      console.log("[useAutoSaveProjectMap] check:", {
-        isChanged,
-        hasSavedState: !!s1,
-        zoomDiff,
-        pitchDiff,
-        bearingDiff,
-        mapTypeDiff,
-        is3DDiff,
-        latDiff,
-        lngDiff,
-        savedState: s1,
-        debouncedState: s2
-      });
+        latDiff > 0.0005 ||
+        lngDiff > 0.0005;
 
       if (isChanged) {
+        lastSavedStateRef.current = s2;
         updateProject(activeProject.id, {
           mapState: debouncedMapState as any
         }).catch(err => console.error("Auto-save map state failed:", err));
       }
     }
-  }, [debouncedMapState, activeProject, updateProject]);
+  }, [debouncedMapState, activeProject?.id, updateProject]);
 }

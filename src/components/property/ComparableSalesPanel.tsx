@@ -273,6 +273,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           </div>
           <input 
             type="range" 
+            aria-label="Minimum Score Limit"
             min="30" 
             max="85" 
             value={minMatchScore} 

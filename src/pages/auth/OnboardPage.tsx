@@ -1413,6 +1413,7 @@ export const OnboardPage: React.FC = () => {
                   </div>
                   <input
                     type="range"
+                    aria-label="Default Launch Zoom"
                     min={10}
                     max={16}
                     step={1}
