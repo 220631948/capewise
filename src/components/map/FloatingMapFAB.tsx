@@ -120,22 +120,46 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
     setActiveSubMenu('none');
   };
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (activeSubMenu !== 'none') {
+          setActiveSubMenu('none');
+        } else {
+          setIsOpen(false);
+        }
+      }
+    };
+    const handleExclusive = (e: any) => {
+      if (e.detail?.source && e.detail.source !== 'fab-menu') {
+        setActiveSubMenu('none');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    };
+  }, [isOpen, activeSubMenu]);
+
   return (
     <div 
       style={style}
       className={cn(
-        "absolute bottom-6 right-4 z-30 flex flex-col items-end pointer-events-auto select-none transition-all duration-300",
-        className
+        "z-40 flex flex-col items-end pointer-events-auto select-none transition-all duration-300 w-auto h-auto relative",
+        className ? className : "absolute bottom-6 right-4"
       )}
     >
       {/* Expanded Sub-Menus */}
       <AnimatePresence>
         {isOpen && activeSubMenu !== 'none' && (
           <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            className="mb-3 w-64 p-3 rounded-2xl bg-surface-900/95 border border-surface-700/80 backdrop-blur-xl shadow-2xl text-white text-xs space-y-2"
+            initial={{ opacity: 0, x: 10, scale: 0.95 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 10, scale: 0.95 }}
+            className="absolute right-full mr-3 bottom-0 w-64 p-3 rounded-2xl bg-surface-900/95 border border-surface-700/80 backdrop-blur-xl shadow-2xl text-white text-xs space-y-2 z-50"
           >
             {/* Base Layer Selection */}
             {activeSubMenu === 'layers' && (

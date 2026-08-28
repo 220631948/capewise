@@ -269,7 +269,6 @@ export async function fetchArcGISLayerAsGeoJSON(
         if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
         if (err.message?.includes('Token Required')) {
           console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
-          hasMore = false;
           break;
         }
         console.error(err);

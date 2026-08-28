@@ -1,0 +1,91 @@
+- generic [ref=f12e1]:
+  - generic [ref=f12e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f12e10]:
+      - link "Skip to main content" [ref=f12e11] [cursor=pointer]:
+        - /url: "#main-content"
+      - complementary "Workspace Sidebar" [ref=f12e12]:
+        - generic [ref=f12e13]:
+          - generic [ref=f12e21]:
+            - generic [ref=f12e22]: CAPEWISE GIS
+            - generic [ref=f12e23]: SYSTEM PORTAL
+          - button "Collapse sidebar" [ref=f12e24] [cursor=pointer]
+        - navigation "Sidebar Navigation" [ref=f12e27]:
+          - generic [ref=f12e28]:
+            - button "Spatial Suite" [ref=f12e29] [cursor=pointer]
+            - generic [ref=f12e33]:
+              - link "Interactive Map" [ref=f12e34] [cursor=pointer]:
+                - /url: /app/map
+              - link "3D Explorer" [ref=f12e38] [cursor=pointer]:
+                - /url: /app/map3d
+              - link "Areas & Precincts" [ref=f12e43] [cursor=pointer]:
+                - /url: /app/areas
+          - generic [ref=f12e49]:
+            - button "Pipelines & Work" [active] [ref=f12e50] [cursor=pointer]
+            - generic [ref=f12e171]:
+              - link "Market Analytics" [ref=f12e172] [cursor=pointer]:
+                - /url: /app/analytics
+              - link "Deal Board" [ref=f12e177] [cursor=pointer]:
+                - /url: /app/deals
+              - link "Projects" [ref=f12e181] [cursor=pointer]:
+                - /url: /app/projects
+              - link "Tasks & Checklists" [ref=f12e185] [cursor=pointer]:
+                - /url: /app/tasks
+          - button "Studio & Save" [ref=f12e55] [cursor=pointer]
+        - generic [ref=f12e59]:
+          - generic [ref=f12e60]:
+            - link "Source Catalog" [ref=f12e61] [cursor=pointer]:
+              - /url: /sources
+            - link "Profile Settings" [ref=f12e67] [cursor=pointer]:
+              - /url: /app/profile
+          - generic [ref=f12e73]:
+            - generic [ref=f12e74]: Municipal Boundary
+            - 'button "Company A ID: tenant_companya" [ref=f12e76] [cursor=pointer]':
+              - generic [ref=f12e83]:
+                - generic [ref=f12e84]: Company A
+                - generic [ref=f12e85]: "ID: tenant_companya"
+          - generic [ref=f12e88]:
+            - generic [ref=f12e89]: S
+            - generic [ref=f12e90]:
+              - generic [ref=f12e91]: Standard User
+              - generic [ref=f12e92]: user@companya.com
+          - button "Sign Out Session" [ref=f12e93] [cursor=pointer]
+      - generic [ref=f12e98]:
+        - banner [ref=f12e99]:
+          - textbox "Search properties or Erf numbers..." [ref=f12e107]
+          - generic [ref=f12e108]:
+            - button "Systems Normal | EPSG:4326" [ref=f12e109]:
+              - generic [ref=f12e111]: Systems Normal
+              - generic [ref=f12e112]: "|"
+              - generic [ref=f12e113]: EPSG:4326
+            - button "Direct Geo-Sync Live" [ref=f12e114] [cursor=pointer]
+            - button "Watchlist alerts" [ref=f12e120] [cursor=pointer]
+            - button "Open profile settings" [ref=f12e124] [cursor=pointer]:
+              - generic [ref=f12e125]: S
+            - button "Sign Out Session" [ref=f12e126] [cursor=pointer]
+        - main [ref=f12e131]:
+          - generic [ref=f12e133]:
+            - generic [ref=f12e137]:
+              - heading "Areas & Precincts" [level=1] [ref=f12e138]
+              - paragraph [ref=f12e141]: Explore local planning areas, suburbs, and strategic zones.
+            - main [ref=f12e142]:
+              - generic [ref=f12e143]:
+                - generic [ref=f12e147]:
+                  - strong [ref=f12e148]: Dataset status
+                  - generic [ref=f12e149]: "Dataset status: Live CCT Open Data is available for selected areas. Certain features remain analytical."
+                - generic [ref=f12e150]:
+                  - textbox "Search indexed properties with Algolia..." [ref=f12e157]
+                  - button "Filters" [disabled]
+                - generic [ref=f12e158]:
+                  - heading "No area datasets connected yet." [level=2] [ref=f12e161]
+                  - paragraph [ref=f12e162]: Area intelligence will appear here once verified sources are connected. Use the map to explore regions currently.
+                  - generic [ref=f12e163]:
+                    - link [ref=f12e164] [cursor=pointer]:
+                      - /url: /app/map
+                      - button "Go to Map Workspace" [ref=f12e165]
+                    - link [ref=f12e166] [cursor=pointer]:
+                      - /url: /app/areas/cbd-precinct
+                      - button "Preview Area Detail Shell" [ref=f12e167]
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f12e168]:
+    - button "Dismiss" [ref=f12e170] [cursor=pointer]

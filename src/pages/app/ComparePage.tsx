@@ -77,12 +77,12 @@ export const ComparePage = () => {
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-               <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-500">
+               <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700">
                  <ArrowLeft className="w-4 h-4 mr-2" /> Back
                </Button>
                <div>
                   <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
-                  <p className="text-xs text-surface-500">Comparing {compareItems.length} of 4 items</p>
+                  <p className="text-xs text-surface-600">Comparing {compareItems.length} of 4 items</p>
                </div>
             </div>
             {compareItems.length > 0 && (
@@ -94,7 +94,7 @@ export const ComparePage = () => {
         </div>
       </header>
 
-      <main className="flex-1 overflow-x-auto overflow-y-auto">
+      <div role="region" aria-label="Comparison Matrix" className="flex-1 overflow-x-auto overflow-y-auto">
         <div className="min-w-fit max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
            {/* Global messaging */}
            <div className="space-y-4">
@@ -158,7 +158,7 @@ export const ComparePage = () => {
               </div>
            )}
         </div>
-      </main>
+      </div>
     </div>
   );
 };

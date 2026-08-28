@@ -176,7 +176,7 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2">
                 <Radio className="w-4.5 h-4.5 text-emerald-500 animate-pulse" />
-                <h3 className="font-semibold text-sm text-surface-900 dark:text-white">Centralized API Request Interceptor (Diagnostics Log)</h3>
+                <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Centralized API Request Interceptor (Diagnostics Log)</h2>
               </div>
               <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
                 firestore-active
@@ -249,7 +249,7 @@ export const SuperAdminDashboard: React.FC = () => {
           <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
               <ShieldAlert className="w-5 h-5 text-amber-500" />
-              <h3 className="font-semibold text-sm text-surface-900 dark:text-white">System Security Gatekeeper</h3>
+              <h2 className="font-semibold text-sm text-surface-900 dark:text-white">System Security Gatekeeper</h2>
             </div>
 
             <div className="text-xs space-y-3.5">

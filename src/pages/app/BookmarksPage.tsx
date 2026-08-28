@@ -73,7 +73,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
                <Bookmark className={`h-4 w-4 shrink-0 ${liveData ? 'text-emerald-500' : 'text-surface-400'}`} />
-               <h3 className={`font-semibold transition-colors line-clamp-1 ${liveData ? 'text-emerald-800' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h3>
+               <h2 className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-emerald-800' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
                {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
             </div>
             <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-emerald-100 text-emerald-700' : 'text-surface-400 bg-surface-100'}`}>
@@ -165,6 +165,7 @@ export const BookmarksPage = () => {
                value={searchQuery}
                onChange={(e) => setSearchQuery(e.target.value)}
                placeholder="Filter bookmarks..."
+               aria-label="Filter bookmarks"
                className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
             />
          </div>

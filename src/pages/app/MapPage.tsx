@@ -2406,6 +2406,7 @@ export const MapPage = () => {
                 className="h-7 w-7 text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer" 
                 onClick={() => setIsPanelExpanded(!isPanelExpanded)}
                 title={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
+                aria-label={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
               >
                 {isPanelExpanded ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </Button>
@@ -2540,7 +2541,6 @@ export const MapPage = () => {
                           setHistoricalYear={setHistoricalYear}
                           layerOpacities={layerOpacities}
                           onOpacityChange={handleOpacityChange}
-                          onPropertySelect={handleSearchResultSelect}
                         />
                       </div>
                     )}
@@ -2868,8 +2868,7 @@ export const MapPage = () => {
               id="floating-gis-controls" 
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
               className={cn(
-                "absolute top-24 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3",
-                isMapFullscreen && "top-4"
+                "absolute top-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3 pointer-events-auto"
               )}
               onMouseEnter={() => setIsToolsHovered(true)}
               onMouseLeave={() => setIsToolsHovered(false)}
@@ -2975,6 +2974,7 @@ export const MapPage = () => {
                         map.flyTo({ zoom: map.getZoom() + 1 });
                       }}
                       title="Zoom In"
+                      aria-label="Zoom in"
                     >
                       +
                     </Button>
@@ -2988,6 +2988,7 @@ export const MapPage = () => {
                         map.flyTo({ zoom: map.getZoom() - 1 });
                       }}
                       title="Zoom Out"
+                      aria-label="Zoom out"
                     >
                       -
                     </Button>
@@ -3009,6 +3010,7 @@ export const MapPage = () => {
                         }
                       }}
                       title="My Location"
+                      aria-label="Find my location"
                     >
                       <Target className="w-3.5 h-3.5" />
                     </Button>
@@ -3020,6 +3022,7 @@ export const MapPage = () => {
                         mapRef.current?.resetNorthPitch({ duration: 1500 });
                       }}
                       title="Reset North"
+                      aria-label="Reset view to true north"
                     >
                       <Compass className="w-3.5 h-3.5" />
                     </Button>
@@ -3032,6 +3035,7 @@ export const MapPage = () => {
                       )}
                       onClick={() => setIsMapFullscreen(!isMapFullscreen)}
                       title={isMapFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
+                      aria-label={isMapFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
                     >
                       {isMapFullscreen ? (
                         <Minimize2 className="w-3.5 h-3.5" />
@@ -3344,7 +3348,7 @@ export const MapPage = () => {
                 ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
                 : mapTheme === 'dark-intelligence'
                 ? "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-                : "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"
+                : "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
             ]} 
             tileSize={256} 
             maxzoom={19}
@@ -4430,7 +4434,7 @@ export const MapPage = () => {
             
             {/* Similar Parcels Floating Intelligence HUD */}
             {similarParcelsState && (
-              <div className="absolute top-16 left-1/2 -transurface-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-300">
+              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-300">
                 <div className="flex items-center justify-between gap-4 border-b border-surface-800 pb-2">
                   <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
@@ -4542,8 +4546,9 @@ export const MapPage = () => {
                   </div>
                   <button 
                     onClick={() => setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'))}
-                    className="text-surface-400 hover:text-white ml-2 p-1 rounded-md hover:bg-surface-900 transition-colors shrink-0"
+                    className="text-surface-400 hover:text-white ml-2 p-1 rounded-md hover:bg-surface-900 transition-colors shrink-0 cursor-pointer"
                     title="Disable Traffic Overlay"
+                    aria-label="Disable Traffic Overlay"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -4556,10 +4561,10 @@ export const MapPage = () => {
               <div 
                 style={{
                   right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                    ? `${desktopWidth + 110}px`
-                    : '110px'
+                    ? `${desktopWidth + 16}px`
+                    : '16px'
                 }}
-                className="absolute top-20 z-40 transition-all duration-300 pointer-events-auto"
+                className="absolute top-16 z-30 transition-all duration-300 pointer-events-auto"
               >
                 <SiteMeasurementHUD
                   activeMode={drawMode}
@@ -4573,7 +4578,7 @@ export const MapPage = () => {
             )}
 
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
-            <div className="absolute bottom-12 left-4 z-30 pointer-events-auto">
+            <div className="absolute bottom-10 left-4 z-30 pointer-events-auto">
               <MapLegend activeLayers={activeLayers} />
             </div>
 
@@ -4581,10 +4586,10 @@ export const MapPage = () => {
             <div 
               style={{
                 right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                  ? `${desktopWidth + 24}px`
-                  : '24px'
+                  ? `${desktopWidth + 16}px`
+                  : '16px'
               }}
-              className="absolute bottom-96 z-30 transition-all duration-300 pointer-events-auto hidden md:block"
+              className="absolute bottom-24 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
             >
               <OverviewMiniMap
                 mainViewState={viewState}
@@ -4595,12 +4600,12 @@ export const MapPage = () => {
               />
             </div>
 
-            {/* Custom Unified Map Controller Overlay (Docked bottom-right) */}
+            {/* Custom Unified Map Controller Overlay (Docked bottom-right beside FAB) */}
             <MapController
               style={{
                 right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                  ? `${desktopWidth + 24}px`
-                  : '24px'
+                  ? `${desktopWidth + 80}px`
+                  : '80px'
               }}
               mapRef={mapRef}
               baseMap={baseMap}
@@ -4630,9 +4635,12 @@ export const MapPage = () => {
               activeLayers={activeLayers}
             />
 
-            <SpatialDiagnosticsOverlay className="bottom-1 right-2 z-20" />
+            <SpatialDiagnosticsOverlay className="absolute bottom-1 left-4 z-20" />
             <GuidedTour />
-            <RecentActivityPanel onRestoreActivity={handleRestoreActivity} />
+            <RecentActivityPanel 
+              onRestoreActivity={handleRestoreActivity} 
+              className="absolute bottom-1 left-48 z-20 hidden sm:flex" 
+            />
             <PropertyComparisonModal />
 
             {/* Hover Parcel Details Tooltip */}
@@ -4650,9 +4658,8 @@ export const MapPage = () => {
               onFilterStrategyChange={setTimeSeriesFilterStrategy}
             />
 
-            {/* Floating Action Button (FAB) Menu for quick geospatial tools (Docked top-right under header) */}
+            {/* Floating Action Button (FAB) Menu for quick geospatial tools (Docked bottom-right) */}
             <FloatingMapFAB
-              className="top-24 right-4 z-30"
               style={{
                 right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
                   ? `${desktopWidth + 16}px`
@@ -4840,7 +4847,7 @@ export const MapPage = () => {
           )}
         </AnimatePresence>
 
-        <div className="absolute top-28 left-1/2 -transurface-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
@@ -5104,7 +5111,7 @@ export const MapPage = () => {
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="absolute top-24 left-1/2 -transurface-x-1/2 z-[1000] bg-surface-950 border border-surface-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-100 font-semibold"
+            className="absolute top-24 left-1/2 -translate-x-1/2 z-[1000] bg-surface-950 border border-surface-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-100 font-semibold"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
             <span>{toastMsg}</span>
@@ -5113,7 +5120,7 @@ export const MapPage = () => {
       </AnimatePresence>
 
       {cctServerOffline && (
-        <div className="absolute top-4 left-1/2 -transurface-x-1/2 z-[60] bg-red-100 border border-red-500 rounded-full px-4 py-2 flex items-center gap-2 shadow-lg text-xs font-semibold text-red-900 animate-in fade-in slide-in-from-top-5">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[60] bg-red-100 border border-red-500 rounded-full px-4 py-2 flex items-center gap-2 shadow-lg text-xs font-semibold text-red-900 animate-in fade-in slide-in-from-top-5">
           <AlertTriangle className="w-4 h-4 text-red-600" />
           <span>Warning: Cape Town Cadastre Server is currently offline. Viewing cached/estimated boundary data.</span>
           <button 

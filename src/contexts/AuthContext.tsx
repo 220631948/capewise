@@ -143,7 +143,9 @@ const getInitialDevUser = (): { user: User | null; claims: Record<string, any> |
 
       return { user: mockUser, claims };
     }
-  } catch (e) {}
+  } catch (e) {
+    // Ignore local storage parsing failures in SSR/unsupported environments
+  }
   return { user: null, claims: null };
 };
 
@@ -168,7 +170,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (auth.currentUser) {
         try {
           await auth.currentUser.getIdToken(true);
-        } catch {}
+        } catch {
+          // Token refresh failure ignored on unauthenticated transitions
+        }
       }
     };
     if (typeof window !== 'undefined') {

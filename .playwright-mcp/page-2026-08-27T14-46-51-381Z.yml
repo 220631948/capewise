@@ -1,0 +1,86 @@
+- generic [ref=f3e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f3e10]:
+    - link "Skip to main content" [ref=f3e11] [cursor=pointer]:
+      - /url: "#main-content"
+    - complementary "Workspace Sidebar" [ref=f3e12]:
+      - generic [ref=f3e13]:
+        - generic [ref=f3e21]:
+          - generic [ref=f3e22]: CAPEWISE GIS
+          - generic [ref=f3e23]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f3e24] [cursor=pointer]
+      - navigation "Sidebar Navigation" [ref=f3e27]:
+        - generic [ref=f3e28]:
+          - button "Spatial Suite" [ref=f3e29] [cursor=pointer]
+          - generic [ref=f3e33]:
+            - link "Interactive Map" [ref=f3e34] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f3e38] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f3e43] [cursor=pointer]:
+              - /url: /app/areas
+        - generic [ref=f3e49]:
+          - button "Pipelines & Work" [ref=f3e50] [cursor=pointer]
+          - generic [ref=f3e691]:
+            - link "Market Analytics" [ref=f3e692] [cursor=pointer]:
+              - /url: /app/analytics
+            - link "Deal Board" [active] [ref=f3e697] [cursor=pointer]:
+              - /url: /app/deals
+            - link "Projects" [ref=f3e701] [cursor=pointer]:
+              - /url: /app/projects
+            - link "Tasks & Checklists" [ref=f3e705] [cursor=pointer]:
+              - /url: /app/tasks
+        - button "Studio & Save" [ref=f3e55] [cursor=pointer]
+      - generic [ref=f3e59]:
+        - generic [ref=f3e60]:
+          - link "Source Catalog" [ref=f3e61] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f3e67] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f3e73]:
+          - generic [ref=f3e74]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f3e76] [cursor=pointer]':
+            - generic [ref=f3e83]:
+              - generic [ref=f3e84]: Company A
+              - generic [ref=f3e85]: "ID: tenant_companya"
+        - generic [ref=f3e88]:
+          - generic [ref=f3e89]: S
+          - generic [ref=f3e90]:
+            - generic [ref=f3e91]: Standard User
+            - generic [ref=f3e92]: user@companya.com
+        - button "Sign Out Session" [ref=f3e93] [cursor=pointer]
+    - generic [ref=f3e98]:
+      - banner [ref=f3e99]:
+        - textbox "Search properties or Erf numbers..." [ref=f3e107]
+        - generic [ref=f3e108]:
+          - button "Systems Normal | EPSG:4326" [ref=f3e109]:
+            - generic [ref=f3e111]: Systems Normal
+            - generic [ref=f3e112]: "|"
+            - generic [ref=f3e113]: EPSG:4326
+          - button "Direct Geo-Sync Live" [ref=f3e114] [cursor=pointer]
+          - button "Watchlist alerts" [ref=f3e120] [cursor=pointer]
+          - button "Open profile settings" [ref=f3e124] [cursor=pointer]:
+            - generic [ref=f3e125]: S
+          - button "Sign Out Session" [ref=f3e126] [cursor=pointer]
+      - main [ref=f3e131]:
+        - generic [ref=f3e712]:
+          - generic [ref=f3e713]:
+            - generic [ref=f3e714]:
+              - heading "CapeWise Deal Pipeline" [level=1] [ref=f3e715]
+              - paragraph [ref=f3e718]: Track acquisitions, strategic parcel options, and client transactions across Cape Town.
+            - button "Add New Listing" [ref=f3e719]
+          - generic [ref=f3e721]:
+            - generic [ref=f3e727]:
+              - paragraph [ref=f3e728]: Total Pipeline Value
+              - paragraph [ref=f3e729]: R 0
+            - generic [ref=f3e734]:
+              - paragraph [ref=f3e735]: Average Deal Price
+              - paragraph [ref=f3e736]: R 0
+            - generic [ref=f3e742]:
+              - paragraph [ref=f3e743]: Active Offer Phase
+              - paragraph [ref=f3e744]: 0 Listed
+            - generic [ref=f3e751]:
+              - paragraph [ref=f3e752]: Active Deals
+              - paragraph [ref=f3e753]: 0 Opportunities
+          - paragraph [ref=f3e757]: Loading pipeline deals database...

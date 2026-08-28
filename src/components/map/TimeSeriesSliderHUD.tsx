@@ -169,6 +169,26 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
     onYearChange(null);
   }, [onYearChange]);
 
+  // Exclusive HUD and Escape handling
+  useEffect(() => {
+    const handleExclusive = (e: any) => {
+      if (e.detail?.source && e.detail.source !== 'time-series') {
+        setIsMinimized(true);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isMinimized) {
+        setIsMinimized(true);
+      }
+    };
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMinimized]);
+
   // Lookup benchmark details for current year or nearest lower year
   const benchmarkYear = Object.keys(YEARLY_BENCHMARKS)
     .map(Number)
@@ -215,7 +235,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
               </button>
               <button
-                onClick={() => setIsMinimized(false)}
+                onClick={() => {
+                  setIsMinimized(false);
+                  window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'time-series' } }));
+                }}
                 className="flex items-center gap-1 text-xs text-surface-300 hover:text-white bg-surface-800/80 hover:bg-surface-700/80 px-2.5 py-1 rounded-full transition-colors border border-surface-700/50"
               >
                 <span>Expand HUD</span>
@@ -258,6 +281,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                     showSettings ? "bg-cyan-500/20 border-cyan-500/40 text-cyan-300" : "bg-surface-900 border-surface-800 text-surface-400 hover:text-surface-200"
                   )}
                   title="Configure Filter Strategy & Target Mode"
+                  aria-label="Configure Filter Strategy and Target Mode"
                 >
                   <Sliders className="w-3.5 h-3.5" />
                 </button>
@@ -266,6 +290,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   onClick={() => setIsMinimized(true)}
                   className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-400 hover:text-white transition-colors"
                   title="Minimize Overlay"
+                  aria-label="Minimize Overlay"
                 >
                   <ChevronDown className="w-4 h-4" />
                 </button>
@@ -275,6 +300,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                     onClick={onClose}
                     className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-400 hover:text-rose-400 transition-colors"
                     title="Close Overlay"
+                    aria-label="Close Overlay"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -405,8 +431,9 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <div className="flex items-center gap-1.5 bg-surface-900 border border-surface-800 p-1 rounded-xl justify-center sm:justify-start">
                 <button
                   onClick={handleStepBackward}
-                  className="p-1.5 rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 transition-colors"
+                  className="p-1.5 rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
                   title="Previous Year (-1)"
+                  aria-label="Previous Year (-1)"
                 >
                   <Rewind className="w-4 h-4" />
                 </button>
@@ -414,11 +441,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <button
                   onClick={() => setIsPlaying(!isPlaying)}
                   className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium text-xs transition-all shadow-md",
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium text-xs transition-all shadow-md cursor-pointer",
                     isPlaying
                       ? "bg-amber-500 text-surface-950 font-bold"
                       : "bg-cyan-500 text-surface-950 font-bold hover:bg-cyan-400"
                   )}
+                  aria-label={isPlaying ? "Pause timeline animation" : "Animate timeline playback"}
                 >
                   {isPlaying ? (
                     <>
@@ -435,8 +463,9 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                 <button
                   onClick={handleStepForward}
-                  className="p-1.5 rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 transition-colors"
+                  className="p-1.5 rounded-lg text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
                   title="Next Year (+1)"
+                  aria-label="Next Year (+1)"
                 >
                   <FastForward className="w-4 h-4" />
                 </button>
@@ -449,11 +478,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                       key={speed}
                       onClick={() => setPlaybackSpeed(speed)}
                       className={cn(
-                        "px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors",
+                        "px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors cursor-pointer",
                         playbackSpeed === speed
                           ? "bg-surface-800 text-cyan-400 font-bold"
                           : "text-surface-500 hover:text-surface-300"
                       )}
+                      aria-label={`Set playback speed to ${speed}x`}
                     >
                       {speed}x
                     </button>
@@ -464,8 +494,9 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <div className="h-4 w-px bg-surface-800 mx-1" />
                 <button
                   onClick={handleReset}
-                  className="p-1.5 rounded-lg text-surface-400 hover:text-emerald-400 hover:bg-surface-800 transition-colors"
+                  className="p-1.5 rounded-lg text-surface-400 hover:text-emerald-400 hover:bg-surface-800 transition-colors cursor-pointer"
                   title="Reset to All Historical Data"
+                  aria-label="Reset to All Historical Data"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>

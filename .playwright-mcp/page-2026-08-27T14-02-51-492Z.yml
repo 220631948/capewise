@@ -1,0 +1,6 @@
+- generic [ref=e611]:
+  - heading "Something went wrong." [level=1] [ref=e612]
+  - paragraph [ref=e613]: We encountered an error loading a part of the application.
+  - button "Try Again" [ref=e614] [cursor=pointer]
+  - group [ref=e615]:
+    - generic "Error Details" [ref=e616]

@@ -211,7 +211,7 @@ export const TenantDashboard: React.FC = () => {
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
           <div>
-            <h3 className="font-semibold text-surface-900 dark:text-white text-sm">Workspace Team Impersonation Portal</h3>
+            <h2 className="font-semibold text-surface-900 dark:text-white text-sm">Workspace Team Impersonation Portal</h2>
             <p className="text-surface-500 text-[11px] mt-0.5">
               Impersonate workspace users to browse or audit drawing datasets and checklists.
             </p>
@@ -224,6 +224,7 @@ export const TenantDashboard: React.FC = () => {
               placeholder="Search team..."
               value={search}
               onChange={e => setSearch(e.target.value)}
+              aria-label="Search team members"
               className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs w-full"
             />
           </div>

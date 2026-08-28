@@ -1,0 +1,66 @@
+- generic [active] [ref=f13e1]:
+  - generic [ref=f13e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f13e3]:
+      - link "Skip to main content" [ref=f13e4] [cursor=pointer]:
+        - /url: "#main-content"
+      - banner [ref=f13e5]:
+        - generic [ref=f13e6]:
+          - link [ref=f13e7] [cursor=pointer]:
+            - /url: /
+            - generic [ref=f13e12]: CapeTown UrbanSpatial System
+          - navigation [ref=f13e13]:
+            - link "Catalog" [ref=f13e14] [cursor=pointer]:
+              - /url: /sources
+          - generic [ref=f13e15]:
+            - link "Sign In" [ref=f13e16] [cursor=pointer]:
+              - /url: /sign-in
+            - link "Access" [ref=f13e17] [cursor=pointer]:
+              - /url: /sign-up
+      - main [ref=f13e18]:
+        - generic [ref=f13e20]:
+          - generic [ref=f13e21]:
+            - heading "Create Credentials" [level=2] [ref=f13e28]
+            - paragraph [ref=f13e29]: Join the secure spatial intelligence network
+          - generic [ref=f13e30]:
+            - generic [ref=f13e31]:
+              - generic [ref=f13e32]:
+                - generic [ref=f13e33]:
+                  - generic [ref=f13e34]:
+                    - text: Email Address
+                    - textbox "Email Address" [ref=f13e35]:
+                      - /placeholder: name@company.com
+                      - text: user@companya.com
+                  - generic [ref=f13e36]:
+                    - text: Password
+                    - textbox "Password" [ref=f13e37]:
+                      - /placeholder: ••••••••
+                      - text: StandardUser_2026!
+                  - generic [ref=f13e38]:
+                    - text: Confirm Password
+                    - textbox "Confirm Password" [ref=f13e39]:
+                      - /placeholder: ••••••••
+                      - text: StandardUser_2026!
+                  - generic [ref=f13e83]: An unexpected error occurred.
+                - button "Complete Registration" [ref=f13e40]
+              - generic [ref=f13e41]: Identity Sync
+              - button "Google SSO" [ref=f13e46]
+            - generic [ref=f13e53]:
+              - generic [ref=f13e54]:
+                - link "Existing Account" [ref=f13e55] [cursor=pointer]:
+                  - /url: /sign-in
+                - generic [ref=f13e56]: Verified Endpoints
+              - link "Register Organization" [ref=f13e62] [cursor=pointer]:
+                - /url: /register-tenant
+      - contentinfo [ref=f13e69]:
+        - generic [ref=f13e70]:
+          - generic [ref=f13e71]:
+            - generic [ref=f13e72]: CPT-URBAN Spatial Node
+            - paragraph [ref=f13e78]: © 2026 CapeTown Urban Property Intelligence. Verified geospatial provenance.
+          - generic [ref=f13e79]:
+            - link "Catalog" [ref=f13e80] [cursor=pointer]:
+              - /url: /sources
+            - generic [ref=f13e82]: Service Active
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f13e87]:
+    - button "Dismiss" [ref=f13e89] [cursor=pointer]

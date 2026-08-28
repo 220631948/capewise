@@ -1,0 +1,131 @@
+- generic [ref=f8e1]:
+  - generic [ref=f8e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f8e947]:
+      - link "Skip to main content" [ref=f8e948] [cursor=pointer]:
+        - /url: "#main-content"
+      - complementary "Workspace Sidebar" [ref=f8e983]:
+        - generic [ref=f8e984]:
+          - generic [ref=f8e992]:
+            - generic [ref=f8e993]: CAPEWISE GIS
+            - generic [ref=f8e994]: SYSTEM PORTAL
+          - button "Collapse sidebar" [ref=f8e995] [cursor=pointer]
+        - generic [ref=f8e999]:
+          - generic [ref=f8e1000]:
+            - generic [ref=f8e1001]: View Mode
+            - generic [ref=f8e1002]: ADMIN PANEL
+          - button "Browse General Map" [ref=f8e1003] [cursor=pointer]
+        - generic [ref=f8e1009]:
+          - button "Tenant Admin Suite" [ref=f8e1010] [cursor=pointer]
+          - generic [ref=f8e1014]:
+            - link "Tenant Dashboard" [active] [ref=f8e1015] [cursor=pointer]:
+              - /url: /app/tenant-dashboard
+            - link "Organization Team" [ref=f8e1022] [cursor=pointer]:
+              - /url: /app/team
+            - link "Roles & Security" [ref=f8e1029] [cursor=pointer]:
+              - /url: /app/roles
+            - link "Permissions Catalog" [ref=f8e1033] [cursor=pointer]:
+              - /url: /app/permissions
+            - link "Org Settings" [ref=f8e1038] [cursor=pointer]:
+              - /url: /app/settings
+        - generic [ref=f8e1045]:
+          - generic [ref=f8e1046]:
+            - link "Source Catalog" [ref=f8e1047] [cursor=pointer]:
+              - /url: /sources
+            - link "Profile Settings" [ref=f8e1053] [cursor=pointer]:
+              - /url: /app/profile
+          - generic [ref=f8e1059]:
+            - generic [ref=f8e1060]: Municipal Boundary
+            - 'button "Company A ID: tenant_companya" [ref=f8e1062] [cursor=pointer]':
+              - generic [ref=f8e1069]:
+                - generic [ref=f8e1070]: Company A
+                - generic [ref=f8e1071]: "ID: tenant_companya"
+          - generic [ref=f8e1074]:
+            - generic [ref=f8e1075]: O
+            - generic [ref=f8e1076]:
+              - generic [ref=f8e1077]: Organization Admin
+              - generic [ref=f8e1078]: admin@companya.com
+          - button "Sign Out Session" [ref=f8e1079] [cursor=pointer]
+      - generic [ref=f8e1084]:
+        - banner [ref=f8e1085]:
+          - textbox "Search properties or Erf numbers..." [ref=f8e1093]
+          - generic [ref=f8e1094]:
+            - button "Systems Normal | EPSG:4326" [ref=f8e1095]:
+              - generic [ref=f8e1097]: Systems Normal
+              - generic [ref=f8e1098]: "|"
+              - generic [ref=f8e1099]: EPSG:4326
+            - button "Direct Geo-Sync Live" [ref=f8e1100] [cursor=pointer]
+            - button "Watchlist alerts" [ref=f8e1106] [cursor=pointer]
+            - button "Open profile settings" [ref=f8e1110] [cursor=pointer]:
+              - generic [ref=f8e1111]: O
+            - button "Sign Out Session" [ref=f8e1112] [cursor=pointer]
+        - main [ref=f8e1117]:
+          - generic [ref=f8e1149]:
+            - generic [ref=f8e1150]:
+              - generic [ref=f8e1151]:
+                - heading "Workspace Administration — tenant_companya" [level=1] [ref=f8e1152]
+                - paragraph [ref=f8e1157]: Overview of organization staff, GIS assets, work pipelines, and local permissions controls.
+              - generic [ref=f8e1158]:
+                - button "Create User" [ref=f8e1159] [cursor=pointer]
+                - button "Sync Workspace" [ref=f8e1164] [cursor=pointer]
+            - generic [ref=f8e1171]:
+              - generic [ref=f8e1173]:
+                - generic [ref=f8e1174]: Total Workspace Team
+                - text: "4"
+                - generic [ref=f8e1175]: Registered active analysts
+              - generic [ref=f8e1183]:
+                - generic [ref=f8e1184]: Active Projects
+                - text: "6"
+                - generic [ref=f8e1185]: Pipeline dealboards active
+              - generic [ref=f8e1190]:
+                - generic [ref=f8e1191]: Drawings & Parcels
+                - text: "14"
+                - generic [ref=f8e1192]: Layer annotations created
+              - generic [ref=f8e1197]:
+                - generic [ref=f8e1198]: Active Tasks & Checklists
+                - text: "19"
+                - generic [ref=f8e1199]: System checklists pending
+            - generic [ref=f8e1205]:
+              - generic [ref=f8e1206]:
+                - generic [ref=f8e1207]:
+                  - heading "Workspace Team Impersonation Portal" [level=3] [ref=f8e1208]
+                  - paragraph [ref=f8e1209]: Impersonate workspace users to browse or audit drawing datasets and checklists.
+                - textbox "Search team..." [ref=f8e1214]
+              - table [ref=f8e1216]:
+                - rowgroup [ref=f8e1217]:
+                  - row [ref=f8e1218]:
+                    - columnheader "Team Member Details" [ref=f8e1219]
+                    - columnheader "Primary Email" [ref=f8e1220]
+                    - columnheader "Organizational Role" [ref=f8e1221]
+                    - columnheader "Audit Workspace Session" [ref=f8e1222]
+                - rowgroup [ref=f8e1223]:
+                  - row [ref=f8e1224]:
+                    - cell "Standard User" [ref=f8e1225]
+                    - cell "user@companya.com" [ref=f8e1226]
+                    - cell "STANDARD_USER" [ref=f8e1227]
+                    - cell [ref=f8e1228]:
+                      - button "Impersonate Profile" [ref=f8e1229] [cursor=pointer]
+                  - row [ref=f8e1234]:
+                    - cell "Organization Admin" [ref=f8e1235]
+                    - cell "admin@companya.com" [ref=f8e1236]
+                    - cell "TENANT_ADMIN" [ref=f8e1237]
+                    - cell "You (Owner)" [ref=f8e1238]
+                  - row [ref=f8e1239]:
+                    - cell "Standard User" [ref=f8e1240]
+                    - cell "user@companya.com" [ref=f8e1241]
+                    - cell "STANDARD_USER" [ref=f8e1242]
+                    - cell [ref=f8e1243]:
+                      - button "Impersonate Profile" [ref=f8e1244] [cursor=pointer]
+                  - row [ref=f8e1249]:
+                    - cell "Organization Admin" [ref=f8e1250]
+                    - cell "admin@companya.com" [ref=f8e1251]
+                    - cell "TENANT_ADMIN" [ref=f8e1252]
+                    - cell "You (Owner)" [ref=f8e1253]
+            - generic [ref=f8e1254]:
+              - generic [ref=f8e1261]:
+                - heading "Security Audit Trail" [level=3] [ref=f8e1262]
+                - paragraph [ref=f8e1263]: Tenant Immutable Operations Log
+              - paragraph [ref=f8e1268]: No recent security events
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f8e86]:
+    - button "Dismiss" [ref=f8e88] [cursor=pointer]

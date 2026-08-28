@@ -219,9 +219,9 @@ export const TenantRolesPage: React.FC = () => {
                 </div>
 
                 <div className="pt-4 border-t border-surface-100">
-                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-3 font-mono">
+                  <h3 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-3 font-mono">
                      Assigned Capabilities & Scopes
-                  </h4>
+                  </h3>
                   <div className="flex flex-wrap gap-2">
                      {role.permissions.map(perm => renderPermissionBadge(perm))}
                      {role.permissions.length === 0 && (
@@ -240,17 +240,17 @@ export const TenantRolesPage: React.FC = () => {
             <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center">
               <Info className="w-5 h-5 text-primary-200" />
             </div>
-            <h3 className="font-bold text-sm tracking-tight">Enterprise ABAC Enforcement</h3>
+            <h2 className="font-bold text-sm tracking-tight">Enterprise ABAC Enforcement</h2>
             <p className="text-xs text-primary-100 leading-relaxed">
               Permissions are actively asserted across standard client routing and deep inside secure server API proxy layers. Multi-tenant segmentation ensures strict data boundaries.
             </p>
           </div>
 
           <div className="bg-surface-50 border border-surface-200 p-6 rounded-2xl space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1.5">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1.5">
               <Settings className="w-3.5 h-3.5" />
               Usage Instructions
-            </h3>
+            </h2>
             <div className="space-y-4">
               <div className="flex gap-3">
                 <div className="w-6 h-6 rounded-full bg-primary-100 bg-primary-100 text-primary-700 flex items-center justify-center text-[10px] font-bold shrink-0">1</div>

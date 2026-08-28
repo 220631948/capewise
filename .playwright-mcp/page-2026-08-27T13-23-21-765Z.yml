@@ -1,0 +1,346 @@
+- generic [ref=f8e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f8e10]:
+    - link "Skip to main content" [ref=f8e11] [cursor=pointer]:
+      - /url: "#main-content"
+    - complementary "Workspace Sidebar" [ref=f8e12]:
+      - generic [ref=f8e13]:
+        - generic [ref=f8e21]:
+          - generic [ref=f8e22]: CAPEWISE GIS
+          - generic [ref=f8e23]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f8e24] [cursor=pointer]
+      - navigation "Sidebar Navigation" [ref=f8e27]:
+        - generic [ref=f8e28]:
+          - button "Spatial Suite" [ref=f8e29] [cursor=pointer]
+          - generic [ref=f8e33]:
+            - link "Interactive Map" [ref=f8e34] [cursor=pointer]:
+              - /url: /app/map
+            - link "3D Explorer" [ref=f8e38] [cursor=pointer]:
+              - /url: /app/map3d
+            - link "Areas & Precincts" [ref=f8e43] [cursor=pointer]:
+              - /url: /app/areas
+        - generic [ref=f8e49]:
+          - button "Pipelines & Work" [ref=f8e50] [cursor=pointer]
+          - generic [ref=f8e54]:
+            - link "Market Analytics" [ref=f8e55] [cursor=pointer]:
+              - /url: /app/analytics
+            - link "Deal Board" [ref=f8e60] [cursor=pointer]:
+              - /url: /app/deals
+            - link "Projects" [ref=f8e64] [cursor=pointer]:
+              - /url: /app/projects
+            - link "Tasks & Checklists" [ref=f8e68] [cursor=pointer]:
+              - /url: /app/tasks
+        - generic [ref=f8e73]:
+          - button "Studio & Save" [active] [ref=f8e74] [cursor=pointer]
+          - generic [ref=f8e708]:
+            - link "Drawings" [ref=f8e709] [cursor=pointer]:
+              - /url: /app/drawings
+            - link "Notes" [ref=f8e714] [cursor=pointer]:
+              - /url: /app/annotations
+            - link "Bookmarks" [ref=f8e718] [cursor=pointer]:
+              - /url: /app/bookmarks
+            - link "Saved Maps" [ref=f8e722] [cursor=pointer]:
+              - /url: /app/saved-maps
+            - link "Alert Watchlists" [ref=f8e727] [cursor=pointer]:
+              - /url: /app/watchlists
+            - link "Feature Verifier" [ref=f8e732] [cursor=pointer]:
+              - /url: /app/verification
+      - generic [ref=f8e78]:
+        - generic [ref=f8e79]:
+          - link "Source Catalog" [ref=f8e80] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f8e86] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f8e92]:
+          - generic [ref=f8e93]: Municipal Boundary
+          - 'button "Company A ID: tenant_companya" [ref=f8e95] [cursor=pointer]':
+            - generic [ref=f8e102]:
+              - generic [ref=f8e103]: Company A
+              - generic [ref=f8e104]: "ID: tenant_companya"
+        - generic [ref=f8e107]:
+          - generic [ref=f8e108]: S
+          - generic [ref=f8e109]:
+            - generic [ref=f8e110]: Standard User
+            - generic [ref=f8e111]: user@companya.com
+        - button "Sign Out Session" [ref=f8e112] [cursor=pointer]
+    - generic [ref=f8e117]:
+      - banner [ref=f8e118]:
+        - textbox "Search properties or Erf numbers..." [ref=f8e126]
+        - generic [ref=f8e127]:
+          - button "Systems Normal | EPSG:4326" [ref=f8e128]:
+            - generic [ref=f8e130]: Systems Normal
+            - generic [ref=f8e131]: "|"
+            - generic [ref=f8e132]: EPSG:4326
+          - button "Direct Geo-Sync Live" [ref=f8e133] [cursor=pointer]
+          - button "Watchlist alerts" [ref=f8e139] [cursor=pointer]
+          - button "Open profile settings" [ref=f8e143] [cursor=pointer]:
+            - generic [ref=f8e144]: S
+          - button "Sign Out Session" [ref=f8e145] [cursor=pointer]
+      - main [ref=f8e150]:
+        - generic [ref=f8e152]:
+          - heading "CapeWise Interactive Spatial Intelligence Map" [level=1] [ref=f8e153]
+          - generic [ref=f8e154]:
+            - generic [ref=f8e155]:
+              - generic [ref=f8e156]:
+                - heading "Property Intelligence" [level=2] [ref=f8e162]
+                - button "Collapse Panel" [ref=f8e163] [cursor=pointer]
+              - generic [ref=f8e166]:
+                - generic [ref=f8e167]: Universal GIS Lookup & Voice AI
+                - generic [ref=f8e169]:
+                  - combobox "GIS property lookup search" [ref=f8e173]
+                  - button "Voice search properties" [ref=f8e174] [cursor=pointer]
+              - generic [ref=f8e178]:
+                - button "Algolia Parcel Search" [ref=f8e180]
+                - generic [ref=f8e186]:
+                  - button "Active Layers & Stylers" [ref=f8e187]
+                  - generic [ref=f8e196]:
+                    - generic [ref=f8e197]:
+                      - generic [ref=f8e198]: Workspace Layers
+                      - button "Add custom layer" [ref=f8e204]
+                      - button "Collapse layer panel" [ref=f8e206]
+                    - generic [ref=f8e209]:
+                      - generic [ref=f8e210]: Property & Cadastre Search
+                      - generic [ref=f8e212]:
+                        - combobox "GIS property lookup search" [ref=f8e216]
+                        - button "Voice search properties" [ref=f8e217] [cursor=pointer]
+                    - textbox "Search layers" [ref=f8e226]:
+                      - /placeholder: Search layers...
+                    - generic [ref=f8e227]:
+                      - generic [ref=f8e228]:
+                        - button "Active Layers" [ref=f8e229]
+                        - generic [ref=f8e237]:
+                          - paragraph [ref=f8e238]: Drag layers to reorder them on the map. Top layers render above bottom layers.
+                          - generic [ref=f8e239]:
+                            - generic [ref=f8e240]:
+                              - generic [ref=f8e241]: Spatial Project Pulse
+                              - button "Toggle Spatial Project Pulse" [ref=f8e244]
+                            - generic [ref=f8e246] [cursor=pointer]:
+                              - button "Drag to reorder Western Cape Cadastre" [ref=f8e247]
+                              - button "Toggle visibility for Western Cape Cadastre" [ref=f8e255]
+                              - generic "Western Cape Cadastre" [ref=f8e259]
+                              - slider "Adjust opacity for Western Cape Cadastre" [ref=f8e261]: "1"
+                              - button "Export layer as GeoJSON" [ref=f8e262]
+                            - generic [ref=f8e266] [cursor=pointer]:
+                              - button "Drag to reorder Western Cape Zoning" [ref=f8e267]
+                              - button "Toggle visibility for Western Cape Zoning" [ref=f8e275]
+                              - generic "Western Cape Zoning" [ref=f8e279]
+                              - slider "Adjust opacity for Western Cape Zoning" [ref=f8e281]: "1"
+                              - button "Export layer as GeoJSON" [ref=f8e282]
+                          - status [ref=f8e286]
+                      - button "Municipality Filter" [ref=f8e288]
+                      - button "Basemap & layout options" [ref=f8e296]
+                      - generic [ref=f8e304]:
+                        - button "Cadastral Boundaries 1/3 Enable all layers in Cadastral Boundaries" [ref=f8e305] [cursor=pointer]:
+                          - generic [ref=f8e306]:
+                            - generic [ref=f8e310]: Cadastral Boundaries
+                            - generic [ref=f8e311]: 1/3
+                          - button "Enable all layers in Cadastral Boundaries" [ref=f8e312]: Enable All
+                        - paragraph [ref=f8e315]: Primary property boundary, Erf land parcel, and general plan datasets.
+                      - generic [ref=f8e316]:
+                        - button "Zoning Schemes & Land Use 0/6 Enable all layers in Zoning Schemes & Land Use" [ref=f8e317] [cursor=pointer]:
+                          - generic [ref=f8e318]:
+                            - generic [ref=f8e323]: Zoning Schemes & Land Use
+                            - generic [ref=f8e324]: 0/6
+                          - button "Enable all layers in Zoning Schemes & Land Use" [ref=f8e325]: Enable All
+                        - paragraph [ref=f8e328]: Development Management Scheme (DMS), land use, and zoning overlays.
+                      - generic [ref=f8e329]:
+                        - button "Public Infrastructure & Utilities 0/4 Enable all layers in Public Infrastructure & Utilities" [ref=f8e330] [cursor=pointer]:
+                          - generic [ref=f8e331]:
+                            - generic [ref=f8e336]: Public Infrastructure & Utilities
+                            - generic [ref=f8e337]: 0/4
+                          - button "Enable all layers in Public Infrastructure & Utilities" [ref=f8e338]: Enable All
+                        - paragraph [ref=f8e341]: Municipal utilities grid, bulk water, electrical substations, and transit corridors.
+                      - generic [ref=f8e342]:
+                        - button "Public Facilities & Amenities 0/5 Enable all layers in Public Facilities & Amenities" [ref=f8e343] [cursor=pointer]:
+                          - generic [ref=f8e344]:
+                            - generic [ref=f8e349]: Public Facilities & Amenities
+                            - generic [ref=f8e350]: 0/5
+                          - button "Enable all layers in Public Facilities & Amenities" [ref=f8e351]: Enable All
+                        - paragraph [ref=f8e354]: Civic institutions, schools, clinics, libraries, and parks.
+                      - generic [ref=f8e355]:
+                        - button "Spatial Intelligence & Risk 0/5 Enable all layers in Spatial Intelligence & Risk" [ref=f8e356] [cursor=pointer]:
+                          - generic [ref=f8e357]:
+                            - generic [ref=f8e361]: Spatial Intelligence & Risk
+                            - generic [ref=f8e362]: 0/5
+                          - button "Enable all layers in Spatial Intelligence & Risk" [ref=f8e363]: Enable All
+                        - paragraph [ref=f8e366]: Live planning applications, risk heatmaps, and solar potential.
+                      - generic [ref=f8e367]:
+                        - button "Environmental Context 0/3 Enable all layers in Environmental Context" [ref=f8e368] [cursor=pointer]:
+                          - generic [ref=f8e369]:
+                            - generic [ref=f8e372]: Environmental Context
+                            - generic [ref=f8e373]: 0/3
+                          - button "Enable all layers in Environmental Context" [ref=f8e374]: Enable All
+                        - paragraph [ref=f8e377]: Topographic contours, flood risk, hydrology, and base topography.
+                      - generic [ref=f8e378]:
+                        - button "Western Cape Provincial 2/3 Enable all layers in Western Cape Provincial" [ref=f8e379] [cursor=pointer]:
+                          - generic [ref=f8e380]:
+                            - generic [ref=f8e385]: Western Cape Provincial
+                            - generic [ref=f8e386]: 2/3
+                          - button "Enable all layers in Western Cape Provincial" [ref=f8e387]: Enable All
+                        - paragraph [ref=f8e390]: Province-wide statutory GIS layers.
+                      - generic [ref=f8e391]:
+                        - generic [ref=f8e392]:
+                          - heading "Private Tenant Data" [level=3] [ref=f8e393]
+                          - generic [ref=f8e398]: TENANT SCOPED
+                        - generic [ref=f8e399]:
+                          - generic [ref=f8e400]:
+                            - text: Imported GeoJSON layers are isolated to
+                            - strong [ref=f8e401]: Standard User
+                            - text: .
+                          - generic [ref=f8e402]:
+                            - button "Custom Overlays 0/1 Enable all layers in Custom Overlays" [ref=f8e403] [cursor=pointer]:
+                              - generic [ref=f8e404]:
+                                - generic [ref=f8e407]: Custom Overlays
+                                - generic [ref=f8e408]: 0/1
+                              - button "Enable all layers in Custom Overlays" [ref=f8e409]: Enable All
+                            - paragraph [ref=f8e412]: Your imported GeoJSON datasets.
+                          - generic [ref=f8e413]:
+                            - button "File" [ref=f8e414] [cursor=pointer]
+                            - button "URL" [ref=f8e416] [cursor=pointer]
+                      - generic [ref=f8e420]:
+                        - button "Facilities & Transport 0/4 Enable all layers in Facilities & Transport" [ref=f8e421] [cursor=pointer]:
+                          - generic [ref=f8e422]:
+                            - generic [ref=f8e426]: Facilities & Transport
+                            - generic [ref=f8e427]: 0/4
+                          - button "Enable all layers in Facilities & Transport" [ref=f8e428]: Enable All
+                        - paragraph [ref=f8e431]: Schools, hospitals, clinics, and transit.
+                      - generic [ref=f8e432]:
+                        - button "Saved Overlays 0/1 Enable all layers in Saved Overlays" [ref=f8e433] [cursor=pointer]:
+                          - generic [ref=f8e434]:
+                            - generic [ref=f8e437]: Saved Overlays
+                            - generic [ref=f8e438]: 0/1
+                          - button "Enable all layers in Saved Overlays" [ref=f8e439]: Enable All
+                        - paragraph [ref=f8e442]: Your custom saved maps and drawings.
+                - button "Advanced GIS Filters" [ref=f8e444]
+                - button "System & Intelligence" [ref=f8e451]
+                - button "Drawing & Measurement" [ref=f8e459]
+            - button "Map Controls" [ref=f8e469]
+          - generic [ref=f8e475]:
+            - generic [ref=f8e476]:
+              - generic [ref=f8e477]: GIS Tools
+              - generic [ref=f8e487]:
+                - region "Map" [ref=f8e488]
+                - generic:
+                  - generic: 3 km
+                  - group [ref=f8e490]:
+                    - generic "Toggle attribution" [ref=f8e491] [cursor=pointer]
+                    - link "MapLibre" [ref=f8e493] [cursor=pointer]:
+                      - /url: https://maplibre.org/
+              - generic "Cape Town Spatial Orientation Compass" [ref=f8e496]:
+                - generic [ref=f8e497]:
+                  - button "N S E W" [ref=f8e498]:
+                    - generic [ref=f8e499]:
+                      - generic [ref=f8e500]: "N"
+                      - generic [ref=f8e501]: S
+                      - generic [ref=f8e502]: E
+                      - generic [ref=f8e503]: W
+                  - generic [ref=f8e508] [cursor=pointer]:
+                    - generic [ref=f8e509]: 0° N
+                    - generic [ref=f8e511]: Cape Town True North
+                  - button "Collapse controls" [ref=f8e744]
+                - generic [ref=f8e747]:
+                  - generic [ref=f8e748]:
+                    - button "-45°" [ref=f8e749] [cursor=pointer]
+                    - button "North" [ref=f8e753] [cursor=pointer]
+                    - button "+45°" [ref=f8e756] [cursor=pointer]
+                  - button "Enable 3D Urban Tilt (55°)" [ref=f8e760] [cursor=pointer]
+                  - generic [ref=f8e765]:
+                    - generic [ref=f8e766]: Cape Town Landmarks
+                    - generic [ref=f8e767]:
+                      - generic [ref=f8e768]:
+                        - text: 🌊
+                        - strong [ref=f8e769]: "W:"
+                        - text: Atlantic Ocean
+                      - generic [ref=f8e770]:
+                        - text: ⛰️
+                        - strong [ref=f8e771]: "S:"
+                        - text: Table Mountain
+                      - generic [ref=f8e772]:
+                        - text: 🏖️
+                        - strong [ref=f8e773]: "SE:"
+                        - text: False Bay
+                      - generic [ref=f8e774]:
+                        - text: 🍷
+                        - strong [ref=f8e775]: "NE:"
+                        - text: Winelands
+              - generic [ref=f8e516]:
+                - button "Toggle map legend panel" [ref=f8e517] [cursor=pointer]:
+                  - heading "Map Legend" [level=3] [ref=f8e518]
+                - generic [ref=f8e525]:
+                  - button "Active (2)" [ref=f8e526] [cursor=pointer]
+                  - button "Reference Guide" [ref=f8e527] [cursor=pointer]
+                - generic [ref=f8e528]:
+                  - generic [ref=f8e529]:
+                    - heading "Land Parcels (Official Erven)" [level=4] [ref=f8e530]
+                    - generic [ref=f8e534]:
+                      - generic [ref=f8e535]: Erf Boundary / Plot Limit
+                      - generic [ref=f8e538]: Public Open Space (OS)
+                      - generic [ref=f8e541]: Municipal Utility Reserve
+                  - generic [ref=f8e544]:
+                    - heading "Property Zoning (DMS)" [level=4] [ref=f8e545]
+                    - generic [ref=f8e549]:
+                      - generic [ref=f8e550]: Single Residential (SR)
+                      - generic [ref=f8e553]: General Business (GB)
+                      - generic [ref=f8e556]: Mixed Use (MU)
+                      - generic [ref=f8e559]: General Industrial (GI)
+              - generic [ref=f8e563]:
+                - generic "Drag to Resize" [ref=f8e564]
+                - generic [ref=f8e566]:
+                  - generic [ref=f8e567]: Overview Map
+                  - generic [ref=f8e572]:
+                    - generic [ref=f8e573]: 220x180
+                    - button "Minimize mini-map" [ref=f8e574]
+                - generic [ref=f8e580]:
+                  - region "Map" [ref=f8e582]
+                  - generic: COCT • -33.9249, 18.4241
+              - generic "Map Controls Overlay" [ref=f8e584]:
+                - generic [ref=f8e585]:
+                  - generic [ref=f8e586]:
+                    - generic [ref=f8e587]: Map Controller Engine
+                    - generic [ref=f8e588]:
+                      - generic [ref=f8e589]: Live GIS Session
+                      - button "Minimize Map Controls" [ref=f8e594] [cursor=pointer]
+                  - generic [ref=f8e600]:
+                    - generic [ref=f8e601]:
+                      - generic [ref=f8e602]: API Requests Limit
+                      - generic [ref=f8e606]: 0 / 5000
+                    - generic [ref=f8e608]: Standard enterprise allocation active
+                - generic [ref=f8e609]:
+                  - generic [ref=f8e610]: "Active Preset:"
+                  - button "Map Presets" [ref=f8e612]
+                - generic [ref=f8e615]:
+                  - generic [ref=f8e616]: Basemap Projection Layer
+                  - generic [ref=f8e617]:
+                    - button "Hybrid" [ref=f8e618] [cursor=pointer]
+                    - button "Satellite" [ref=f8e619] [cursor=pointer]
+                    - button "Roadmap" [ref=f8e620] [cursor=pointer]
+                    - button "Terrain" [ref=f8e621] [cursor=pointer]
+                - generic [ref=f8e622]:
+                  - generic [ref=f8e623]:
+                    - button "Traffic" [ref=f8e624] [cursor=pointer]
+                    - button "Maximize" [ref=f8e630] [cursor=pointer]
+                    - button "Crosshair" [ref=f8e637] [cursor=pointer]
+                    - button "North" [ref=f8e643] [cursor=pointer]
+                  - generic [ref=f8e648]:
+                    - button "Zoom In" [ref=f8e649] [cursor=pointer]
+                    - button "Zoom Out" [ref=f8e654] [cursor=pointer]
+              - 'button "6 FPS | Avg: 0ms | AUTH" [ref=f8e776] [cursor=pointer]'
+              - button "History (0)" [ref=f8e663] [cursor=pointer]
+              - generic [ref=f8e669]:
+                - generic [ref=f8e676]:
+                  - generic [ref=f8e677]: "Time Filter:"
+                  - generic [ref=f8e678]: "2026"
+                  - generic [ref=f8e679]: Full History
+                - generic [ref=f8e680]:
+                  - button "Play Timeline" [ref=f8e681]
+                  - button "Expand HUD" [ref=f8e684]
+              - button "Toggle Geospatial FAB Menu" [ref=f8e689]
+              - generic: Basemap mode • No analytical layers active
+            - generic [ref=f8e694]:
+              - generic [ref=f8e695]:
+                - generic "Current Zoom Level" [ref=f8e696]: z12.0
+                - generic "Center Coordinates" [ref=f8e699]: "-33.9249, 18.4241"
+              - generic [ref=f8e702]:
+                - generic [ref=f8e703]: EPSG:4326 (WGS84)
+                - generic [ref=f8e704]: Cape Town Urban Property Intelligence

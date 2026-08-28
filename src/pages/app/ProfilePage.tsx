@@ -247,7 +247,7 @@ export const ProfilePage = () => {
     <div className="p-6 md:p-8 max-w-3xl mx-auto w-full space-y-8">
       <div className="mb-4">
         <h1 className="text-2xl font-bold tracking-tight text-surface-900">Profile & Settings</h1>
-        <p className="text-surface-500">Manage your personal information and map workspace defaults.</p>
+        <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
       </div>
 
       {error && <div className="p-3 bg-red-50 text-red-600 text-sm rounded-md border border-red-100">{error}</div>}
@@ -256,7 +256,7 @@ export const ProfilePage = () => {
       <Card>
         <CardHeader>
           <CardTitle>Account Details</CardTitle>
-          <CardDescription>Your identity is securely managed by Firebase.</CardDescription>
+          <CardDescription className="text-surface-600">Your identity is securely managed by Firebase.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="p-6 bg-surface-50 border border-surface-200 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
@@ -284,12 +284,12 @@ export const ProfilePage = () => {
               {!isEditing ? (
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                     <h3 className="font-semibold text-xl text-surface-900">{user?.displayName || 'Unknown User'}</h3>
-                     <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900" onClick={() => setIsEditing(true)}>
+                     <h2 className="font-semibold text-xl text-surface-900">{user?.displayName || 'Unknown User'}</h2>
+                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900" onClick={() => setIsEditing(true)}>
                         <Edit2 className="h-3 w-3" />
                      </Button>
                   </div>
-                  <p className="text-surface-500">{user?.email}</p>
+                  <p className="text-surface-600">{user?.email}</p>
                 </div>
               ) : (
                 <form onSubmit={handleSaveIdentity} className="space-y-3 w-full max-w-sm">
@@ -332,7 +332,7 @@ export const ProfilePage = () => {
                     Tenant ID: {profile.tenantId}
                   </Badge>
                 )}
-                <div className="text-xs text-surface-400 font-mono bg-surface-50 px-2 py-1 rounded border border-surface-200">
+                <div className="text-xs text-surface-700 font-mono bg-surface-50 px-2 py-1 rounded border border-surface-200 font-semibold">
                    UID: {user?.uid.substring(0, 8)}...
                 </div>
               </div>
@@ -358,23 +358,23 @@ export const ProfilePage = () => {
              <div className="space-y-8">
                <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-1 flex items-center gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-1 flex items-center gap-2">
                        <Map className="h-3.5 w-3.5" /> Default Focus
-                    </h4>
+                    </h3>
                     <p className="text-surface-900 font-medium">
                        {profile?.defaultMapCenter?.lat.toFixed(4) || '-33.9249'}, {profile?.defaultMapCenter?.lng.toFixed(4) || '18.4241'}
                     </p>
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-1">Zoom Level</h4>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-1">Zoom Level</h3>
                     <p className="text-surface-900 font-medium">{profile?.defaultZoom || 12}</p>
                   </div>
                </div>
 
                <div>
-                 <h4 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2 flex items-center gap-2">
+                 <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-2 flex items-center gap-2">
                     <Layers className="h-3.5 w-3.5" /> Preferred Layers On Startup
-                 </h4>
+                 </h3>
                  {profile?.preferredLayers && profile.preferredLayers.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                        {profile.preferredLayers.map(layer => (
@@ -384,7 +384,7 @@ export const ProfilePage = () => {
                        ))}
                     </div>
                  ) : (
-                    <p className="text-sm text-surface-500 italic">No preferred layers selected. Map will load empty context.</p>
+                    <p className="text-sm text-surface-600 italic">No preferred layers selected. Map will load empty context.</p>
                  )}
                </div>
              </div>
@@ -438,7 +438,7 @@ export const ProfilePage = () => {
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
           <div>
             <CardTitle>Notifications</CardTitle>
-            <CardDescription className="mt-1">Manage what alerts you receive.</CardDescription>
+            <CardDescription className="mt-1 text-surface-600">Manage what alerts you receive.</CardDescription>
           </div>
           {!isEditingNotif && (
              <Button variant="outline" size="sm" onClick={() => setIsEditingNotif(true)}>
@@ -455,7 +455,7 @@ export const ProfilePage = () => {
                     </div>
                     <div>
                        <p className="text-sm font-medium text-surface-900">Email Alerts</p>
-                       <p className="text-xs text-surface-500">{(profile?.notificationPreferences?.emailAlerts ?? true) ? 'Enabled' : 'Disabled'}</p>
+                       <p className="text-xs text-surface-600">{(profile?.notificationPreferences?.emailAlerts ?? true) ? 'Enabled' : 'Disabled'}</p>
                     </div>
                  </div>
                  <div className="flex items-center gap-3">
@@ -464,7 +464,7 @@ export const ProfilePage = () => {
                     </div>
                     <div>
                        <p className="text-sm font-medium text-surface-900">Product Updates</p>
-                       <p className="text-xs text-surface-500">{(profile?.notificationPreferences?.productUpdates ?? false) ? 'Enabled' : 'Disabled'}</p>
+                       <p className="text-xs text-surface-600">{(profile?.notificationPreferences?.productUpdates ?? false) ? 'Enabled' : 'Disabled'}</p>
                     </div>
                  </div>
               </div>
@@ -473,7 +473,7 @@ export const ProfilePage = () => {
                  <label className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
                     <div>
                        <p className="text-sm font-medium text-surface-900">Important Email Alerts</p>
-                       <p className="text-xs text-surface-500">Project sharing, mentions, and system alerts.</p>
+                       <p className="text-xs text-surface-600">Project sharing, mentions, and system alerts.</p>
                     </div>
                     <input 
                       type="checkbox" 
@@ -512,27 +512,27 @@ export const ProfilePage = () => {
       <Card>
         <CardHeader>
            <CardTitle>Appearance</CardTitle>
-           <CardDescription>Customize the interface theme.</CardDescription>
+           <CardDescription className="text-surface-600">Customize the interface theme.</CardDescription>
         </CardHeader>
         <CardContent>
            <div className="flex flex-col sm:flex-row gap-4">
               <button 
                 onClick={() => setTheme('light')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'light' ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400 ring-2 ring-emerald-500/20 font-bold' : 'border-surface-800 bg-surface-900/40 text-surface-500 hover:text-surface-300'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'light' ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/20 font-bold' : 'border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/40 text-surface-700 dark:text-surface-300 hover:text-surface-900'}`}
               >
                 <Sun className="h-6 w-6 mb-2" />
                 <span className="text-sm font-medium">Light</span>
               </button>
               <button 
                 onClick={() => setTheme('dark')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'dark' ? 'border-cyan-500 bg-cyan-500/10 text-cyan-400 ring-2 ring-cyan-500/20 font-bold' : 'border-surface-800 bg-surface-900/40 text-surface-500 hover:text-surface-300'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'dark' ? 'border-cyan-600 bg-cyan-50 text-cyan-800 ring-2 ring-cyan-500/20 font-bold' : 'border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/40 text-surface-700 dark:text-surface-300 hover:text-surface-900'}`}
               >
                 <Moon className="h-6 w-6 mb-2" />
                 <span className="text-sm font-medium">Dark</span>
               </button>
               <button 
                 onClick={() => setTheme('system')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'system' ? 'border-primary-500 bg-primary-500/10 text-primary-400 ring-2 ring-primary-500/20 font-bold' : 'border-surface-800 bg-surface-900/40 text-surface-500 hover:text-surface-300'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'system' ? 'border-primary-600 bg-primary-50 text-primary-800 ring-2 ring-primary-500/20 font-bold' : 'border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/40 text-surface-700 dark:text-surface-300 hover:text-surface-900'}`}
               >
                 <Monitor className="h-6 w-6 mb-2" />
                 <span className="text-sm font-medium">System</span>

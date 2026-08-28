@@ -270,7 +270,7 @@ export const ParcelDetailPage = () => {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div role="region" aria-label="Parcel Intelligence Matrix" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-4xl mx-auto space-y-6">
           <DataStatusBanner 
             sourceId="cct-parcels"
@@ -301,7 +301,7 @@ export const ParcelDetailPage = () => {
                   />
                   {propertyRisk && (
                     <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
-                       <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-widest">
+                       <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-amber-800 uppercase tracking-widest">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Risk Assessment Summary
                        </div>
@@ -321,28 +321,28 @@ export const ParcelDetailPage = () => {
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div>
-                    <dt className="text-sm font-medium text-surface-500">Parcel Identifier</dt>
-                    <dd className="mt-1 text-sm text-surface-900 font-mono bg-surface-100 px-2 py-1 rounded inline-block">{parcelData?.id || 'N/A'}</dd>
+                    <span className="text-sm font-medium text-surface-600 block">Parcel Identifier</span>
+                    <span className="mt-1 text-sm text-surface-900 font-mono bg-surface-100 px-2 py-1 rounded inline-block font-semibold">{parcelData?.id || 'N/A'}</span>
                   </div>
                   <div>
-                    <dt className="text-sm font-medium text-surface-500">Address / Locality</dt>
-                    <dd className="mt-1 text-sm text-surface-900">{parcelData?.address || <span className="italic text-surface-400">Not available</span>}</dd>
+                    <span className="text-sm font-medium text-surface-600 block">Address / Locality</span>
+                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.address || <span className="italic text-surface-600">Not available</span>}</span>
                   </div>
                   <div>
-                    <dt className="text-sm font-medium text-surface-500">Area / Suburb</dt>
-                    <dd className="mt-1 text-sm text-surface-900">{parcelData?.allotmentArea || <span className="italic text-surface-400">Not available</span>}</dd>
+                    <span className="text-sm font-medium text-surface-600 block">Area / Suburb</span>
+                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.allotmentArea || <span className="italic text-surface-600">Not available</span>}</span>
                   </div>
                   <div>
-                    <dt className="text-sm font-medium text-surface-500">Parcel Size</dt>
-                    <dd className="mt-1 text-sm text-surface-900">
+                    <span className="text-sm font-medium text-surface-600 block">Parcel Size</span>
+                    <span className="mt-1 text-sm text-surface-900 font-medium block">
                        {parcelData?.properties?.SHAPE_Area ? `${Math.round(parcelData.properties.SHAPE_Area)} m²` : 'N/A'}
-                    </dd>
+                    </span>
                   </div>
                   <div>
-                    <dt className="text-sm font-medium text-surface-500">Current Zoning</dt>
-                    <dd className="mt-1 text-sm text-surface-900 font-semibold text-emerald-700">
+                    <span className="text-sm font-medium text-surface-600 block">Current Zoning</span>
+                    <span className="mt-1 text-sm text-emerald-800 font-bold block">
                       {parcelData?.zoning || 'N/A'}
-                    </dd>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -350,18 +350,18 @@ export const ParcelDetailPage = () => {
               {/* Quick stats / Actions sidebar */}
               <div className="space-y-6">
                 <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm">
-                  <h4 className="text-xs font-bold text-surface-400 uppercase tracking-wider mb-4 flex items-center gap-2">
+                  <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider mb-4 flex items-center gap-2">
                     <FolderPlus className="w-3.5 h-3.5" />
                     Quick Actions
-                  </h4>
+                  </h3>
                   <div className="space-y-3">
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-50" onClick={() => navigate('/app/projects/new')}>
+                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100" onClick={() => navigate('/app/projects/new')}>
                       Create Project from ERF
                     </Button>
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-50">
+                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100">
                       Request Valuation Audit
                     </Button>
-                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-50">
+                    <Button variant="outline" className="w-full justify-start text-xs h-9 border-surface-200 hover:bg-surface-100">
                       Download OSINT Report
                     </Button>
                   </div>
@@ -371,7 +371,7 @@ export const ParcelDetailPage = () => {
                   <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
                      <ShieldCheck className="w-16 h-16" />
                   </div>
-                  <h4 className="text-xs font-bold text-primary-300 uppercase tracking-widest mb-3">Enterprise Asset</h4>
+                  <h3 className="text-xs font-bold text-primary-300 uppercase tracking-widest mb-3">Enterprise Asset</h3>
                   <p className="text-sm font-medium leading-relaxed mb-4">This parcel is tagged as a High-Value Strategic Asset in your organization.</p>
                   <Badge className="bg-white/20 text-white border-none hover:bg-white/30 cursor-default">Priority: High</Badge>
                 </div>
@@ -396,31 +396,31 @@ export const ParcelDetailPage = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
                  <div>
-                  <dt className="text-sm font-medium text-surface-500">Zoning Designation</dt>
-                  <dd className="mt-1 text-sm font-bold text-emerald-700">{parcelData?.zoning || 'N/A'}</dd>
+                  <span className="text-sm font-medium text-surface-600 block">Zoning Designation</span>
+                  <span className="mt-1 text-sm font-bold text-emerald-800 block">{parcelData?.zoning || 'N/A'}</span>
                 </div>
                 <div>
-                  <dt className="text-sm font-medium text-surface-500">Category</dt>
-                  <dd className="mt-1 text-sm text-surface-900">{parcelData?.zoningCategory || 'N/A'}</dd>
+                  <span className="text-sm font-medium text-surface-600 block">Category</span>
+                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningCategory || 'N/A'}</span>
                 </div>
                 <div>
-                  <dt className="text-sm font-medium text-surface-500">Primary Code</dt>
-                  <dd className="mt-1 text-sm text-surface-900 font-mono">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</dd>
+                  <span className="text-sm font-medium text-surface-600 block">Primary Code</span>
+                  <span className="mt-1 text-sm text-surface-900 font-mono font-medium block">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</span>
                 </div>
                 <div>
-                  <dt className="text-sm font-medium text-surface-500">Zoning Scheme</dt>
-                  <dd className="mt-1 text-sm text-surface-900">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</dd>
+                  <span className="text-sm font-medium text-surface-600 block">Zoning Scheme</span>
+                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</span>
                 </div>
                 {parcelData?.zoningFeature?.properties?.OPW_DESC && (
                   <div className="sm:col-span-2">
-                    <dt className="text-sm font-medium text-surface-500">Overlay Zones / Policy Context</dt>
-                    <dd className="mt-2 flex flex-wrap gap-2">
+                    <span className="text-sm font-medium text-surface-600 block">Overlay Zones / Policy Context</span>
+                    <div className="mt-2 flex flex-wrap gap-2">
                       {parcelData?.zoningFeature?.properties?.OPW_DESC?.split(';').map((overlay: string) => (
-                        <Badge key={overlay} variant="outline" className="bg-amber-50 text-amber-800 border-amber-200">
+                        <Badge key={overlay} variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 font-semibold">
                           {overlay.trim()}
                         </Badge>
                       ))}
-                    </dd>
+                    </div>
                   </div>
                 )}
               </div>
@@ -630,11 +630,11 @@ export const ParcelDetailPage = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
                   <div>
-                    <dt className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-blue-500" />
                       Authoritative Proximity
-                    </dt>
-                    <dd className="mt-1 text-sm text-surface-900 space-y-3">
+                    </h3>
+                    <div className="mt-1 text-sm text-surface-900 space-y-3">
                        <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between">
                           <span className="text-xs text-surface-600">Transit Access</span>
                           <span className="text-xs font-bold text-surface-900">MyCiTi Stop (450m)</span>
@@ -643,18 +643,18 @@ export const ParcelDetailPage = () => {
                           <span className="text-xs text-surface-600">Safety Services</span>
                           <span className="text-xs font-bold text-surface-900">SAPS Station (1.2km)</span>
                        </div>
-                    </dd>
+                    </div>
                   </div>
                   <div>
-                    <dt className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
                        <Layers className="w-4 h-4 text-orange-500" />
                        Nearby Places (Google)
-                    </dt>
-                    <dd className="mt-1 text-sm text-surface-900 text-center">
+                    </h3>
+                    <div className="mt-1 text-sm text-surface-900 text-center">
                        {parcelData?.center && (
                          <GoogleNearbyPlaces location={parcelData.center} />
                        )}
-                    </dd>
+                    </div>
                   </div>
                 </div>
              </div>
@@ -685,7 +685,7 @@ export const ParcelDetailPage = () => {
             </div>
           ) : null}
         </div>
-      </main>
+      </div>
 
       <AddBookmarkDialog 
         isOpen={bookmarkDialogOpen} 

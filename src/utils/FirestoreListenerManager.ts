@@ -81,7 +81,11 @@ class FirestoreListenerManager {
       return () => {
         const entry = this.activeSubscriptions.get(id);
         if (entry) {
-          try { entry.unsubscribe(); } catch {}
+          try { 
+            entry.unsubscribe(); 
+          } catch {
+            // Unsubscribe failure ignored during cleanup
+          }
           this.activeSubscriptions.delete(id);
         }
       };
@@ -110,7 +114,11 @@ class FirestoreListenerManager {
       return () => {
         const entry = this.activeSubscriptions.get(id);
         if (entry) {
-          try { entry.unsubscribe(); } catch {}
+          try { 
+            entry.unsubscribe(); 
+          } catch {
+            // Unsubscribe failure ignored during error cleanup
+          }
           this.activeSubscriptions.delete(id);
         }
       };

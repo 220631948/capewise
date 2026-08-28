@@ -1,0 +1,71 @@
+- generic [ref=f9e1]:
+  - generic [ref=f9e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f9e3]:
+      - link "Skip to main content" [ref=f9e4] [cursor=pointer]:
+        - /url: "#main-content"
+      - banner [ref=f9e5]:
+        - generic [ref=f9e6]:
+          - link [ref=f9e7] [cursor=pointer]:
+            - /url: /
+            - generic [ref=f9e12]: CapeTown UrbanSpatial System
+          - navigation [ref=f9e13]:
+            - link "Catalog" [ref=f9e14] [cursor=pointer]:
+              - /url: /sources
+          - generic [ref=f9e15]:
+            - link "Sign In" [ref=f9e16] [cursor=pointer]:
+              - /url: /sign-in
+            - link "Access" [ref=f9e17] [cursor=pointer]:
+              - /url: /sign-up
+      - main [ref=f9e18]:
+        - generic [ref=f9e20]:
+          - generic [ref=f9e21]:
+            - heading "Access Terminal" [level=2] [ref=f9e26]
+            - paragraph [ref=f9e27]: Authenticate to secure spatial workspace
+          - generic [ref=f9e28]:
+            - generic [ref=f9e29]:
+              - generic [ref=f9e30]:
+                - generic [ref=f9e31]:
+                  - generic [ref=f9e32]:
+                    - text: Email Designation
+                    - textbox "Email Designation" [ref=f9e33]:
+                      - /placeholder: name@company.com
+                      - text: admin@companya.com
+                  - generic [ref=f9e34]:
+                    - text: Security Key
+                    - generic [ref=f9e35]:
+                      - textbox "Security Key" [ref=f9e36]:
+                        - /placeholder: ••••••••
+                        - text: TenantAdmin_2026!
+                      - button "Show password" [ref=f9e37]
+                - button "Initialize Session" [ref=f9e41]
+                - button "Forgot Security Key?" [ref=f9e43]
+              - generic [ref=f9e44]: Demo Auth
+              - generic [ref=f9e49]:
+                - button "Pre-fill demo credentials for SuperAdmin" [ref=f9e50]: SuperAdmin
+                - button "Pre-fill demo credentials for Tenant Admin" [active] [ref=f9e51]: Admin
+                - button "Pre-fill demo credentials for Standard User" [ref=f9e52]: User
+              - button "Google SSO" [ref=f9e53]
+            - generic [ref=f9e60]:
+              - paragraph [ref=f9e62]:
+                - text: Need specialized access?
+                - link "Create Account" [ref=f9e63] [cursor=pointer]:
+                  - /url: /sign-up
+              - generic [ref=f9e64]:
+                - link "Guest Entry" [ref=f9e65] [cursor=pointer]:
+                  - /url: /app/map
+                - link "Organization" [ref=f9e66] [cursor=pointer]:
+                  - /url: /register-tenant
+              - generic [ref=f9e67]: Encrypted Relay
+      - contentinfo [ref=f9e72]:
+        - generic [ref=f9e73]:
+          - generic [ref=f9e74]:
+            - generic [ref=f9e75]: CPT-URBAN Spatial Node
+            - paragraph [ref=f9e81]: © 2026 CapeTown Urban Property Intelligence. Verified geospatial provenance.
+          - generic [ref=f9e82]:
+            - link "Catalog" [ref=f9e83] [cursor=pointer]:
+              - /url: /sources
+            - generic [ref=f9e85]: Service Active
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f9e86]:
+    - button "Dismiss" [ref=f9e88] [cursor=pointer]

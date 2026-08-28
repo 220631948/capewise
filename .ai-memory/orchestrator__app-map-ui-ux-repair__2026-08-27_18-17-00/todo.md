@@ -1,0 +1,21 @@
+# To-Do List
+
+- [ ] 1. Fix `src/pages/app/MapPage.tsx`:
+  - Replace broken `-transurface-x-1/2` with `-translate-x-1/2` (4 places).
+  - Remove `onPropertySelect` prop from `<LayerPanel>` to eliminate duplicate search bar.
+  - Coordinate top-right layout: fix `FloatingMapFAB` placement and remove conflicting `top-24` + `bottom-6` class collision.
+  - Coordinate `SpatialDiagnosticsOverlay` and `RecentActivityPanel` positioning.
+- [ ] 2. Fix `src/components/map/SpatialDiagnosticsOverlay.tsx`:
+  - Ensure button has explicit `w-auto` / `max-w-max` and clean class merging so `left-4` and `right-*` don't stretch the element.
+- [ ] 3. Fix `src/components/map/FloatingMapFAB.tsx`:
+  - Ensure root container has clean positioning classes that don't collide when custom `className` (e.g. `top-24` vs `bottom-6`) is passed.
+  - Ensure submenus don't obscure the OverviewMiniMap or MapController.
+- [ ] 4. Fix `src/components/map/RecentActivityPanel.tsx`:
+  - Replace `fixed bottom-6 left-80` with clean relative/docked positioning.
+- [ ] 5. Fix `src/components/map/LayerPanel.tsx`:
+  - Clean up nested width and duplicate search conditional rendering.
+- [ ] 6. Fix `src/components/landing/HeroSection.tsx`:
+  - Replace `-transurface-x-1/2` with `-translate-x-1/2`.
+- [ ] 7. Browser verification & screenshots across viewports.
+- [ ] 8. Lighthouse audit on `/app/map` ensuring 100/100/100/100.
+- [ ] 9. Update `artifacts/pages/app-map-ui-ux-repair.md` and `qa_artifacts/pages/app-map.md`.

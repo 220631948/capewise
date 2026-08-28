@@ -81,10 +81,10 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
   return (
     <div className={cn("bg-surface-50 p-6 rounded-xl border border-surface-200 shadow-sm transition-all hover:shadow-md", className)}>
       <div className="flex justify-between items-center mb-6">
-        <h3 className="text-[10px] uppercase font-black text-surface-400 tracking-[0.15em] flex items-center gap-2">
+        <h2 className="text-[10px] uppercase font-black text-surface-600 tracking-[0.15em] flex items-center gap-2">
           <ShieldAlert className="h-3.5 w-3.5 text-primary-500" /> 
           Risk Intelligence Profile
-        </h3>
+        </h2>
         <ConfidenceScoreBadge 
           score={risk.confidenceScore} 
           category={risk.confidenceBand} 

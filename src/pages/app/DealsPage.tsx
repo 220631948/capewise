@@ -370,40 +370,48 @@ export default function DealsPage() {
 
             <form onSubmit={handleAddDeal} className="space-y-4 pt-2">
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Project Reference / ERF Name</label>
+                <label htmlFor="deal-project-name" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Project Reference / ERF Name</label>
                 <Input 
+                  id="deal-project-name"
                   value={projectName} 
                   onChange={(e) => setProjectName(e.target.value)}
                   placeholder="e.g. ERF 18239 (Claremont Redevelopment)"
+                  aria-label="Project Reference / ERF Name"
                   required
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Parcel/ERF ID Reference</label>
+                <label htmlFor="deal-parcel-id" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Parcel/ERF ID Reference</label>
                 <Input 
+                  id="deal-parcel-id"
                   value={parcelId} 
                   onChange={(e) => setParcelId(e.target.value)}
                   placeholder="e.g. cct-18239"
+                  aria-label="Parcel/ERF ID Reference"
                   required
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Physical Address</label>
+                <label htmlFor="deal-address" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Physical Address</label>
                 <Input 
+                  id="deal-address"
                   value={address} 
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="e.g. 12 Main Road, Claremont"
+                  aria-label="Physical Address"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Listing Stage</label>
+                  <label htmlFor="deal-stage" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Listing Stage</label>
                   <select 
+                    id="deal-stage"
                     value={stage} 
                     onChange={(e) => setStage(e.target.value as Deal['stage'])}
+                    aria-label="Listing Stage"
                     className="w-full h-9 rounded-md border border-surface-200 font-medium text-xs px-2 focus:outline-none"
                   >
                     <option value="prospect">Prospect Intake</option>
@@ -414,22 +422,26 @@ export default function DealsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Value (ZAR)</label>
+                  <label htmlFor="deal-value" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Value (ZAR)</label>
                   <Input 
+                    id="deal-value"
                     type="number" 
                     value={value} 
                     onChange={(e) => setValue(e.target.value)}
                     placeholder="e.g. 12500000"
+                    aria-label="Value (ZAR)"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Pipeline Notes / Intelligence Brief</label>
+                <label htmlFor="deal-notes" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Pipeline Notes / Intelligence Brief</label>
                 <Textarea 
+                  id="deal-notes"
                   value={notes} 
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Brief on current planning restrictions, director contact details, structure options, target valuation..."
+                  aria-label="Pipeline Notes / Intelligence Brief"
                   className="min-h-[80px]"
                 />
               </div>

@@ -1,0 +1,6 @@
+- generic [ref=f17e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f17e6]:
+    - heading "Verifying GIS Credentials" [level=3] [ref=f17e7]
+    - paragraph [ref=f17e8]: Loading secure workspace session...

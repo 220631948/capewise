@@ -159,7 +159,9 @@ export default function SearchBox({ onSelect }: { onSelect?: (hit: any) => void 
           <button
             type="button"
             onClick={() => { setQuery(''); setIsOpen(true); }}
-            className="absolute right-3 text-surface-400 hover:text-surface-600 p-0.5 rounded-full hover:bg-surface-100 dark:hover:bg-surface-800"
+            className="absolute right-3 text-surface-400 hover:text-surface-600 p-0.5 rounded-full hover:bg-surface-100 dark:hover:bg-surface-800 cursor-pointer"
+            aria-label="Clear search input"
+            title="Clear search input"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -196,8 +198,9 @@ export default function SearchBox({ onSelect }: { onSelect?: (hit: any) => void 
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); removeRecentSearch(term); }}
-                  className="text-surface-400 hover:text-red-500 p-1 rounded-md hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors shrink-0"
+                  className="text-surface-400 hover:text-red-500 p-1 rounded-md hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors shrink-0 cursor-pointer"
                   title="Remove"
+                  aria-label={`Remove ${term} from recent searches`}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

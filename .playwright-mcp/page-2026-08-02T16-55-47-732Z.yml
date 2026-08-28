@@ -1,0 +1,76 @@
+- generic [active] [ref=f1e1]:
+  - generic [ref=f1e88]:
+    - generic [ref=f1e91]:
+      - generic:
+        - img "Welcome to CapeWise"
+      - generic [ref=f1e96]:
+        - generic [ref=f1e97]:
+          - generic [ref=f1e98]:
+            - generic [ref=f1e99]: Agent Handbook Code
+            - generic [ref=f1e100]: v2.1
+          - button "Skip onboarding" [ref=f1e101] [cursor=pointer]:
+            - generic [ref=f1e102]: Skip
+        - generic [ref=f1e106]:
+          - generic [ref=f1e112]:
+            - generic [ref=f1e113]: Urban Property Intelligence
+            - heading "Welcome to CapeWise" [level=2] [ref=f1e114]
+          - paragraph [ref=f1e115]: Welcome to the elite GIS analysis platform for the City of Cape Town. Analyze municipal property dynamics, statutory valuations, and real-time spatial indicators with extreme mathematical precision.
+        - button "Continue" [ref=f1e117]
+    - complementary "Workspace Sidebar" [ref=f1e121]:
+      - generic [ref=f1e122]:
+        - generic [ref=f1e130]:
+          - generic [ref=f1e131]: CAPEWISE GIS
+          - generic [ref=f1e132]: SYSTEM PORTAL
+        - button "Collapse sidebar" [ref=f1e133] [cursor=pointer]
+      - generic [ref=f1e137]:
+        - generic [ref=f1e138]:
+          - generic [ref=f1e139]: View Mode
+          - generic [ref=f1e140]: ADMIN PANEL
+        - button "Browse General Map" [ref=f1e141] [cursor=pointer]
+      - generic [ref=f1e147]:
+        - button "Super Admin Suite" [ref=f1e148] [cursor=pointer]
+        - generic [ref=f1e152]:
+          - link "SuperAdmin Dashboard" [ref=f1e153] [cursor=pointer]:
+            - /url: /app/admin-dashboard
+          - link "Tenants Directory" [ref=f1e160] [cursor=pointer]:
+            - /url: /app/admin-tenants
+          - link "All Platform Users" [ref=f1e166] [cursor=pointer]:
+            - /url: /app/admin-users
+          - link "Security & Roles" [ref=f1e173] [cursor=pointer]:
+            - /url: /app/admin-roles
+          - link "Impersonation Logs" [ref=f1e177] [cursor=pointer]:
+            - /url: /app/admin-impersonation-logs
+      - generic [ref=f1e183]:
+        - generic [ref=f1e184]:
+          - link "Source Catalog" [ref=f1e185] [cursor=pointer]:
+            - /url: /sources
+          - link "Profile Settings" [ref=f1e191] [cursor=pointer]:
+            - /url: /app/profile
+        - generic [ref=f1e197]:
+          - generic [ref=f1e198]: Municipal Boundary
+          - button "CoCT Statutory Valuation Global Root Control" [ref=f1e200] [cursor=pointer]:
+            - generic [ref=f1e205]:
+              - generic [ref=f1e206]: CoCT Statutory Valuation
+              - generic [ref=f1e207]: Global Root Control
+        - generic [ref=f1e210]:
+          - generic [ref=f1e211]: S
+          - generic [ref=f1e212]:
+            - generic [ref=f1e213]: System SuperAdmin
+            - generic [ref=f1e214]: fdavids0214@gmail.com
+        - button "Sign Out Session" [ref=f1e215] [cursor=pointer]
+    - generic [ref=f1e220]:
+      - banner [ref=f1e221]:
+        - textbox "Search properties or Erf numbers..." [ref=f1e229]
+        - generic [ref=f1e230]:
+          - generic "Click to re-ping gateways" [ref=f1e231] [cursor=pointer]:
+            - generic [ref=f1e233]: Systems Normal
+            - generic [ref=f1e234]: "|"
+            - generic [ref=f1e235]: EPSG:4326
+          - generic "Connection status with geospatial providers" [ref=f1e236] [cursor=pointer]: Direct Geo-Sync Live
+          - button "Watchlist alerts" [ref=f1e242] [cursor=pointer]
+          - generic [ref=f1e246] [cursor=pointer]: S
+          - button "Sign Out Session" [ref=f1e248] [cursor=pointer]
+      - main [ref=f1e253]:
+        - generic [ref=f1e254]: Retrieving spatial workspace...
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f1e85]:
+    - button "Dismiss" [ref=f1e87] [cursor=pointer]

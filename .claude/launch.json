@@ -1,0 +1,80 @@
+{
+  \"version\": \"0.0.1\",
+  \"configurations\": [
+    {
+      \"name\": \"Dev Server (Full Stack)\",
+      \"runtimeExecutable\": \"npm\",
+      \"runtimeArgs\": [\"run\", \"dev\"],
+      \"port\": 5173
+    },
+    "configurations": [
+      {
+        "name": "start",
+        "runtimeExecutable": "npm",
+        "runtimeArgs": [
+          "run",
+          "start"
+        ],
+        "port": 5173
+      }
+    ],
+    "configurations": [
+      {
+        "name": "dev",
+        "runtimeExecutable": "npm",
+        "runtimeArgs": [
+          "run",
+          "dev"
+        ],
+        "port": 5173
+      }
+    ],
+    "autoVerify": true,
+    "autoVerify": true,
+    "configurations": [
+      {
+        "name": "start",
+        "runtimeExecutable": "npm",
+        "runtimeArgs": [
+          "run",
+          "start"
+        ],
+        "port": 5173
+      }
+    ],
+    "configurations": [
+      {
+        "name": "dev",
+        "runtimeExecutable": "npm",
+        "runtimeArgs": [
+          "run",
+          "dev"
+        ],
+        "port": 5173
+      }
+    ],
+    "configurations": [
+      {
+        "name": "dev",
+        "runtimeExecutable": "npm",
+        "runtimeArgs": [
+          "run",
+          "dev"
+        ],
+        "port": 5173
+      }
+    ],
+    {
+      \"name\": \"Firebase Emulators\",
+      \"runtimeExecutable\": \"firebase\",
+      \"runtimeArgs\": [\"emulators:start\"],
+      \"port\": 4000
+    },
+    {
+      \"name\": \"Database Seed\",
+      \"runtimeExecutable\": \"npm\",
+      \"runtimeArgs\": [\"run\", \"seed\"],
+      \"port\": null
+    }
+  ]
+}

@@ -62,7 +62,7 @@ export const AreaIndexPage = () => {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div role="region" aria-label="Area Index Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-6">
           <DataStatusBanner 
             status="Dataset status: Live CCT Open Data is available for selected areas. Certain features remain analytical."
@@ -99,7 +99,7 @@ export const AreaIndexPage = () => {
           </div>
 
         </div>
-      </main>
+      </div>
     </div>
   );
 };

@@ -245,10 +245,10 @@ export const TenantUsersPage: React.FC = () => {
         {/* Left Side: Filter Rails */}
         <div className="md:col-span-1 space-y-4">
           <div className="bg-surface-50 p-5 rounded-2xl border border-surface-200 shadow-sm space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-surface-400 flex items-center gap-1.5">
               <Filter className="w-3.5 h-3.5" />
               Role Segregation
-            </h3>
+            </h2>
             <div className="flex flex-col gap-1">
               {[
                 { id: 'all', label: 'All Teammates', count: users.length },
@@ -281,7 +281,7 @@ export const TenantUsersPage: React.FC = () => {
           
           <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white p-5 rounded-2xl shadow-md space-y-3">
             <Compass className="w-6 h-6 text-primary-300" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h4>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-200">Regulatory Security</h3>
             <p className="text-[11px] text-primary-100 leading-relaxed">
               Every member assigned to this spatial boundary must undergo validation check-ups. Use direct credentials impersonation only with active audit protocols.
             </p>
@@ -299,6 +299,7 @@ export const TenantUsersPage: React.FC = () => {
               placeholder="Search by full name, email alias, or user UID..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
+              aria-label="Search by full name, email alias, or user UID"
               className="w-full pl-10 pr-4 py-3 rounded-xl bg-surface-50 border border-surface-200 text-sm outline-0 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 placeholder-surface-400 transition-all shadow-xs"
             />
           </div>
@@ -307,9 +308,9 @@ export const TenantUsersPage: React.FC = () => {
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 bg-surface-50 border-b border-surface-200 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-widest text-surface-500">
+                <h2 className="text-xs font-bold uppercase tracking-widest text-surface-500">
                   Interactive Records ({filteredUsers.length} listed)
-                </h3>
+                </h2>
               </div>
               {(profile?.role === 'owner' || profile?.role === 'admin') && (
                 <button 

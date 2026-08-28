@@ -290,6 +290,7 @@ export const AppLayout = () => {
               onClick={() => navigate('/app/watchlists')}
               className="text-surface-500 hover:text-surface-900 p-2 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer"
               title="Watchlist alerts"
+              aria-label="Watchlist alerts"
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (

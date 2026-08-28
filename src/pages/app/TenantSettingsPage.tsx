@@ -143,7 +143,7 @@ export const TenantSettingsPage: React.FC = () => {
     return () => {
       window.removeEventListener('maps-diagnostic-update', handleDiagnosticsUpdate);
     };
-  }, [profile]);
+  }, [profile?.tenantId]);
 
   const handleSave = async () => {
     if (!profile?.tenantId) return;
@@ -309,7 +309,7 @@ export const TenantSettingsPage: React.FC = () => {
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
           <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
-            <h3 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h3>
+            <h2 className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</h2>
             <div className="flex flex-col gap-1">
               <button
                 onClick={() => setActiveTab('general')}
@@ -407,32 +407,36 @@ export const TenantSettingsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Organization Name
                     </label>
                     <input 
+                      id="tenant-org-name"
                       type="text" 
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="e.g. Cape Town Property Analysts"
+                      aria-label="Organization Name"
                       className={`w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
                         ${!orgName.trim() ? 'border-rose-400 bg-rose-50/10' : ''}
                       `}
                     />
                     {!orgName.trim() && (
-                      <span className="text-[10px] text-rose-500 font-semibold block">Organization Name is mandatory.</span>
+                       <span className="text-[10px] text-rose-500 font-semibold block">Organization Name is mandatory.</span>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-primary-domain" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Primary Sub-domain
                     </label>
                     <input 
+                      id="tenant-primary-domain"
                       type="text" 
                       value={primaryDomain}
                       onChange={(e) => setPrimaryDomain(e.target.value)}
                       placeholder="e.g. cityanalysts.com"
+                      aria-label="Primary Sub-domain"
                       className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors"
                     />
                   </div>
@@ -440,12 +444,14 @@ export const TenantSettingsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-surface-100 pt-5">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-primary-currency" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Primary Currency
                     </label>
                     <select
+                      id="tenant-primary-currency"
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
+                      aria-label="Primary Currency"
                       className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all font-semibold"
                     >
                       <option value="ZAR">South African Rand (ZAR - R)</option>
@@ -455,12 +461,14 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-platform-language" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Platform Language
                     </label>
                     <select
+                      id="tenant-platform-language"
                       value={language}
                       onChange={(e) => setLanguage(e.target.value)}
+                      aria-label="Platform Language"
                       className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all"
                     >
                       <option value="English">English (EN-ZA)</option>
@@ -470,12 +478,14 @@ export const TenantSettingsPage: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-timezone" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Administrative Time Zone
                     </label>
                     <select
+                      id="tenant-timezone"
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value)}
+                      aria-label="Administrative Time Zone"
                       className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-sm outline-none focus:ring-1 focus:ring-primary-500 transition-all"
                     >
                       <option value="UTC+2 (SAST)">SAST (UTC+02:00) Cape Town</option>
@@ -486,13 +496,15 @@ export const TenantSettingsPage: React.FC = () => {
                 </div>
 
                 <div className="border-t border-surface-100 pt-5 space-y-1.5">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-surface-400">
+                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-surface-400">
                     Geographic Region (Statutory Lock)
                   </label>
                   <input 
+                    id="tenant-geo-region"
                     type="text" 
                     readOnly 
                     value="Western Cape Municipality (CoCT Invariant EPSG:4326)"
+                    aria-label="Geographic Region (Statutory Lock)"
                     className="w-full px-3.5 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-500 cursor-not-allowed font-mono"
                   />
                   <span className="text-[10px] text-surface-400 block leading-relaxed">
@@ -545,6 +557,7 @@ export const TenantSettingsPage: React.FC = () => {
                           type="checkbox" 
                           checked={mfaEnabled} 
                           onChange={(e) => setMfaEnabled(e.target.checked)}
+                          aria-label="Enforce Multi-Factor Authentication (MFA)"
                           className="sr-only peer"
                         />
                         <div className="w-9 h-5 bg-surface-200 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-50 after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600" />
@@ -564,6 +577,7 @@ export const TenantSettingsPage: React.FC = () => {
                           type="checkbox" 
                           checked={auditLogEnabled} 
                           onChange={(e) => setAuditLogEnabled(e.target.checked)}
+                          aria-label="Impersonation & Access Logs"
                           className="sr-only peer"
                         />
                         <div className="w-9 h-5 bg-surface-200 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-50 after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600" />
@@ -583,6 +597,7 @@ export const TenantSettingsPage: React.FC = () => {
                         <select
                           value={passwordExpiration}
                           onChange={(e) => setPasswordExpiration(e.target.value)}
+                          aria-label="Password Expiration Policy"
                           className="px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
                         >
                           <option value="30">Every 30 days</option>
@@ -606,6 +621,7 @@ export const TenantSettingsPage: React.FC = () => {
                         <select
                           value={sessionTimeout}
                           onChange={(e) => setSessionTimeout(e.target.value)}
+                          aria-label="Inactivity Browser Timeout"
                           className="px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
                         >
                           <option value="15">15 minutes</option>
@@ -631,7 +647,8 @@ export const TenantSettingsPage: React.FC = () => {
                     <div className="flex gap-2 shrink-0">
                       <button 
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
-                        className="p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-surface-600 transition"
+                        aria-label="Refresh maps diagnostic logs"
+                        className="p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-surface-600 transition cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
@@ -688,6 +705,7 @@ export const TenantSettingsPage: React.FC = () => {
                     value={newKeyName}
                     onChange={(e) => setNewKeyName(e.target.value)}
                     placeholder="E.g., GIS Portal Webhook"
+                    aria-label="New API token name"
                     className="flex-1 px-3.5 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs focus:ring-1 focus:ring-primary-500 outline-none"
                   />
                   <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4">
@@ -716,12 +734,14 @@ export const TenantSettingsPage: React.FC = () => {
                               type={key.isVisible ? "text" : "password"}
                               readOnly
                               value={key.token}
+                              aria-label={`API Token value for ${key.name}`}
                               className="bg-transparent text-xs font-mono text-surface-700 w-full border-none focus:outline-none focus:ring-0 leading-relaxed outline-none select-all select-none"
                             />
                             <button
                               type="button"
                               onClick={() => toggleKeyVisibility(key.id)}
-                              className="text-surface-400 hover:text-primary-600 hover:text-primary-600 transition shrink-0 p-0.5"
+                              aria-label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
+                              className="text-surface-400 hover:text-primary-600 hover:text-primary-600 transition shrink-0 p-0.5 cursor-pointer"
                               title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
                             >
                               {key.isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -732,7 +752,8 @@ export const TenantSettingsPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleRevokeApiKey(key)}
-                          className="flex items-center gap-1.5 text-[10px] font-bold text-rose-600 px-3 py-1.5 hover:bg-rose-50 border border-transparent hover:border-rose-100 rounded-xl transition"
+                          aria-label={`Revoke API token ${key.name}`}
+                          className="flex items-center gap-1.5 text-[10px] font-bold text-rose-600 px-3 py-1.5 hover:bg-rose-50 border border-transparent hover:border-rose-100 rounded-xl transition cursor-pointer"
                         >
                           <Trash2 className="w-3" />
                           Revoke
@@ -807,7 +828,13 @@ export const TenantSettingsPage: React.FC = () => {
                         <label className="inline-flex items-center px-3 py-1.5 text-[11px] font-bold text-primary-600 text-primary-600 bg-primary-50 rounded-lg cursor-pointer hover:bg-primary-100 transition shadow-xs border border-primary-100">
                           <Upload className="w-3 h-3 mr-1.5" />
                           Upload PNG
-                          <input type="file" accept="image/png" onChange={handleLogoUpload} className="hidden" />
+                          <input 
+                            type="file" 
+                            accept="image/png" 
+                            onChange={handleLogoUpload} 
+                            aria-label="Upload PNG Brand Icon"
+                            className="hidden" 
+                          />
                         </label>
                         <p className="text-[9px] text-surface-400 max-w-xs leading-normal">
                           Max size 200KB. Transparent backgrounds preferred.
@@ -821,12 +848,14 @@ export const TenantSettingsPage: React.FC = () => {
                   
                   {/* Map Zoom Presets */}
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-default-zoom" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Default Launch Zoom Level
                     </label>
                     <select
+                      id="tenant-default-zoom"
                       value={defaultZoom}
                       onChange={(e) => setDefaultZoom(e.target.value)}
+                      aria-label="Default Launch Zoom Level"
                       className="w-full px-3.5 py-2.5 bg-surface-50 border border-surface-200 rounded-xl text-xs font-bold text-surface-700 outline-none focus:ring-1 focus:ring-primary-500"
                     >
                       <option value="9">Zoom 9 (Cape Peninsula wide view)</option>
@@ -849,6 +878,7 @@ export const TenantSettingsPage: React.FC = () => {
                         type="checkbox" 
                         checked={whiteLabeling} 
                         onChange={(e) => setWhiteLabeling(e.target.checked)}
+                        aria-label="Remove CapeWise Branding"
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-surface-200 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-50 after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600" />

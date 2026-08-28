@@ -1,0 +1,80 @@
+- generic [active] [ref=f8e1]:
+  - generic [ref=f8e2]:
+    - region "Notifications (F8)":
+      - list
+    - generic [ref=f8e90]:
+      - generic [ref=f8e91]:
+        - generic [ref=f8e92]:
+          - generic [ref=f8e99]:
+            - generic [ref=f8e100]: 1. Authentication
+            - generic [ref=f8e101]: Account session verified
+          - generic [ref=f8e111]:
+            - generic [ref=f8e112]: 2. Workspace Selection
+            - generic [ref=f8e113]: Bind municipal workspace
+          - generic [ref=f8e130]:
+            - generic [ref=f8e131]: 3. Profile Finalization
+            - generic [ref=f8e132]: Synchronize analyst preferences
+        - generic [ref=f8e133]:
+          - generic [ref=f8e134]:
+            - heading "Property Intelligence Onboarding" [level=1] [ref=f8e138]
+            - paragraph [ref=f8e139]: Link your session to a City of Cape Town statutory partition or establish a customized GIS research jurisdiction.
+          - generic [ref=f8e140]:
+            - generic [ref=f8e141]:
+              - generic [ref=f8e142]: Identity & Role Assignment Status
+              - generic [ref=f8e143]: Pending Assignment
+            - generic [ref=f8e145]:
+              - generic [ref=f8e146]:
+                - generic [ref=f8e147]: Authenticated User
+                - generic "analyst@capewise.dev" [ref=f8e148]
+              - generic [ref=f8e149]:
+                - generic [ref=f8e150]: Assigned Role
+                - generic [ref=f8e151]: Awaiting Selection (Guest)
+            - paragraph [ref=f8e152]:
+              - strong [ref=f8e153]: "Awaiting Assignment:"
+              - text: Your account is registered. Select one of the available statutory partitions below to map your workspace, or register a verification claim code.
+          - generic [ref=f8e154]:
+            - generic [ref=f8e155]:
+              - generic [ref=f8e156]: Available Municipal Partition Hubs
+              - button "New Workspace" [ref=f8e162] [cursor=pointer]
+            - generic [ref=f8e164]:
+              - textbox "Search workspaces by name or ID (e.g. CoCT)..." [ref=f8e166]
+              - button [ref=f8e172] [cursor=pointer]
+            - generic [ref=f8e178]:
+              - generic [ref=f8e181] [cursor=pointer]:
+                - heading "CoCT Statutory Valuation Services" [level=4] [ref=f8e186]
+                - generic [ref=f8e187]: "Tenant ID: tenant_coct_statutory"
+              - generic [ref=f8e193] [cursor=pointer]:
+                - heading "Cape Town Southern Suburbs Property Hub" [level=4] [ref=f8e198]
+                - generic [ref=f8e199]: "Tenant ID: tenant_primary"
+              - generic [ref=f8e206] [cursor=pointer]:
+                - heading "TygerValley Urban Planning Hub" [level=4] [ref=f8e211]
+                - generic [ref=f8e212]: "Tenant ID: tenant_tygervalley"
+          - generic [ref=f8e217]:
+            - generic [ref=f8e218]:
+              - generic [ref=f8e219]: Secure Invitation Credentials
+              - generic [ref=f8e224]: Real-time check
+            - paragraph [ref=f8e228]: Enter your designated CapeWise invite token below to securely link your workspace profile and receive authentic rbac privileges.
+            - generic [ref=f8e229]:
+              - textbox "Enter token (e.g. COCT-MEM-998)" [ref=f8e231]
+              - button "Verify Token" [disabled] [ref=f8e232] [cursor=pointer]
+            - generic [ref=f8e239]:
+              - text: For review testing, use codes
+              - strong [ref=f8e240]: COCT-MEM-998
+              - text: (active) or
+              - strong [ref=f8e241]: EXPIRED-777
+              - text: (expired)
+          - generic [ref=f8e242]:
+            - generic [ref=f8e251]:
+              - generic [ref=f8e252]: Statutory Rates Mapping Active
+              - text: In the selected division, property appraisal analyses and tax calculation mechanisms conform strictly to the City of Cape Town municipality frameworks.
+            - button "Join Selected Partition Hub" [ref=f8e254]
+          - generic [ref=f8e257]:
+            - generic [ref=f8e258]: "Identity ID: EOeaJ0z0No..."
+            - button "Sign Out Session" [ref=f8e259] [cursor=pointer]
+      - button "CapeWise Telemetry Console Live Region Diagnostics, Latency Over Time, and Error Trend Visualization 53ms (af-south-1)" [ref=f8e261] [cursor=pointer]:
+        - generic [ref=f8e266]:
+          - generic [ref=f8e267]: CapeWise Telemetry Console
+          - generic [ref=f8e268]: Live Region Diagnostics, Latency Over Time, and Error Trend Visualization
+        - generic [ref=f8e269]: 53ms (af-south-1)
+  - region "Using the alpha channel of the Google Maps JavaScript API. For development purposes only." [ref=f8e87]:
+    - button "Dismiss" [ref=f8e89] [cursor=pointer]

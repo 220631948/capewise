@@ -49,6 +49,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Clock, Home, Pencil, Map, Navigation, Trash2, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 export interface RecentActivity {
   id: string;
@@ -101,9 +102,11 @@ export function recordMapActivity(type: 'parcel' | 'annotation' | 'snapshot', ti
 
 interface RecentActivityPanelProps {
   onRestoreActivity: (activity: RecentActivity) => void;
+  className?: string;
+  style?: React.CSSProperties;
 }
 
-export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRestoreActivity }) => {
+export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRestoreActivity, className, style }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activities, setActivities] = useState<RecentActivity[]>([]);
 
@@ -162,11 +165,15 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       <button
         id="open-recent-activities-btn"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 left-80 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-950/90 hover:bg-surface-950 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-white shadow-xl cursor-pointer transition-all active:scale-95 duration-200 backdrop-blur-md font-mono"
+        style={style}
+        className={cn(
+          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-950/90 hover:bg-surface-950 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-white shadow-xl cursor-pointer transition-all active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
+          className ? className : "absolute bottom-1 left-44 z-30"
+        )}
         title="View Recent Map Interaction History"
       >
         <Clock className="w-3.5 h-3.5 shrink-0 text-primary-400" />
-        <span className="text-[10px] tracking-wide">History ({activities.length})</span>
+        <span className="text-[10px] tracking-wide whitespace-nowrap">History ({activities.length})</span>
       </button>
     );
   }
@@ -174,7 +181,11 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
   return (
     <div
       id="recent-activities-side-panel"
-      className="fixed bottom-6 left-80 z-40 w-80 max-h-[460px] flex flex-col rounded-2xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-xs text-surface-300 backdrop-blur-md animate-fade-in"
+      style={style}
+      className={cn(
+        "w-80 max-h-[460px] flex flex-col rounded-2xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-xs text-surface-300 backdrop-blur-md animate-fade-in pointer-events-auto",
+        className ? className : "absolute bottom-10 left-44 z-50"
+      )}
     >
       {/* Header */}
       <div className="flex items-center justify-between pb-2.5 border-b border-surface-900 shrink-0">

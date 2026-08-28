@@ -111,18 +111,18 @@ export const PublicLayout = () => {
               <div className="w-6 h-6 bg-surface-800 rounded flex items-center justify-center">
                 <MapPin className="h-3 w-3 text-surface-400" />
               </div>
-              <span className="text-[10px] font-bold text-surface-500 uppercase tracking-[0.4em] font-mono">
+              <span className="text-[10px] font-bold text-surface-400 uppercase tracking-[0.4em] font-mono">
                 CPT-URBAN Spatial Node
               </span>
             </div>
-            <p className="text-[11px] text-surface-600 font-medium">
+            <p className="text-[11px] text-surface-400 font-medium">
               &copy; {new Date().getFullYear()} CapeTown Urban Property Intelligence. Verified geospatial provenance.
             </p>
           </div>
-          <div className="flex items-center gap-8 text-[11px] font-bold text-surface-400 uppercase tracking-[0.2em] font-mono">
+          <div className="flex items-center gap-8 text-[11px] font-bold text-surface-300 uppercase tracking-[0.2em] font-mono">
             <Link to="/sources" className="hover:text-white transition-colors">Catalog</Link>
             <span className="w-1 h-1 bg-surface-800 rounded-full" />
-            <span className="text-emerald-500/50">Service Active</span>
+            <span className="text-emerald-400">Service Active</span>
           </div>
         </div>
       </footer>

@@ -105,45 +105,55 @@ export const WatchlistsPage = () => {
           <Card className="p-6 border-rose-200 shadow-sm animate-in fade-in zoom-in-95">
             <h2 className="text-sm font-semibold text-surface-900 mb-4">Create New Watchlist</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-               <div>
-                  <label className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Watchlist Name</label>
+                <div>
+                  <label htmlFor="watchlist-name" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Watchlist Name</label>
                   <Input 
+                    id="watchlist-name"
                     placeholder="e.g. Camps Bay Luxury" 
                     value={newWatchlist.name}
+                    aria-label="Watchlist Name"
                     onChange={(e) => setNewWatchlist({...newWatchlist, name: e.target.value})}
                   />
                </div>
                <div>
-                  <label className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Allotment Area</label>
+                  <label htmlFor="watchlist-area" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Allotment Area</label>
                   <Input 
+                    id="watchlist-area"
                     placeholder="e.g. CAMPS BAY" 
                     value={newWatchlist.allotmentArea}
+                    aria-label="Allotment Area"
                     onChange={(e) => setNewWatchlist({...newWatchlist, allotmentArea: e.target.value})}
                   />
                </div>
                <div>
-                  <label className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Min Price (R)</label>
+                  <label htmlFor="watchlist-min-price" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Min Price (R)</label>
                   <Input 
+                    id="watchlist-min-price"
                     type="number"
                     placeholder="2000000" 
                     value={newWatchlist.minPrice}
+                    aria-label="Min Price (R)"
                     onChange={(e) => setNewWatchlist({...newWatchlist, minPrice: e.target.value})}
                   />
                </div>
                <div>
-                  <label className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Max Price (R)</label>
+                  <label htmlFor="watchlist-max-price" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Max Price (R)</label>
                   <Input 
+                    id="watchlist-max-price"
                     type="number"
                     placeholder="5000000" 
                     value={newWatchlist.maxPrice}
+                    aria-label="Max Price (R)"
                     onChange={(e) => setNewWatchlist({...newWatchlist, maxPrice: e.target.value})}
                   />
                </div>
                <div>
-                  <label className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Zoning</label>
+                  <label htmlFor="watchlist-zoning" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Zoning</label>
                   <Input 
+                    id="watchlist-zoning"
                     placeholder="e.g. SR1" 
                     value={newWatchlist.zoning}
+                    aria-label="Zoning"
                     onChange={(e) => setNewWatchlist({...newWatchlist, zoning: e.target.value})}
                   />
                </div>
@@ -169,7 +179,11 @@ export const WatchlistsPage = () => {
                    <div key={wl.id} className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2">
                      <div className="flex justify-between items-start">
                        <h3 className="font-semibold text-surface-900">{wl.name}</h3>
-                       <button onClick={() => deleteWatchlist(wl.id)} className="text-surface-400 hover:text-rose-600 transition-colors">
+                       <button 
+                         onClick={() => deleteWatchlist(wl.id)} 
+                         aria-label={`Delete watchlist ${wl.name}`}
+                         className="text-surface-400 hover:text-rose-600 transition-colors cursor-pointer"
+                       >
                          <Trash2 className="h-4 w-4" />
                        </button>
                      </div>

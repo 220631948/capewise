@@ -203,14 +203,14 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
       )} />
       <div>
         <strong className={cn("block mb-0.5 font-semibold", 
-          activeVariant === 'warning' ? "text-amber-800 dark:text-amber-300" : 
-          activeVariant === 'error' ? "text-rose-800 dark:text-rose-300" :
-          activeVariant === 'success' ? "text-emerald-800 dark:text-emerald-300" :
-          "text-primary-800 dark:text-primary-300"
+          activeVariant === 'warning' ? "text-amber-900 dark:text-amber-300" : 
+          activeVariant === 'error' ? "text-rose-900 dark:text-rose-300" :
+          activeVariant === 'success' ? "text-emerald-900 dark:text-emerald-300" :
+          "text-primary-950 dark:text-cyan-300"
         )}>
           {title || source?.label || "Dataset status"}
         </strong>
-        <div className="leading-tight text-surface-700 dark:text-surface-200">
+        <div className="leading-tight text-current opacity-90">
           {status || description || (
             <span className="block italic">
                {source?.status === 'pending-integration' ? "Integration pending commercial approval." : "Verified sources are live. Application is performing normally. Data coverage has been expanded province-wide across the Western Cape."}

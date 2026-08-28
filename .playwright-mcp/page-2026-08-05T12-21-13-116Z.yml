@@ -1,0 +1,149 @@
+- generic [ref=f9e2]:
+  - region "Notifications (F8)":
+    - list
+  - generic [ref=f9e3]:
+    - link "Skip to main content" [ref=f9e4] [cursor=pointer]:
+      - /url: "#main-content"
+    - banner [ref=f9e5]:
+      - generic [ref=f9e6]:
+        - link [ref=f9e7] [cursor=pointer]:
+          - /url: /
+          - generic [ref=f9e12]: CapeTown UrbanSpatial System
+        - navigation [ref=f9e13]:
+          - link "Catalog" [ref=f9e14] [cursor=pointer]:
+            - /url: /sources
+        - generic [ref=f9e15]:
+          - link "Sign In" [ref=f9e16] [cursor=pointer]:
+            - /url: /sign-in
+          - link "Access" [ref=f9e17] [cursor=pointer]:
+            - /url: /sign-up
+    - main [ref=f9e18]:
+      - main [ref=f9e19]:
+        - generic:
+          - generic:
+            - generic: Cape Town
+            - generic: Table Mountain
+            - generic: False Bay
+            - generic: Cape Flats
+            - generic: Winelands
+            - generic: Western Cape
+        - generic:
+          - generic: "Layer: Transport"
+          - generic: "Layer: Public Facilities"
+          - generic: "Layer: Environmental Risk"
+          - generic: "Layer: Land Use"
+          - generic: "Layer: Water Systems"
+        - generic: 33.9249° S, 18.4241° E
+        - generic [ref=f9e20]:
+          - generic [ref=f9e21]:
+            - heading "Urban Property Intelligence for Cape Town & Western Cape." [level=1] [ref=f9e22]
+            - paragraph [ref=f9e23]: High-performance spatial analysis, land use monitoring, and automated property intelligence for the public and private sector.
+            - generic [ref=f9e24]:
+              - link "Launch Map" [ref=f9e25] [cursor=pointer]:
+                - /url: /app/map
+              - link "Explore Layers" [ref=f9e26] [cursor=pointer]:
+                - /url: /sources
+            - generic:
+              - generic: Search address or place...
+              - generic: 33.9249° S, 18.4241° E
+              - generic:
+                - generic: OSINT Verified
+                - generic: Land Use
+              - generic: Cape Town
+              - generic:
+                - generic: Demo
+                - generic: 2,845
+                - generic: Total facilities identified in current viewport
+          - generic [ref=f9e27]:
+            - generic:
+              - generic [ref=f9e28]:
+                - heading "Search Places" [level=3] [ref=f9e33]
+                - paragraph [ref=f9e34]: Find addresses, suburbs, and landmarks
+              - generic [ref=f9e35]:
+                - heading "Switch Layers" [level=3] [ref=f9e41]
+                - paragraph [ref=f9e42]: Toggle transport, land use, facilities, risk
+              - generic [ref=f9e43]:
+                - heading "Draw and Measure" [level=3] [ref=f9e50]
+                - paragraph [ref=f9e51]: Sketch polygons and measure distances
+              - generic [ref=f9e52]:
+                - heading "Analyse Patterns" [level=3] [ref=f9e55]
+                - paragraph [ref=f9e56]: Run spatial queries on visible data
+              - generic [ref=f9e57]:
+                - heading "Save Views" [level=3] [ref=f9e61]
+                - paragraph [ref=f9e62]: Store and share map states
+          - generic [ref=f9e63]:
+            - generic [ref=f9e64]:
+              - heading "The power of Cape Town's data." [level=2] [ref=f9e65]
+              - paragraph [ref=f9e66]: A comprehensive suite of spatial tools designed for speed, accuracy, and professional spatial intelligence.
+            - generic [ref=f9e67]:
+              - generic [ref=f9e68]:
+                - heading "Interactive WebGL Maps" [level=3] [ref=f9e72]
+                - paragraph [ref=f9e73]: Navigate Cape Town's spatial layers smoothly with 3D terrain and dynamic vector tile rendering
+              - generic [ref=f9e74]:
+                - heading "AI OSINT Verification" [level=3] [ref=f9e79]
+                - paragraph [ref=f9e80]: Automated verification of locations and metadata utilizing AI-driven spatial validation
+              - generic [ref=f9e81]:
+                - heading "Tenant Workspaces" [level=3] [ref=f9e88]
+                - paragraph [ref=f9e89]: Secure, isolated environments for organisations with fine-grained RBAC and custom data
+              - generic [ref=f9e90]:
+                - heading "Predictive Analytics" [level=3] [ref=f9e95]
+                - paragraph [ref=f9e96]: Understand spatial patterns and trends with charting and temporal analysis tools
+              - generic [ref=f9e97]:
+                - heading "Bit-Level Encryption" [level=3] [ref=f9e101]
+                - paragraph [ref=f9e102]: Impersonation controls, custom tokens, and Zero-Trust architecture integrated throughout
+              - generic [ref=f9e103]:
+                - heading "State Management" [level=3] [ref=f9e109]
+                - paragraph [ref=f9e110]: Seamlessly save drawing layers, custom geometries, annotations, and layer preferences
+          - generic [ref=f9e111]:
+            - heading "From the City Bowl to the Cape Flats, from False Bay to the Winelands — explore local data in its geographic context." [level=2] [ref=f9e112]
+            - generic [ref=f9e113]:
+              - generic [ref=f9e114]: Transport
+              - generic [ref=f9e120]: Public Facilities
+              - generic [ref=f9e126]: Land Use
+              - generic [ref=f9e131]: Environmental Risk
+              - generic [ref=f9e135]: Water Systems
+              - generic [ref=f9e140]: Municipal Boundaries
+          - generic [ref=f9e146]:
+            - heading "How it works" [level=2] [ref=f9e148]
+            - generic [ref=f9e149]:
+              - generic [ref=f9e150]:
+                - generic [ref=f9e151]: "1"
+                - generic [ref=f9e157]:
+                  - heading "Provision Tenant" [level=4] [ref=f9e158]
+                  - paragraph [ref=f9e159]: Create an isolated workspace for your organisation's spatial data.
+              - generic [ref=f9e160]:
+                - generic [ref=f9e161]: "2"
+                - generic [ref=f9e167]:
+                  - heading "Assign Roles" [level=4] [ref=f9e168]
+                  - paragraph [ref=f9e169]: Define access control limits using robust bit-level encryption schemas.
+              - generic [ref=f9e170]:
+                - generic [ref=f9e171]: "3"
+                - generic [ref=f9e176]:
+                  - heading "Secure Impersonation" [level=4] [ref=f9e177]
+                  - paragraph [ref=f9e178]: Administrators log in as users without sharing credentials, strictly audited by cloud functions.
+              - generic [ref=f9e179]:
+                - generic [ref=f9e180]: "4"
+                - generic [ref=f9e185]:
+                  - heading "Automated OSINT" [level=4] [ref=f9e186]
+                  - paragraph [ref=f9e187]: Upload raw points, allowing our AI agent to parse and cross-reference them securely.
+              - generic [ref=f9e188]:
+                - generic [ref=f9e189]: "5"
+                - generic [ref=f9e194]:
+                  - heading "Collaborate" [level=4] [ref=f9e195]
+                  - paragraph [ref=f9e196]: Share vector maps inside your tenant with enforced data sovereignty.
+          - generic [ref=f9e198]:
+            - heading "Start exploring the Western Cape spatially." [level=2] [ref=f9e199]
+            - generic [ref=f9e200]:
+              - link "Launch Map" [ref=f9e201] [cursor=pointer]:
+                - /url: /app/map
+              - link "View Demo Layers" [ref=f9e202] [cursor=pointer]:
+                - /url: /sources
+    - contentinfo [ref=f9e203]:
+      - generic [ref=f9e204]:
+        - generic [ref=f9e205]:
+          - generic [ref=f9e206]: CPT-URBAN Spatial Node
+          - paragraph [ref=f9e212]: © 2026 CapeTown Urban Property Intelligence. Verified geospatial provenance.
+        - generic [ref=f9e213]:
+          - link "Catalog" [ref=f9e214] [cursor=pointer]:
+            - /url: /sources
+          - generic [ref=f9e215]: Service Active
