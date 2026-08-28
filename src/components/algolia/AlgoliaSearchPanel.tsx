@@ -186,6 +186,7 @@ export const AlgoliaSearchPanel: React.FC<AlgoliaSearchPanelProps> = ({ onLocate
               </label>
               <input 
                 type="range" 
+                aria-label="Risk Score Max"
                 className="w-full mt-2" 
                 min="0" 
                 max="100" 

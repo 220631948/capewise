@@ -376,6 +376,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </div>
                   <input
                     type="range"
+                    aria-label="Floor Factor (FAR)"
                     min="0.5"
                     max="6.0"
                     step="0.1"
@@ -392,6 +393,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </div>
                   <input
                     type="range"
+                    aria-label="Max Height Envelope"
                     min="8"
                     max="45"
                     step="1"
@@ -408,6 +410,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </div>
                   <input
                     type="range"
+                    aria-label="Ground Coverage"
                     min="30"
                     max="100"
                     step="5"

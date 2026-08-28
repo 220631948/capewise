@@ -397,6 +397,7 @@ export const FloatingLayerRegistry: React.FC<FloatingLayerRegistryProps> = ({
                                   max="1"
                                   step="0.05"
                                   id={`layer-opacity-slider-${layer.id}`}
+                                  aria-label={`Opacity for ${layer.name}`}
                                   value={layer.opacity}
                                   onChange={(e) => handleOpacitySliderChange(layer.id, parseFloat(e.target.value))}
                                   className="w-full h-1 bg-surface-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"

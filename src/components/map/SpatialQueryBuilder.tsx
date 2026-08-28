@@ -174,6 +174,7 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
           </div>
           <input 
             type="range"
+            aria-label="Max Price Range"
             min={0} 
             max={50000000} 
             step={1000000}
@@ -195,6 +196,7 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
           </div>
           <input 
             type="range"
+            aria-label="Max Site Area"
             min={0} 
             max={100000} 
             step={500}

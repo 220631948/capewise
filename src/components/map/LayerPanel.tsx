@@ -152,7 +152,9 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           )}
         </div>
       </div>
+      <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
       <input
+        id={`layer-opacity-control-${id}`}
         type="range"
         min="0"
         max="1"
@@ -630,18 +632,22 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 </div>
                 {/* Opacity slider */}
                 {isActive && (
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={layerOpacities[layer.id] ?? 1}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => { e.stopPropagation(); onOpacityChange(layer.id, parseFloat(e.target.value));}}
-className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-surface-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
+                  <>
+                    <label htmlFor={`layer-active-opacity-${layer.id}`} className="sr-only">{`Adjust opacity for ${layer.name || layer.id}`}</label>
+                    <input
+                      id={`layer-active-opacity-${layer.id}`}
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities[layer.id] ?? 1}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => { e.stopPropagation(); onOpacityChange(layer.id, parseFloat(e.target.value));}}
+                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-surface-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
                     />
+                  </>
                 )}
               </div>
             );
@@ -727,6 +733,7 @@ className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer a
 
       <div className="px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50 dark:bg-surface-950">
         <div className="relative flex-1 group">
+          <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
           <input
             id="layer-panel-search"
@@ -966,6 +973,7 @@ className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer a
                       <div className="mt-3 text-xs">
                         <input 
                           type="range" 
+                          aria-label="Historical imagery year"
                           min="1984" 
                           max="2023"
                           step="1" 
@@ -1240,6 +1248,7 @@ className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer a
                  >
                    <Globe className="w-3 h-3 mr-1" /> URL
                  </Button>
+                 <label htmlFor="geojson-import-input" className="sr-only">Import GeoJSON file</label>
                  <input 
                    id="geojson-import-input"
                    type="file" 

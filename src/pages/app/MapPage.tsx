@@ -51,7 +51,8 @@
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
- *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens, preventing occlusion and eliminating multi-widget stacking collisions.
+ *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
+ *   - Performance & A11y optimization: Lazy-loaded modal/drawer components (RightDetailDrawer, AI panels, etc.) wrapped in Suspense; added aria-label on active data opacity slider.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -61,7 +62,7 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
 import Map, {
   MapRef,
@@ -73,13 +74,10 @@ import Map, {
 import "maplibre-gl/dist/maplibre-gl.css";
 
 import { LayerPanel } from "@/components/map/LayerPanel";
-import { RightDetailDrawer } from "@/components/map/RightDetailDrawer";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
 import { MapController } from "@/components/map/MapController";
 import { MapCompass } from "@/components/map/MapCompass";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
-import { AddBookmarkDialog } from "@/components/map/AddBookmarkDialog";
-import { SaveMapDialog } from "@/components/map/SaveMapDialog";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SearchBar } from "@/components/map/SearchBar";
 import { SourceManager } from "@/components/map/SourceManager";
@@ -92,11 +90,9 @@ import { DrawControl } from "@/components/map/DrawControl";
 import { DrawToolbar, DrawMode } from "@/components/map/DrawToolbar";
 import { DrawingStyleEditor } from "@/components/map/DrawingStyleEditor";
 import { AnnotationEditor } from "@/components/annotations/AnnotationEditor";
-import { GisAgentPanel } from "@/components/ai/GisAgentPanel";
 import { useGoogleMapTiles } from "@/hooks/useGoogleMapTiles";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
-import { MarketChatPanel } from "@/components/ai/MarketChatPanel";
 import { FilterPanel } from "@/components/map/FilterPanel";
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
@@ -113,8 +109,6 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
-import { OsintDrawer } from "@/components/map/OsintDrawer";
-import { OsintVerificationModal } from "@/components/map/OsintVerificationModal";
 import { isWebGLAvailable } from "@/utils/webgl";
 import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
 import { useBookmarks } from "@/hooks/useBookmarks";
@@ -124,9 +118,19 @@ import { GuidedTour } from "@/components/ui/GuidedTour";
 import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import { RecentActivityPanel, RecentActivity } from "@/components/map/RecentActivityPanel";
-import { PropertyComparisonModal } from "@/components/compare/PropertyComparisonModal";
 import { CollaborationPanel } from "@/components/map/CollaborationPanel";
-  // Removed MapStyleControls import
+
+// Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
+const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
+const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
+const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
+const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
+const MarketChatPanel = lazy(() => import("@/components/ai/MarketChatPanel").then(m => ({ default: m.MarketChatPanel })));
+const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
+const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
+const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
+const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
+
 import { X, Layers, Filter, Bot, Target, MessageSquare, AlertTriangle, Sparkles, Maximize2, Minimize2, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2 } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
@@ -139,7 +143,6 @@ import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, SpatialQ
 import { RadiusResultsPanel } from "@/components/map/RadiusResultsPanel";
 import { MapLegend } from "@/components/map/MapLegend";
 import { AlgoliaSearchPanel } from "@/components/algolia/AlgoliaSearchPanel";
-import { ExportDataModal } from "@/components/map/ExportDataModal";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
 
@@ -2936,8 +2939,11 @@ export const MapPage = () => {
                       {Math.round((activeLayers.length > 0 ? (activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length) : 1) * 100)}%
                     </span>
                   </div>
+                  <label htmlFor="active-data-opacity-slider" className="sr-only">Active Data Opacity</label>
                   <input
+                    id="active-data-opacity-slider"
                     type="range"
+                    aria-label="Active Data Opacity"
                     min="0"
                     max="1"
                     step="0.05"
@@ -2956,7 +2962,6 @@ export const MapPage = () => {
                     }}
                     className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                     title="Adjust Opacity for all active layers"
-                    aria-label="Adjust opacity for all active layers"
                   />
                 </div>
 
@@ -4626,14 +4631,16 @@ export const MapPage = () => {
               onSetBearingPitch={handleSetBearingPitch}
             />
 
-            <ExportDataModal
-              isOpen={showExportDialog}
-              onClose={() => setShowExportDialog(false)}
-              selectedErf={selectedErf}
-              drawings={drawings}
-              annotations={annotations}
-              activeLayers={activeLayers}
-            />
+            <Suspense fallback={null}>
+              <ExportDataModal
+                isOpen={showExportDialog}
+                onClose={() => setShowExportDialog(false)}
+                selectedErf={selectedErf}
+                drawings={drawings}
+                annotations={annotations}
+                activeLayers={activeLayers}
+              />
+            </Suspense>
 
             <SpatialDiagnosticsOverlay className="absolute bottom-1 left-4 z-20" />
             <GuidedTour />
@@ -4641,7 +4648,9 @@ export const MapPage = () => {
               onRestoreActivity={handleRestoreActivity} 
               className="absolute bottom-1 left-48 z-20 hidden sm:flex" 
             />
-            <PropertyComparisonModal />
+            <Suspense fallback={null}>
+              <PropertyComparisonModal />
+            </Suspense>
 
             {/* Hover Parcel Details Tooltip */}
             <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
@@ -4713,16 +4722,19 @@ export const MapPage = () => {
                  Double-click or press Enter to finish
                </div>
             )}
-            
-            <OsintVerificationModal
-              isOpen={!!osintPending}
-              onClose={() => setOsintPending(null)}
-              featureInfo={osintPending}
-              onVerifyComplete={() => {
-                 setOsintPending(null);
-                 setOsintDrawerInfo(null);
-              }}
-            />
+               {osintPending && (
+              <Suspense fallback={null}>
+                <OsintVerificationModal
+                  isOpen={!!osintPending}
+                  onClose={() => setOsintPending(null)}
+                  featureInfo={osintPending}
+                  onVerifyComplete={() => {
+                     setOsintPending(null);
+                     setOsintDrawerInfo(null);
+                  }}
+                />
+              </Suspense>
+            )}
 
              {mapsAuthError && (
                <div className="absolute bottom-6 left-6 z-[60] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
@@ -4744,7 +4756,7 @@ export const MapPage = () => {
                        >
                          Manage Credentials Referrer
                        </button>
-                       <button
+                       <button 
                          onClick={() => setMapsAuthError(false)}
                          className="px-2 py-1 text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors"
                        >
@@ -4758,9 +4770,11 @@ export const MapPage = () => {
 
               {showGisAgent && (
                 <div className="absolute top-16 md:top-20 inset-x-4 md:inset-x-auto md:right-4 z-50 w-auto md:w-[480px] h-[80vh] shadow-2xl rounded-2xl overflow-hidden border border-surface-200 animate-in fade-in slide-in-from-right-4 bg-surface-50 pointer-events-auto">
-                   <GisAgentPanel onClose={() => setShowGisAgent(false)} />
+                   <Suspense fallback={null}>
+                     <GisAgentPanel onClose={() => setShowGisAgent(false)} />
+                   </Suspense>
                 </div>
-                         )}
+              )}
 
               {/* Market Chat Panel Overlay */}
             {showMarketChat && (
@@ -4769,22 +4783,24 @@ export const MapPage = () => {
                    <div className="w-12 h-1.5 bg-surface-300 rounded-full cursor-pointer" />
                 </div>
                 <div className="flex-1 relative overflow-hidden">
-                  <MarketChatPanel 
-                    onClose={() => setShowMarketChat(false)} 
-                    viewportStats={{
-                       center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
-                       zoom: mapRef.current?.getZoom(),
-                       visibleBounds: mapRef.current?.getBounds()?.toArray(),
-                       activeLayers: activeLayers,
-                       message: "Aggregated stats for current visible bounds based on active map layers."
-                    }}
-                    getVisibleFeatures={() => {
-                      const map = mapRef.current?.getMap();
-                      if (!map) return [];
-                      const features = map.queryRenderedFeatures();
-                      return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <MarketChatPanel 
+                      onClose={() => setShowMarketChat(false)} 
+                      viewportStats={{
+                         center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
+                         zoom: mapRef.current?.getZoom(),
+                         visibleBounds: mapRef.current?.getBounds()?.toArray(),
+                         activeLayers: activeLayers,
+                         message: "Aggregated stats for current visible bounds based on active map layers."
+                      }}
+                      getVisibleFeatures={() => {
+                        const map = mapRef.current?.getMap();
+                        if (!map) return [];
+                        const features = map.queryRenderedFeatures();
+                        return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
+                      }}
+                    />
+                  </Suspense>
                 </div>
               </div>
             )}
@@ -4968,51 +4984,61 @@ export const MapPage = () => {
             <div className="w-full h-full border-l border-dashed border-surface-300 group-hover:border-emerald-500" />
           </div>
 
-              <RightDetailDrawer
-                isOpen={drawerOpen && !osintDrawerInfo}
-                setIsOpen={setDrawerOpen}
-                feature={selectedErf}
-                showBuffer={showBuffer}
-                setShowBuffer={setShowBuffer}
-                bufferResults={bufferResults}
-                isAnalyzingBuffer={isAnalyzingBuffer}
-                assembledParcels={assembledParcels}
-                onRemoveAssembledParcel={handleRemoveAssembledParcel}
-                onClearAssembly={handleClearAssembly}
-                onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
-                onToggle3dEnvelope={handleToggle3dEnvelope}
-                is3dEnvelopeActive={is3dEnvelopeActive}
-              />
-              <OsintDrawer
-                isOpen={!!osintDrawerInfo && !osintPending}
-                onClose={() => setOsintDrawerInfo(null)}
-                featureInfo={osintDrawerInfo}
-                onInitiateLocationCorrection={() => {
-                   setOsintPending(osintDrawerInfo);
-                }}
-              />
+              <Suspense fallback={null}>
+                <RightDetailDrawer
+                  isOpen={drawerOpen && !osintDrawerInfo}
+                  setIsOpen={setDrawerOpen}
+                  feature={selectedErf}
+                  showBuffer={showBuffer}
+                  setShowBuffer={setShowBuffer}
+                  bufferResults={bufferResults}
+                  isAnalyzingBuffer={isAnalyzingBuffer}
+                  assembledParcels={assembledParcels}
+                  onRemoveAssembledParcel={handleRemoveAssembledParcel}
+                  onClearAssembly={handleClearAssembly}
+                  onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                  onToggle3dEnvelope={handleToggle3dEnvelope}
+                  is3dEnvelopeActive={is3dEnvelopeActive}
+                />
+                <OsintDrawer
+                  isOpen={!!osintDrawerInfo && !osintPending}
+                  onClose={() => setOsintDrawerInfo(null)}
+                  featureInfo={osintDrawerInfo}
+                  onInitiateLocationCorrection={() => {
+                     setOsintPending(osintDrawerInfo);
+                  }}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
 
-      <AddBookmarkDialog
-        isOpen={bookmarkDialogOpen}
-        onClose={() => setBookmarkDialogOpen(false)}
-        currentFeatureId={popupInfo?.feature.properties?.id || popupInfo?.feature.properties?.OBJECTID || selectedErf?.id}
-        mapState={{
-          zoom: viewState.zoom,
-          lat: viewState.latitude,
-          lng: viewState.longitude,
-        }}
-      />
+      {bookmarkDialogOpen && (
+        <Suspense fallback={null}>
+          <AddBookmarkDialog
+            isOpen={bookmarkDialogOpen}
+            onClose={() => setBookmarkDialogOpen(false)}
+            currentFeatureId={popupInfo?.feature.properties?.id || popupInfo?.feature.properties?.OBJECTID || selectedErf?.id}
+            mapState={{
+              zoom: viewState.zoom,
+              lat: viewState.latitude,
+              lng: viewState.longitude,
+            }}
+          />
+        </Suspense>
+      )}
 
-      <SaveMapDialog
-        isOpen={saveMapDialogOpen}
-        onClose={() => setSaveMapDialogOpen(false)}
-        viewport={viewState}
-        visibleLayers={[]} // We aren't fully managing layer state yet
-      />
+      {saveMapDialogOpen && (
+        <Suspense fallback={null}>
+          <SaveMapDialog
+            isOpen={saveMapDialogOpen}
+            onClose={() => setSaveMapDialogOpen(false)}
+            viewport={viewState}
+            visibleLayers={[]} // We aren't fully managing layer state yet
+          />
+        </Suspense>
+      )}
 
 
 

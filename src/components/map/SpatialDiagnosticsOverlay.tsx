@@ -50,11 +50,11 @@
  *   - Algolia health is 'degraded' when the mock client / no env is used.
  *   - FPS and latency thresholds drive the emerald/amber/rose coloring.
  *   - Imports Gauge, Wifi, Terminal, AlertTriangle, User, Database, Shield, RefreshCw, Activity, X from lucide-react.
+ *   - Performance optimization: Heavy RAF and polling intervals are gated behind `isExpanded` so idle CPU is 0% when closed.
  *
  * AI AGENT NOTES:
  *   - Do not put secret checks here; it renders in the client.
- *   - Keep intervals small (1s logs, 10s services) - they run whenever
- *     the component is mounted.
+ *   - Heavy polling and RAF loops MUST stay gated behind isExpanded.
  *   - window.lastFirestoreOp is set by the safe Firestore wrapper.
  * ============================================================
  */
@@ -193,15 +193,17 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     setIsCheckingServices(false);
   };
 
-  // Run initial services health check
+  // Services health check (initial on mount, interval only when expanded)
   useEffect(() => {
     checkServicesHealth();
-    const interval = setInterval(checkServicesHealth, 10000);
+    if (!isOpen) return;
+    const interval = setInterval(checkServicesHealth, 30000);
     return () => clearInterval(interval);
-  }, [user, role, claims]);
+  }, [user, role, claims, isOpen]);
 
-  // Monitor frame rate
+  // Monitor frame rate only when overlay is expanded
   useEffect(() => {
+    if (!isOpen) return;
     let frameCount = 0;
     let lastTime = performance.now();
     let animationId: number;
@@ -219,10 +221,11 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
     animationId = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(animationId);
-  }, []);
+  }, [isOpen]);
 
-  // Poll HTTP logs and events
+  // Poll HTTP logs and events only when expanded
   useEffect(() => {
+    if (!isOpen) return;
     let isMounted = true;
 
     const updateMetrics = () => {
@@ -265,20 +268,20 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     // Initial load
     updateMetrics();
 
-    // Listen to custom updates and poll every 1000msecs
+    // Listen to custom updates and poll every 2000msecs
     const handleUpdate = () => {
       if (isMounted) updateMetrics();
     };
 
     window.addEventListener('maps-diagnostic-update', handleUpdate);
-    const interval = setInterval(updateMetrics, 1000);
+    const interval = setInterval(updateMetrics, 2000);
 
     return () => {
       isMounted = false;
       window.removeEventListener('maps-diagnostic-update', handleUpdate);
       clearInterval(interval);
     };
-  }, []);
+  }, [isOpen]);
 
   const getFpsColor = (f: number) => {
     if (f >= 50) return 'text-emerald-400';

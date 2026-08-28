@@ -1074,6 +1074,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                                </div>
                                <input 
                                  type="range" 
+                                 aria-label="Solar Array Size"
                                  min="3" 
                                  max="40" 
                                  value={systemSize} 

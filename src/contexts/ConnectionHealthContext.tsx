@@ -34,9 +34,11 @@
  *
  * CHANGE NOTES:
  *   - Checks run on mount and on a 3-minute interval.
+ *   - Added AbortController 3s timeout to fetch probes and Promise.race to Firestore probe to prevent connection stalls.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
+ *   - Keep health check timeouts under 3000ms.
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState } from 'react';
@@ -102,64 +104,80 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     try {
       if (service.id === 'firestore') {
          const t0 = performance.now();
-         let isOk = false;
-         let errMsg = '';
-         
-         // Retry logic for firestore to handle transient connection issues
-         for (let attempt = 1; attempt <= 3; attempt++) {
-           try {
-              // We use getDocFromServer to bypass local cache and truly test the connection
-              await getDocFromServer(doc(db, 'system', 'health_check'));
+          let isOk = false;
+          let errMsg = '';
+          
+          try {
+            // Fast check with short timeout
+            const timeoutPromise = new Promise((_, reject) => 
+              setTimeout(() => reject(new Error('timeout')), 3000)
+            );
+            await Promise.race([
+              getDocFromServer(doc(db, 'system', 'health_check')),
+              timeoutPromise
+            ]);
+            isOk = true;
+          } catch (e: any) {
+            errMsg = e.message || String(e);
+            if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)) {
               isOk = true;
-              break;
-           } catch (e: any) {
-              errMsg = e.message || String(e);
-              // If it's just 'not-found' or 'permission-denied', the connection is actually working
-              if (['permission-denied', 'not-found', 'unavailable'].includes(e.code)) {
-                isOk = true;
-                break;
-              }
-              // Wait before retry
-              if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
-           }
-         }
+            }
+          }
 
-         const t1 = performance.now();
-         if (isOk) {
-            return {
-              ...service,
-              status: (t1 - t0 > 12000) ? 'degraded' : 'operational',
-              lastChecked: new Date(),
-              errorMessage: undefined // eslint-disable-line custom-rules/no-undefined-firestore-payload
-            };
-         } else {
-            return {
-              ...service,
-              status: 'offline',
-              lastChecked: new Date(),
-              errorMessage: errMsg || 'Firestore Unreachable'
-            };
-         }
-      }
+          const t1 = performance.now();
+          if (isOk) {
+             return {
+               ...service,
+               status: (t1 - t0 > 2500) ? 'degraded' : 'operational',
+               lastChecked: new Date(),
+               errorMessage: undefined // eslint-disable-line custom-rules/no-undefined-firestore-payload
+             };
+          } else {
+             return {
+               ...service,
+               status: 'offline',
+               lastChecked: new Date(),
+               errorMessage: errMsg || 'Firestore Unreachable'
+             };
+          }
+       }
 
-      // Use GET as HEAD might be blocked by some ArcGIS servers
-      const response = await fetch(service.endpoint, { method: 'GET', cache: 'no-store' });
+      // Use GET with 3s timeout to prevent hanging connections
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
       
-      if (response.ok) {
+      try {
+        const response = await fetch(service.endpoint, { 
+          method: 'GET', 
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        
+        if (response.ok) {
+          return {
+            ...service,
+            status: 'operational',
+            lastChecked: new Date(),
+            httpCode: response.status,
+            errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
+          };
+        } else {
+          return {
+            ...service,
+            status: 'offline',
+            lastChecked: new Date(),
+            httpCode: response.status,
+            errorMessage: `HTTP ${response.status}`,
+          };
+        }
+      } catch (e: any) {
+        clearTimeout(timeoutId);
         return {
           ...service,
-          status: 'operational',
+          status: 'degraded',
           lastChecked: new Date(),
-          httpCode: response.status,
-          errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
-        };
-      } else {
-        return {
-          ...service,
-          status: 'offline',
-          lastChecked: new Date(),
-          httpCode: response.status,
-          errorMessage: `HTTP ${response.status}`,
+          errorMessage: e.name === 'AbortError' ? 'Probe timed out' : (e.message || 'Network probe failed')
         };
       }
     } catch (error) {
