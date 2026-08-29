@@ -27,13 +27,13 @@
  *   - Spatial queries via @/services/spatialAnalysisBus
  *   - Numerous hooks: useProjects, useErfSearch, useDrawings, useAnnotations,
  *     useSavedMaps, useBookmarks, useGoogleMapTiles, useAddressValidation,
- *     useLayerPreferences, useWorkspace, useOSINTVerification, etc.
+ *     useLayerPreferences, useWorkspace, useOSINTVerification, useImpersonation, etc.
  *
  * DEPENDENCIES:
  *   - react-map-gl/maplibre, maplibre-gl, @turf/turf, d3
  *   - motion/react (AnimatePresence/motion)
  *   - @/contexts: WorkspaceContext, ThemeContext, CompareContext, useProfile,
- *     EnvironmentalContext, useLayerPreferences
+ *     EnvironmentalContext, useLayerPreferences, ImpersonationContext
  *   - @/components/map/*, @/components/ai/*, @/components/compare/*
  *   - @/sources (ALL_SOURCES), @/hooks/useVectorLayer (VECTOR_LAYERS)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
@@ -53,6 +53,7 @@
  *   - Very large file; components are being extracted into src/components/map/*
  *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
  *   - Performance & A11y optimization: Lazy-loaded modal/drawer components (RightDetailDrawer, AI panels, etc.) wrapped in Suspense; added aria-label on active data opacity slider.
+ *   - SuperAdmin browse mode & impersonation support: allows super admin to browse general map or impersonate tenant users cleanly.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -101,6 +102,7 @@ import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord } from "@/source_connectors/cctOpenDataClient";
 import * as d3 from "d3";
 import { useProfile } from "@/contexts/useProfile";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
@@ -196,7 +198,8 @@ export const MapPage = () => {
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
-  const { profile, isSuperAdmin } = useProfile();
+  const { profile, isSuperAdmin, browseMode } = useProfile();
+  const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
 
   const initialSavedSessionRef = useRef(getSavedMapSessionState());
@@ -2386,7 +2389,7 @@ export const MapPage = () => {
     };
   };
 
-  if (isSuperAdmin) {
+  if (isSuperAdmin && browseMode === 'admin' && !isImpersonating) {
     return (
       <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-950 p-6 overflow-y-auto">
         <div className="max-w-xl w-full bg-surface-900 border border-surface-800 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
@@ -2626,8 +2629,8 @@ export const MapPage = () => {
                         onClick={() => setAccordionOpen(prev => ({ ...prev, crime: !prev.crime }))}
                         className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                       >
-                        <span className="flex items-center gap-2 text-rose-600 font-bold">
-                          <AlertTriangle className="w-4 h-4 text-rose-500" />
+                        <span className="flex items-center gap-2 text-surface-800 dark:text-surface-200">
+                          <ShieldAlert className="w-4 h-4 text-rose-500" />
                           SAPS Crime Category
                         </span>
                         <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
