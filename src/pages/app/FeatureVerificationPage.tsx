@@ -401,6 +401,7 @@ export const FeatureVerificationPage: React.FC = () => {
             {/* 1. TENANT WORKSPACE VISUALIZER */}
             {(activeTab === 'all' || activeTab === 'rbac') && (
               <motion.div 
+                key="verification-tenant-workspace"
                 layout
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -480,6 +481,7 @@ export const FeatureVerificationPage: React.FC = () => {
             {/* 2. REGULAR BIT-MASK ENCRYPTION CALCULATOR */}
             {(activeTab === 'all' || activeTab === 'rbac') && (
               <motion.div 
+                key="verification-bitmask-rbac"
                 layout
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -566,6 +568,7 @@ export const FeatureVerificationPage: React.FC = () => {
             {/* 3. SECURE IMPERSONATION LEDGER */}
             {(activeTab === 'all' || activeTab === 'rbac') && (
               <motion.div 
+                key="verification-secure-impersonation"
                 layout
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -625,6 +628,7 @@ export const FeatureVerificationPage: React.FC = () => {
             {/* 4. AI DRIVEN OSINT RESOLUTION */}
             {(activeTab === 'all' || activeTab === 'osint') && (
               <motion.div 
+                key="verification-osint-ai"
                 layout
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -721,6 +725,7 @@ export const FeatureVerificationPage: React.FC = () => {
             {/* 5. PREDICTIVE ANALYTICS CONTROLS */}
             {(activeTab === 'all' || activeTab === 'analytics') && (
               <motion.div 
+                key="verification-predictive-analytics"
                 layout
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -808,6 +813,7 @@ export const FeatureVerificationPage: React.FC = () => {
             {/* 6. COOPERATE / SOVEREIGN FEED */}
             {(activeTab === 'all' || activeTab === 'osint') && (
               <motion.div 
+                key="verification-cooperate-feed"
                 layout
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}

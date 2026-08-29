@@ -218,8 +218,11 @@ export const TenantDashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-50 dark:bg-surface-900 w-full sm:max-w-xs border border-surface-200 dark:border-surface-800 focus-within:border-emerald-500 transition-all shadow-xs">
+            <label htmlFor="tenant-team-search-input" className="sr-only">Search team members</label>
             <Search className="w-3.5 h-3.5 text-surface-400 dark:text-surface-500 shrink-0" />
             <input
+              id="tenant-team-search-input"
+              name="tenantTeamSearch"
               type="text"
               placeholder="Search team..."
               value={search}

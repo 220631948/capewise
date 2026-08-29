@@ -412,6 +412,7 @@ export const TenantSettingsPage: React.FC = () => {
                     </label>
                     <input 
                       id="tenant-org-name"
+                      name="tenantOrgName"
                       type="text" 
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
@@ -432,6 +433,7 @@ export const TenantSettingsPage: React.FC = () => {
                     </label>
                     <input 
                       id="tenant-primary-domain"
+                      name="tenantPrimaryDomain"
                       type="text" 
                       value={primaryDomain}
                       onChange={(e) => setPrimaryDomain(e.target.value)}
@@ -449,6 +451,7 @@ export const TenantSettingsPage: React.FC = () => {
                     </label>
                     <select
                       id="tenant-primary-currency"
+                      name="tenantPrimaryCurrency"
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
                       aria-label="Primary Currency"
@@ -466,6 +469,7 @@ export const TenantSettingsPage: React.FC = () => {
                     </label>
                     <select
                       id="tenant-platform-language"
+                      name="tenantPlatformLanguage"
                       value={language}
                       onChange={(e) => setLanguage(e.target.value)}
                       aria-label="Platform Language"
@@ -483,6 +487,7 @@ export const TenantSettingsPage: React.FC = () => {
                     </label>
                     <select
                       id="tenant-timezone"
+                      name="tenantTimezone"
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value)}
                       aria-label="Administrative Time Zone"
@@ -501,6 +506,7 @@ export const TenantSettingsPage: React.FC = () => {
                   </label>
                   <input 
                     id="tenant-geo-region"
+                    name="tenantGeoRegion"
                     type="text" 
                     readOnly 
                     value="Western Cape Municipality (CoCT Invariant EPSG:4326)"
@@ -552,8 +558,10 @@ export const TenantSettingsPage: React.FC = () => {
                           Require team analysts to coordinate login with external authenticator apps.
                         </span>
                       </div>
-                      <label className="relative inline-flex items-center cursor-pointer select-none">
+                      <label htmlFor="security-mfa-toggle" className="relative inline-flex items-center cursor-pointer select-none">
                         <input 
+                          id="security-mfa-toggle"
+                          name="securityMfaToggle"
                           type="checkbox" 
                           checked={mfaEnabled} 
                           onChange={(e) => setMfaEnabled(e.target.checked)}
@@ -572,8 +580,10 @@ export const TenantSettingsPage: React.FC = () => {
                           Publish continuous user behavior metrics to the central system registry.
                         </span>
                       </div>
-                      <label className="relative inline-flex items-center cursor-pointer select-none">
+                      <label htmlFor="security-audit-log-toggle" className="relative inline-flex items-center cursor-pointer select-none">
                         <input 
+                          id="security-audit-log-toggle"
+                          name="securityAuditLogToggle"
                           type="checkbox" 
                           checked={auditLogEnabled} 
                           onChange={(e) => setAuditLogEnabled(e.target.checked)}
@@ -595,6 +605,8 @@ export const TenantSettingsPage: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <Clock className="w-4 h-4 text-surface-400" />
                         <select
+                          id="security-password-expiration"
+                          name="securityPasswordExpiration"
                           value={passwordExpiration}
                           onChange={(e) => setPasswordExpiration(e.target.value)}
                           aria-label="Password Expiration Policy"
@@ -619,6 +631,8 @@ export const TenantSettingsPage: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <Clock className="w-4 h-4 text-surface-400" />
                         <select
+                          id="security-session-timeout"
+                          name="securitySessionTimeout"
                           value={sessionTimeout}
                           onChange={(e) => setSessionTimeout(e.target.value)}
                           aria-label="Inactivity Browser Timeout"
@@ -700,7 +714,10 @@ export const TenantSettingsPage: React.FC = () => {
 
                 {/* API Key Creation Form */}
                 <form onSubmit={handleCreateApiKey} className="flex gap-2 pt-3 border-b border-surface-100 pb-5">
+                  <label htmlFor="new-api-key-name" className="sr-only">New API token name</label>
                   <input
+                    id="new-api-key-name"
+                    name="newApiKeyName"
                     type="text"
                     value={newKeyName}
                     onChange={(e) => setNewKeyName(e.target.value)}
@@ -730,7 +747,10 @@ export const TenantSettingsPage: React.FC = () => {
                           
                           {/* Masked Password Style field */}
                           <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
+                            <label htmlFor={`api-token-${key.id}`} className="sr-only">{`API Token value for ${key.name}`}</label>
                             <input
+                              id={`api-token-${key.id}`}
+                              name={`apiToken_${key.id}`}
                               type={key.isVisible ? "text" : "password"}
                               readOnly
                               value={key.token}

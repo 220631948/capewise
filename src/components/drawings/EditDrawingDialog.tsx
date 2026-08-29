@@ -138,21 +138,27 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
 
           <div className="space-y-6">
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Drawing Title</label>
+              <label htmlFor="edit-drawing-title" className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Drawing Title</label>
               <Input 
+                id="edit-drawing-title"
+                name="drawingTitle"
                 value={title} 
                 onChange={(e) => setTitle(e.target.value)}
                 className="h-12 text-sm bg-surface-50 border-surface-100 rounded-xl"
                 placeholder="Give your drawing a name..."
+                aria-label="Drawing Title"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Associate with Project</label>
+              <label htmlFor="edit-drawing-project" className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Associate with Project</label>
               <div className="space-y-3">
                 <select 
+                  id="edit-drawing-project"
+                  name="drawingProject"
                   value={projectId || ''} 
                   onChange={(e) => setProjectId(e.target.value || null)}
+                  aria-label="Associate with Project"
                   className="w-full h-12 px-4 text-sm bg-surface-50 border border-surface-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-medium appearance-none"
                 >
                   <option value="">No Project (Loose Drawing)</option>
@@ -168,11 +174,15 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     className="flex gap-2"
                   >
+                    <label htmlFor="edit-drawing-new-project" className="sr-only">New Project Title</label>
                     <Input
+                      id="edit-drawing-new-project"
+                      name="newProjectTitle"
                       placeholder="New Project Title"
                       value={newProjectTitle}
                       onChange={(e) => setNewProjectTitle(e.target.value)}
                       className="h-11 bg-surface-50 border-surface-200"
+                      aria-label="New Project Title"
                     />
                   </motion.div>
                 )}
@@ -180,24 +190,31 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Image Annotation</label>
+              <label htmlFor="edit-drawing-image-url" className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Image Annotation</label>
               <div className="flex gap-2">
                 <div className="relative group flex-1">
                   <Input 
+                    id="edit-drawing-image-url"
+                    name="drawingImageUrl"
                     value={imageUrl} 
                     onChange={(e) => setImageUrl(e.target.value)}
                     className="h-12 text-sm bg-surface-50 border-surface-100 rounded-xl pl-11"
                     placeholder="https://example.com/image.jpg"
+                    aria-label="Image Annotation URL"
                   />
                   <ImageIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400 transition-colors group-focus-within:text-primary-600" />
                 </div>
                 
+                <label htmlFor="drawing-image-file-input" className="sr-only">Upload Image Annotation File</label>
                 <input
+                  id="drawing-image-file-input"
+                  name="drawingImageFile"
                   type="file"
                   ref={fileInputRef}
                   onChange={handleFileUpload}
                   className="hidden"
                   accept="image/*"
+                  aria-label="Upload Image Annotation File"
                 />
                 <Button
                   type="button"
@@ -205,6 +222,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   disabled={isUploadingImage}
                   onClick={() => fileInputRef.current?.click()}
                   className="h-12 w-12 p-0 flex items-center justify-center rounded-xl border-surface-200"
+                  aria-label="Upload photo"
                 >
                   {isUploadingImage ? (
                     <Loader2 className="w-5 h-5 text-primary-600 animate-spin" />
@@ -219,29 +237,38 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
             <div className="pt-4 border-t border-surface-50 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke</label>
+                  <label htmlFor="drawing-stroke-color-picker" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke</label>
                   <div className="flex gap-2">
                      <input 
+                       id="drawing-stroke-color-picker"
+                       name="strokeColorPicker"
                        type="color" 
                        value={style.strokeColor} 
                        onChange={(e) => handleChange('strokeColor', e.target.value)}
+                       aria-label="Stroke Color Picker"
                        className="h-10 w-10 rounded-lg cursor-pointer border-0 p-0 overflow-hidden"
                      />
                      <Input 
+                       id="drawing-stroke-color-text"
+                       name="strokeColorText"
                        value={style.strokeColor}
                        onChange={(e) => handleChange('strokeColor', e.target.value)}
+                       aria-label="Stroke Color Hex Code"
                        className="h-10 text-[10px] font-mono bg-surface-50"
                      />
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke Width</label>
+                  <label htmlFor="drawing-stroke-width" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke Width</label>
                   <Input 
+                    id="drawing-stroke-width"
+                    name="strokeWidth"
                     type="number" 
                     min="1" 
                     max="10"
                     value={style.strokeWidth} 
                     onChange={(e) => handleChange('strokeWidth', parseInt(e.target.value))}
+                    aria-label="Stroke Width"
                     className="h-10 text-sm bg-surface-50"
                   />
                 </div>
@@ -249,30 +276,39 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Fill</label>
+                  <label htmlFor="drawing-fill-color-picker" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Fill</label>
                   <div className="flex gap-2">
                     <input 
+                      id="drawing-fill-color-picker"
+                      name="fillColorPicker"
                       type="color" 
                       value={style.fillColor} 
                       onChange={(e) => handleChange('fillColor', e.target.value)}
+                      aria-label="Fill Color Picker"
                       className="h-10 w-10 rounded-lg cursor-pointer border-0 p-0 overflow-hidden"
                     />
                      <Input 
+                       id="drawing-fill-color-text"
+                       name="fillColorText"
                        value={style.fillColor}
                        onChange={(e) => handleChange('fillColor', e.target.value)}
+                       aria-label="Fill Color Hex Code"
                        className="h-10 text-[10px] font-mono bg-surface-50"
                      />
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Opacity</label>
+                  <label htmlFor="drawing-fill-opacity" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Opacity</label>
                   <Input 
+                    id="drawing-fill-opacity"
+                    name="fillOpacity"
                     type="number" 
                     step="0.1"
                     min="0"
                     max="1"
                     value={style.fillOpacity} 
                     onChange={(e) => handleChange('fillOpacity', parseFloat(e.target.value))}
+                    aria-label="Fill Opacity"
                     className="h-10 text-sm bg-surface-50"
                   />
                 </div>

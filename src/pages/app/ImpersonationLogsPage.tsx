@@ -109,8 +109,11 @@ export const ImpersonationLogsPage: React.FC = () => {
       </div>
 
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+        <label htmlFor="impersonation-logs-search-input" className="sr-only">Filter audit logs by ID, admin/target UID, or emails</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
+          id="impersonation-logs-search-input"
+          name="impersonationLogsSearch"
           type="text"
           placeholder="Filter audit logs by ID, admin/target UID, or emails..."
           value={search}

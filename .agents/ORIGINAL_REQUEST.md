@@ -65,3 +65,48 @@ Integrity mode: development
 - [ ] `npm run build` and `npx eslint --quiet "src/"` pass cleanly with zero build errors.
 - [ ] Every modified file contains the complete, up-to-date mandatory `FILE:` documentation header.
 - [ ] Complete mission artifacts (`00-mission.md` through `11-final-report.md`) are generated with verified evidence.
+
+## 2026-08-28T08:39:31Z
+
+Build an enterprise-grade 3D WebGIS and Urban Simulation environment for CapeWise at `/app/map3d`, featuring dynamic 3D building extrusions from parcel zoning bulk, terrain elevation cross-section profiles, solar & shadow exposure simulations across Cape Town coordinates, and smooth cinematic camera flight paths.
+
+Working directory: /home/mr/Desktop/firebase-project
+Integrity mode: development
+
+## Requirements
+
+### R1. 3D Building Bulk & Zoning Envelope Extrusion
+Render interactive 3D structures on `/app/map3d` with realistic building heights and floor levels derived from City of Cape Town zoning regulations (bulk factor, maximum height allowances, setbacks, and land use classes). Support toggleable extrusion color modes (valuation density, zoning class, and solar suitability).
+
+### R2. Terrain Elevation & Topographic Profile HUD
+Implement a high-performance elevation profiling tool allowing analysts to draw or select a transect across Cape Town's topography (Table Mountain, Lion's Head, Atlantic Seaboard, False Bay) to render an interactive cross-section elevation graph with elevation gain/loss, slope gradients, and peak markers.
+
+### R3. Solar & Shadow Simulation Engine
+Provide an accurate astronomical sun position and shadow casting simulator for the Cape Town geographic bounding box (approx. -33.9249° S, 18.4241° E). Allow scrubbing across time-of-day and month-of-year to visualize shading impacts on neighboring properties, rooftop solar irradiance potential, and statutory winter solstice light compliance.
+
+### R4. Camera Flight Paths & Spatial Storytelling
+Build an intuitive waypoint flight controller enabling automated cinematic fly-throughs of major Cape Town precincts (City Bowl CBD, V&A Waterfront, Camps Bay, Claremont Hub, Century City, Bellville Metro) with smooth cubic bezier camera interpolation, altitude transitions, and pause/resume controls.
+
+### R5. Multi-Rail Docking System & Zero Layout Collisions
+Adhere strictly to the established CapeWise layout hierarchy:
+- Non-colliding top-left orientation compass HUD
+- Collapsible bottom-left legend and scale controls
+- Bottom-right coordinated controller stack with `capewise:hud:exclusive-expand` event bus
+- Responsive adaptation across desktop, tablet, and mobile viewports
+
+## Acceptance Criteria
+
+### 3D Rendering & Visual Simulation
+- [ ] 3D building fill-extrusion layers render smoothly on the map canvas with distinct heights and zoning-based styling.
+- [ ] Sun position simulator accurately shifts light vector and shadows across 24-hour diurnal and seasonal cycles.
+- [ ] Camera flight path controller animates smoothly between waypoints without abrupt jerks or WebGL context loss.
+
+### Topographic & Analytical HUDs
+- [ ] Elevation transect tool samples topographic DEM heights along drawn vectors and renders an interactive SVG/Recharts profile graph.
+- [ ] All interactive HUDs (flight player, solar timeline, elevation drawer) maintain clean bounding box separation with 0 layout collisions.
+
+### Quality, Accessibility & Type Safety
+- [ ] `npx tsc --noEmit` passes with 0 type errors.
+- [ ] `npx eslint --quiet "src/"` passes with 0 errors and 0 warnings.
+- [ ] All interactive form elements and buttons include accessible names, `aria-label`, and keyboard event handlers.
+- [ ] Mandatory file documentation headers (`AGENTS.md` Rule 10) are maintained on all modified and newly created source files.

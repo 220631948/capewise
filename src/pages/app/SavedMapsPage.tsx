@@ -99,8 +99,11 @@ export const SavedMapsPage = () => {
       <DataStatusBanner variant="warning" className="max-w-xl" />
 
       <div className="flex bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative max-w-xl">
+         <label htmlFor="saved-maps-filter-input" className="sr-only">Filter maps</label>
          <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
          <input 
+            id="saved-maps-filter-input"
+            name="savedMapsFilter"
             type="text" 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

@@ -1,13 +1,62 @@
-# Changed Files Ledger
+# CapeWise WebGIS QA Audit — Changed Files Ledger
 
-1.  - Removed unconditional syncConfigToFirestore() write from constructor.
-2.  - Initialized lastSavedStateRef on mount.
-3.  - Code split drawers/modals with React.lazy/Suspense; added opacity slider accessibility labels; updated doc header.
-4.  - Added explicit sr-only label and aria attributes.
-5.  - Added explicit sr-only label, id, and aria attributes.
-6.  - Added explicit sr-only label and id.
-7.  - Added explicit labels to search input, file upload, and opacity sliders.
-8.  - Added explicit label and id to opacity slider.
-9.  - Gated heavy polling & RAF loops behind isOpen; updated doc header.
-10.  - Removed mock interval writes to localStorage.
-11.  - Added 3s timeout protection to network probes; updated doc header.
+## Source & Server Components
+- `server.ts`: Resilient fallback in `GET /api/workspaces`.
+- `src/components/admin/CreateUserModal.tsx`: Explicit label htmlFor, id, name, and aria-labels.
+- `src/components/admin/RBACDiagnosticView.tsx`: Composite index resolution via in-memory filtering.
+- `src/components/admin/TenantUsageChart.tsx`: Recharts ResponsiveContainer dimensions fix.
+- `src/components/annotations/AnnotationCard.tsx`: Accessible delete triggers.
+- `src/components/annotations/AnnotationEditor.tsx`: Form control label and id bindings.
+- `src/components/auth/DeveloperConsole.tsx`: ResponsiveContainer dimensions safeguards.
+- `src/components/auth/InviteTokenField.tsx`: Explicit sr-only label, id, name, and aria-label.
+- `src/components/auth/SignOutButton.tsx`: Explicit aria-label on sign-out action.
+- `src/components/drawings/DrawingCard.tsx`: Accessible delete action button.
+- `src/components/drawings/EditDrawingDialog.tsx`: Dialog form control label and id bindings.
+- `src/pages/RegisterTenantPage.tsx`: Organization name attribute and aria-label.
+- `src/pages/SignInPage.tsx`: Autocomplete attributes (`email`, `current-password`), explicit names, aria-labels.
+- `src/pages/SignUpPage.tsx`: Autocomplete attributes (`email`, `new-password`), explicit names, aria-labels.
+- `src/pages/SourcesPage.tsx`: Accessible catalog search label, id, and name.
+- `src/pages/app/AnnotationsPage.tsx`: Accessible notes search input label.
+- `src/pages/app/BookmarksPage.tsx`: Accessible bookmarks search input label.
+- `src/pages/app/DrawingsPage.tsx`: Accessible drawings search input label.
+- `src/pages/app/FeatureVerificationPage.tsx`: Unique keys across Framer Motion AnimatePresence tabs.
+- `src/pages/app/ImpersonationLogsPage.tsx`: Accessible audit search input label.
+- `src/pages/app/ProfilePage.tsx`: Accessible labels, ids, and names across all profile & map preferences.
+- `src/pages/app/SavedMapsPage.tsx`: Accessible saved maps search input label.
+- `src/pages/app/SuperAdminUsersPage.tsx`: Accessible user directory search input label.
+- `src/pages/app/TasksPage.tsx`: Accessible labels, ids, names, and aria-labels on task creation modal.
+- `src/pages/app/TenantDashboard.tsx`: Accessible team search input label and attributes.
+- `src/pages/app/TenantSettingsPage.tsx`: Accessible labels, ids, and names across General, Security, and API Token fields.
+- `src/pages/app/TenantUsersPage.tsx`: Accessible team directory search input label and attributes.
+- `src/pages/app/TenantsPage.tsx`: Radix Dialog accessible labels and IDs in Create/Edit Organization dialogs.
+- `src/pages/app/WatchlistsPage.tsx`: Form control names and aria-labels.
+- `src/pages/auth/OnboardPage.tsx`: Accessible search input label and New Workspace Modal form control bindings.
+
+## QA Audit Artifacts
+- `qa_artifacts/17-navigation-ledger.md`
+- `qa_artifacts/pages/app-admin-dashboard.md`
+- `qa_artifacts/pages/app-admin-impersonation-logs.md`
+- `qa_artifacts/pages/app-admin-roles.md`
+- `qa_artifacts/pages/app-admin-tenants.md`
+- `qa_artifacts/pages/app-admin-users.md`
+- `qa_artifacts/pages/app-annotations.md`
+- `qa_artifacts/pages/app-bookmarks.md`
+- `qa_artifacts/pages/app-compare.md`
+- `qa_artifacts/pages/app-data-status.md`
+- `qa_artifacts/pages/app-drawings.md`
+- `qa_artifacts/pages/app-permissions.md`
+- `qa_artifacts/pages/app-profile.md`
+- `qa_artifacts/pages/app-roles.md`
+- `qa_artifacts/pages/app-saved-maps.md`
+- `qa_artifacts/pages/app-settings.md`
+- `qa_artifacts/pages/app-tasks.md`
+- `qa_artifacts/pages/app-team.md`
+- `qa_artifacts/pages/app-tenant-dashboard.md`
+- `qa_artifacts/pages/app-verification.md`
+- `qa_artifacts/pages/app-watchlists.md`
+- `qa_artifacts/pages/auth-onboard.md`
+- `qa_artifacts/pages/landing.md`
+- `qa_artifacts/pages/register-tenant.md`
+- `qa_artifacts/pages/sign-in.md`
+- `qa_artifacts/pages/sign-up.md`
+- `qa_artifacts/pages/sources.md`

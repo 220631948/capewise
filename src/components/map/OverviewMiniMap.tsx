@@ -75,6 +75,18 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   const [isResizing, setIsResizing] = useState(false);
   const resizeRef = useRef<{ startX: number; startY: number; startW: number; startH: number } | null>(null);
 
+  useEffect(() => {
+    const handleExclusive = (e: any) => {
+      if (e.detail?.source && (e.detail.source === 'map-controller' || e.detail.source === 'fab-menu' || e.detail.source === 'time-series')) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    return () => {
+      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    };
+  }, []);
+
   // Compute a locked, zoomed-out zoom state for spatial context
   const miniZoom = useMemo(() => {
     // Keep zoom level of overview map locked at a wider context (~4.5 to 5.5 levels lower than main map)

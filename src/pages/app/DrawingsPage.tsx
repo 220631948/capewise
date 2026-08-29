@@ -147,8 +147,11 @@ export const DrawingsPage = () => {
       </div>
 
       <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative mb-8">
+        <label htmlFor="drawings-search-input" className="sr-only">Search drawings by title or type</label>
         <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
         <input 
+           id="drawings-search-input"
+           name="drawingsSearch"
            type="text" 
            value={searchQuery}
            onChange={(e) => setSearchQuery(e.target.value)}

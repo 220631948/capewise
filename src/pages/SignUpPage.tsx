@@ -159,8 +159,11 @@ export const SignUpPage = () => {
                   <label htmlFor="email" className="text-xs font-medium text-surface-400 pl-1">Email Address</label>
                   <Input 
                     id="email"
+                    name="email"
                     type="email" 
+                    autoComplete="email"
                     placeholder="name@company.com" 
+                    aria-label="Email Address"
                     className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={email} 
                     onChange={(e) => setEmail(e.target.value)} 
@@ -171,8 +174,11 @@ export const SignUpPage = () => {
                   <label htmlFor="password" className="text-xs font-medium text-surface-400 pl-1">Password</label>
                   <Input 
                     id="password"
+                    name="password"
                     type="password" 
+                    autoComplete="new-password"
                     placeholder="••••••••" 
+                    aria-label="Password"
                     className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={password} 
                     onChange={(e) => setPassword(e.target.value)} 
@@ -183,8 +189,11 @@ export const SignUpPage = () => {
                   <label htmlFor="confirmPassword" className="text-xs font-medium text-surface-400 pl-1">Confirm Password</label>
                   <Input 
                     id="confirmPassword"
+                    name="confirmPassword"
                     type="password" 
+                    autoComplete="new-password"
                     placeholder="••••••••" 
+                    aria-label="Confirm Password"
                     className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={confirmPassword} 
                     onChange={(e) => setConfirmPassword(e.target.value)} 

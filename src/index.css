@@ -189,12 +189,24 @@ body {
 
 /* MapLibre Controls Clearance & Accessibility Target Sizing */
 .maplibregl-ctrl-bottom-right {
-  margin-bottom: 32px !important;
-  margin-right: 8px !important;
+  margin-bottom: 8px !important;
+  margin-right: 180px !important;
+}
+
+.maplibregl-ctrl-bottom-left {
+  margin-bottom: 30px !important;
+  margin-left: 12px !important;
 }
 
 .maplibregl-ctrl-attrib-button {
   min-width: 24px !important;
   min-height: 24px !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  display: inline-flex !important;
+  align-items: center !important;
+  min-height: 24px !important;
+  padding: 0 4px !important;
 }
 

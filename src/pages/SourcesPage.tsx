@@ -157,14 +157,18 @@ export const SourcesPage = () => {
           </div>
 
           <div className="relative max-w-xl pt-2">
+            <label htmlFor="sources-search-input" className="sr-only">Search datasets, providers, or layer schemes</label>
             <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-surface-400">
               <Search className="h-5 w-5 mt-2" />
             </div>
             <input
+              id="sources-search-input"
+              name="sourcesSearch"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search datasets, providers, or layer schemes..."
+              aria-label="Search datasets, providers, or layer schemes"
               className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-surface-800 rounded-xl text-white placeholder:text-surface-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
             />
           </div>

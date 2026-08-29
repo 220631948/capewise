@@ -117,8 +117,11 @@ export const AnnotationsPage = () => {
 
       <div className="flex flex-col sm:flex-row items-center gap-4 mb-8">
         <div className="relative flex-1 w-full">
+          <label htmlFor="annotations-search-input" className="sr-only">Search notes by subject, content, or project</label>
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
           <input 
+             id="annotations-search-input"
+             name="annotationsSearch"
              type="text" 
              value={searchQuery}
              onChange={(e) => setSearchQuery(e.target.value)}

@@ -78,6 +78,15 @@ const isOpenCageKeyValid = () => {
   return k.length > 10 && !k.includes('your_') && !k.includes('placeholder') && !k.includes('dummy');
 };
 
+const toProxiedUrl = (targetUrl: string) => {
+  if (typeof window !== 'undefined') {
+    const proxyUrl = new URL('/api/proxy', window.location.origin);
+    proxyUrl.searchParams.set('url', targetUrl);
+    return proxyUrl.toString();
+  }
+  return targetUrl;
+};
+
 /**
  * Geocode an address to coordinates using OpenCage (if key exists) or Nominatim fallback.
  */
@@ -95,7 +104,7 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult[]> 
       url.searchParams.append('limit', '5');
       url.searchParams.append('no_annotations', '1');
 
-      const data = await fetchJson(url.toString());
+      const data = await fetchJson(toProxiedUrl(url.toString()));
       if (data && data.results) {
         openCageFailedCount = 0; // Reset failures on success
         return data.results.map((result: any) => ({
@@ -122,7 +131,7 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult[]> 
     url.searchParams.append('format', 'json');
     url.searchParams.append('limit', '5');
 
-    const data = await fetchJson(url.toString(), {
+    const data = await fetchJson(toProxiedUrl(url.toString()), {
       headers: {
         // Nominatim requests require a User-Agent identifying the application
         'User-Agent': 'ReactGISApp/1.0'
@@ -158,7 +167,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeR
       url.searchParams.append('limit', '1');
       url.searchParams.append('no_annotations', '1');
 
-      const data = await fetchJson(url.toString());
+      const data = await fetchJson(toProxiedUrl(url.toString()));
       if (data && data.results && data.results.length > 0) {
         openCageFailedCount = 0; // Reset failures on success
         const result = data.results[0];
@@ -185,7 +194,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeR
     url.searchParams.append('lon', lng.toString());
     url.searchParams.append('format', 'json');
 
-    const data = await fetchJson(url.toString(), {
+    const data = await fetchJson(toProxiedUrl(url.toString()), {
       headers: {
         'User-Agent': 'ReactGISApp/1.0'
       }

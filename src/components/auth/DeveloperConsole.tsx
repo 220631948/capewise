@@ -356,7 +356,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                     </div>
 
                     <div className="w-full h-[120px]" id="latency-area-chart-container">
-                      <ResponsiveContainer width="100%" height="100%">
+                      <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={80}>
                         <AreaChart data={latencyHistory} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
                           <defs>
                             <linearGradient id="colorLatency" x1="0" y1="0" x2="0" y2="1">
@@ -428,7 +428,7 @@ export const DeveloperConsole: React.FC<DeveloperConsoleProps> = ({
                     </div>
 
                     <div className="w-full h-[100px]" id="errors-bar-chart-container">
-                      <ResponsiveContainer width="100%" height="100%">
+                      <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={80}>
                         <BarChart data={latencyHistory} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" opacity={0.3} />
                           <XAxis dataKey="time" stroke="#64748b" fontSize={7} tickLine={false} />

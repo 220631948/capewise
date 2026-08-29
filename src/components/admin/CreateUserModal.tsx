@@ -131,35 +131,44 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Full Name</label>
+            <label htmlFor="create-user-display-name" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Full Name</label>
             <input 
+              id="create-user-display-name"
+              name="createUserDisplayName"
               type="text" 
               value={displayName}
               onChange={e => setDisplayName(e.target.value)}
               placeholder="e.g. Jane Doe"
+              aria-label="Full Name"
               className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Email Address</label>
+            <label htmlFor="create-user-email" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Email Address</label>
             <input 
+              id="create-user-email"
+              name="createUserEmail"
               type="email" 
               value={email}
               onChange={e => setEmail(e.target.value)}
               placeholder="e.g. user@domain.gov.za"
+              aria-label="Email Address"
               className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Temporary Password</label>
+            <label htmlFor="create-user-password" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Temporary Password</label>
             <div className="relative">
               <input 
+                id="create-user-password"
+                name="createUserPassword"
                 type="password" 
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 placeholder="Required for local login"
+                aria-label="Temporary Password"
                 className="w-full px-3 py-2 pl-9 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
               />
               <Key className="w-4 h-4 text-surface-400 absolute left-3 top-2.5" />
@@ -168,22 +177,28 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
 
           {isSuperAdmin && !fixedTenantId && (
             <div>
-              <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Assign to Tenant (ID)</label>
+              <label htmlFor="create-user-tenant-id" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Assign to Tenant (ID)</label>
               <input 
+                id="create-user-tenant-id"
+                name="createUserTenantId"
                 type="text" 
                 value={tenantId}
                 onChange={e => setTenantId(e.target.value)}
                 placeholder="tenant_coct_statutory"
+                aria-label="Assign to Tenant (ID)"
                 className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500 font-mono text-xs"
               />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Role</label>
+            <label htmlFor="create-user-role" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Role</label>
             <select 
+              id="create-user-role"
+              name="createUserRole"
               value={role}
               onChange={e => setRole(e.target.value)}
+              aria-label="Role"
               className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
             >
               <option value="standard_user">Standard User (Analyst)</option>

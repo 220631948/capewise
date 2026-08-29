@@ -48,8 +48,20 @@ interface MapLegendProps {
 }
 
 export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className }) => {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
   const [legendTab, setLegendTab] = useState<'active' | 'reference'>('active');
+
+  React.useEffect(() => {
+    const handleExclusive = (e: any) => {
+      if (e.detail?.source && e.detail.source !== 'map-legend') {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    return () => {
+      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
+    };
+  }, []);
 
   // Master definition of all symbology keys with aliases for maximum compatibility
   const legendItems = [
@@ -220,7 +232,13 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className })
     )}>
       {/* Legend Title Bar */}
       <button 
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          const next = !isOpen;
+          setIsOpen(next);
+          if (next) {
+            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-legend' } }));
+          }
+        }}
         aria-label="Toggle map legend panel"
         className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer"
       >

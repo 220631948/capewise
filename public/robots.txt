@@ -1,7 +1,8 @@
 # Robots.txt for CapeWise WebGIS
 User-agent: *
 Allow: /
+Allow: /app
+Allow: /app/*
 Allow: /sources
 Allow: /sources/*
-Disallow: /app/
 Disallow: /api/

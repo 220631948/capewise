@@ -1,39 +1,38 @@
-# BRIEFING — 2026-08-21T16:15:31Z
+# BRIEFING — 2026-08-28T08:39:31Z
 
 ## Mission
-Execute full end-to-end autonomous self-healing, quality engineering, and code remediation across all layers of the CapeWise /app/map WebGIS platform.
+Build an enterprise-grade 3D WebGIS and Urban Simulation environment for CapeWise at `/app/map3d`.
 
 ## 🔒 My Identity
 - Archetype: sentinel
 - Working directory: /home/mr/Desktop/firebase-project/.agents/sentinel_1
-- Orchestrator: bca30134-6af1-4fa7-8250-e68a901510e9
-- Victory Auditor: 3c6c811b-b9b4-4a52-a21b-85073ac446eb
+- Orchestrator: 668ec505-e4c8-4b67-949d-bcc20b3efdfb
+- Victory Auditor: [to be spawned on victory claim]
 
 ## 🔒 Key Constraints
 - No technical decisions — relay only
 - Victory Audit is MANDATORY before reporting completion
 - EPSG spatial invariants (EPSG:4326 for db/storage, EPSG:3857 for visual render)
-- Strict multi-tenant security isolation
 - Design system token compliance (`src/index.css`)
 - Mandatory file documentation headers (AGENTS.md Section 10)
-- Full artifact trail (00-mission.md through 11-final-report.md)
+- Multi-rail docking system & zero layout collisions
 
 ## User Context
-- **Last user request**: Full end-to-end autonomous self-healing and quality engineering across CapeWise /app/map WebGIS platform.
+- **Last user request**: 3D WebGIS and Urban Simulation environment at `/app/map3d` (3D building bulk, terrain elevation HUD, solar/shadow simulation, camera flight paths, multi-rail docking).
 - **Pending clarifications**: none
-- **Delivered results**: in audit
+- **Delivered results**: not started
 
 ## Project Status
-- **Phase**: auditing
+- **Phase**: in progress
 - **Active Subagents**:
-  - Orchestrator: bca30134-6af1-4fa7-8250-e68a901510e9 (idle/completed)
-  - Victory Auditor: 3c6c811b-b9b4-4a52-a21b-85073ac446eb (running)
+  - Orchestrator: 668ec505-e4c8-4b67-949d-bcc20b3efdfb (running)
 - **Monitoring Tasks**:
-  - Cron 1 (Progress Reporting): d03e6340-3628-461f-b941-ecf3960116b3/task-23
-  - Cron 2 (Liveness Check): d03e6340-3628-461f-b941-ecf3960116b3/task-25
+  - Cron 1 (Progress Reporting): 57af2e93-2a13-4cc4-9a79-179f8644254f/task-33
+  - Cron 2 (Liveness Check): 57af2e93-2a13-4cc4-9a79-179f8644254f/task-35
+- **Route**: General (`oma-director`)
 
 ## Victory Audit Status
-- **Triggered**: yes
+- **Triggered**: no
 - **Verdict**: pending
 - **Retry count**: 0
 

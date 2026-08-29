@@ -10,3 +10,4 @@ coverage/
 seeded_credentials.json
 credentials_export.md
 firebase-applet-config.json
+.playwright-mcp/

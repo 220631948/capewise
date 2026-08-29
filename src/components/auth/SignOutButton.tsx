@@ -57,6 +57,7 @@ export const SignOutButton: React.FC<{ className?: string }> = ({ className }) =
     <Button
       variant="ghost"
       onClick={handleSignOut}
+      aria-label="Sign Out Session"
       className={`flex items-center gap-2 text-[11px] font-medium text-surface-700 dark:text-surface-300 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-950/15 transition-all cursor-pointer border border-transparent ${className || ''}`}
     >
       <LogOut className="w-3.5 h-3.5 shrink-0" />

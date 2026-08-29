@@ -193,7 +193,7 @@ export const ParcelDetailPage = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-surface-50">
+    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
       {/* Header */}
       <header className="bg-surface-50 border-b border-surface-200 shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">

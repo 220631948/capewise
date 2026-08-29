@@ -197,7 +197,10 @@ export const InviteTokenField: React.FC<InviteTokenFieldProps> = ({
 
       <form onSubmit={handleClaimInvite} className="flex gap-2">
         <div className="relative flex-1">
+          <label htmlFor="invite-code-input" className="sr-only">Enter token</label>
           <input
+            id="invite-code-input"
+            name="inviteCode"
             type="text"
             required
             value={inviteCode}
@@ -207,6 +210,7 @@ export const InviteTokenField: React.FC<InviteTokenFieldProps> = ({
               if (validationSuccess) setValidationSuccess(null);
             }}
             placeholder="Enter token (e.g. COCT-MEM-998)"
+            aria-label="Enter token"
             className="w-full bg-surface-950/80 border border-white/5 text-xs text-white font-mono rounded-xl pl-3.5 pr-4 py-2.5 placeholder:text-surface-600 focus:border-emerald-500/40 focus:ring-1 focus:ring-emerald-500/40 focus:outline-none transition-all uppercase"
           />
         </div>

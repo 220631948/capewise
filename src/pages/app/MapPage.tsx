@@ -69,7 +69,8 @@ import Map, {
   Source,
   Layer,
   ScaleControl,
-  Marker
+  Marker,
+  AttributionControl
 } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -131,7 +132,7 @@ const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerifica
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
 
-import { X, Layers, Filter, Bot, Target, MessageSquare, AlertTriangle, Sparkles, Maximize2, Minimize2, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2 } from "lucide-react";
+import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Ruler, Box, Target, MapPin } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
 import { cn } from "@/lib/utils";
@@ -241,7 +242,7 @@ export const MapPage = () => {
   const [desktopWidth, setDesktopWidth] = useState(360);
   const [isPanelExpanded, setIsPanelExpanded] = useState(true);
   const [panelWidth, setPanelWidth] = useState(320);
-  const [isToolsHovered, setIsToolsHovered] = useState(false);
+  const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
   const [accordionOpen, setAccordionOpen] = useState({
     layers: true,
@@ -1063,7 +1064,7 @@ export const MapPage = () => {
   const [showHillshade, setShowHillshade] = useState(false);
   const [projectMaskGeoJson, setProjectMaskGeoJson] = useState<any>(null);
   const [historicalYear, setHistoricalYear] = useState<number | null>(null);
-  const [isTimeSeriesOpen, setIsTimeSeriesOpen] = useState(true);
+  const [isTimeSeriesOpen, setIsTimeSeriesOpen] = useState(false);
   const [timeSeriesMode, setTimeSeriesMode] = useState<TimeSeriesTargetMode>('all');
   const [timeSeriesFilterStrategy, setTimeSeriesFilterStrategy] = useState<TimeSeriesFilterStrategy>('exact');
   const [crimeCategory, setCrimeCategory] = useState<'burglary' | 'contact' | 'theft'>('burglary');
@@ -1755,6 +1756,40 @@ export const MapPage = () => {
     }
   }, []);
 
+  const mouseMoveRafRef = useRef<number | null>(null);
+
+  const handleMapMouseMove = useCallback((evt: any) => {
+    if (mouseMoveRafRef.current !== null) {
+      cancelAnimationFrame(mouseMoveRafRef.current);
+    }
+    mouseMoveRafRef.current = requestAnimationFrame(() => {
+      if (isHoverInspectActive) {
+        if (evt.features && evt.features.length > 0) {
+          const feat = evt.features[0];
+          setHoveredParcel({
+            lngLat: { x: evt.point.x, y: evt.point.y },
+            properties: feat.properties
+          });
+        } else {
+          setHoveredParcel(null);
+        }
+      }
+
+      if (drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit') {
+        setMousePos({ x: evt.point.x, y: evt.point.y });
+      } else if (mousePos) {
+        setMousePos(null);
+      }
+
+      if (drawMode === 'select' && evt.features && evt.features.length > 0) {
+        setHoveredFeature(evt.features[0]);
+      } else if (hoveredFeature) {
+        setHoveredFeature(null);
+      }
+      mouseMoveRafRef.current = null;
+    });
+  }, [isHoverInspectActive, drawMode, mousePos, hoveredFeature]);
+
   const handleModeChange = (mode: DrawMode) => {
     setDrawMode(mode);
     if (!drawRef.current) return;
@@ -2117,15 +2152,19 @@ export const MapPage = () => {
              setShowAnnotationEditor(true);
            }
         }
-      } else if (result.type === 'google_place') {
+      } else if (result.type === 'google_place' || result.type === 'opencage') {
         const place = result.data;
         setIsFetchingFeature(true);
 
-        const validated = await validateAddress([place.formattedAddress || place.displayName]);
-        let location = place.location;
-        let formattedStr = place.formattedAddress || place.displayName;
-        const pId = place.id || `google-${Date.now()}`;
+        let location = place.location || { lat: place.lat, lng: place.lng };
+        let formattedStr = place.formattedAddress || place.displayName || place.address || '';
+        const pId = place.id || `geo-${Date.now()}`;
 
+        if (!location?.lat && (place.lat && place.lng)) {
+          location = { lat: place.lat, lng: place.lng };
+        }
+
+        const validated = place.types?.includes('opencage_address') ? null : await validateAddress([formattedStr]);
         if (validated?.geocode?.location?.latitude) {
             location = { 
                lat: validated.geocode.location.latitude,
@@ -2135,29 +2174,41 @@ export const MapPage = () => {
         if (validated?.address?.formattedAddress) {
             formattedStr = validated.address.formattedAddress;
         }
+
+        // Hydrate with local/live cadastre record for spatial polygon & zoning
+        const liveRecord = (location?.lat && location?.lng) 
+          ? await getLiveErfRecord(location.lng, location.lat).catch(() => null)
+          : null;
         
-        const pseudoErf: any = {
+        const resolvedErf: any = liveRecord ? {
+          ...liveRecord,
+          address: formattedStr || liveRecord.address,
+          googlePlaceId: place.id,
+          allotmentArea: liveRecord.allotmentArea || (place.types?.[0] || 'Cape Town Metro')
+        } : {
            id: pId,
            googlePlaceId: place.id,
            erfNumber: "Geocoded Location",
-           allotmentArea: place.types?.[0] || 'Unknown',
+           allotmentArea: place.types?.[0] || 'Cape Town Metro',
            address: formattedStr,
            center: location,
            properties: {},
            provenance: {
-              sourceId: "google-places-address-validation",
-              sourceName: "Google Maps Platform",
+              sourceId: "geocoding-service",
+              sourceName: "Geocoding Intelligence",
               recordId: pId,
               geometryType: "Point",
-              verificationStatus: validated ? "verified-source-record" : "unverified",
+              verificationStatus: validated ? "verified-source-record" : "geocoded-coordinate",
               displayMode: "point-overview"
            }
         };
         
-        setSelectedErf(pseudoErf);
+        setSelectedErf(resolvedErf);
         setDrawerOpen(true);
 
-        if (mapRef.current) {
+        if (resolvedErf.geometry && resolvedErf.geometry.type !== 'Point') {
+          zoomToErfPolygon(resolvedErf);
+        } else if (mapRef.current && location?.lng && location?.lat) {
           mapRef.current.flyTo({
             center: [location.lng, location.lat],
             zoom: 17,
@@ -2575,50 +2626,64 @@ export const MapPage = () => {
                         onClick={() => setAccordionOpen(prev => ({ ...prev, crime: !prev.crime }))}
                         className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
                       >
-                        <span className="flex items-center gap-2 text-red-600">
-                          <AlertTriangle className="w-4 h-4" />
-                          SAPS Crime Category Selector
+                        <span className="flex items-center gap-2 text-rose-600 font-bold">
+                          <AlertTriangle className="w-4 h-4 text-rose-500" />
+                          SAPS Crime Category
                         </span>
                         <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
                       </button>
                       {accordionOpen.crime && (
-                        <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-1.5">
-                          <button
-                            onClick={() => setCrimeCategory('burglary')}
-                            className={cn(
-                              "w-full text-left text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center justify-between",
-                              crimeCategory === 'burglary' 
-                                ? 'bg-red-50 text-red-700 border-red-200 shadow-sm' 
-                                : 'bg-transparent text-surface-600 border-transparent hover:bg-surface-50'
-                            )}
-                          >
-                            <span>Burglary Residential</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-bold font-mono">HIGH</span>
-                          </button>
-                          <button
-                            onClick={() => setCrimeCategory('contact')}
-                            className={cn(
-                              "w-full text-left text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center justify-between",
-                              crimeCategory === 'contact' 
-                                ? 'bg-red-50 text-red-700 border-red-200 shadow-sm' 
-                                : 'bg-transparent text-surface-600 border-transparent hover:bg-surface-50'
-                            )}
-                          >
-                            <span>Contact Crimes (SAPS)</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-bold font-mono">MOD</span>
-                          </button>
-                          <button
-                            onClick={() => setCrimeCategory('theft')}
-                            className={cn(
-                              "w-full text-left text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center justify-between",
-                              crimeCategory === 'theft' 
-                                ? 'bg-red-50 text-red-700 border-red-200 shadow-sm' 
-                                : 'bg-transparent text-surface-600 border-transparent hover:bg-surface-50'
-                            )}
-                          >
-                            <span>Common Theft (SAPS)</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold font-mono">LOW</span>
-                          </button>
+                        <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2">
+                          <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
+                            Select Stat Profile:
+                          </span>
+                          <div className="grid grid-cols-1 gap-1.5">
+                            <button
+                              onClick={() => setCrimeCategory('burglary')}
+                              className={cn(
+                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                                crimeCategory === 'burglary' 
+                                  ? 'bg-rose-50/80 text-rose-800 border-rose-300 ring-2 ring-rose-500/20 shadow-sm' 
+                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
+                              )}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span className="h-2 w-2 rounded-full bg-rose-500" />
+                                Residential Burglary
+                              </span>
+                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold font-mono border border-rose-200">HIGH (HOTSPOT)</span>
+                            </button>
+                            <button
+                              onClick={() => setCrimeCategory('contact')}
+                              className={cn(
+                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                                crimeCategory === 'contact' 
+                                  ? 'bg-amber-50/80 text-amber-800 border-amber-300 ring-2 ring-amber-500/20 shadow-sm' 
+                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
+                              )}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span className="h-2 w-2 rounded-full bg-amber-500" />
+                                Contact Crimes (SAPS)
+                              </span>
+                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold font-mono border border-amber-200">MODERATE</span>
+                            </button>
+                            <button
+                              onClick={() => setCrimeCategory('theft')}
+                              className={cn(
+                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                                crimeCategory === 'theft' 
+                                  ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 ring-2 ring-emerald-500/20 shadow-sm' 
+                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
+                              )}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                Common Theft (SAPS)
+                              </span>
+                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold font-mono border border-emerald-200">LOW</span>
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2637,84 +2702,106 @@ export const MapPage = () => {
                       <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.system && "rotate-180")} />
                     </button>
                     {accordionOpen.system && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2">
-                        <div className="flex flex-col gap-2">
+                      <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2.5">
+                        <div className="grid grid-cols-2 gap-2">
                           <Button 
                             variant="outline" 
                             size="sm" 
                             onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
                             className={cn(
-                              "w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all",
-                              showSpatialBuilder ? "text-primary-600 border-primary-200 ring-1 ring-primary-50" : "text-surface-600 hover:text-primary-600"
+                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                              showSpatialBuilder 
+                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
                             )}
                           >
-                            <Sparkles className="w-4 h-4 text-primary-500" />
-                            AI Command
+                            <Sparkles className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+                            <span className="truncate">AI Command</span>
                           </Button>
                           <Button 
                             variant="outline" 
                             size="sm" 
                             onClick={() => setShowGisAgent(!showGisAgent)}
                             className={cn(
-                              "w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all",
-                              showGisAgent ? "text-primary-600 border-primary-200 ring-1 ring-primary-50" : "text-surface-600 hover:text-primary-600"
+                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                              showGisAgent 
+                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
                             )}
                           >
-                            <Bot className="w-4 h-4" />
-                            Agent
+                            <Bot className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+                            <span className="truncate">Agent Studio</span>
                           </Button>
                           <Button 
                             variant="outline" 
                             size="sm" 
                             onClick={handleCaptureView}
-                            className="w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold text-surface-600 hover:text-primary-600 hover:border-primary-200 hover:bg-primary-50 transition-all"
+                            className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-primary-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
                           >
-                            <Camera className="w-4 h-4 text-primary-500" />
-                            Capture View
+                            <Camera className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+                            <span className="truncate">Capture View</span>
                           </Button>
                           <Button 
                             variant="outline" 
                             size="sm" 
                             onClick={() => setShowExportDialog(true)}
-                            className="w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 shadow-sm flex items-center gap-2 font-semibold text-surface-600 hover:text-emerald-600 hover:border-emerald-200 hover:bg-emerald-50 transition-all"
+                            className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-emerald-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
                           >
-                            <Download className="w-4 h-4 text-emerald-500" />
-                            Export Data
+                            <Download className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span className="truncate">Export Data</span>
                           </Button>
                           <Button 
                             variant="outline" 
                             size="sm" 
                             onClick={() => setShowCollaborationPanel(!showCollaborationPanel)}
-                            className={cn("w-full justify-start rounded-xl h-10 px-3 bg-surface-50 border border-surface-200 shadow-sm flex items-center gap-2 font-semibold transition-all", 
-                              showCollaborationPanel ? "bg-rose-50 text-rose-600 border-rose-200" : "text-surface-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50")}
-                          >
-                            <Video className={cn("w-4 h-4", showCollaborationPanel ? "text-rose-600" : "text-rose-500")} />
-                            Meet
-                          </Button>
-                          
-                          <div className="h-px bg-surface-200 mx-2 my-1" />
-
-                          <button 
-                            onClick={() => setShowPriceHeatmap(!showPriceHeatmap)}
                             className={cn(
-                              "w-full text-xs font-semibold px-2.5 py-2.5 rounded-lg border transition-all flex items-center gap-2",
-                              showPriceHeatmap ? 'border-amber-500 text-amber-700 bg-amber-50' : 'bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-50 hover:text-surface-900'
+                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                              showCollaborationPanel 
+                                ? "bg-rose-50 text-rose-700 border-rose-300 ring-2 ring-rose-500/20" 
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-rose-600"
                             )}
                           >
-                            <Layers className="w-4 h-4 text-amber-500" />
-                            Price Heatmap
-                          </button>
-                          <button 
+                            <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                            <span className="truncate">Spatial Meet</span>
+                          </Button>
+                          <Button 
+                            variant="outline" 
+                            size="sm" 
                             onClick={() => setShowMarketChat(!showMarketChat)}
                             className={cn(
-                              "w-full text-xs font-semibold px-2.5 py-2.5 rounded-lg border transition-all flex items-center gap-2",
-                              showMarketChat ? 'border-primary-500 text-primary-700 bg-primary-50' : 'bg-surface-50 text-primary-600 border-surface-200 hover:bg-surface-50 hover:text-primary-800'
+                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                              showMarketChat 
+                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
                             )}
                           >
-                            <MessageSquare className="w-4 h-4" />
-                            AI Chat
-                          </button>
+                            <MessageSquare className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+                            <span className="truncate">Market Chat</span>
+                          </Button>
                         </div>
+                        
+                        <div className="h-px bg-surface-200 mx-1 my-0.5" />
+
+                        <button 
+                          onClick={() => setShowPriceHeatmap(!showPriceHeatmap)}
+                          className={cn(
+                            "w-full text-xs font-semibold px-3 py-2 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                            showPriceHeatmap 
+                              ? 'border-amber-400 text-amber-800 bg-amber-50 shadow-xs' 
+                              : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
+                          )}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Layers className="w-4 h-4 text-amber-500" />
+                            Price Valuation Heatmap
+                          </span>
+                          <span className={cn(
+                            "text-[9px] px-2 py-0.5 rounded-full font-mono font-bold uppercase",
+                            showPriceHeatmap ? "bg-amber-200 text-amber-900" : "bg-surface-200 text-surface-600"
+                          )}>
+                            {showPriceHeatmap ? "ON" : "OFF"}
+                          </span>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2733,8 +2820,72 @@ export const MapPage = () => {
                     </button>
                     {accordionOpen.drawing && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-3">
-                        <div className="flex justify-center text-xs text-surface-500 italic">
-                          Drawing tools are now located on the map canvas.
+                        <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
+                          Quick Canvas Tools:
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            onClick={() => {
+                              setDrawMode('line');
+                              setIsMeasuringMode(true);
+                              setIsToolsOpen(true);
+                            }}
+                            className={cn(
+                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              drawMode === 'line'
+                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                            )}
+                          >
+                            <Ruler className="w-3.5 h-3.5 text-primary-500" />
+                            <span>Distance</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              setDrawMode('polygon');
+                              setIsMeasuringMode(true);
+                              setIsToolsOpen(true);
+                            }}
+                            className={cn(
+                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              drawMode === 'polygon'
+                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                            )}
+                          >
+                            <Box className="w-3.5 h-3.5 text-primary-500" />
+                            <span>Area Poly</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              setDrawMode('radius');
+                              setIsToolsOpen(true);
+                            }}
+                            className={cn(
+                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              drawMode === 'radius'
+                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                            )}
+                          >
+                            <Target className="w-3.5 h-3.5 text-amber-500" />
+                            <span>Radius</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              setDrawMode('point');
+                              setIsToolsOpen(true);
+                            }}
+                            className={cn(
+                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              drawMode === 'point'
+                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
+                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                            )}
+                          >
+                            <MapPin className="w-3.5 h-3.5 text-rose-500" />
+                            <span>Point Note</span>
+                          </button>
                         </div>
                         
                         {/* Inline Real-time Dimensions & Measurement Ruler */}
@@ -2867,190 +3018,110 @@ export const MapPage = () => {
         <div className="flex-1 relative w-full h-full">
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
+            {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             <div 
               id="floating-gis-controls" 
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className={cn(
-                "absolute top-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3 pointer-events-auto"
-              )}
-              onMouseEnter={() => setIsToolsHovered(true)}
-              onMouseLeave={() => setIsToolsHovered(false)}
+              className="absolute top-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
-              {!isToolsHovered && (
-                <div className="bg-surface-50 border border-surface-200 text-primary-600 hover:text-primary-700 font-bold text-xs shadow-md p-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer select-none animate-pulse">
-                  <PenTool className="w-4 h-4 text-primary-500 animate-bounce" />
+              {!isToolsOpen ? (
+                <button
+                  onClick={() => setIsToolsOpen(true)}
+                  className="bg-surface-50/95 dark:bg-surface-950/95 border border-surface-200 dark:border-surface-800 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-bold text-xs shadow-md p-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer select-none transition-transform hover:scale-105"
+                  aria-label="GIS Tools — Draw and Measure"
+                  title="Open GIS Drawing & Measure Tools"
+                >
+                  <PenTool className="w-4 h-4 text-primary-500" />
                   <span className="text-[10px] tracking-wide uppercase font-black">GIS Tools</span>
-                </div>
-              )}
-
-              {/* Expanded Floating GIS Dashboard with Accordion 5 and 6 Controls combined */}
-              <div 
-                className={cn(
-                  "bg-surface-50/95 backdrop-blur-md border border-neutral-200/80 shadow-xl rounded-2xl p-4 flex flex-col gap-4 w-72 transition-all duration-300 ease-in-out transform origin-top-right",
-                  isToolsHovered ? "scale-100 opacity-100 pointer-events-auto" : "scale-95 opacity-0 pointer-events-none hidden"
-                )}
-              >
-                <div className="flex items-center justify-between border-b border-surface-100 pb-2">
-                  <div className="flex items-center gap-1.5">
-                    <PenTool className="h-4 w-4 text-primary-600" />
-                    <span className="text-xs font-bold text-surface-900 uppercase">GIS Controller</span>
-                  </div>
-                  <span className="text-[9px] bg-surface-100 px-1.5 py-0.5 rounded text-surface-500 border border-surface-200/60 uppercase font-bold tracking-wider">Hover Active</span>
-                </div>
-
-                {/* Drawing & Measures */}
-                <div className="space-y-2">
-                  <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Draw & Measure</span>
-                  <DrawToolbar
-                    activeMode={drawMode}
-                    onModeChange={handleModeChange}
-                    isSelected={!!selectedDrawingId}
-                    onDelete={handleDeleteDrawing}
-                    onProperties={() => setShowStyleEditor(!showStyleEditor)}
-                    onAnnotate={() =>
-                      setShowAnnotationEditor(!showAnnotationEditor)
-                    }
-                    hasSelectedFeature={!!selectedErf || !!selectedDrawingId}
-                    showBuffer={showBuffer}
-                    onToggleBuffer={() => setShowBuffer(!showBuffer)}
-                    onBookmarkClick={() => setBookmarkDialogOpen(true)}
-                    onSaveMapClick={() => setSaveMapDialogOpen(true)}
-                    layerOpacity={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
-                    onLayerOpacityChange={(opacity) => {
-                      if (activeLayers.length > 0) {
-                        setLayerOpacities(prev => {
-                          const next = { ...prev };
-                          activeLayers.forEach(id => {
-                            next[id] = opacity;
-                          });
-                          return next;
-                        });
-                      }
-                    }}
-                  />
-                </div>
-
-                {/* Layer Opacity Controller */}
-                <div className="space-y-2 border-t border-surface-100 pt-3">
-                  <div className="flex justify-between items-center">
-                    <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Active Data Opacity</span>
-                    <span className="text-[10px] font-mono font-medium text-surface-500">
-                      {Math.round((activeLayers.length > 0 ? (activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length) : 1) * 100)}%
-                    </span>
-                  </div>
-                  <label htmlFor="active-data-opacity-slider" className="sr-only">Active Data Opacity</label>
-                  <input
-                    id="active-data-opacity-slider"
-                    type="range"
-                    aria-label="Active Data Opacity"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
-                    onChange={(e) => {
-                      const newOpacity = parseFloat(e.target.value);
-                      if (activeLayers.length > 0) {
-                        setLayerOpacities(prev => {
-                          const next = { ...prev };
-                          activeLayers.forEach(id => {
-                            next[id] = newOpacity;
-                          });
-                          return next;
-                        });
-                      }
-                    }}
-                    className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
-                    title="Adjust Opacity for all active layers"
-                  />
-                </div>
-
-                {/* Navigation and Actions */}
-                <div className="space-y-2 border-t border-surface-100 pt-3">
-                  <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Map Viewport</span>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="h-9 w-full text-xs font-bold flex items-center justify-center p-0 cursor-pointer"
-                      onClick={() => {
-                        const map = mapRef.current?.getMap();
-                        if (!map) return;
-                        map.flyTo({ zoom: map.getZoom() + 1 });
-                      }}
-                      title="Zoom In"
-                      aria-label="Zoom in"
+                </button>
+              ) : (
+                /* Expanded Floating GIS Dashboard */
+                <div 
+                  className="bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-4 flex flex-col gap-3.5 w-72 transition-all duration-300 ease-in-out"
+                >
+                  <div className="flex items-center justify-between border-b border-surface-100 dark:border-surface-800 pb-2">
+                    <div className="flex items-center gap-1.5">
+                      <PenTool className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                      <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase">GIS Tools</span>
+                    </div>
+                    <button
+                      onClick={() => setIsToolsOpen(false)}
+                      className="p-1 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer"
+                      aria-label="Close GIS Tools"
+                      title="Close GIS Tools"
                     >
-                      +
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="h-9 w-full text-xs font-bold flex items-center justify-center p-0 cursor-pointer"
-                      onClick={() => {
-                        const map = mapRef.current?.getMap();
-                        if (!map) return;
-                        map.flyTo({ zoom: map.getZoom() - 1 });
-                      }}
-                      title="Zoom Out"
-                      aria-label="Zoom out"
-                    >
-                      -
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="h-9 w-full flex items-center justify-center p-0 cursor-pointer"
-                      onClick={() => {
-                        if (navigator.geolocation) {
-                          navigator.geolocation.getCurrentPosition((pos) => {
-                             const { longitude, latitude } = pos.coords;
-                             setUserLocation([longitude, latitude]);
-                             mapRef.current?.flyTo({
-                               center: [longitude, latitude],
-                               zoom: 17,
-                               duration: 2000
-                             });
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Drawing & Measures */}
+                  <div className="space-y-2">
+                    <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Draw & Measure</span>
+                    <DrawToolbar
+                      activeMode={drawMode}
+                      onModeChange={handleModeChange}
+                      isSelected={!!selectedDrawingId}
+                      onDelete={handleDeleteDrawing}
+                      onProperties={() => setShowStyleEditor(!showStyleEditor)}
+                      onAnnotate={() =>
+                        setShowAnnotationEditor(!showAnnotationEditor)
+                      }
+                      hasSelectedFeature={!!selectedErf || !!selectedDrawingId}
+                      showBuffer={showBuffer}
+                      onToggleBuffer={() => setShowBuffer(!showBuffer)}
+                      onBookmarkClick={() => setBookmarkDialogOpen(true)}
+                      onSaveMapClick={() => setSaveMapDialogOpen(true)}
+                      layerOpacity={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
+                      onLayerOpacityChange={(opacity) => {
+                        if (activeLayers.length > 0) {
+                          setLayerOpacities(prev => {
+                            const next = { ...prev };
+                            activeLayers.forEach(id => {
+                              next[id] = opacity;
+                            });
+                            return next;
                           });
                         }
                       }}
-                      title="My Location"
-                      aria-label="Find my location"
-                    >
-                      <Target className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="h-9 w-full flex items-center justify-center p-0 cursor-pointer"
-                      onClick={() => {
-                        mapRef.current?.resetNorthPitch({ duration: 1500 });
+                    />
+                  </div>
+
+                  {/* Layer Opacity Controller */}
+                  <div className="space-y-2 border-t border-surface-100 dark:border-surface-800 pt-3">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Active Data Opacity</span>
+                      <span className="text-[10px] font-mono font-medium text-surface-500">
+                        {Math.round((activeLayers.length > 0 ? (activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length) : 1) * 100)}%
+                      </span>
+                    </div>
+                    <label htmlFor="active-data-opacity-slider" className="sr-only">Active Data Opacity</label>
+                    <input
+                      id="active-data-opacity-slider"
+                      type="range"
+                      aria-label="Active Data Opacity"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
+                      onChange={(e) => {
+                        const newOpacity = parseFloat(e.target.value);
+                        if (activeLayers.length > 0) {
+                          setLayerOpacities(prev => {
+                            const next = { ...prev };
+                            activeLayers.forEach(id => {
+                              next[id] = newOpacity;
+                            });
+                            return next;
+                          });
+                        }
                       }}
-                      title="Reset North"
-                      aria-label="Reset view to true north"
-                    >
-                      <Compass className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className={cn(
-                        "h-9 w-full flex items-center justify-center p-0 cursor-pointer",
-                        isMapFullscreen ? "text-amber-500 hover:text-amber-600 bg-amber-50 border-amber-200" : ""
-                      )}
-                      onClick={() => setIsMapFullscreen(!isMapFullscreen)}
-                      title={isMapFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
-                      aria-label={isMapFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
-                    >
-                      {isMapFullscreen ? (
-                        <Minimize2 className="w-3.5 h-3.5" />
-                      ) : (
-                        <Maximize2 className="w-3.5 h-3.5" />
-                      )}
-                    </Button>
+                      className="w-full h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                      title="Adjust Opacity for all active layers"
+                    />
                   </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {showSpatialBuilder && (
@@ -3113,36 +3184,11 @@ export const MapPage = () => {
                   <Map
                   ref={mapRef}
                 id="map-canvas"
+                attributionControl={false}
                 {...({ preserveDrawingBuffer: true } as any)}
                 {...viewState}
                 onMove={onMove}
-                onMouseMove={(evt) => {
-                  if (!isHoverInspectActive) {
-                    if (hoveredParcel) setHoveredParcel(null);
-                  } else {
-                    if (evt.features && evt.features.length > 0) {
-                      const feat = evt.features[0];
-                      setHoveredParcel({
-                        lngLat: { x: evt.point.x, y: evt.point.y },
-                        properties: feat.properties
-                      });
-                    } else {
-                      setHoveredParcel(null);
-                    }
-                  }
-
-                  if (drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit') {
-                    setMousePos({ x: evt.point.x, y: evt.point.y });
-                  } else if (mousePos) {
-                    setMousePos(null);
-                  }
-
-                  if (drawMode === 'select' && evt.features && evt.features.length > 0) {
-                    setHoveredFeature(evt.features[0]);
-                  } else if (hoveredFeature) {
-                    setHoveredFeature(null);
-                  }
-                }}
+                onMouseMove={handleMapMouseMove}
                 onMouseLeave={() => setHoveredParcel(null)}
               onLoad={() => setIsMapLoading(false)}
               terrain={showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined}
@@ -3156,14 +3202,7 @@ export const MapPage = () => {
                   lat
                 });
               }}
-              onData={(e) => {
-                if (e.dataType === 'source' && e.isSourceLoaded) {
-                  // Small delay to ensure smooth transition
-                  setTimeout(() => setIsMapLoading(false), 300);
-                } else if (e.dataType === 'source') {
-                  setIsMapLoading(true);
-                }
-              }}
+              onIdle={() => setIsMapLoading(false)}
               mapStyle={getMapStyle(mapTheme)}
               interactiveLayerIds={
                 // Include dynamic layer ids AND exact layer ids defined in sources
@@ -3383,26 +3422,28 @@ export const MapPage = () => {
         )}
 
         {/* Base Map AWS DEM terrain tiles for 3D/Hillshade rendering */}
-        <Source
-            id="aws-terrarium"
-            type="raster-dem"
-            tiles={["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"]}
-            encoding="terrarium"
-            tileSize={256}
-            maxzoom={15}
-        >
-          {showHillshade && (
-             <Layer
-                id="hillshade-layer"
-                type="hillshade"
-                paint={{
-                    "hillshade-shadow-color": "#475569",
-                    "hillshade-highlight-color": "#ffffff",
-                    "hillshade-accent-color": "#cbd5e1"
-                }}
-             />
-          )}
-        </Source>
+        {(showHillshade || is3DMap) && (
+          <Source
+              id="aws-terrarium"
+              type="raster-dem"
+              tiles={["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"]}
+              encoding="terrarium"
+              tileSize={256}
+              maxzoom={15}
+          >
+            {showHillshade && (
+               <Layer
+                  id="hillshade-layer"
+                  type="hillshade"
+                  paint={{
+                      "hillshade-shadow-color": "#475569",
+                      "hillshade-highlight-color": "#ffffff",
+                      "hillshade-accent-color": "#cbd5e1"
+                  }}
+               />
+            )}
+          </Source>
+        )}
 
         {historicalYear !== null && (
           <React.Fragment key={`ee-historical-${historicalYear}`}>
@@ -4435,6 +4476,7 @@ export const MapPage = () => {
                 />
               )}
               <ScaleControl position="bottom-left" maxWidth={200} unit="metric" />
+              <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '180px', marginBottom: '8px' }} />
             </Map>
             
             {/* Similar Parcels Floating Intelligence HUD */}
@@ -4583,7 +4625,7 @@ export const MapPage = () => {
             )}
 
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
-            <div className="absolute bottom-10 left-4 z-30 pointer-events-auto">
+            <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
               <MapLegend activeLayers={activeLayers} />
             </div>
 
@@ -4594,7 +4636,7 @@ export const MapPage = () => {
                   ? `${desktopWidth + 16}px`
                   : '16px'
               }}
-              className="absolute bottom-24 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
+              className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
             >
               <OverviewMiniMap
                 mainViewState={viewState}
@@ -4642,11 +4684,11 @@ export const MapPage = () => {
               />
             </Suspense>
 
-            <SpatialDiagnosticsOverlay className="absolute bottom-1 left-4 z-20" />
+            <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
             <GuidedTour />
             <RecentActivityPanel 
               onRestoreActivity={handleRestoreActivity} 
-              className="absolute bottom-1 left-48 z-20 hidden sm:flex" 
+              className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
             />
             <Suspense fallback={null}>
               <PropertyComparisonModal />
