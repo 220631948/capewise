@@ -440,10 +440,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
       )}
 
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-6">
-        
-        {feature?.googlePlaceId ? (
-          <GooglePlacePanel placeId={feature.googlePlaceId} />
-        ) : !feature ? (
+        {!feature ? (
           <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
             <div className="h-12 w-12 rounded-full bg-surface-100 border border-surface-200 flex items-center justify-center text-surface-300 mb-4">
                <MapPin className="h-5 w-5" />
@@ -615,64 +612,63 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
               />
             )}
             
-            {/* Advanced AI Insight Panel */}
-            <ReportGeneratorPanel feature={feature} className="mt-2 mb-4 shadow-xl" />
-            
-            {/* AI Insight Panel */}
-            <InsightPanel 
-              feature={feature} 
-              valuationResult={valuationResult}
-              riskAssessment={propertyRisk}
-            />
-
-            {/* Property Intelligence Snapshot */}
-            <PropertyContextSummary 
-              valuation={valuationResult}
-              risk={propertyRisk}
-              amenitiesCount={12} // Mocked count
-              accessibilityScore={85}
-            />
-
-            {/* Street Level Intelligence */}
-            {feature.center && (
-              <PropertyStreetViewFrame 
-                location={feature.center} 
-                propertyId={String(feature.id)}
-              />
-            )}
-
-            {/* Nearby Points of Interest */}
-            {feature.center && (
-              <NearbyPlacesCard 
-                location={feature.center} 
-                radius={1000}
-              />
-            )}
-
-            {/* Spatial Analysis - Buffer */}
-            {setShowBuffer && (
-              <div className="bg-surface-50 p-4 rounded-lg border border-surface-200 flex items-center justify-between">
-                <div>
-                  <h4 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
-                    <CircleDashed className="w-4 h-4 text-violet-500" />
-                    Spatial Analysis
-                  </h4>
-                  <p className="text-xs text-surface-500 mt-0.5">50m Buffer: {showBuffer ? 'Active' : 'Inactive'}</p>
-                </div>
-                <Button 
-                  variant={showBuffer ? "primary" : "outline"}
-                  size="sm"
-                  onClick={() => setShowBuffer(!showBuffer)}
-                  className={cn(showBuffer && "bg-violet-600 hover:bg-violet-700")}
-                >
-                  {showBuffer ? 'Hide Buffer' : 'Show Buffer'}
-                </Button>
-              </div>
-            )}
-
-            {/* Street view / Building image Context */}
+            {/* Overview Tab Content */}
             {activeTab === 'overview' && (
               <div className="space-y-4">
+                {/* Advanced AI Insight Panel */}
+                <ReportGeneratorPanel feature={feature} className="mt-2 mb-4 shadow-xl" />
+                
+                {/* AI Insight Panel */}
+                <InsightPanel 
+                  feature={feature} 
+                  valuationResult={valuationResult}
+                  riskAssessment={propertyRisk}
+                />
+
+                {/* Property Intelligence Snapshot */}
+                <PropertyContextSummary 
+                  valuation={valuationResult}
+                  risk={propertyRisk}
+                  amenitiesCount={12} // Mocked count
+                  accessibilityScore={85}
+                />
+
+                {/* Street Level Intelligence */}
+                {feature.center && (
+                  <PropertyStreetViewFrame 
+                    location={feature.center} 
+                    propertyId={String(feature.id)}
+                  />
+                )}
+
+                {/* Nearby Points of Interest */}
+                {feature.center && (
+                  <NearbyPlacesCard 
+                    location={feature.center} 
+                    radius={1000}
+                  />
+                )}
+
+                {/* Spatial Analysis - Buffer */}
+                {setShowBuffer && (
+                  <div className="bg-surface-50 p-4 rounded-lg border border-surface-200 flex items-center justify-between">
+                    <div>
+                      <h4 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
+                        <CircleDashed className="w-4 h-4 text-violet-500" />
+                        Spatial Analysis
+                      </h4>
+                      <p className="text-xs text-surface-500 mt-0.5">50m Buffer: {showBuffer ? 'Active' : 'Inactive'}</p>
+                    </div>
+                    <Button 
+                      variant={showBuffer ? "primary" : "outline"}
+                      size="sm"
+                      onClick={() => setShowBuffer(!showBuffer)}
+                      className={cn(showBuffer && "bg-violet-600 hover:bg-violet-700")}
+                    >
+                      {showBuffer ? 'Hide Buffer' : 'Show Buffer'}
+                    </Button>
+                  </div>
+                )}
                 
                 <div className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-4">
                   {/* OSINT / Provenance Badge */}
