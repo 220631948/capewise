@@ -208,7 +208,11 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
   let street = "Buitengracht Street";
   let zoning = "Single Residential 1: Less Density (SR1)";
   
-  if (lat >= -33.912 && lat <= -33.890 && lng >= 18.390 && lng <= 18.430) {
+  if (lat >= -34.080 && lat <= -34.040 && lng >= 18.450 && lng <= 18.490) {
+    suburb = "Cafda Village, Retreat";
+    street = "Retreat Road";
+    zoning = "Single Residential 1: Conventional Housing (SR1)";
+  } else if (lat >= -33.912 && lat <= -33.890 && lng >= 18.390 && lng <= 18.430) {
     suburb = "Green Point";
     street = "Somerset Road";
     zoning = "General Residential 4 (GR4)";
@@ -220,6 +224,18 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
     suburb = "Rondebosch";
     street = "Camp Ground Road";
     zoning = "Single Residential 1 (SR1)";
+  } else if (lat >= -34.015 && lat <= -33.980 && lng >= 18.440 && lng <= 18.480) {
+    suburb = "Claremont";
+    street = "Main Road";
+    zoning = "General Business 5 (GB5)";
+  } else if (lat >= -34.030 && lat <= -34.000 && lng >= 18.440 && lng <= 18.480) {
+    suburb = "Wynberg";
+    street = "Church Street";
+    zoning = "General Residential 2 (GR2)";
+  } else if (lat >= -34.115 && lat <= -34.080 && lng >= 18.450 && lng <= 18.490) {
+    suburb = "Muizenberg";
+    street = "Beach Road";
+    zoning = "Mixed Use 1 (MU1)";
   } else if (lat >= -33.960 && lat <= -33.920 && lng >= 18.370 && lng <= 18.420) {
     suburb = "Sea Point";
     street = "Regent Road";

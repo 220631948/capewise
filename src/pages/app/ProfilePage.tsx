@@ -271,11 +271,15 @@ export const ProfilePage = () => {
               <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
                 <Edit2 className="h-5 w-5 text-white" />
               </div>
+              <label htmlFor="profile-avatar-file-input" className="sr-only">Upload Avatar Photo</label>
               <input 
+                 id="profile-avatar-file-input"
+                 name="profileAvatarFile"
                  type="file" 
                  ref={fileInputRef} 
                  onChange={handleAvatarSelect} 
                  accept="image/*" 
+                 aria-label="Upload Avatar Photo"
                  className="hidden" 
               />
             </div>
@@ -294,12 +298,15 @@ export const ProfilePage = () => {
               ) : (
                 <form onSubmit={handleSaveIdentity} className="space-y-3 w-full max-w-sm">
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-surface-700">Display Name</label>
+                    <label htmlFor="profile-display-name-input" className="text-xs font-medium text-surface-700">Display Name</label>
                     <Input 
+                      id="profile-display-name-input"
+                      name="profileDisplayName"
                       value={displayName} 
                       onChange={(e) => setDisplayName(e.target.value)} 
                       placeholder="Jane Doe" 
                       maxLength={128}
+                      aria-label="Display Name"
                       disabled={isSaving}
                       required
                     />
@@ -392,16 +399,47 @@ export const ProfilePage = () => {
              <form onSubmit={handleSavePrefs} className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                    <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-surface-700">Latitude</label>
-                      <Input type="number" step="0.0001" value={defaultLat} onChange={e => setDefaultLat(e.target.value)} disabled={isSaving} required />
+                      <label htmlFor="profile-map-lat" className="text-xs font-medium text-surface-700">Latitude</label>
+                      <Input 
+                        id="profile-map-lat"
+                        name="profileMapLat"
+                        type="number" 
+                        step="0.0001" 
+                        value={defaultLat} 
+                        onChange={e => setDefaultLat(e.target.value)} 
+                        aria-label="Default Latitude"
+                        disabled={isSaving} 
+                        required 
+                      />
                    </div>
                    <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-surface-700">Longitude</label>
-                      <Input type="number" step="0.0001" value={defaultLng} onChange={e => setDefaultLng(e.target.value)} disabled={isSaving} required />
+                      <label htmlFor="profile-map-lng" className="text-xs font-medium text-surface-700">Longitude</label>
+                      <Input 
+                        id="profile-map-lng"
+                        name="profileMapLng"
+                        type="number" 
+                        step="0.0001" 
+                        value={defaultLng} 
+                        onChange={e => setDefaultLng(e.target.value)} 
+                        aria-label="Default Longitude"
+                        disabled={isSaving} 
+                        required 
+                      />
                    </div>
                    <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-surface-700">Zoom Level (1-20)</label>
-                      <Input type="number" min="1" max="20" value={defaultZoom} onChange={e => setDefaultZoom(e.target.value)} disabled={isSaving} required />
+                      <label htmlFor="profile-map-zoom" className="text-xs font-medium text-surface-700">Zoom Level (1-20)</label>
+                      <Input 
+                        id="profile-map-zoom"
+                        name="profileMapZoom"
+                        type="number" 
+                        min="1" 
+                        max="20" 
+                        value={defaultZoom} 
+                        onChange={e => setDefaultZoom(e.target.value)} 
+                        aria-label="Default Zoom Level"
+                        disabled={isSaving} 
+                        required 
+                      />
                    </div>
                 </div>
 
@@ -411,9 +449,12 @@ export const ProfilePage = () => {
                       {VERIFIED_SOURCES.map(source => (
                          <label key={source.sourceId} className="flex items-center gap-3 cursor-pointer">
                             <input 
+                               id={`layer-pref-${source.sourceId}`}
+                               name={`layerPref_${source.sourceId}`}
                                type="checkbox" 
                                checked={preferredLayers.includes(source.sourceId)} 
                                onChange={() => toggleLayerPreference(source.sourceId)}
+                               aria-label={source.name}
                                className="rounded border-surface-300 text-rose-600 focus:ring-rose-500"
                                disabled={isSaving}
                             />
@@ -470,30 +511,36 @@ export const ProfilePage = () => {
               </div>
            ) : (
               <form onSubmit={handleSaveNotifs} className="space-y-4">
-                 <label className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
+                 <label htmlFor="notif-email-alerts" className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
                     <div>
                        <p className="text-sm font-medium text-surface-900">Important Email Alerts</p>
                        <p className="text-xs text-surface-600">Project sharing, mentions, and system alerts.</p>
                     </div>
                     <input 
+                      id="notif-email-alerts"
+                      name="notifEmailAlerts"
                       type="checkbox" 
                       className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300"
                       checked={emailAlerts}
                       onChange={e => setEmailAlerts(e.target.checked)}
+                      aria-label="Important Email Alerts"
                       disabled={isSaving}
                     />
                  </label>
                  
-                 <label className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
+                 <label htmlFor="notif-product-updates" className="flex items-center justify-between p-4 bg-surface-50 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-100 transition-colors">
                     <div>
                        <p className="text-sm font-medium text-surface-900">Product Updates</p>
                        <p className="text-xs text-surface-500">News about new data sources and features.</p>
                     </div>
                     <input 
+                      id="notif-product-updates"
+                      name="notifProductUpdates"
                       type="checkbox" 
                       className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300"
                       checked={productUpdates}
                       onChange={e => setProductUpdates(e.target.checked)}
+                      aria-label="Product Updates"
                       disabled={isSaving}
                     />
                  </label>

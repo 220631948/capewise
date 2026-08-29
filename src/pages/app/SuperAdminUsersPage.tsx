@@ -256,8 +256,11 @@ export const SuperAdminUsersPage: React.FC = () => {
 
       {/* Control Panel */}
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+        <label htmlFor="admin-users-search-input" className="sr-only">Filter platform users by name, email, tenant, or role</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
+          id="admin-users-search-input"
+          name="adminUsersSearch"
           type="text"
           placeholder="Filter platform users by name, email, tenant, or role..."
           value={search}

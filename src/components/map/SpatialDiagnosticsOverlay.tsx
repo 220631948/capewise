@@ -273,12 +273,20 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       if (isMounted) updateMetrics();
     };
 
+    const handleExclusive = (e: any) => {
+      if (e.detail?.source && e.detail.source !== 'diagnostics-overlay') {
+        setIsOpen(false);
+      }
+    };
+
     window.addEventListener('maps-diagnostic-update', handleUpdate);
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     const interval = setInterval(updateMetrics, 2000);
 
     return () => {
       isMounted = false;
       window.removeEventListener('maps-diagnostic-update', handleUpdate);
+      window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
       clearInterval(interval);
     };
   }, [isOpen]);
@@ -306,7 +314,12 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     return (
       <button
         id="open-spatial-diagnostics-btn"
-        onClick={() => setIsOpen(true)}
+        onClick={() => {
+          setIsOpen(true);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'diagnostics-overlay' } }));
+          }
+        }}
         className={cn(
           "w-auto max-w-max flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-950/95 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto",
           className ? className : "absolute bottom-1 left-4 z-30"

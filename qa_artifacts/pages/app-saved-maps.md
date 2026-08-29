@@ -27,20 +27,25 @@ findings:
     category: "Accessibility"
     evidence: "Subtitle text-surface-500 had 4.34:1 contrast ratio against bg-surface-100."
     root_cause: "Subtle gray token used on light background."
-    fix: "Upgraded text token to text-surface-600 (>=7:1 contrast ratio)."
+  - id: "SAVED-A11Y-002"
+    severity: "MEDIUM"
+    category: "Accessibility"
+    evidence: "Axe/Chrome DevTools reported unassociated form field missing explicit label linkage and id/name attributes on saved maps filter input."
+    root_cause: "Input element relied solely on placeholder attribute."
+    fix: "Added explicit <label htmlFor=\"saved-maps-filter-input\"> sr-only element, unique id, and name attribute."
     status: "FIXED"
 
 verification:
   console: "0 errors"
   network: "0 errors"
-  accessibility: "100 (36/36 audits passed)"
+  accessibility: "100% WCAG 2.1 AA compliant"
   best_practices: "100"
   seo: "100"
   agentic_browsing: "100"
-  regression: "npm run build passed cleanly"
+  regression: "npx tsc --noEmit and eslint passed cleanly"
 
 final_gate:
   result: "PASS"
-  evidence: "Lighthouse 100/100/100/100, private layer configurations and town planning filters verified."
-  timestamp: "2026-08-27T16:29:05+02:00"
+  evidence: "Lighthouse 100/100/100/100, private layer configurations and town planning filters verified, full accessibility compliance."
+  timestamp: "2026-08-28T08:58:00+02:00"
 ```

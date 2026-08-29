@@ -243,8 +243,11 @@ export const TenantsPage: React.FC = () => {
 
       {/* Control bar */}
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+        <label htmlFor="tenants-search-input" className="sr-only">Filter tenants by name, ID or primary email</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
+          id="tenants-search-input"
+          name="tenantsSearch"
           type="text"
           placeholder="Filter tenants by name, ID or primary email..."
           value={search}
@@ -349,39 +352,48 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleCreateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="new-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
+                id="new-tenant-org-name"
+                name="newTenantOrgName"
                 type="text"
                 required
                 placeholder="e.g. Cape Town Valuations Office"
                 value={newOrgName}
                 onChange={e => setNewOrgName(e.target.value)}
+                aria-label="Organization Name"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="new-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
                 Admin Email (Optional)
               </label>
               <input
+                id="new-tenant-admin-email"
+                name="newTenantAdminEmail"
                 type="email"
                 placeholder="e.g. admin@ct-valuations.com"
                 value={newOrgEmail}
                 onChange={e => setNewOrgEmail(e.target.value)}
+                aria-label="Admin Email (Optional)"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="new-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
+                id="new-tenant-tier"
+                name="newTenantTier"
                 value={newOrgTier}
                 onChange={e => setNewOrgTier(e.target.value)}
+                aria-label="Licence Subscription Tier"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500"
               >
                 <option value="enterprise">Enterprise Plan</option>
@@ -423,40 +435,49 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleUpdateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
+                id="edit-tenant-org-name"
+                name="editTenantOrgName"
                 type="text"
                 required
                 placeholder="e.g. Cape Town Valuations Office"
                 value={editName}
                 onChange={e => setEditName(e.target.value)}
+                aria-label="Organization Name"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
                 Admin Email
               </label>
               <input
+                id="edit-tenant-admin-email"
+                name="editTenantAdminEmail"
                 type="email"
                 required
                 placeholder="e.g. admin@ct-valuations.com"
                 value={editEmail}
                 onChange={e => setEditEmail(e.target.value)}
+                aria-label="Admin Email"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500 placeholder-surface-400 dark:placeholder-surface-600"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
+                id="edit-tenant-tier"
+                name="editTenantTier"
                 value={editTier}
                 onChange={e => setEditTier(e.target.value)}
+                aria-label="Licence Subscription Tier"
                 className="w-full p-2.5 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-900 dark:text-white outline-none focus:border-emerald-500"
               >
                 <option value="enterprise">Enterprise Plan</option>

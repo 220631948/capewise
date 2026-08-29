@@ -151,11 +151,13 @@ export const RegisterTenantPage: React.FC = () => {
               </label>
               <input
                 id="tenantName"
+                name="tenantName"
                 type="text"
                 required
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
+                aria-label="Organization Designation"
                 className="w-full bg-surface-950/50 border border-white/10 text-white placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/50 ring-offset-0 transition-all font-mono text-sm"
               />
             </div>

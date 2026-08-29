@@ -1,0 +1,13 @@
+# To-Do List — CapeWise Property Journey QA & Remediation
+- [ ] Phase 1: Environment & Dev Server Health Check
+- [ ] Phase 2: Architecture, Routes & Property Flow Discovery
+- [ ] Phase 3: Browser Session Bootstrap & Auth Verification
+- [ ] Phase 4: /app/map Baseline & Search for "5 Retreat Road, Cafda Village"
+- [ ] Phase 5: Property Selection, Highlighting & Spatial Sync
+- [ ] Phase 6: Property Detail Drawer/Panel QA & Interaction Testing
+- [ ] Phase 7: Related Navigation Destinations & Connected Pages QA
+- [ ] Phase 8: UI/UX, Z-Index, Collision & Visual Polish
+- [ ] Phase 9: Accessibility (a11y) & WCAG 2.1 AA Forensics & Fixes
+- [ ] Phase 10: Multi-viewport Responsive QA (Desktop, Tablet, Mobile)
+- [ ] Phase 11: Performance & Lighthouse Optimization
+- [ ] Phase 12: Regression Testing & Final Walkthrough Artifacts

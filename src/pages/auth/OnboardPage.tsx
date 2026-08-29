@@ -752,11 +752,15 @@ export const OnboardPage: React.FC = () => {
             {/* Search Bar & Refresh Button */}
             <div className="flex gap-2.5">
               <div className="relative flex-1">
+                <label htmlFor="onboard-search-input" className="sr-only">Search workspaces by name or ID</label>
                 <input
+                  id="onboard-search-input"
+                  name="onboardSearch"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search workspaces by name or ID (e.g. CoCT)..."
+                  aria-label="Search workspaces by name or ID"
                   className="w-full bg-surface-950/80 border border-white/5 text-xs text-white rounded-xl pl-9 pr-4 py-3 placeholder:text-surface-600 focus:border-emerald-500/40 focus:ring-1 focus:ring-emerald-500/40 focus:outline-none transition-all"
                 />
                 <div className="absolute inset-y-0 left-3 flex items-center justify-center text-surface-600">
@@ -1331,14 +1335,16 @@ export const OnboardPage: React.FC = () => {
                 {/* 1. Name Designation */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
-                      Workspace Name *
+                    <label htmlFor="new-workspace-name-input" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                      Workspace Division Name
                       <Tooltip content="Provide a unique descriptive name for your workspace, for example 'Somerset West Planning' or 'Durbanville Valuations'.">
                         <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
                       </Tooltip>
                     </label>
                   </div>
                   <input
+                    id="new-workspace-name-input"
+                    name="newWorkspaceName"
                     type="text"
                     required
                     value={newWorkspaceName}
@@ -1347,6 +1353,7 @@ export const OnboardPage: React.FC = () => {
                       if (modalValidationError) setModalValidationError(null);
                     }}
                     placeholder="e.g., Helderberg Valuation Division"
+                    aria-label="Workspace Division Name"
                     className="w-full bg-surface-950 border border-white/10 text-white placeholder:text-surface-600 rounded-xl py-3 px-3.5 focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/50 text-xs"
                   />
                 </div>
@@ -1354,7 +1361,7 @@ export const OnboardPage: React.FC = () => {
                 {/* Optional Custom Tenant Suffix Suffix fields */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                    <label htmlFor="custom-tenant-suffix-input" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                       Tenant Suffix / Label <span className="text-[8px] text-surface-500 lowercase font-medium">(optional)</span>
                       <Tooltip content="By default, a safe tenant database key is auto-aligned with your workspace name. Enter a key suffix to specialize it uniquely (e.g. 'helderberg').">
                         <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
@@ -1363,6 +1370,8 @@ export const OnboardPage: React.FC = () => {
                   </div>
                   <div className="relative">
                     <input
+                      id="custom-tenant-suffix-input"
+                      name="customTenantSuffix"
                       type="text"
                       value={customTenantSuffix}
                       onChange={(e) => {
@@ -1370,6 +1379,7 @@ export const OnboardPage: React.FC = () => {
                         if (modalValidationError) setModalValidationError(null);
                       }}
                       placeholder="e.g. helderberg"
+                      aria-label="Tenant Suffix / Label"
                       className="w-full bg-surface-950 border border-white/10 text-white placeholder:text-surface-600 rounded-xl py-3 pl-16 pr-3.5 focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/50 text-xs font-mono"
                     />
                     <div className="absolute inset-y-0 left-3 flex items-center justify-center text-surface-500 text-xs font-mono select-none">
@@ -1383,15 +1393,18 @@ export const OnboardPage: React.FC = () => {
 
                 {/* 2. Default Basemap setting */}
                 <div className="space-y-1.5">
-                  <label className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                  <label htmlFor="new-basemap-select" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                     Default Map Basemap 
                     <Tooltip content="Choose which satellite, vector, or hybrid map surface layer is loaded by default as the backdrop for property appraisal polygons.">
                       <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
                     </Tooltip>
                   </label>
                   <select
+                    id="new-basemap-select"
+                    name="newBasemap"
                     value={newBasemap}
                     onChange={(e) => setNewBasemap(e.target.value as any)}
+                    aria-label="Default Map Basemap"
                     className="w-full bg-surface-950 border border-white/10 text-white rounded-xl py-2.5 px-3 focus:border-emerald-500/40 text-xs cursor-pointer focus:outline-none"
                   >
                     <option value="hybrid">Aerial Photo / Hybrid Overlay</option>
@@ -1403,7 +1416,7 @@ export const OnboardPage: React.FC = () => {
                 {/* 3. Default Zoom level setting */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <label className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                    <label htmlFor="default-zoom-range" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                       Default Launch Zoom
                       <Tooltip content="Baseline focus magnification when opening GIS projects. Higher zoom levels load micro cadastral boundaries instantly.">
                         <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
@@ -1412,6 +1425,8 @@ export const OnboardPage: React.FC = () => {
                     <span className="text-[10px] font-mono text-emerald-400 font-bold">Zoom: {newDefaultZoom}x</span>
                   </div>
                   <input
+                    id="default-zoom-range"
+                    name="defaultZoomRange"
                     type="range"
                     aria-label="Default Launch Zoom"
                     min={10}
@@ -1429,15 +1444,18 @@ export const OnboardPage: React.FC = () => {
 
                 {/* 4. Municipal rates formula setting */}
                 <div className="space-y-1.5">
-                  <label className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                  <label htmlFor="new-rates-framework-select" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                     Tariff Rate Framework Model
                     <Tooltip content="Specifies how tax rates and monthly municipal service charges are computed in the spatial bento sheets.">
                       <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
                     </Tooltip>
                   </label>
                   <select
+                    id="new-rates-framework-select"
+                    name="newRatesFramework"
                     value={newRatesFramework}
                     onChange={(e) => setNewRatesFramework(e.target.value as any)}
+                    aria-label="Tariff Rate Framework Model"
                     className="w-full bg-surface-950 border border-white/10 text-white rounded-xl py-2.5 px-3 focus:border-emerald-500/40 text-xs cursor-pointer focus:outline-none"
                   >
                     <option value="statutory">City of Cape Town Sliding-Scale Statutory Roll</option>

@@ -293,8 +293,11 @@ export const TenantUsersPage: React.FC = () => {
           
           {/* Action search control */}
           <div className="relative">
+            <label htmlFor="team-directory-search-input" className="sr-only">Search by full name, email alias, or user UID</label>
             <Search className="w-4 h-4 text-surface-400 absolute left-4 top-1/2 -translate-y-1/2" />
             <input
+              id="team-directory-search-input"
+              name="teamDirectorySearch"
               type="text"
               placeholder="Search by full name, email alias, or user UID..."
               value={searchQuery}

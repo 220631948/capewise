@@ -35,7 +35,7 @@
  *
  * CHANGE NOTES:
  *   - Statuses: todo / in_progress / done; priority: low / medium / high
- *   - Accessibility: hierarchical h1->h2 heading order, text contrast tokens updated to text-surface-600, and aria-labels on buttons and form inputs.
+ *   - Accessibility: hierarchical h1->h2 heading order, text contrast tokens updated to text-surface-600, explicit sr-only labels, id/name attributes, and aria-labels on search, creation, and inline edit form inputs.
  *
  * AI AGENT NOTES:
  *   - Keep Task schema aligned with useTasks document shape
@@ -178,7 +178,10 @@ const SortableTaskItem = ({
     return (
       <Card ref={setNodeRef} style={style} className="p-4 mb-2 border-primary-500 shadow-lg z-10">
         <div className="space-y-3">
+          <label htmlFor={`edit-task-title-${task.id}`} className="sr-only">Edit task title</label>
           <Input 
+            id={`edit-task-title-${task.id}`}
+            name="editTaskTitle"
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSaveEdit()}
@@ -187,7 +190,10 @@ const SortableTaskItem = ({
             autoFocus
             className="font-medium"
           />
+          <label htmlFor={`edit-task-desc-${task.id}`} className="sr-only">Edit task description</label>
           <Textarea 
+            id={`edit-task-desc-${task.id}`}
+            name="editTaskDesc"
             value={editDesc}
             onChange={(e) => setEditDesc(e.target.value)}
             placeholder="Task description (optional)"
@@ -197,8 +203,10 @@ const SortableTaskItem = ({
           />
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
+              <label htmlFor={`edit-task-priority-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
               <select
+                id={`edit-task-priority-${task.id}`}
+                name="editTaskPriority"
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
                 aria-label="Edit task priority"
@@ -210,8 +218,10 @@ const SortableTaskItem = ({
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
+              <label htmlFor={`edit-task-due-date-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
               <Input 
+                id={`edit-task-due-date-${task.id}`}
+                name="editTaskDueDate"
                 type="date" 
                 value={editDueDate}
                 onChange={(e) => setEditDueDate(e.target.value)}
@@ -466,8 +476,11 @@ export const TasksPage = () => {
 
       <div className="flex flex-col gap-4 mb-8">
         <div className="relative">
+          <label htmlFor="tasks-search-input" className="sr-only">Search tasks by title or description</label>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
           <Input 
+            id="tasks-search-input"
+            name="tasksSearch"
             className="pl-10"
             placeholder="Search tasks by title or description..."
             value={searchQuery}
@@ -490,7 +503,10 @@ export const TasksPage = () => {
                 )}
               </div>
               <div>
+                <label htmlFor="new-task-title" className="sr-only">New task title</label>
                 <Input 
+                  id="new-task-title"
+                  name="newTaskTitle"
                   autoFocus
                   type="text" 
                   value={newTaskTitle}
@@ -501,7 +517,10 @@ export const TasksPage = () => {
                 />
               </div>
               <div>
+                <label htmlFor="new-task-desc" className="sr-only">New task description</label>
                 <Textarea 
+                  id="new-task-desc"
+                  name="newTaskDesc"
                   value={newTaskDesc}
                   onChange={(e) => setNewTaskDesc(e.target.value)}
                   placeholder="Details or description (optional)"
@@ -512,8 +531,10 @@ export const TasksPage = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
+                  <label htmlFor="new-task-priority" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
                   <select
+                    id="new-task-priority"
+                    name="newTaskPriority"
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
                     aria-label="New task priority"
@@ -525,8 +546,10 @@ export const TasksPage = () => {
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
+                  <label htmlFor="new-task-due-date" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
                   <Input 
+                    id="new-task-due-date"
+                    name="newTaskDueDate"
                     type="date" 
                     value={newTaskDueDate}
                     onChange={(e) => setNewTaskDueDate(e.target.value)}

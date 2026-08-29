@@ -114,11 +114,11 @@ export const Map3DPage: React.FC = () => {
   const { activeProject } = useWorkspace();
   const [webglAvailable] = useState(() => isWebGL2Available());
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
-  const { isSuperAdmin } = useProfile();
+  const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
   
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
 
-  if (isSuperAdmin) {
+  if (isSuperAdmin && browseMode !== 'general') {
     return (
       <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-950 p-6 overflow-y-auto w-full h-full">
         <div className="max-w-xl w-full bg-surface-900 border border-surface-800 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
@@ -139,9 +139,19 @@ export const Map3DPage: React.FC = () => {
             The Interactive GIS Photorealistic 3D Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
           </p>
 
-          <div className="text-xs text-surface-500 bg-surface-950 p-3.5 rounded-lg border border-surface-800 text-left font-mono leading-relaxed">
-            <span className="font-bold text-surface-400 block mb-1">💡 Administrative Guidelines:</span>
-            To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, go to the <b className="text-surface-300">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
+          <div className="text-xs text-surface-500 bg-surface-950 p-3.5 rounded-lg border border-surface-800 text-left font-mono leading-relaxed space-y-2">
+            <div>
+              <span className="font-bold text-surface-400 block mb-1">💡 Administrative Guidelines:</span>
+              To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, switch to general browse mode or trigger an impersonation session.
+            </div>
+            <div className="pt-2 flex justify-center">
+              <button
+                onClick={() => setBrowseMode('general')}
+                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer"
+              >
+                Switch to General Browse Mode
+              </button>
+            </div>
           </div>
         </div>
       </div>

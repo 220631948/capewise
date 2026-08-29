@@ -35,10 +35,12 @@ The overlay is situated as a dark floating panel on the map interface. It uses a
 +-----------------------------------------------------------+
 ```
 
-### Aesthetic Specifications
+### Aesthetic & Docking Specifications
 *   **Typography:** JetBrains Mono for numbers, coordinates, and latency indicators. Inter for descriptions.
 *   **Color Accents:** Emerald Green (`#34d399`) for healthy status, Amber/Gold (`#fbbf24`) for warning/degraded, Cyan (`#22d3ee`) for active processing, and Rose/Crimson (`#f87171`) for disconnected/fault states.
-*   **Transparency:** Deep semi-transparent backdrop (`bg-zinc-950/90 backdrop-blur-md`) bordering high-contrast dividers (`border-zinc-800`).
+*   **Transparency & Theme:** High-contrast dark backdrop (`bg-surface-950/95 border-surface-800 backdrop-blur-md`).
+*   **Docking & Layout Invariants:** Positioned at `bottom-1.5 left-4 z-20` directly beside `RecentActivityPanel` (`bottom-1.5 left-[216px]`). MapLibre `ScaleControl` is styled with `.maplibregl-ctrl-bottom-left { margin-bottom: 30px !important; margin-left: 12px !important; }` to maintain strict 0-collision visual clearance.
+*   **Exclusive HUD Coordination:** Listens for and respects `capewise:hud:exclusive-expand` custom DOM events to prevent multi-panel occlusion.
 
 ---
 

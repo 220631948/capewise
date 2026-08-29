@@ -116,8 +116,12 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
   ];
 
   const toggleMenu = () => {
-    setIsOpen(!isOpen);
+    const next = !isOpen;
+    setIsOpen(next);
     setActiveSubMenu('none');
+    if (next) {
+      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'fab-menu' } }));
+    }
   };
 
   React.useEffect(() => {

@@ -109,6 +109,7 @@ export const WatchlistsPage = () => {
                   <label htmlFor="watchlist-name" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Watchlist Name</label>
                   <Input 
                     id="watchlist-name"
+                    name="watchlistName"
                     placeholder="e.g. Camps Bay Luxury" 
                     value={newWatchlist.name}
                     aria-label="Watchlist Name"
@@ -119,6 +120,7 @@ export const WatchlistsPage = () => {
                   <label htmlFor="watchlist-area" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Allotment Area</label>
                   <Input 
                     id="watchlist-area"
+                    name="watchlistArea"
                     placeholder="e.g. CAMPS BAY" 
                     value={newWatchlist.allotmentArea}
                     aria-label="Allotment Area"
@@ -129,7 +131,8 @@ export const WatchlistsPage = () => {
                   <label htmlFor="watchlist-min-price" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Min Price (R)</label>
                   <Input 
                     id="watchlist-min-price"
-                    type="number"
+                    name="watchlistMinPrice"
+                    type="number" 
                     placeholder="2000000" 
                     value={newWatchlist.minPrice}
                     aria-label="Min Price (R)"
@@ -140,7 +143,8 @@ export const WatchlistsPage = () => {
                   <label htmlFor="watchlist-max-price" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Max Price (R)</label>
                   <Input 
                     id="watchlist-max-price"
-                    type="number"
+                    name="watchlistMaxPrice"
+                    type="number" 
                     placeholder="5000000" 
                     value={newWatchlist.maxPrice}
                     aria-label="Max Price (R)"
@@ -151,6 +155,7 @@ export const WatchlistsPage = () => {
                   <label htmlFor="watchlist-zoning" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Zoning</label>
                   <Input 
                     id="watchlist-zoning"
+                    name="watchlistZoning"
                     placeholder="e.g. SR1" 
                     value={newWatchlist.zoning}
                     aria-label="Zoning"

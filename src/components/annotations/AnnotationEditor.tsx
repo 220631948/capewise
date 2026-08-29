@@ -170,42 +170,55 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
 
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Subject</label>
+            <label htmlFor="annotation-subject-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Subject</label>
             <Input 
+              id="annotation-subject-input"
+              name="annotationSubject"
               value={title} 
               onChange={(e) => setTitle(e.target.value)}
               className="h-8 text-sm"
               placeholder="Observation, query, or note..."
+              aria-label="Subject"
               required
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Details</label>
+            <label htmlFor="annotation-details-textarea" className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Details</label>
             <Textarea 
+              id="annotation-details-textarea"
+              name="annotationDetails"
               value={body} 
               onChange={(e) => setBody(e.target.value)}
               className="min-h-[100px] text-sm resize-none"
               placeholder="Enter your private planning notes..."
+              aria-label="Details"
             />
           </div>
 
           <div className="space-y-1.5 border-t border-surface-100 pt-3">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center justify-between">
+            <label htmlFor="annotation-image-url-input" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center justify-between">
               <span className="flex items-center gap-1"><ImageIcon className="w-3 h-3" /> Image Attachment</span>
             </label>
             <div className="flex items-center gap-2">
               <Input 
+                id="annotation-image-url-input"
+                name="annotationImageUrl"
                 value={imageUrl} 
                 onChange={(e) => setImageUrl(e.target.value)}
                 className="h-8 text-xs flex-1"
                 placeholder="Image URL or upload..."
+                aria-label="Image URL"
               />
+              <label htmlFor="annotation-image-file-input" className="sr-only">Upload Image File</label>
               <input 
+                id="annotation-image-file-input"
+                name="annotationImageFile"
                 type="file" 
                 ref={fileInputRef} 
                 className="hidden" 
                 accept="image/*"
+                aria-label="Upload Image File"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   if (file) {
@@ -220,6 +233,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                 className="h-8 px-2 text-surface-500 shrink-0" 
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
+                aria-label="Upload photo"
               >
                 {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
               </Button>
@@ -230,6 +244,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                  <button 
                    onClick={() => setImageUrl('')}
                    className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                   aria-label="Remove image"
                  >
                    <X className="w-3 h-3" />
                  </button>
@@ -238,12 +253,15 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1">
+            <label htmlFor="annotation-project-select" className="text-[10px] font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1">
               <Building2 className="h-2.5 w-2.5" /> Link Project (Optional)
             </label>
             <select
+              id="annotation-project-select"
+              name="annotationProject"
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
+              aria-label="Link Project"
               className="w-full h-8 px-2 bg-surface-50 border border-surface-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
             >
               <option value="">None</option>
@@ -257,37 +275,49 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Display Style</label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[9px] text-surface-500 font-bold uppercase">Stroke</label>
+                <label htmlFor="annotation-stroke-color" className="text-[9px] text-surface-500 font-bold uppercase">Stroke</label>
                 <div className="flex items-center gap-2">
                   <input 
+                    id="annotation-stroke-color"
+                    name="strokeColor"
                     type="color" 
                     value={style.stroke} 
                     onChange={(e) => setStyle({...style, stroke: e.target.value})}
+                    aria-label="Stroke Color"
                     className="w-6 h-6 rounded border-none p-0 bg-transparent cursor-pointer"
                   />
                   <Input 
+                    id="annotation-stroke-width"
+                    name="strokeWidth"
                     type="number" 
                     value={style.strokeWidth} 
                     onChange={(e) => setStyle({...style, strokeWidth: parseInt(e.target.value)})}
+                    aria-label="Stroke Width"
                     className="h-6 w-10 text-[10px] px-1"
                   />
                 </div>
               </div>
               <div className="space-y-1">
-                <label className="text-[9px] text-surface-500 font-bold uppercase">Fill</label>
+                <label htmlFor="annotation-fill-color" className="text-[9px] text-surface-500 font-bold uppercase">Fill</label>
                 <div className="flex items-center gap-2">
                   <input 
+                    id="annotation-fill-color"
+                    name="fillColor"
                     type="color" 
                     value={style.fill} 
                     onChange={(e) => setStyle({...style, fill: e.target.value})}
+                    aria-label="Fill Color"
                     className="w-6 h-6 rounded border-none p-0 bg-transparent cursor-pointer"
                   />
                   <div className="flex flex-col gap-0.5">
                     <Input 
+                      id="annotation-fill-opacity"
+                      name="fillOpacity"
                       type="number" 
                       min="0" max="1" step="0.1"
                       value={style.fillOpacity} 
                       onChange={(e) => setStyle({...style, fillOpacity: parseFloat(e.target.value)})}
+                      aria-label="Fill Opacity"
                       className="h-6 w-12 text-[10px] px-1"
                     />
                   </div>
