@@ -1,13 +1,36 @@
+# Dependencies
 node_modules/
+.pnp
+.pnp.js
+
+# Production & Build outputs
 dist/
+build/
 coverage/
-.DS_Store
+
+# Logs
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment & Secrets
 .env*
 !.env.example
-
-# secrets (untracked, kept on disk for runtime/seed)
 seeded_credentials.json
 credentials_export.md
 firebase-applet-config.json
+
+# Local Worktrees & Tooling
+.claude/worktrees/
 .playwright-mcp/
+.playwright/
+playwright-report/
+test-results/
+.turbo/
+.cache/
+.vite/
+.DS_Store
+*.local
+
