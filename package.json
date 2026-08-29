@@ -60,7 +60,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.0",
     "firebase": "^12.18.0",
-    "firebase-admin": "^13.0.0",
+    "firebase-admin": "^13.8.0",
     "firebase-functions": "^7.2.5",
     "framer-motion": "^12.40.0",
     "geojson-vt": "^4.0.2",
@@ -79,7 +79,6 @@
     "react-map-gl": "^8.1.1",
     "react-markdown": "^10.1.0",
     "react-router": "^7.18.2",
-    "react-spring": "^10.0.3",
     "react-to-print": "^3.3.0",
     "recharts": "^3.8.1",
     "suncalc": "^1.9.0",
@@ -91,9 +90,32 @@
     "use-debounce": "^10.1.1",
     "uuid": "^14.0.1",
     "vaul": "^1.1.2",
-    "vite": "^8.2.2",
+    "vite": "^6.4.3",
     "vt-pbf": "^3.1.3",
-    "zustand": "^5.0.14"
+    "zustand": "^5.0.14",
+    "@react-spring/web": "^10.0.3"
+  },
+  "overrides": {
+    "protobufjs": "^7.6.5",
+    "nanoid": "^5.1.16",
+    "websocket-driver": "^0.7.5",
+    "brace-expansion": "^5.0.9",
+    "postcss": "^8.5.23",
+    "fast-xml-builder": "^1.3.1",
+    "form-data": "^4.0.6",
+    "qs": "^6.15.3",
+    "shell-quote": "^1.9.0",
+    "@grpc/grpc-js": "^1.14.4",
+    "ws": "^8.21.3",
+    "uuid": "$uuid",
+    "body-parser": "^2.3.0",
+    "drizzle-kit": {
+      "esbuild": "^0.28.2"
+    },
+    "express-rate-limit": {
+      "ip-address": "^10.7.0"
+    },
+    "@babel/core": "^7.29.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
