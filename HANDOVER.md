@@ -32,7 +32,7 @@ The application is provisioned with a dedicated Firebase Enterprise Firestore in
 {
   "projectId": "studio-77615614-4629c",
   "appId": "1:1087164919953:web:4bcfa6a725f382638f0f30",
-  "apiKey": "AIzaSyBmBtBdDCEO9quKb_rrxxAJKoo8ztxpA1s",
+  "apiKey": "[SECURE_FIREBASE_API_KEY_ENV]",
   "authDomain": "studio-77615614-4629c.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570",
   "storageBucket": "studio-77615614-4629c.firebasestorage.app",
