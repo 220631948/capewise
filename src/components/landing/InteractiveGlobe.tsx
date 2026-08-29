@@ -17,10 +17,10 @@
  * KEY ELEMENTS:
  *   - InteractiveGlobe (exported React.FC).
  *   - cobe onRender callback with auto-rotation and interaction logic.
- *   - react-spring rotation spring (r).
+ *   - @react-spring/web rotation spring (r).
  *
  * DEPENDENCIES:
- *   - cobe (createGlobe); react-spring (useSpring).
+ *   - cobe (createGlobe); @react-spring/web (useSpring).
  *
  * DATA FLOW:
  *   Input:
@@ -31,6 +31,7 @@
  * CHANGE NOTES:
  *   - Uses @ts-expect-error for cobe onRender typing.
  *   - Theta clamped to [-PI/2, PI/2] to prevent flipping.
+ *   - Switched to @react-spring/web for targeted web-only bundle.
  *
  * AI AGENT NOTES:
  *   - Auto-rotation pauses while the pointer is interacting.
@@ -38,7 +39,7 @@
  */
 import { useEffect, useRef } from 'react';
 import createGlobe from 'cobe';
-import { useSpring } from 'react-spring';
+import { useSpring } from '@react-spring/web';
 
 export const InteractiveGlobe = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
