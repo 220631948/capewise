@@ -56,10 +56,13 @@ if (!user) {
 }
 
 export default {
+  dialect: "postgresql",
   schema: "./src/db/schema.ts",
   out: "./drizzle",
-  host: sqlHost || 'localhost',
-  user: user || 'admin',
-  password: password || '',
-  database: sqlDbName || 'postgres',
+  dbCredentials: {
+    host: sqlHost || 'localhost',
+    user: user || 'admin',
+    password: password || '',
+    database: sqlDbName || 'postgres',
+  },
 } satisfies Config;
