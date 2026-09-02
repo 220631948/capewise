@@ -110,7 +110,7 @@ export const VECTOR_LAYERS: VectorLayerConfig[] = [
     outlineColor: '#f43f5e', // rose-500
     outlineWidth: 1.5,
     fillOpacity: 0,
-    minzoom: 16,
+    minzoom: 13.5,
     maxzoom: 22,
     icon: 'map',
     fields: '*'

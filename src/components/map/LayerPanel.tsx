@@ -590,8 +590,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           <button
             type="button"
             onClick={handleBatchToggleGroup}
-            title={isAllActive ? "Hide all layers in category" : "Enable all layers in category"}
-            aria-label={`${isAllActive ? "Hide" : "Enable"} all layers in ${groupName}`}
+            title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
+            aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
             className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:text-primary-600 dark:text-primary-400 bg-surface-50 dark:bg-surface-900 shadow-2xs transition-colors shrink-0 cursor-pointer font-mono"
           >
             {isAllActive ? "Disable All" : "Enable All"}

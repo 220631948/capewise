@@ -113,15 +113,24 @@ export default defineConfig(({mode}) => {
       assetsDir: 'assets',
       sourcemap: false,
       minify: 'esbuild',
-rollupOptions: {
+      rollupOptions: {
          output: {
            manualChunks(id) {
              if (id.includes('node_modules')) {
-               if (id.includes('@deck.gl') || id.includes('maplibre-gl') || id.includes('@vis.gl')) {
+               if (id.includes('@deck.gl') || id.includes('maplibre-gl') || id.includes('@vis.gl') || id.includes('@turf')) {
                  return 'vendor-gis';
                }
-               if (id.includes('recharts')) {
+               if (id.includes('firebase')) {
+                 return 'vendor-firebase';
+               }
+               if (id.includes('recharts') || id.includes('d3')) {
                  return 'vendor-charts';
+               }
+               if (id.includes('lucide-react')) {
+                 return 'vendor-icons';
+               }
+               if (id.includes('framer-motion') || id.includes('react-router') || id.includes('@radix-ui')) {
+                 return 'vendor-ui';
                }
              }
            }
