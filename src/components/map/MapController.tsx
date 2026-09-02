@@ -146,7 +146,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             }}
             className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-surface-900 hover:bg-surface-800 text-xs font-bold text-surface-200 transition-colors cursor-pointer"
             title="Expand Map Controller Engine"
-            aria-label="Expand Map Controller Engine"
+            aria-label="Controls - Expand Map Controller Engine"
             aria-describedby="tooltip-ctrl-expand"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />

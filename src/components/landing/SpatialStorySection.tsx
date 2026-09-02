@@ -2,51 +2,13 @@
  * ============================================================
  * FILE: src/components/landing/SpatialStorySection.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/landing/SpatialStorySection.tsx
- * PURPOSE:
- *   Landing-page narrative section with a headline about exploring local
- *   Cape Town data and a row of use-case chips (Transport, Facilities,
- *   Land Use, Environmental Risk, Water Systems, Municipal Boundaries).
+ *   Landing-page narrative section showcasing Cape Town spatial domain
+ *   layers: Transport, Facilities, Land Use, Environmental Risk, Water Systems,
+ *   and Municipal Boundaries.
  *
  * RESPONSIBILITIES:
  *   - Render the story headline with scroll-triggered animation.
- *   - Display the USE_CASES chip grid.
+ *   - Display the USE_CASES chip grid with high contrast.
  *
  * ARCHITECTURE ROLE:
  *   Marketing landing-page section.
@@ -65,64 +27,76 @@
  *     Rendered landing section.
  *
  * CHANGE NOTES:
- *   - Presentational; copy and chips are hard-coded.
+ *   - Cleaned duplicate header block.
  *
  * AI AGENT NOTES:
- *   - No state or data logic.
+ *   - Uses surface-* tokens and semantic HTML.
  * ============================================================
  */
+
 import React from 'react';
 import { motion } from 'motion/react';
 import { 
   Bus, 
-  Building2,
+  Building2, 
   Briefcase, 
-  ShieldAlert,
+  ShieldAlert, 
   Droplets, 
-  Map as MapIcon
+  Map as MapIcon 
 } from 'lucide-react';
 
 const USE_CASES = [
-  { icon: Bus, label: "Transport" },
-  { icon: Building2, label: "Public Facilities" },
-  { icon: Briefcase, label: "Land Use" },
-  { icon: ShieldAlert, label: "Environmental Risk" },
-  { icon: Droplets, label: "Water Systems" },
-  { icon: MapIcon, label: "Municipal Boundaries" },
+  { icon: Bus, label: "Transport Corridors & Rail" },
+  { icon: Building2, label: "Public Health & Schools" },
+  { icon: Briefcase, label: "Zoning Schemes & Land Use" },
+  { icon: ShieldAlert, label: "Environmental & Flood Risk" },
+  { icon: Droplets, label: "Water & Catchment Systems" },
+  { icon: MapIcon, label: "Cadastral Boundaries & Erven" },
 ];
 
-export const SpatialStorySection = () => {
+export const SpatialStorySection: React.FC = () => {
   return (
     <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 bg-transparent">
       <div className="max-w-7xl mx-auto flex flex-col items-center text-center">
-        <motion.h2
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold tracking-tight text-white mb-6 sm:mb-8 max-w-4xl leading-snug"
-        >
-          From the City Bowl to the Cape Flats, from False Bay to the Winelands — explore local data in its geographic context.
-        </motion.h2>
-
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
-          transition={{ delay: 0.2 }}
-          className="flex flex-wrap justify-center gap-3 sm:gap-4 mt-6 sm:mt-8"
+          className="max-w-3xl mb-12"
         >
-          {USE_CASES.map((item) => (
-            <div
-              key={item.label}
-              className="px-4 sm:px-5 py-3 sm:py-4 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 flex items-center gap-2 sm:gap-3 hover:bg-white/10 transition-colors backdrop-blur-md"
-            >
-              <item.icon className="w-4 sm:w-5 h-4 sm:h-5 text-primary-400" strokeWidth={1.5} />
-              <span className="text-xs sm:text-sm font-semibold text-white/80 tracking-wide whitespace-nowrap">
-                {item.label}
-              </span>
-            </div>
-          ))}
+          <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
+            Spatial Data Integration
+          </span>
+          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 font-display text-balance">
+            Explore authoritative data from the <span className="text-primary-400">City & Western Cape.</span>
+          </h2>
+          <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
+            Seamlessly combine statutory property registers, topological cadastre boundaries, and spatial amenity layers in one unified viewport.
+          </p>
         </motion.div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 w-full">
+          {USE_CASES.map((uc, i) => {
+            const Icon = uc.icon;
+            return (
+              <motion.div
+                key={uc.label}
+                initial={{ opacity: 0, scale: 0.95 }}
+                whileInView={{ opacity: 1, scale: 1 }}
+                viewport={{ once: true }}
+                transition={{ delay: i * 0.05 }}
+                className="bg-surface-900/60 border border-surface-800 hover:border-primary-500/40 rounded-2xl p-4 flex flex-col items-center justify-center gap-3 backdrop-blur-md transition-all hover:scale-105"
+              >
+                <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-semibold text-surface-200 text-center">
+                  {uc.label}
+                </span>
+              </motion.div>
+            );
+          })}
+        </div>
       </div>
     </section>
   );

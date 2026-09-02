@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/components/landing/FeatureCards.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/landing/FeatureCards.tsx
- * PURPOSE:
  *   Landing-page feature grid showcasing GeoVerity / CapeWise core
  *   capabilities: Statutory Valuation Roll, Deterministic Spatial Engine,
  *   Evidence Workbench, Preflight PDF Publishing, Supervised Agent Runtime,
@@ -66,6 +28,7 @@
  *     Rendered feature card grid
  *
  * CHANGE NOTES:
+ *   - Cleaned duplicate header block
  *   - Updated copy to align with Antigravity 3.0 Evidence-Led Due Diligence architecture
  *
  * AI AGENT NOTES:
@@ -122,7 +85,10 @@ export const FeatureCards: React.FC = () => {
     <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10">
       <div className="max-w-7xl mx-auto">
         <div className="mb-16 sm:mb-20 text-center max-w-3xl mx-auto">
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 text-balance">
+          <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
+            Enterprise Architecture
+          </span>
+          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 text-balance font-display">
             Evidence-Led <span className="text-primary-400">Urban Property Intelligence.</span>
           </h2>
           <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
@@ -146,7 +112,7 @@ export const FeatureCards: React.FC = () => {
                   <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit mb-4 group-hover:bg-primary-500/20 transition-colors">
                     <Icon className="w-6 h-6" />
                   </div>
-                  <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-primary-300 transition-colors">
+                  <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-primary-300 transition-colors font-display">
                     {feature.title}
                   </h3>
                   <p className="text-sm text-surface-400 leading-relaxed">

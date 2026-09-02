@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/components/map/LayerPanel.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/map/LayerPanel.tsx
- * PURPOSE:
  *   Draggable, sortable panel that manages the map's data layers: visibility,
  *   ordering, and composition of drawing, annotation, and external layers.
  *   Integrates layer search, municipality filtering, and capability controls.
@@ -599,7 +561,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-1", groupIsOpen && "rotate-90")} />
         </div>
         {!searchTerm && (
-          <p className="text-[10px] text-surface-400 mb-2 leading-tight px-1 ml-5">
+          <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 ml-5 font-medium">
             {helperText}
           </p>
         )}
