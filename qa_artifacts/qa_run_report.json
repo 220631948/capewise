@@ -1,11 +1,11 @@
 {
-  "timestamp": "2026-08-29T15:59:00.076Z",
+  "timestamp": "2026-09-02T10:09:56.001Z",
   "routesChecked": [
     {
       "path": "/",
       "name": "landing",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_landing.png",
       "passed": true
     },
@@ -13,7 +13,7 @@
       "path": "/sign-in",
       "name": "sign-in",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_sign-in.png",
       "passed": true
     },
@@ -21,7 +21,7 @@
       "path": "/sign-up",
       "name": "sign-up",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_sign-up.png",
       "passed": true
     },
@@ -29,7 +29,7 @@
       "path": "/sources",
       "name": "sources",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_sources.png",
       "passed": true
     },
@@ -37,7 +37,7 @@
       "path": "/app/map",
       "name": "map",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_map.png",
       "passed": true
     },
@@ -45,7 +45,7 @@
       "path": "/app/map3d",
       "name": "map3d",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_map3d.png",
       "passed": true
     },
@@ -53,7 +53,7 @@
       "path": "/app/areas",
       "name": "areas",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_areas.png",
       "passed": true
     },
@@ -61,7 +61,7 @@
       "path": "/app/projects",
       "name": "projects",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_projects.png",
       "passed": true
     },
@@ -69,7 +69,7 @@
       "path": "/app/parcel/wcgp-1029",
       "name": "parcel-retreat",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_parcel-retreat.png",
       "passed": true
     },
@@ -77,7 +77,7 @@
       "path": "/app/deals",
       "name": "deals",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_deals.png",
       "passed": true
     },
@@ -85,7 +85,7 @@
       "path": "/app/tasks",
       "name": "tasks",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_tasks.png",
       "passed": true
     },
@@ -93,7 +93,7 @@
       "path": "/app/analytics",
       "name": "analytics",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_analytics.png",
       "passed": true
     },
@@ -101,7 +101,7 @@
       "path": "/app/compare",
       "name": "compare",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_compare.png",
       "passed": true
     },
@@ -109,7 +109,7 @@
       "path": "/app/drawings",
       "name": "drawings",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_drawings.png",
       "passed": true
     },
@@ -117,7 +117,7 @@
       "path": "/app/annotations",
       "name": "annotations",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_annotations.png",
       "passed": true
     },
@@ -125,7 +125,7 @@
       "path": "/app/bookmarks",
       "name": "bookmarks",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_bookmarks.png",
       "passed": true
     },
@@ -133,7 +133,7 @@
       "path": "/app/watchlists",
       "name": "watchlists",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_watchlists.png",
       "passed": true
     },
@@ -141,7 +141,7 @@
       "path": "/app/saved-maps",
       "name": "saved-maps",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_saved-maps.png",
       "passed": true
     },
@@ -149,7 +149,7 @@
       "path": "/app/tenant-dashboard",
       "name": "tenant-dashboard",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_tenant-dashboard.png",
       "passed": true
     },
@@ -157,7 +157,7 @@
       "path": "/app/team",
       "name": "team",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_team.png",
       "passed": true
     },
@@ -165,7 +165,7 @@
       "path": "/app/roles",
       "name": "roles",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_roles.png",
       "passed": true
     },
@@ -173,7 +173,7 @@
       "path": "/app/permissions",
       "name": "permissions",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_permissions.png",
       "passed": true
     },
@@ -181,7 +181,7 @@
       "path": "/app/settings",
       "name": "settings",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_settings.png",
       "passed": true
     },
@@ -189,7 +189,7 @@
       "path": "/app/data-status",
       "name": "data-status",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_data-status.png",
       "passed": true
     },
@@ -197,7 +197,7 @@
       "path": "/admin-dashboard",
       "name": "admin-dashboard",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_admin-dashboard.png",
       "passed": true
     },
@@ -205,7 +205,7 @@
       "path": "/admin-tenants",
       "name": "admin-tenants",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_admin-tenants.png",
       "passed": true
     },
@@ -213,7 +213,7 @@
       "path": "/admin-users",
       "name": "admin-users",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_admin-users.png",
       "passed": true
     },
@@ -221,7 +221,7 @@
       "path": "/admin-roles",
       "name": "admin-roles",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_admin-roles.png",
       "passed": true
     },
@@ -229,7 +229,7 @@
       "path": "/admin-impersonation-logs",
       "name": "admin-impersonation-logs",
       "status": 200,
-      "title": "CapeWise GIS — Urban Property Intelligence",
+      "title": "CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform",
       "screenshot": "route_admin-impersonation-logs.png",
       "passed": true
     }
