@@ -2,42 +2,46 @@
  * ============================================================
  * FILE: src/pages/RegisterTenantPage.tsx
  * PURPOSE:
- *   Public tenant onboarding page. Collects organization details and
- *   submits them to the /api/register-tenant endpoint, which creates the
- *   tenant Firestore document and returns a custom token used to complete
- *   sign-in via signInWithCustomToken.
+ *   Public tenant onboarding page for CapeWise. Collects organization details
+ *   and submits them to the /api/register-tenant endpoint, which creates the
+ *   tenant Firestore document, sets tenant custom claims, and returns a token
+ *   to complete direct sign-in.
  *
  * RESPONSIBILITIES:
- *   - Render the tenant registration form with validation
- *   - Submit payload to /api/register-tenant
- *   - Complete sign-in with the returned custom token and navigate to /app
+ *   - Render organization registration form with validation
+ *   - Submit payload to /api/register-tenant backend endpoint
+ *   - Complete sign-in with custom token and navigate to /app/map
  *
  * ARCHITECTURE ROLE:
  *   Auth/signup-flow page for the 'register-tenant' route; creates the
- *   organization tenant before the user enters the workspace.
+ *   organization container before the user enters the workspace.
  *
  * KEY ELEMENTS:
- *   - RegisterTenantPage (exported component)
- *   - registration form state and submit handler
+ *   - RegisterTenantPage (exported React.FC)
+ *   - handleSubmit (async tenant creation & custom token exchange)
  *
  * DEPENDENCIES:
- *   - react, react-router (useNavigate)
+ *   - react, react-router (useNavigate, Link)
  *   - firebase/auth (signInWithCustomToken)
- *   - @/contexts/AuthContext
+ *   - @/contexts/AuthContext (useAuth)
+ *   - @/components/ui/Button, @/components/ui/WebGLBackground
+ *   - lucide-react (Building2, ArrowRight, Loader2, ShieldCheck)
  *
  * DATA FLOW:
  *   Input:
- *     organization/tenant form fields
+ *     Organization name from form input; ID token from active Firebase Auth user
  *   Output:
- *     POST /api/register-tenant; on success sign-in + navigate to /app
+ *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
- *   - No leading directive; header inserted at top of file
+ *   - Upgraded button and badge contrast using primary-600 / primary-400 tokens
+ *   - Follows Section 10 documentation headers and WCAG 2.2 AA standards
  *
  * AI AGENT NOTES:
- *   - Custom token must come only from the trusted backend endpoint
+ *   - Uses surface-* and primary-* tokens exclusively
  * ============================================================
  */
+
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
@@ -63,6 +67,10 @@ export const RegisterTenantPage: React.FC = () => {
     setError(null);
 
     try {
+      if (!user) {
+        throw new Error('Please sign in first to register an organization.');
+      }
+
       // Get ID Token
       const idToken = await user.getIdToken();
 
@@ -82,8 +90,10 @@ export const RegisterTenantPage: React.FC = () => {
         throw new Error(data.error || 'Failed to register tenant');
       }
 
-      // 4. Sign in again with the new custom token to refresh claims immediately
-      await signInWithCustomToken(auth, data.customToken);
+      // Sign in again with the new custom token to refresh claims immediately
+      if (data.customToken) {
+        await signInWithCustomToken(auth, data.customToken);
+      }
 
       navigate('/app/map');
     } catch (err: any) {
@@ -96,57 +106,59 @@ export const RegisterTenantPage: React.FC = () => {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-surface-50 p-4 relative overflow-hidden">
+      <div className="min-h-screen flex items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50">
         <WebGLBackground className="opacity-20 pointer-events-none" />
         <motion.div 
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="text-center bg-surface-50/80 backdrop-blur-xl p-10 rounded-3xl border border-surface-200 shadow-2xl max-w-sm w-full relative z-10"
+          className="text-center bg-surface-900/80 backdrop-blur-xl p-10 rounded-3xl border border-surface-800 shadow-2xl max-w-sm w-full relative z-10"
         >
-          <div className="w-16 h-16 bg-primary-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-            <Building2 className="w-8 h-8 text-primary-600" />
+          <div className="w-16 h-16 bg-primary-500/10 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-primary-500/30">
+            <Building2 className="w-8 h-8 text-primary-400" />
           </div>
-          <h2 className="text-xl font-bold text-surface-900 mb-3 tracking-tight">Organization Registration</h2>
-          <p className="text-surface-600 mb-8 text-sm leading-relaxed">Please create an account or sign in to establish your organization's workspace.</p>
+          <h2 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Organization Registration</h2>
+          <p className="text-surface-300 mb-8 text-sm leading-relaxed font-light">
+            Please create an account or sign in to establish your organization's spatial workspace.
+          </p>
           <div className="flex flex-col gap-3">
-            <Button asChild className="w-full bg-primary-600 hover:bg-primary-700 h-12 rounded-xl">
+            <Button asChild className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
               <Link to="/sign-up">Create Account</Link>
             </Button>
-            <Button variant="ghost" asChild className="w-full h-12 rounded-xl hover:bg-surface-100">
+            <Button variant="ghost" asChild className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800">
               <Link to="/sign-in">Sign In Instead</Link>
             </Button>
           </div>
-          <p className="mt-6 text-[10px] text-surface-400 uppercase tracking-widest font-semibold">Secure Professional Access</p>
+          <p className="mt-6 text-[10px] text-surface-400 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
         </motion.div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50 selection:bg-cyan-500/30">
-      <WebGLBackground className="opacity-50 mix-blend-screen" />
+    <div className="min-h-screen flex flex-col items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50 selection:bg-primary-500/30">
+      <WebGLBackground className="opacity-40 mix-blend-screen" />
       
       <motion.div 
         initial={{ opacity: 0, y: 20, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ delay: 0.1 }}
-        className="w-full max-w-md bg-surface-900/40 backdrop-blur-2xl rounded-[2rem] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden border border-white/10 before:absolute before:inset-0 before:bg-gradient-to-b before:from-white/[0.05] before:to-transparent before:pointer-events-none"
+        className="w-full max-w-md bg-surface-900/60 backdrop-blur-2xl rounded-[2rem] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden border border-surface-800"
       >
         <div className="p-8 space-y-8">
-          <div className="flex items-center justify-center w-14 h-14 bg-surface-900/50 rounded-xl flex-col border border-white/10 mb-5 mx-auto backdrop-blur-xl shadow-[0_0_30px_rgba(34,211,238,0.15)] ring-1 ring-cyan-500/20">
-            <Building2 className="w-6 h-6 text-cyan-400 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
+          <div className="flex items-center justify-center w-14 h-14 bg-surface-850 rounded-xl flex-col border border-surface-700 mb-5 mx-auto backdrop-blur-xl shadow-lg ring-1 ring-primary-500/20">
+            <Building2 className="w-6 h-6 text-primary-400" />
           </div>
           
           <div className="text-center">
-             <h1 className="text-3xl font-semibold text-white mb-2 tracking-tight font-display">Provision Tenant</h1>
-             <p className="text-surface-400 text-sm font-light">
+             <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">Provision Tenant</h1>
+             <p className="text-surface-300 text-sm font-light">
                Establish an isolated workspace for spatial data operations.
              </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
-              <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-cyan-400/80 ml-1">
+              <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
                 Organization Designation
               </label>
               <input
@@ -158,20 +170,20 @@ export const RegisterTenantPage: React.FC = () => {
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
                 aria-label="Organization Designation"
-                className="w-full bg-surface-950/50 border border-white/10 text-white placeholder:text-surface-600 min-h-[50px] rounded-xl px-4 focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/50 ring-offset-0 transition-all font-mono text-sm"
+                className="w-full bg-surface-950/80 border border-surface-700 text-white placeholder:text-surface-500 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
               />
             </div>
 
-            <div className="bg-cyan-950/30 border border-cyan-500/20 rounded-xl p-4 flex gap-4">
-              <ShieldCheck className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
-              <div className="text-[10px] text-cyan-100/70 leading-relaxed font-mono">
-                <p className="font-bold mb-1 uppercase tracking-wider text-cyan-400">Enterprise Isolation</p>
+            <div className="bg-primary-950/20 border border-primary-500/20 rounded-xl p-4 flex gap-4">
+              <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
+              <div className="text-[10px] text-surface-200 leading-relaxed font-mono">
+                <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Enterprise Isolation</p>
                 <p>Strict data segregation enabled. Vector sources and layers are secured via RBAC and Firewalls.</p>
               </div>
             </div>
 
             {error && (
-              <div className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider">
+              <div className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
                 {error}
               </div>
@@ -180,7 +192,7 @@ export const RegisterTenantPage: React.FC = () => {
             <button
               type="submit"
               disabled={isSubmitting || !tenantName.trim()}
-              className="w-full bg-cyan-600 flex items-center justify-center hover:bg-cyan-500 text-white min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-[0_0_20px_rgba(6,182,212,0.2)] hover:shadow-[0_0_30px_rgba(6,182,212,0.4)] transition-all active:scale-[0.98] border border-cyan-400/20 disabled:opacity-50 disabled:cursor-not-allowed group gap-2"
+              className="w-full bg-primary-600 flex items-center justify-center hover:bg-primary-500 text-white min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer"
             >
               {isSubmitting ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
@@ -194,9 +206,9 @@ export const RegisterTenantPage: React.FC = () => {
           </form>
         </div>
         
-        <div className="p-6 bg-surface-50/[0.02] border-t border-white/5 text-center">
-          <p className="text-[9px] text-surface-500 font-bold uppercase tracking-[0.3em] font-mono">
-            Encrypted Relay Network Active
+        <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
+          <p className="text-[9px] text-surface-400 font-bold uppercase tracking-[0.3em] font-mono">
+            Encrypted Relay Network Active • City of Cape Town
           </p>
         </div>
       </motion.div>
