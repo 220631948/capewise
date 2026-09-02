@@ -587,7 +587,7 @@ export default function DealsPage() {
                       stageDeals.map((deal) => (
                         <div
                           key={deal.id}
-                          className="bg-surface-850 hover:bg-surface-800 border border-surface-750/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-3 text-left"
+                          className="bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-3 text-left"
                         >
                           <div>
                             <div className="flex items-start justify-between gap-2 mb-1.5">
@@ -700,7 +700,7 @@ export default function DealsPage() {
                     filteredDeals.map((deal, idx) => {
                       const stg = stages.find(s => s.id === deal.stage) || stages[0];
                       return (
-                        <tr key={deal.id} className="hover:bg-surface-850/50 transition-colors">
+                        <tr key={deal.id} className="hover:bg-surface-800/50 transition-colors">
                           <td className="py-3 px-4 font-mono text-surface-500">{idx + 1}</td>
                           <td className="py-3 px-4 font-bold text-white font-display">{deal.projectName}</td>
                           <td className="py-3 px-4 text-surface-300 font-mono">{deal.address || deal.parcelId}</td>

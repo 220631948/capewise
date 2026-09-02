@@ -145,7 +145,7 @@ export const RegisterTenantPage: React.FC = () => {
         className="w-full max-w-md bg-surface-900/60 backdrop-blur-2xl rounded-[2rem] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden border border-surface-800"
       >
         <div className="p-8 space-y-8">
-          <div className="flex items-center justify-center w-14 h-14 bg-surface-850 rounded-xl flex-col border border-surface-700 mb-5 mx-auto backdrop-blur-xl shadow-lg ring-1 ring-primary-500/20">
+          <div className="flex items-center justify-center w-14 h-14 bg-surface-800 rounded-xl flex-col border border-surface-700 mb-5 mx-auto backdrop-blur-xl shadow-lg ring-1 ring-primary-500/20">
             <Building2 className="w-6 h-6 text-primary-400" />
           </div>
           

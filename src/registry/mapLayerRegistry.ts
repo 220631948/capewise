@@ -815,23 +815,6 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     attribution: 'Chief Directorate: Surveys and Mapping',
     legend: { type: 'color', items: [{ label: 'Contour', color: '#57534e' }] },
   },
-  {
-    id: 'sdf',
-    name: 'Spatial Development Framework (duplicate compat)',
-    category: 'zoning',
-    sourceType: 'vector',
-    geometryType: 'Polygon',
-    capabilities: caps('sdf', 'Polygon', 'vector', { supportsFiltering: false }),
-    defaultOpacity: 0.25,
-    opacity: 0.25,
-    defaultVisible: false,
-    visible: false,
-    style: { color: '#f59e0b' },
-    attribution: 'City of Cape Town — MSDF',
-    legend: 'SDF district',
-    metadata: { deprecatedDuplicate: true },
-  },
-
   // ---- Supplemental / tenant ----
   {
     id: 'imported_geojson',

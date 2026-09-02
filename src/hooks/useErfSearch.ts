@@ -59,8 +59,17 @@ import { searchCCTParcels, getLiveErfRecordById } from '@/source_connectors/cctO
 import { appCacheService } from '@/services/appCacheService';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord as CanonicalParcelRecord } from '@/types/domain';
+import { isValidLngLat, assertValidLngLat } from '@/types/domain';
+import type { LngLatTuple } from '@/types/domain';
 
 export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';
+
+/** Normalize and guard coordinates; returns null for Null Island / out-of-range / NaN. */
+function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number } | null {
+  const coords: LngLatTuple = [lng, lat];
+  if (!isValidLngLat(coords)) return null;
+  return { lat, lng };
+}
 
 /**
  * @deprecated Use ParcelRecord from @/types/domain — kept as alias for backward compat.
@@ -163,35 +172,38 @@ export function useErfSearch() {
     setError(null);
 
     try {
-      // Prioritize live open data layer search
-      const liveData = await searchCCTParcels(erfNumber);
-      if (liveData && liveData.features) {
-         const parsed = liveData.features.map((f: any) => {
-            const props = f.properties;
-            let lat = 0, lng = 0;
-            const centroid = f.geometry ? turf.centroid(f) : null;
-            if (centroid) {
-              lng = centroid.geometry.coordinates[0];
-              lat = centroid.geometry.coordinates[1];
-            } else if (f.geometry?.type === 'Polygon') {
-              lng = f.geometry.coordinates[0][0][0];
-              lat = f.geometry.coordinates[0][0][1];
-            }
-            return {
-               id: `cct-${props.OBJECTID}`,
-               erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
-               allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
-               address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}` : null,
-               center: { lat, lng },
-               status: 'live',
-               zoning: props.ZONING || 'Not available from source',
-               geometry: f.geometry,
-               parcelFeature: f
-            };
-         });
-         setResults(parsed);
-         return;
-      }
+       // Prioritize live open data layer search
+       const liveData = await searchCCTParcels(erfNumber);
+       if (liveData && liveData.features) {
+          const parsed = (liveData.features.map((f: any) => {
+             const props = f.properties;
+             let lat = 0, lng = 0;
+             const centroid = f.geometry ? turf.centroid(f) : null;
+             if (centroid) {
+               lng = centroid.geometry.coordinates[0];
+               lat = centroid.geometry.coordinates[1];
+             } else if (f.geometry?.type === 'Polygon') {
+               lng = f.geometry.coordinates[0][0][0];
+               lat = f.geometry.coordinates[0][0][1];
+             }
+             // EPSG:4326 guard — reject Null Island / out-of-range before emitting
+             const valid = toValidGeoPoint(lng, lat);
+             if (!valid) return null;
+             return {
+                id: `cct-${props.OBJECTID}`,
+                erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
+                allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
+                address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}` : null,
+                center: valid,
+                status: 'live',
+                zoning: props.ZONING || 'Not available from source',
+                geometry: f.geometry,
+                parcelFeature: f
+             };
+          }).filter(Boolean) as ErfRecord[]);
+          setResults(parsed);
+          return;
+       }
 
       // Fallback to local FB if needed
       let q = query(
@@ -263,7 +275,7 @@ export function useErfSearch() {
       try {
         const liveData = await searchCCTParcels(searchTerm);
         if (liveData && liveData.features) {
-          const cctParsed = liveData.features.map((f: any) => {
+          const cctParsed = (liveData.features.map((f: any) => {
             const props = f.properties;
             let lat = 0, lng = 0;
             const centroid = f.geometry ? turf.centroid(f) : null;
@@ -277,39 +289,45 @@ export function useErfSearch() {
               lng = f.geometry.coordinates[0][0][0][0];
               lat = f.geometry.coordinates[0][0][0][1];
             }
+            const valid = toValidGeoPoint(lng, lat);
+            if (!valid) return null;
             return {
               id: `cct-${props.OBJECTID}`,
               erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
               allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
               address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}`.trim() : null,
-              center: { lat, lng },
+              center: valid,
               status: 'live',
               zoning: props.ZONING || 'Not available from source',
               geometry: f.geometry,
               parcelFeature: f
             };
-          });
+          }).filter(Boolean) as ErfRecord[]);
           parsed = [...parsed, ...cctParsed];
         }
       } catch (cctErr) {
         console.warn("CCT live search fallback", cctErr);
       }
 
-      // If no local parcel results or few results, try geocoding
+      // If no local parcel results or few results, try geocoding (EPSG:4326 guarded)
       if (parsed.length < 3) {
         try {
           const { geocodeAddress } = await import('@/services/geocodingService');
           const geocodeResults = await geocodeAddress(searchTerm);
           
           if (geocodeResults && geocodeResults.length > 0) {
-            const geocodeErfRecords = geocodeResults.map((r, i) => ({
-              id: `geocode-${r.source}-${i}`,
-              erfNumber: 'Address Match',
-              allotmentArea: r.formattedAddress || 'Location Match',
-              address: r.address || r.formattedAddress,
-              center: { lat: r.lat, lng: r.lng },
-              status: 'geocode'
-            }));
+            const geocodeErfRecords = (geocodeResults.map((r, i) => {
+              const valid = toValidGeoPoint(r.lng, r.lat);
+              if (!valid) return null;
+              return {
+                id: `geocode-${r.source}-${i}`,
+                erfNumber: 'Address Match',
+                allotmentArea: r.formattedAddress || 'Location Match',
+                address: r.address || r.formattedAddress,
+                center: valid,
+                status: 'geocode'
+              };
+            }).filter(Boolean) as ErfRecord[]);
             
             // Append geocoded results
             parsed = [...parsed, ...geocodeErfRecords];
@@ -318,6 +336,11 @@ export function useErfSearch() {
           console.warn("Geocoding failed during search suggestions", geocodeErr);
         }
       }
+      // Final EPSG guard: remove any remaining Null Island / out-of-range entries
+      parsed = parsed.filter(r => {
+        if (!r.center) return false;
+        return isValidLngLat([r.center.lng, r.center.lat] as LngLatTuple);
+      });
 
       let activeCenter = mapCenter;
       if (mapCenter) {

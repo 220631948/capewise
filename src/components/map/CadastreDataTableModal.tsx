@@ -535,7 +535,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             </thead>
 
             {/* Table Body */}
-            <tbody className="divide-y divide-surface-850">
+            <tbody className="divide-y divide-surface-800">
               {sortedData.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-16 text-center text-surface-400">
@@ -564,7 +564,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                         {index + 1}
                       </td>
                       <td className="py-2.5 px-3 font-mono font-bold text-white">
-                        <span className="bg-surface-850 px-2 py-0.5 rounded border border-surface-700/60">
+                        <span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">
                           {parcel.erfNumber}
                         </span>
                       </td>
@@ -610,7 +610,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                             onClose();
                           }}
                           aria-label={`View ${parcel.address} on map`}
-                          className="px-2.5 py-1 rounded-lg bg-surface-850 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-all border border-surface-700 flex items-center gap-1 mx-auto cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-all border border-surface-700 flex items-center gap-1 mx-auto cursor-pointer"
                         >
                           <MapPin className="w-3 h-3" />
                           <span>Locate</span>

@@ -171,7 +171,7 @@ export const LiveMvpGisCard: React.FC = () => {
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeFixtureIndex === idx
                   ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
-                  : 'text-surface-300 hover:text-white hover:bg-surface-850'
+                  : 'text-surface-300 hover:text-white hover:bg-surface-800'
               }`}
             >
               {f.address.split(' ')[0]} {f.address.split(' ')[1]}

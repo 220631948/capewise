@@ -75,16 +75,16 @@ export function EmptyState({
       role="status"
       aria-live="polite"
       className={cn(
-        "flex flex-col items-center justify-center p-8 sm:p-12 text-center border-2 border-dashed border-surface-200 rounded-xl bg-surface-50/50",
+        "flex flex-col items-center justify-center p-8 sm:p-12 text-center border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl bg-surface-50/50 dark:bg-surface-900/50",
         className
       )}
       {...props}
     >
-      <div className="h-12 w-12 rounded-full bg-surface-100 flex items-center justify-center mb-4">
-        <Icon className="h-6 w-6 text-surface-400" />
+      <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 flex items-center justify-center mb-4">
+        <Icon className="h-6 w-6 text-surface-400 dark:text-surface-300" />
       </div>
-      <h2 className="text-lg font-semibold text-surface-900 mb-1">{title}</h2>
-      <p className="text-surface-600 max-w-sm mb-6">{description}</p>
+      <h2 className="text-lg font-semibold text-surface-900 dark:text-surface-50 mb-1">{title}</h2>
+      <p className="text-surface-600 dark:text-surface-300 max-w-sm mb-6">{description}</p>
       {finalActionLabel && finalOnAction && (
         <Button variant="secondary" onClick={finalOnAction}>
           {finalActionLabel}
