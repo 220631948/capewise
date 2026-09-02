@@ -84,8 +84,7 @@ import {
   LayoutGrid,
   Table as TableIcon,
   Search,
-  Percent,
-  ArrowRight
+  Percent
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
@@ -513,10 +512,14 @@ export default function DealsPage() {
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-surface-900/50 p-3 rounded-2xl border border-surface-800">
           <div className="relative flex-1 w-full max-w-md">
             <Search className="w-4 h-4 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <label htmlFor="deals-search-input" className="sr-only">Search property deals</label>
             <input
+              id="deals-search-input"
+              name="dealsSearch"
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Search property deals by Erf, address, project name, or notes"
               placeholder="Search deals by Erf, address, project name, or notes..."
               className="w-full bg-surface-950 border border-surface-700 text-surface-100 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 font-mono"
             />
@@ -669,84 +672,53 @@ export default function DealsPage() {
           </div>
         )}
 
-        {/* VIEW 2: TABULAR DATA GRID */}
+        {/* VIEW 2: EXCEL-LIKE SPREADSHEET TABLE VIEW */}
         {viewMode === 'table' && (
           <div className="bg-surface-900/60 border border-surface-800 rounded-2xl overflow-hidden backdrop-blur-xl">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-surface-950/80 border-b border-surface-800 text-surface-400 font-mono text-[11px] uppercase tracking-wider">
                   <tr>
-                    <th className="py-3 px-4">Project / Erf Listing</th>
-                    <th className="py-3 px-4">Address & Suburb</th>
+                    <th className="py-3 px-4">#</th>
+                    <th className="py-3 px-4">Project / Listing</th>
+                    <th className="py-3 px-4">Address & Erf</th>
                     <th className="py-3 px-4">Pipeline Stage</th>
-                    <th className="py-3 px-4 text-right">Market Valuation (ZAR)</th>
-                    <th className="py-3 px-4 text-right">Est. CoCT Rates / Mo</th>
-                    <th className="py-3 px-4 text-center">Zoning & FAR</th>
-                    <th className="py-3 px-4 text-right">Net Yield</th>
-                    <th className="py-3 px-4 text-center">Actions</th>
+                    <th className="py-3 px-4">Valuation (ZAR)</th>
+                    <th className="py-3 px-4">Rates / Mo</th>
+                    <th className="py-3 px-4">Net Yield</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
-
-                <tbody className="divide-y divide-surface-850">
+                <tbody className="divide-y divide-surface-800/60">
                   {filteredDeals.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-16 text-center text-surface-400 font-mono">
-                        No property deals matched the filter criteria.
+                      <td colSpan={8} className="py-8 text-center text-surface-500 font-mono">
+                        No transactions match your search filter
                       </td>
                     </tr>
                   ) : (
-                    filteredDeals.map((deal) => {
-                      const stageObj = stages.find(s => s.id === deal.stage) || stages[0];
-
+                    filteredDeals.map((deal, idx) => {
+                      const stg = stages.find(s => s.id === deal.stage) || stages[0];
                       return (
-                        <tr key={deal.id} className="hover:bg-surface-850/80 transition-colors">
-                          <td className="py-3 px-4 font-bold text-white font-display">
-                            <div className="flex items-center gap-2">
-                              <Building2 className="w-4 h-4 text-primary-400 shrink-0" />
-                              <span>{deal.projectName}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-surface-300 font-sans">
-                            {deal.address || deal.parcelId}
-                          </td>
-                          <td className="py-3 px-4 font-mono">
-                            <span className={cn("px-2 py-0.5 rounded text-[10px] font-bold border", stageObj.bg, stageObj.text, stageObj.border)}>
-                              {stageObj.badge}
+                        <tr key={deal.id} className="hover:bg-surface-850/50 transition-colors">
+                          <td className="py-3 px-4 font-mono text-surface-500">{idx + 1}</td>
+                          <td className="py-3 px-4 font-bold text-white font-display">{deal.projectName}</td>
+                          <td className="py-3 px-4 text-surface-300 font-mono">{deal.address || deal.parcelId}</td>
+                          <td className="py-3 px-4">
+                            <span className={cn("px-2 py-0.5 rounded text-[10px] font-mono font-bold", stg.bg, stg.text, "border", stg.border)}>
+                              {stg.badge}
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold text-emerald-400">
-                            {formatZar(deal.value)}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono text-amber-300">
-                            {formatZar(deal.monthlyRatesZar)} / mo
-                          </td>
-                          <td className="py-3 px-4 text-center font-mono">
-                            <span className="bg-surface-800 px-2 py-0.5 rounded text-[11px] text-surface-200 border border-surface-700">
-                              {deal.zoning} • {deal.floorFactor} FAR
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold text-sky-400">
-                            {deal.netAnnualYield}%
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <Link
-                                to={`/app/map`}
-                                className="p-1.5 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white transition-colors cursor-pointer"
-                                title="Locate on Map"
-                              >
-                                <MapIcon className="w-3.5 h-3.5" />
-                              </Link>
-                              {deal.stage !== ('closed' as DealStage) && (
-                                <button
-                                  onClick={() => handleUpdateStage(deal.id, deal.stage as DealStage, 'next')}
-                                  className="px-2 py-1 rounded-lg bg-primary-600 hover:bg-primary-500 text-white font-semibold text-[10px] flex items-center gap-1 cursor-pointer"
-                                >
-                                  <span>Advance</span>
-                                  <ArrowRight className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
+                          <td className="py-3 px-4 font-mono font-bold text-emerald-400">{formatZar(deal.value)}</td>
+                          <td className="py-3 px-4 font-mono text-sky-400">{formatZar(deal.monthlyRatesZar)}/mo</td>
+                          <td className="py-3 px-4 font-mono text-amber-400 font-semibold">{deal.capRate}%</td>
+                          <td className="py-3 px-4 text-right">
+                            <Link
+                              to="/app/map"
+                              className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold"
+                            >
+                              <MapIcon className="w-3 h-3" /> Locate
+                            </Link>
                           </td>
                         </tr>
                       );
@@ -770,52 +742,64 @@ export default function DealsPage() {
 
           <form onSubmit={handleAddDeal} className="space-y-4 mt-2">
             <div>
-              <label className="text-xs font-semibold text-surface-300 block mb-1">
+              <label htmlFor="deal-projectName" className="text-xs font-semibold text-surface-300 block mb-1">
                 Project / Acquisition Name
               </label>
               <Input
+                id="deal-projectName"
+                name="deal-projectName"
                 required
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
                 placeholder="e.g. 5 Retreat Road Development Site"
+                aria-label="Project / Acquisition Name"
                 className="bg-surface-950 border-surface-700 text-white text-xs"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-surface-300 block mb-1">
+              <label htmlFor="deal-parcelId" className="text-xs font-semibold text-surface-300 block mb-1">
                 Parcel Erf ID / Address
               </label>
               <Input
+                id="deal-parcelId"
+                name="deal-parcelId"
                 required
                 value={parcelId}
                 onChange={(e) => setParcelId(e.target.value)}
                 placeholder="e.g. Erf 1029 Cafda Village"
+                aria-label="Parcel Erf ID / Address"
                 className="bg-surface-950 border-surface-700 text-white text-xs"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-surface-300 block mb-1">
+              <label htmlFor="deal-value" className="text-xs font-semibold text-surface-300 block mb-1">
                 Estimated Valuation (ZAR)
               </label>
               <Input
+                id="deal-value"
+                name="deal-value"
                 type="number"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder="e.g. 1450000"
+                aria-label="Estimated Valuation (ZAR)"
                 className="bg-surface-950 border-surface-700 text-white text-xs font-mono"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-surface-300 block mb-1">
+              <label htmlFor="deal-notes" className="text-xs font-semibold text-surface-300 block mb-1">
                 Notes & Zoning Context
               </label>
               <Textarea
+                id="deal-notes"
+                name="deal-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="e.g. SR1 zoning, bulk floor factor 1.0, 500m to train station."
+                aria-label="Notes & Zoning Context"
                 className="bg-surface-950 border-surface-700 text-white text-xs h-20"
               />
             </div>

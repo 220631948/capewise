@@ -4730,8 +4730,8 @@ export const MapPage = () => {
                   : '80px'
               }}
               mapRef={mapRef}
-              baseMap={baseMap}
-              setBaseMap={setBaseMap}
+              baseMap={baseMap as any}
+              setBaseMap={setBaseMap as any}
               activeLayers={activeLayers}
               setActiveLayers={setActiveLayers}
               currentViewport={{
