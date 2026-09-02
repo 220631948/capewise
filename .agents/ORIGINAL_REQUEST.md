@@ -120,3 +120,42 @@ Traverse and verify all application routes (`/app/map`, `/app/map3d`, `/app/area
 - Chrome DevTools MCP & Playwright Browser Automation for real-user interaction and console/network audits.
 - Codebase linting and typechecking: `npx eslint --quiet "src/"` and `npx tsc --noEmit`.
 
+## 2026-09-02T10:54:13Z
+
+CapeWise is an enterprise multi-tenant Urban Property Intelligence and WebGIS platform for the City of Cape Town, integrating statutory valuation rolls, zoning registries, real-time spatial buffer computation, and comparable sales models.
+
+Working directory: /home/mr/Desktop/firebase-project
+Integrity mode: development
+
+## Requirements
+
+### R1. Autonomous Property Journey & WebGIS Verification
+Verify the complete analyst workflow on `/app/map` using fixture `5 Retreat Road, Cafda Village, Cape Town` (Erf 1029, SR1 Single Residential). Ensure OmniSearch (`⌘K`), parcel polygon rendering in EPSG:3857, property inspector dossier, statutory valuation (R1.45M baseline / R1.15M taxable after R300k rebate), zoning rules, spatial 500m catchment buffer, and comparable sales execute without errors.
+
+### R2. App-Wide 29-Route Zero-Error Baseline
+Maintain zero uncaught exceptions, zero unhandled promise rejections, zero React runtime errors, and 100% WCAG 2.2 AA accessibility across all 29 public, authenticated, tenant admin, and superadmin routes in Chromium.
+
+### R3. Spatial & Statutory Invariants Integrity
+Enforce EPSG:4326 data storage contract, reject [0,0] Null-Island calculations, apply statutory CoCT rate factors and residential rebates, and ensure SHA-256 preflight cryptographic sealing on evidence reports.
+
+### R4. Performance & Memory Resilience
+Ensure sub-second FCP on primary public/analyst routes, keep JavaScript heap footprint steady under 40MB without memory leaks, and prevent WebGL canvas context loss during rapid vector layer toggling.
+
+## Acceptance Criteria
+
+### GIS & Valuation Fidelity
+- [ ] 5 Retreat Road search resolves and highlights centroid `[-34.0583, 18.4985]` in EPSG:4326
+- [ ] Statutory municipal rates calculated with R300,000 residential exemption
+- [ ] 12/12 spatial invariant unit tests pass cleanly
+- [ ] 12/12 evidence preflight and SHA-256 sealing tests pass cleanly
+
+### Multi-Route Quality & Accessibility
+- [ ] All 29 routes return HTTP 200 with 0 uncaught console errors
+- [ ] 100/100 Accessibility score across all routes in Chromium
+- [ ] Visible interactive map canvas remains >80% unobstructed by overlay HUD panels
+
+### Build & Code Craftsmanship
+- [ ] `npx tsc --noEmit` exits 0 with 0 errors
+- [ ] `npx eslint src/ --quiet` exits 0 with 0 errors
+- [ ] Mandatory `FILE:` documentation headers preserved on all edited files
+

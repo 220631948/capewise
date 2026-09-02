@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-09-02T09:07:23.902Z",
+  "timestamp": "2026-09-02T11:17:57.631Z",
   "workflows": [
     {
       "name": "Drawing & Measurement Tools",
@@ -12,7 +12,7 @@
     {
       "name": "Rapid Layer Toggling",
       "status": "passed",
-      "heapMB": 35
+      "heapMB": 37
     },
     {
       "name": "Connected Cross-Page Journey",
@@ -23,7 +23,56 @@
       "status": "passed"
     }
   ],
-  "consoleErrors": [],
+  "consoleErrors": [
+    {
+      "text": "WebSocket connection to 'ws://localhost:24678/?token=mx-zxvOh1ZUs' failed: Error during WebSocket handshake: net::ERR_CONNECTION_RESET",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "[vite] failed to connect to websocket (Error: WebSocket closed without opened.). ",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "WebSocket connection to 'ws://localhost:24678/?token=mx-zxvOh1ZUs' failed: Error during WebSocket handshake: net::ERR_CONNECTION_RESET",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "[vite] failed to connect to websocket (Error: WebSocket closed without opened.). ",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "WebSocket connection to 'ws://localhost:24678/?token=mx-zxvOh1ZUs' failed: Error during WebSocket handshake: net::ERR_CONNECTION_RESET",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "[vite] failed to connect to websocket (Error: WebSocket closed without opened.). ",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "WebSocket connection to 'ws://localhost:24678/?token=mx-zxvOh1ZUs' failed: Error during WebSocket handshake: net::ERR_CONNECTION_RESET",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "[vite] failed to connect to websocket (Error: WebSocket closed without opened.). ",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "WebSocket connection to 'ws://localhost:24678/?token=mx-zxvOh1ZUs' failed: Error during WebSocket handshake: net::ERR_CONNECTION_RESET",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "[vite] failed to connect to websocket (Error: WebSocket closed without opened.). ",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "WebSocket connection to 'ws://localhost:24678/?token=mx-zxvOh1ZUs' failed: Error during WebSocket handshake: net::ERR_CONNECTION_RESET",
+      "url": "http://localhost:3000/sign-in"
+    },
+    {
+      "text": "[vite] failed to connect to websocket (Error: WebSocket closed without opened.). ",
+      "url": "http://localhost:3000/sign-in"
+    }
+  ],
   "networkErrors": [],
   "allPassed": true
 }
