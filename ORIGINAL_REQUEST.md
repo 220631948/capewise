@@ -1,106 +1,58 @@
 # Original User Request
 
-## 2026-08-29T12:27:11Z
+## Initial Request — 2026-09-02T14:21:36Z
 
-Execute a continuous, multi-agent autonomous QA, UI/UX, mobile responsiveness, accessibility, performance, and WebGIS remediation campaign across ALL application pages and components in CapeWise GIS.
+# Teamwork Project Prompt — Launched
+
+> Status: Launched — Delegated to teamwork_preview
+> Goal: Execute full multi-agent teamwork workflow
+> Requested team: Full multi-agent GIS engineering team (Workers + Critics + Challengers + Playwright/Chrome DevTools Auditors)
+
+CapeWise Enterprise GIS is an urban property intelligence platform for the City of Cape Town and Western Cape, combining ArcGIS Pro-style spatial analytical power with Salesforce-grade multi-tenant property SaaS workflows.
 
 Working directory: `/home/mr/Desktop/firebase-project`
-Integrity mode: development
+Integrity mode: `development`
 
 ## Requirements
 
-### R1. Spatial Canvas Uncluttering & Active Overlay Docking Coordinator
-Implement an active overlay docking coordinator (`ActiveOverlayRegistry`) that guarantees ≥ 75% visible map canvas in the default desktop view. Opening major modals or intelligence drawers (`SimilarParcelsModal`, `GisAgentPanel`) must automatically minimize secondary floating HUDs (`GIS & Security HUD`, `Spatial Time-Series Filter`, `MapLegend`, `DrawToolbar`) into compact edge indicator pills and restore them upon drawer closure, eliminating Z-index collisions and preventing floating tools from colliding with the bottom `ViewportStatusBar`.
+### R1. ArcGIS Pro-Style Spatial Selection & Geoprocessing
+- Enhance `MapPage.tsx` and `src/components/map/` with ArcGIS Pro-style spatial tools:
+  - **Lasso & Multi-Parcel Spatial Intersect**: Allow users to draw freehand lasso or polygon boxes to select multiple parcels simultaneously.
+  - **Parametric Geodesic Buffer Engine**: Interactive distance sliders (50m, 100m, 250m, 500m, 1000m, 2000m) generating geodesic Turf.js polygons on the fly with live feature intersection counting.
+  - **Spatial Join & Amenity Scoring Matrix**: Calculate walkability and proximity metrics for essential amenities (Schools, Hospitals, Police Stations, Train Stations, Open Spaces) across all selected parcels.
 
-### R2. Unified Omni-Search Command Palette (`Cmd/Ctrl + K`)
-Consolidate competing search inputs across the interface into a single, keyboard-accessible Omni-Search Command Palette (`Cmd/Ctrl + K`) with instant mode tabs:
-- **Address Geocoding:** Powered by Google Maps Places API / OpenCage proxy.
-- **Erf & Cadastre Lookup:** Algolia / City of Cape Town cadastre index.
-- **AI Spatial Agent:** Natural language zoning & valuation reasoning powered by `@google/genai` / Firebase AI Logic.
-- **Layers & Navigation:** Quick jump to GIS layers, saved views, and application routes.
-Retain a streamlined header trigger while unifying keyboard shortcuts globally.
+### R2. Salesforce-Grade Property Deal Pipeline & Asset Valuation Stages
+- Enhance `/app/deals` and `src/pages/app/DealsPage.tsx`:
+  - Interactive Kanban and tabular views with stages: *Discovery / Sourcing*, *Valuation & Rates Audit (GV2025)*, *Zoning Feasibility & Scheme Rights (DMS 2015)*, *Conveyancing & Due Diligence (SHA-256 Sealed)*, *Closed Won*.
+  - Direct deal creation from any selected parcel on the map canvas.
+  - Automatic yield, bulk potential, statutory municipal rate overhead, and return calculation.
 
-### R3. 3-Tier Spatial Cadastre Fallback & Upstream Proxying
-Eliminate the cadastre offline warning and map tile CORS rejections by establishing a 3-tier cadastre architecture:
-- **Tier 1 (Memory Cache):** LRU cache for hot bounding boxes and Erf queries (<10ms).
-- **Tier 2 (Firestore Parcel Store):** Indexed offline collection `cadastre_parcels` keyed by `suburb`, `erfNumber`, `zoningCode`, and `geohash`.
-- **Tier 3 (Upstream Municipal Proxy):** Server-side and Vite dev-server proxy (`/api/cct-cadastre`) to City of Cape Town / WCG ArcGIS endpoints.
-- **Reprojection & Normalization:** Utilize `@terraformer/arcgis` and Proj4 to normalize Esri PJSON and transform South African Lo19/Lo27 (`EPSG:2048`, `EPSG:2052`) coordinates to standard WGS84 (`EPSG:4326`) GeoJSON, enforcing zero (0,0) null-island coordinates.
+### R3. Comprehensive Vector Layer Ingestion & MapLibre Canvas Styling
+- Direct MapLibre GL rendering for all statutory Cape Town cadastral and zoning layers:
+  - Single Residential (`SR1`/`SR2`), General Residential (`GR1`-`GR6`), Mixed Use (`MU1`-`MU3`), General Business (`GB1`-`GB7`), Industrial (`GI`/`LI`), Public Open Space (`POS`/`OS`), Utility/Transport (`UT`/`TR`), and Agricultural (`AG`/`RU`).
+  - High-contrast cadastral erf boundaries and plot limit dimensions.
+  - Interactive hover tooltip and right-side inspection drawer with real-time CoCT statutory rates breakdown.
 
-### R4. Data Layer Sanitization, Spatial Centroid Joins & Chart Stability
-- Sanitize SAPS crime incident feeds to filter null / (0,0) coordinates and execute relational spatial joins to SAPS Police Station Precinct polygon centroids with categorical risk scoring (High/Mod/Low badges).
-- Resolve Recharts negative dimension errors (`width(-1)`, `height(-1)`) in `ValuationTrendChart.tsx` and detail drawers by enforcing container sizing (`min-h-[220px] w-full`) and `minWidth={1}` / `minHeight={1}` defaults.
+### R4. Cadastre Spreadsheet Modal & Multi-Format Data Hub
+- Full spreadsheet view (`CadastreDataTableModal.tsx`) with real-time filtering, column sorting, and instant camera zoom.
+- One-click RFC 4180-compliant CSV, GeoJSON, and JSON dataset exports.
 
-### R5. Complete Typography, Copywriting & Developer Telemetry Isolation
-- Correct all UI misspellings and OCR artifacts across all pages (e.g., `"UNIVERSAL CIS LOCKUP"` ➔ `"Universal GIS Lookup"`, `"ALCOLIA PARCEL SEARCH"` ➔ `"Algolia Parcel Search"`, `"EP56:4726"` ➔ `"EPSG:4326"`, `"Verified parcal..."` ➔ `"Verified parcel..."`, `"High contcncbased..."` ➔ `"High confidence based..."`, `"Pro 12+ serial urban services"` ➔ `"Proximate to 12+ essential urban services"`).
-- Expand truncated layer labels (`zonation_o`, `heritage_p`, `Spatial Den`, `municipal-`) with full semantic titles and tooltips.
-- Remove raw debug logs, FPS counters, and developer telemetry from standard user views and relocate them to the Developer / Admin Diagnostics panel.
+### R5. Multi-Browser Journey Automation & Deep Runtime Inspection
+- **Playwright MCP**: Automate and record multi-step user workflows across `/app/map`, `/app/deals`, `/app/analytics`, and `/register-tenant`.
+- **Chrome DevTools MCP**: Deep inspection ensuring zero source-mapped console errors, zero runtime exceptions, zero network failures, and 100% Lighthouse Accessibility & SEO scores.
 
-### R6. Recursive Route Traversal, Zero Console Errors & 100% Lighthouse Standard
-Traverse and verify all application routes (`/app/map`, `/app/map3d`, `/app/areas`, `/app/projects`, `/app/parcel/:id`, `/app/deals`, `/app/tasks`, `/app/analytics`, `/app/compare`, `/app/drawings`, admin routes, auth routes) across all responsive viewports (390px, 667px, 768px, 1024px, 1280px, 1920px) ensuring:
-- Zero uncaught JavaScript/React exceptions and zero unhandled network rejections.
-- Full WCAG 2.2 AA accessibility with visible focus indicators and semantic hierarchy.
-- 100 / 100 / 100 / 100 Lighthouse audit standard across Performance, Accessibility, Best Practices, and SEO.
+---
 
 ## Acceptance Criteria
 
-### Spatial Overlay & UI Ergonomics
-- [ ] Active overlay coordinator guarantees ≥ 75% visible map canvas in default desktop view.
-- [ ] Z-index layering is strictly structured with zero colliding floating action buttons or overlapped status bars.
-- [ ] Omni-Search palette triggers on `Cmd/Ctrl + K` and executes geocoding, cadastre, and AI spatial queries with keyboard navigation.
+### GIS SaaS & Feature Quality
+- [ ] ArcGIS Pro-style multi-parcel lasso selection, parametric buffer generator, and spatial intersect compute accurately.
+- [ ] Deal Pipeline on `/app/deals` seamlessly integrates parcel valuation, zoning rights, and status progression.
+- [ ] Vector layers render directly on MapLibre canvas with distinct zoning scheme colors without layer flickering.
+- [ ] Cadastre spreadsheet modal exports clean CSV and GeoJSON datasets.
 
-### Cadastre & Spatial Reliability
-- [ ] Primary test fixture (`5 Retreat Road, Cafda Village, Cape Town, South Africa`) resolves valid cadastre polygon, zoning classification (DMS 2015), and valuation data without offline warnings.
-- [ ] Upstream municipal queries pass through dev/production proxies without CORS rejections.
-- [ ] SAPS crime category selector renders valid non-zero stats joined to precinct centroids without red alert icons or empty data states.
-- [ ] Valuation trend charts and market analytics render without container sizing console errors.
-
-### Code Quality & Production Readiness
-- [ ] Zero unhandled console errors, network rejections, or TypeScript errors across the test matrix.
-- [ ] Zero typographical errors or OCR artifacts in user-facing UI copy.
-- [ ] All tested routes pass Lighthouse audits targeting 100 Performance, 100 Accessibility, 100 Best Practices, and 100 SEO.
-
-## Verification Resources
-- `scripts/verify-all-flows.ts`: Automated end-to-end HTTP verification of Auth, SuperAdmin RBAC, tenant impersonation, and spatial tax calculations.
-- Chrome DevTools MCP & Playwright Browser Automation for real-user interaction and console/network audits.
-- Codebase linting and typechecking: `npx eslint --quiet "src/"` and `npx tsc --noEmit`.
-
-## 2026-09-02T10:54:13Z
-
-CapeWise is an enterprise multi-tenant Urban Property Intelligence and WebGIS platform for the City of Cape Town, integrating statutory valuation rolls, zoning registries, real-time spatial buffer computation, and comparable sales models.
-
-Working directory: /home/mr/Desktop/firebase-project
-Integrity mode: development
-
-## Requirements
-
-### R1. Autonomous Property Journey & WebGIS Verification
-Verify the complete analyst workflow on `/app/map` using fixture `5 Retreat Road, Cafda Village, Cape Town` (Erf 1029, SR1 Single Residential). Ensure OmniSearch (`⌘K`), parcel polygon rendering in EPSG:3857, property inspector dossier, statutory valuation (R1.45M baseline / R1.15M taxable after R300k rebate), zoning rules, spatial 500m catchment buffer, and comparable sales execute without errors.
-
-### R2. App-Wide 29-Route Zero-Error Baseline
-Maintain zero uncaught exceptions, zero unhandled promise rejections, zero React runtime errors, and 100% WCAG 2.2 AA accessibility across all 29 public, authenticated, tenant admin, and superadmin routes in Chromium.
-
-### R3. Spatial & Statutory Invariants Integrity
-Enforce EPSG:4326 data storage contract, reject [0,0] Null-Island calculations, apply statutory CoCT rate factors and residential rebates, and ensure SHA-256 preflight cryptographic sealing on evidence reports.
-
-### R4. Performance & Memory Resilience
-Ensure sub-second FCP on primary public/analyst routes, keep JavaScript heap footprint steady under 40MB without memory leaks, and prevent WebGL canvas context loss during rapid vector layer toggling.
-
-## Acceptance Criteria
-
-### GIS & Valuation Fidelity
-- [ ] 5 Retreat Road search resolves and highlights centroid `[-34.0583, 18.4985]` in EPSG:4326
-- [ ] Statutory municipal rates calculated with R300,000 residential exemption
-- [ ] 12/12 spatial invariant unit tests pass cleanly
-- [ ] 12/12 evidence preflight and SHA-256 sealing tests pass cleanly
-
-### Multi-Route Quality & Accessibility
-- [ ] All 29 routes return HTTP 200 with 0 uncaught console errors
-- [ ] 100/100 Accessibility score across all routes in Chromium
-- [ ] Visible interactive map canvas remains >80% unobstructed by overlay HUD panels
-
-### Build & Code Craftsmanship
-- [ ] `npx tsc --noEmit` exits 0 with 0 errors
-- [ ] `npx eslint src/ --quiet` exits 0 with 0 errors
-- [ ] Mandatory `FILE:` documentation headers preserved on all edited files
-
+### Verification & Quality Gates
+- [ ] Zero TypeScript errors (`npx tsc --noEmit`).
+- [ ] Zero ESLint errors (`npx eslint "src/" --quiet`).
+- [ ] 100% Lighthouse Accessibility and SEO scores.
+- [ ] Clean runtime execution verified in live browser with Chrome DevTools MCP and Playwright MCP.

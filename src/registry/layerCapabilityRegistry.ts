@@ -2,225 +2,71 @@
  * ============================================================
  * FILE: src/registry/layerCapabilityRegistry.ts
  * PURPOSE:
- *   Static registry mapping layer identifiers to their capabilities. Serves
- *   as the single source of truth for which operations (view, query,
- *   buffer, download, analyze) each platform layer supports, consumed by
- *   UI components to enable/disable controls.
+ *   Backward-compatible shim that re-exports capabilities from the
+ *   canonical src/registry/mapLayerRegistry.ts. Delegates all lookups
+ *   to the single source of truth so existing imports keep working
+ *   while new code migrates to the canonical registry.
  *
  * RESPONSIBILITIES:
- *   - Define layerCapabilityRegistry: LayerCapabilities[] catalog
- *   - Provide getLayerCapabilities(layerId) lookup helper
- *   - Maintain capability metadata per layer (id, name, operations)
+ *   - Re-export layerCapabilityRegistry derived from MAP_LAYER_REGISTRY
+ *   - Provide getLayerCapabilities with alias-aware resolution
+ *   - Preserve import path for legacy consumers during migration
  *
  * ARCHITECTURE ROLE:
- *   Shared registry module under src/registry; pure data layer with no
- *   side effects, imported by workspace UI and analysis tools.
+ *   Thin compatibility layer over src/registry/mapLayerRegistry.ts;
+ *   no longer owns data. Will be removed after all consumers migrate.
  *
  * KEY ELEMENTS:
- *   - layerCapabilityRegistry (exported const)
- *   - getLayerCapabilities(layerId) (exported function)
+ *   - layerCapabilityRegistry (derived, deprecated)
+ *   - getLayerCapabilities(layerId) with canonical alias resolution
  *
  * DEPENDENCIES:
  *   - ../types/LayerCapabilities
+ *   - ./mapLayerRegistry (MAP_LAYER_REGISTRY, helpers)
  *
  * DATA FLOW:
  *   Input:
- *     layerId (string)
+ *     layerId (string, may be alias)
  *   Output:
- *     LayerCapabilities object (or undefined when unknown)
+ *     LayerCapabilities from canonical registry or undefined
  *
  * CHANGE NOTES:
- *   - Keep in sync with the LayerCapabilities type definition
+ *   - Registry is no longer defined here; write new layers to
+ *     mapLayerRegistry.ts only. This file is read-only shim.
+ *   - Alias resolution (erf_boundaries <-> wcgp-cadastre-vector)
+ *     is handled via resolveCanonicalId in the canonical registry.
  *
  * AI AGENT NOTES:
- *   - New layers must be registered here before UI capabilities work
+ *   - Do not add new entries here; edit mapLayerRegistry.ts
+ *   - Prefer `import { getLayer } from '@/registry/mapLayerRegistry'`
+ *     in new code; this shim will be deleted in a future release
  * ============================================================
  */
-import { LayerCapabilities } from '../types/LayerCapabilities';
+import type { LayerCapabilities } from '../types/LayerCapabilities';
+import {
+  MAP_LAYER_REGISTRY,
+  getLayer as getCanonicalLayer,
+  resolveCanonicalId,
+  getLayerCapabilities as getCanonicalCapabilities,
+} from './mapLayerRegistry';
 
-export const layerCapabilityRegistry: LayerCapabilities[] = [
-  {
-    layerId: 'erf_boundaries',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: true,
-    geometryType: 'Polygon',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'zoning_dms',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Polygon',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'wcgp-cadastre-vector',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: true,
-    geometryType: 'Polygon',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'wcgp-zoning',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Polygon',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'schools',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Point',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'health_care',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Point',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'train_stations',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Point',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'libraries',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Point',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'ee_ndvi',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'ee_landcover',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'ee_water',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'ee_flood_indicator',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'ee_lst',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'ee_elevation',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'ee_slope',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'google-traffic',
-    supportsFiltering: false,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Raster',
-    sourceType: 'raster'
-  },
-  {
-    layerId: 'flood-risk',
-    supportsFiltering: true,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Polygon',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'compliance-risk',
-    supportsFiltering: true,
-    supportsOffline: false,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Polygon',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'sa_deeds',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'Polygon',
-    sourceType: 'vector'
-  },
-  {
-    layerId: 'myciti_routes',
-    supportsFiltering: true,
-    supportsOffline: true,
-    supportsBBoxLoading: true,
-    supportsEditing: false,
-    geometryType: 'LineString',
-    sourceType: 'vector'
-  }
-];
+/**
+ * @deprecated Import from '@/registry/mapLayerRegistry' instead.
+ * This shim re-exports the canonical registry's capabilities so
+ * existing imports (`@/registry/layerCapabilityRegistry`) keep
+ * working without a breaking change.
+ */
+export const layerCapabilityRegistry: LayerCapabilities[] = MAP_LAYER_REGISTRY.map(l => l.capabilities);
 
 export function getLayerCapabilities(layerId: string): LayerCapabilities | undefined {
-  return layerCapabilityRegistry.find(c => c.layerId === layerId);
+  const canonical = resolveCanonicalId(layerId);
+  // Prefer canonical capability map; fallback to direct scan for unknown legacy ids
+  return (
+    getCanonicalCapabilities(canonical) ??
+    getCanonicalLayer(layerId)?.capabilities ??
+    layerCapabilityRegistry.find(c => c.layerId === layerId)
+  );
 }
+
+// Re-export canonical helpers for incremental migration
+export { MAP_LAYER_REGISTRY as canonicalRegistry, resolveCanonicalId as resolveLayerId } from './mapLayerRegistry';

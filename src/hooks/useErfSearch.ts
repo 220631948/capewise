@@ -5,6 +5,7 @@
  *   Provides ERF (property erf/parcel) search across multiple sources: live
  *   City of Cape Town open-data parcels, Firestore `erfs` fallback, municipal
  *   area/suburb matching, and geocoding suggestions.
+ *   Canonical parcel types are imported from src/types/domain.ts (FOUNDATION seam).
  *   Also fetches full detailed records for a single ERF with IndexedDB caching.
  *
  * RESPONSIBILITIES:
@@ -15,10 +16,12 @@
  *
  * ARCHITECTURE ROLE:
  *   Search backbone for the parcel/address lookup experience, combining live
- *   municipal data with local caching layers.
+ *   municipal data with local caching layers. Now consumes the canonical
+ *   ParcelRecord/ErfId from the domain seam.
  *
  * KEY ELEMENTS:
- *   - ErfRecord interface (parcel + pricing + AVM + risk enrichments)
+ *   - ErfRecord (deprecated alias -> ParcelRecord for backward compat)
+ *   - ParcelRecord, ErfId, ParcelId (canonical, re-exported from domain.ts)
  *   - useErfSearch()
  *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
  *
@@ -28,19 +31,23 @@
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
  *   - @/utils/capeTownMunicipalSearch
  *   - @/lib/safeFirestore, @/lib/firebase
+ *   - @/types/domain (ParcelRecord, ParcelId, ErfId — canonical)
  *
  * DATA FLOW:
  *   Input:
  *     erfNumber / searchTerm / mapCenter; erfId for details
  *   Output:
- *     results: ErfRecord[], isSearching, error; detail records with provenance
+ *     results: ParcelRecord[] (aliased as ErfRecord[] for compat), isSearching, error
  *
  * CHANGE NOTES:
  *   - Record ids are prefixed: 'cct-', 'geocode-', 'erf-direct-', 'area-code-'
  *   - Caches property details under the 'properties' cache namespace
+ *   - ErfRecord inline interface deprecated in favor of ParcelRecord from
+ *     domain.ts; kept as type alias so existing call sites compile.
  *
  * AI AGENT NOTES:
  *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
+ *   - Do NOT re-declare ErfRecord inline — import ParcelRecord from domain.ts.
  * ============================================================
  */
 import { getDocs, getDoc } from '@/lib/safeFirestore';
@@ -51,73 +58,16 @@ import * as turf from '@turf/turf';
 import { searchCCTParcels, getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
+import type { ParcelRecord as CanonicalParcelRecord } from '@/types/domain';
 
-export interface ErfRecord {
-  id: string;
-  objectId?: number;
-  erfNumber: string;
-  allotmentArea: string;
-  suburb?: string;
-  portion?: string;
-  zoning?: string;
-  subZone?: string;
-  zoningCategory?: string;
-  address?: string | null;
-  ownerName?: string;
-  lastValuation?: number;
-  extentSqm?: number | null;
-  areaSqm?: number | null;
-  extentM2?: number | null;
-  center: { lat: number; lng: number };
-  updatedAt?: any;
-  status?: string;
-  geometry?: any;
-  parcelFeature?: any;
-  zoningFeature?: any;
-  properties?: any;
-  provenance?: {
-     sourceId: string;
-     sourceName: string;
-     recordId: string;
-     geometryType: string;
-     fetchedAt: string;
-     verifiedAt: string | null;
-     verificationStatus: string;
-     displayMode: string;
-  };
+export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';
 
-  // Pricing & AVM Enrichment
-  askingPrice?: number | null;
-  lastSalePrice?: number | null;
-  lastSaleDate?: string | null;
-  saleStatus?: string | null;
-  
-  valuationSource?: string | null;
-  valuationYear?: string | number | null;
-  landValue?: number | null;
-  improvementValue?: number | null;
-  
-  estimatedValueAvm?: number | null;
-  avmConfidenceScore?: number | 'High' | 'Medium' | 'Low' | null;
-  pricePerSqm?: number | null;
-  
-  ownerType?: string | null;
-  ownershipCategory?: string | null;
-  lastOwnershipChangeDate?: string | null;
-  
-  transactionHistory?: { date: string; price: number; type: string }[];
-  valuationHistory?: { year: string; value: number; source: string }[];
-
-  // Property Risk Additions
-  floodHazardArea?: boolean;
-  distanceToCoast?: number | null;
-  zoningCompliance?: boolean | null;
-  planningRestrictions?: string[];
-  propertyType?: string;
-  bedrooms?: number;
-  municipality?: string;
-  googlePlaceId?: string;
-}
+/**
+ * @deprecated Use ParcelRecord from @/types/domain — kept as alias for backward compat.
+ * Will be removed after all consumers migrate; the inline 120-line interface
+ * is now the single canonical ParcelRecord in domain.ts.
+ */
+export type ErfRecord = CanonicalParcelRecord;
 
 export function useErfSearch() {
   const [results, setResults] = useState<ErfRecord[]>([]);

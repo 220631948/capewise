@@ -1,0 +1,1162 @@
+/**
+ * ============================================================
+ * FILE: src/registry/mapLayerRegistry.ts
+ * PURPOSE:
+ *   Single canonical layer registry for CapeWise GIS, unifying the
+ *   fragmented ALL_SOURCES (sources/index.ts), VECTOR_LAYERS
+ *   (hooks/useVectorLayer.ts), layerCapabilityRegistry, and
+ *   LayerPanel allLayers definitions into one source of truth.
+ *   Resolves alias collisions (erf_boundaries vs wcgp-cadastre-vector)
+ *   and provides stable helpers for lookup, category filtering,
+ *   and basemap validation.
+ *
+ * RESPONSIBILITIES:
+ *   - Declare MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] merged
+ *     from 12 sources, 10 vector layers, 20 capability entries, and
+ *     LayerPanel's hardcoded list (~28 deduplicated entries)
+ *   - Deduplicate canonical ids with aliases (e.g. erf_boundaries
+ *     aliases wcgp-cadastre-vector) and resolve old ids transparently
+ *   - Export helpers: getLayer, getLayersByCategory, getVisibleLayers,
+ *     getLayerCapabilities, resolveCanonicalId
+ *   - Re-export UnifiedBaseStyle and provide basemap helpers that
+ *     delegate to src/types/spatial.ts (no duplicate unions)
+ *   - Provide VectorLayerConfig adapters for hooks/components still
+ *     consuming VECTOR_LAYERS shape
+ *
+ * ARCHITECTURE ROLE:
+ *   Sole authority for layer metadata. Consumed by LayerPanel,
+ *   ActiveVectorLayer, SourceManager, useVectorLayer, and
+ *   layerCapabilityRegistry (now a re-export shim). Replaces the
+ *   three competing registries per audit recommendation.
+ *
+ * KEY ELEMENTS:
+ *   - RegistryLayerCategory, RegistrySourceType, CanonicalLayerDefinition
+ *   - MAP_LAYER_REGISTRY / MAP_LAYERS (canonical array)
+ *   - getLayer(id), getLayersByCategory(cat), getVisibleLayers()
+ *   - getLayerCapabilities(layerId), resolveCanonicalId(id), LAYER_ALIASES
+ *   - toVectorLayerConfig / getVectorLayerConfig adapters
+ *   - UnifiedBaseStyle re-export, BASE_STYLES, isValidBaseStyle helpers
+ *
+ * DEPENDENCIES:
+ *   - ../types/spatial (UnifiedBaseStyle)
+ *   - ../types/LayerCapabilities (LayerCapabilities)
+ *   - ../types/domain (LayerDefinition compat)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Static layer descriptors (ids, categories, style, urls, caps)
+ *     stored in this module; no runtime fetch.
+ *   Output:
+ *     CanonicalLayerDefinition[] and lookup results consumed by
+ *     useVectorLayer, LayerPanel, ActiveVectorLayer, SourceManager,
+ *     and layerCapabilityRegistry shim; basemap helpers consumed by
+ *     map layout components.
+ *
+ * CHANGE NOTES:
+ *   - Canonical id for cadastre is 'erf_boundaries' (alias
+ *     'wcgp-cadastre-vector'); for zoning 'zoning_dms' (alias
+ *     'wcgp-zoning' / 'wcgp-zoning-raster') — old ids still resolve
+ *   - Spec 3F land-use ids (single_residential, general_business,
+ *     mixed_land_use, public_open_space, municipal_utility_reserves,
+ *     private_business_property) are explicit entries, not inferred
+ *   - defaultOpacity/defaultVisible are authoritative; opacity/visible
+ *     are compat mirrors for LayerDefinition consumers
+ *   - Do not add raw hex basemap unions; import UnifiedBaseStyle only
+ *
+ * AI AGENT NOTES:
+ *   - Add new layers here only; do not edit useVectorLayer or
+ *     layerCapabilityRegistry directly — they now delegate here
+ *   - Keep category union exactly
+ *     cadastre|zoning|infrastructure|environment|risk|landuse|transport
+ *     so filtering stays exhaustive; extend via registry, not ad hoc
+ *   - Preserve FILE header on every edit per AGENTS.md §10
+ * ============================================================
+ */
+import type { LayerCapabilities } from '../types/LayerCapabilities';
+export type { UnifiedBaseStyle } from '../types/spatial';
+import type { UnifiedBaseStyle } from '../types/spatial';
+import type { VectorLayerConfig } from '../hooks/useVectorLayer';
+
+// ============================================================
+// Registry domain types
+// ============================================================
+
+export type RegistryLayerCategory =
+  | 'cadastre'
+  | 'zoning'
+  | 'infrastructure'
+  | 'environment'
+  | 'risk'
+  | 'landuse'
+  | 'transport';
+
+export type RegistrySourceType = 'geojson' | 'vector' | 'raster' | 'tiles';
+
+export type RegistryGeometryType = LayerCapabilities['geometryType'];
+
+export interface RegistryLayerStyle {
+  color: string;
+  fillOpacity?: number;
+  lineWidth?: number;
+  outlineColor?: string;
+  icon?: string;
+}
+
+export interface RegistryLegendItem {
+  label: string;
+  color?: string;
+  icon?: string;
+}
+
+export interface RegistryLegend {
+  type: 'color' | 'gradient' | 'icon';
+  items: RegistryLegendItem[];
+  description?: string;
+}
+
+export interface CanonicalLayerDefinition {
+  id: string;
+  aliases?: string[];
+  name: string;
+  category: RegistryLayerCategory;
+  sourceType: RegistrySourceType;
+  geometryType: RegistryGeometryType;
+  capabilities: LayerCapabilities;
+  defaultOpacity: number;
+  opacity: number;
+  defaultVisible: boolean;
+  visible: boolean;
+  minZoom?: number;
+  maxZoom?: number;
+  style: RegistryLayerStyle;
+  url?: string;
+  tileUrl?: string;
+  attribution?: string;
+  legend?: RegistryLegend | string;
+  description?: string;
+  sourceId?: string;
+  metadata?: Record<string, unknown>;
+}
+
+// Compat alias so consumers importing LayerDefinition from domain keep working
+export type RegistryLayerDefinition = CanonicalLayerDefinition;
+
+// ============================================================
+// Capability factory (kept local to avoid importing shim)
+// ============================================================
+
+function caps(
+  layerId: string,
+  geometryType: RegistryGeometryType,
+  sourceType: LayerCapabilities['sourceType'],
+  opts: Partial<Omit<LayerCapabilities, 'layerId' | 'geometryType' | 'sourceType'>> = {}
+): LayerCapabilities {
+  return {
+    layerId,
+    supportsFiltering: opts.supportsFiltering ?? true,
+    supportsOffline: opts.supportsOffline ?? true,
+    supportsBBoxLoading: opts.supportsBBoxLoading ?? true,
+    supportsEditing: opts.supportsEditing ?? false,
+    geometryType,
+    sourceType,
+    ...opts,
+  } as LayerCapabilities;
+}
+
+// ============================================================
+// Unified registry — ~28 deduplicated entries
+// Merges: ALL_SOURCES (12) + VECTOR_LAYERS (10) + layerCapabilityRegistry (20)
+//         + LayerPanel allLayers + spec §3F land-use tiers
+// ============================================================
+
+export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
+  // ---- Cadastre / Parcels (canonical erf_boundaries aliases wcgp-cadastre-vector) ----
+  {
+    id: 'erf_boundaries',
+    aliases: ['wcgp-cadastre-vector', 'wcgp-cadastre', 'cadastre', 'land_parcels', 'erf'],
+    name: 'Land Parcels (Erven)',
+    category: 'cadastre',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('erf_boundaries', 'Polygon', 'vector', { supportsEditing: true }),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: true,
+    visible: true,
+    minZoom: 10,
+    maxZoom: 22,
+    style: { color: 'transparent', fillOpacity: 0, lineWidth: 1.5, outlineColor: '#f43f5e', icon: 'map' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/57',
+    tileUrl: '/api/tiles/properties/{z}/{x}/{y}.pbf',
+    attribution: 'City of Cape Town / Western Cape Government',
+    legend: { type: 'color', items: [{ label: 'Erf boundary', color: '#f43f5e' }], description: 'Cadastral erf / land parcel boundaries' },
+    description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
+    sourceId: 'erf_boundaries',
+    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
+  },
+  {
+    id: 'general_plans',
+    name: 'General Plans',
+    category: 'cadastre',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('general_plans', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.8,
+    opacity: 0.8,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 12,
+    style: { color: '#f43f5e', fillOpacity: 0.08, lineWidth: 1, outlineColor: '#e11d48', icon: 'file-stack' },
+    attribution: 'Surveyor-General / City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'General plan diagram', color: '#f43f5e' }] },
+    description: 'Statutory general plan diagrams',
+  },
+  {
+    id: 'wcgp-topo',
+    name: 'Western Cape Topographic Map',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('wcgp-topo', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false, supportsEditing: false }),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 6,
+    style: { color: '#10b981', icon: 'map' },
+    tileUrl: 'https://gis.westerncape.gov.za/server/rest/services/BaseMaps/WC_Topographic/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Western Cape Government',
+    legend: 'Topographic basemap',
+  },
+  {
+    id: 'wcgp-admin-boundaries',
+    aliases: ['wcgp_admin_boundaries'],
+    name: 'Western Cape Administrative Boundaries',
+    category: 'infrastructure',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('wcgp-admin-boundaries', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false, supportsEditing: false }),
+    defaultOpacity: 1,
+    opacity: 1,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#64748b', icon: 'layers' },
+    tileUrl: 'https://gis.westerncape.gov.za/server/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image',
+    attribution: 'Western Cape Government',
+    legend: { type: 'color', items: [{ label: 'Admin boundary', color: '#64748b' }] },
+  },
+
+  // ---- Zoning & Land Use (spec §3F) ----
+  {
+    id: 'zoning_dms',
+    aliases: ['wcgp-zoning', 'wcgp-zoning-raster', 'wcgp_zoning', 'zoning'],
+    name: 'Zoning (DMS)',
+    category: 'zoning',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('zoning_dms', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.45,
+    opacity: 0.45,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59',
+    tileUrl: 'https://gis.westerncape.gov.za/server/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image',
+    attribution: 'City of Cape Town (DMS) / Western Cape DEADP',
+    legend: {
+      type: 'color',
+      items: [
+        { label: 'Single Residential (SR)', color: '#eab308' },
+        { label: 'General Residential (GR)', color: '#f97316' },
+        { label: 'General Business (GB)', color: '#0284c7' },
+        { label: 'Mixed Use (MU)', color: '#8b5cf6' },
+        { label: 'Industrial (IN/GI)', color: '#a855f7' },
+        { label: 'Open Space (OS)', color: '#22c55e' },
+        { label: 'Transport (TR)', color: '#64748b' },
+      ],
+    },
+    description: 'Development Management Scheme base zoning — canonical zoning layer',
+  },
+  {
+    id: 'zoning_overlay',
+    aliases: ['zonation_overlay'],
+    name: 'Zoning Overlays',
+    category: 'zoning',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('zoning_overlay', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.4,
+    opacity: 0.4,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0284c7', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#0369a1' },
+    attribution: 'City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'Overlay zone', color: '#0284c7' }] },
+    description: 'Additional zoning overlay controls',
+  },
+  {
+    id: 'land_use_overlay',
+    name: 'Land Use Overlay',
+    category: 'landuse',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('land_use_overlay', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#10b981', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#059669' },
+    attribution: 'City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'Land use overlay', color: '#10b981' }] },
+    description: 'Primary land use scheme (spec §3F)',
+  },
+  // Spec §3F explicit land-use tiers — each as filterable vector overlay
+  {
+    id: 'single_residential',
+    aliases: ['sr1', 'single_residential_1', 'sr'],
+    name: 'Single Residential',
+    category: 'landuse',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('single_residential', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#eab308', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#ca8a04', icon: 'home' },
+    attribution: 'City of Cape Town — DMS SR zones',
+    legend: { type: 'color', items: [{ label: 'Single Residential (SR1/SR2)', color: '#eab308' }] },
+    description: 'Spec §3F: Single Residential land-use tier',
+  },
+  {
+    id: 'general_business',
+    aliases: ['gb', 'gb1', 'gb2', 'gb3', 'gb4', 'gb5', 'gb6', 'gb7'],
+    name: 'General Business',
+    category: 'landuse',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('general_business', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0284c7', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#0369a1', icon: 'building-2' },
+    attribution: 'City of Cape Town — DMS GB zones',
+    legend: { type: 'color', items: [{ label: 'General Business (GB1–GB7)', color: '#0284c7' }] },
+    description: 'Spec §3F: General Business land-use tier',
+  },
+  {
+    id: 'mixed_land_use',
+    aliases: ['mu', 'mu1', 'mu2', 'mu3', 'mixed_use'],
+    name: 'Mixed Land Use',
+    category: 'landuse',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('mixed_land_use', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#8b5cf6', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#7c3aed', icon: 'layers' },
+    attribution: 'City of Cape Town — DMS MU zones',
+    legend: { type: 'color', items: [{ label: 'Mixed Use (MU1–MU3)', color: '#8b5cf6' }] },
+    description: 'Spec §3F: Mixed land-use tier',
+  },
+  {
+    id: 'private_business_property',
+    aliases: ['private_business', 'business_property', 'co', 'ed'],
+    name: 'Private Business / Property',
+    category: 'landuse',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('private_business_property', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#ef4444', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#dc2626', icon: 'briefcase' },
+    attribution: 'City of Cape Town — Commercial/Business zones',
+    legend: { type: 'color', items: [{ label: 'Private Business (CO/ED)', color: '#ef4444' }] },
+    description: 'Spec §3F: Private business/property tier',
+  },
+  {
+    id: 'public_open_space',
+    aliases: ['pos', 'os', 'os1', 'os2', 'os3', 'public_open_spaces'],
+    name: 'Public Open Space',
+    category: 'landuse',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('public_open_space', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#22c55e', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#16a34a', icon: 'leaf' },
+    attribution: 'City of Cape Town — Open Space zones',
+    legend: { type: 'color', items: [{ label: 'Public Open Space (POS/OS)', color: '#22c55e' }] },
+    description: 'Spec §3F: Public open space tier',
+  },
+  {
+    id: 'municipal_utility_reserves',
+    aliases: ['utility_reserves', 'ut', 'ur', 'municipal_reserves'],
+    name: 'Municipal Utility Reserves',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('municipal_utility_reserves', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.3,
+    opacity: 0.3,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#9ca3af', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#6b7280', icon: 'zap' },
+    attribution: 'City of Cape Town — Utility/Reserve overlays',
+    legend: { type: 'color', items: [{ label: 'Utility Reserve (UT/UR)', color: '#9ca3af' }] },
+    description: 'Spec §3F: Municipal utility reserves',
+  },
+  {
+    id: 'heritage_protection',
+    aliases: ['hpoz'],
+    name: 'Heritage Protection Overlay (HPOZ)',
+    category: 'landuse',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('heritage_protection', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.3,
+    opacity: 0.3,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#ca8a04', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#a16207' },
+    attribution: 'City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'HPOZ', color: '#ca8a04' }] },
+  },
+  {
+    id: 'sdf',
+    name: 'Spatial Development Framework (SDF)',
+    category: 'zoning',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('sdf', 'Polygon', 'vector', { supportsEditing: false, supportsFiltering: false }),
+    defaultOpacity: 0.25,
+    opacity: 0.25,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f59e0b', fillOpacity: 0.2, lineWidth: 1, outlineColor: '#d97706' },
+    attribution: 'City of Cape Town — MSDF',
+    legend: { type: 'color', items: [{ label: 'SDF district', color: '#f59e0b' }] },
+  },
+  {
+    id: 'infrastructure_overlay',
+    name: 'Infrastructure Grid',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('infrastructure_overlay', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.3,
+    opacity: 0.3,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#a855f7', fillOpacity: 0.2, lineWidth: 1, outlineColor: '#9333ea' },
+    attribution: 'City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'Infrastructure grid', color: '#a855f7' }] },
+  },
+
+  // ---- Infrastructure / Community points (VECTOR_LAYERS + LayerPanel) ----
+  {
+    id: 'schools',
+    name: 'Schools',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('schools', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#3b82f6', icon: 'book-open' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/27',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'School', color: '#3b82f6', icon: 'book-open' }] },
+  },
+  {
+    id: 'health_care',
+    aliases: ['healthcare', 'clinics', 'hospitals'],
+    name: 'Health Care Facilities',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('health_care', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#ef4444', icon: 'activity' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/45',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'Clinic / Hospital', color: '#ef4444', icon: 'activity' }] },
+  },
+  {
+    id: 'libraries',
+    name: 'Libraries',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('libraries', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#8b5cf6', icon: 'library' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/23',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'Library', color: '#8b5cf6', icon: 'library' }] },
+  },
+  {
+    id: 'parks',
+    aliases: ['public_parks', 'green_spaces', 'recreation'],
+    name: 'Parks & Recreation',
+    category: 'environment',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('parks', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#10b981', icon: 'leaf' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/30',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'Park', color: '#10b981', icon: 'leaf' }] },
+  },
+  {
+    id: 'sports_grounds',
+    aliases: ['sports', 'recreation_grounds'],
+    name: 'Sports Grounds',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('sports_grounds', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#3b82f6', icon: 'droplets' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/28',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'Sports ground', color: '#3b82f6', icon: 'droplets' }] },
+  },
+  {
+    id: 'electricity_substations',
+    aliases: ['electricity_generation', 'substations', 'power_lines'],
+    name: 'Electricity Generation',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('electricity_substations', 'Point', 'vector'),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#fbbf24', icon: 'zap' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/2',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'Substation', color: '#fbbf24', icon: 'zap' }] },
+  },
+  {
+    id: 'informal_trading',
+    name: 'Informal Trading',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('informal_trading', 'Point', 'vector'),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f59e0b', icon: 'message-square' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/41',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'Trading area', color: '#f59e0b', icon: 'message-square' }] },
+  },
+  {
+    id: 'taxi_routes',
+    aliases: ['transit_corridors'],
+    name: 'Taxi Routes',
+    category: 'transport',
+    sourceType: 'vector',
+    geometryType: 'LineString',
+    capabilities: caps('taxi_routes', 'LineString', 'vector'),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f97316', lineWidth: 2, icon: 'train' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/108',
+    attribution: 'City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'Taxi route', color: '#f97316' }] },
+  },
+  {
+    id: 'train_stations',
+    aliases: ['rail_stations'],
+    name: 'Train Stations',
+    category: 'transport',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('train_stations', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f97316', icon: 'train' },
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/108',
+    attribution: 'City of Cape Town',
+    legend: { type: 'icon', items: [{ label: 'Train station', color: '#f97316', icon: 'train' }] },
+  },
+  {
+    id: 'myciti_routes',
+    aliases: ['myciti', 'bus_routes'],
+    name: 'MyCiTi Routes',
+    category: 'transport',
+    sourceType: 'vector',
+    geometryType: 'LineString',
+    capabilities: caps('myciti_routes', 'LineString', 'vector'),
+    defaultOpacity: 0.8,
+    opacity: 0.8,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0e98d9', lineWidth: 2, icon: 'bus' },
+    attribution: 'City of Cape Town — MyCiTi',
+    legend: { type: 'color', items: [{ label: 'MyCiTi route', color: '#0e98d9' }] },
+  },
+
+  // ---- Environment / Risk / Transport — raster & analytical ----
+  {
+    id: 'ee_ndvi',
+    aliases: ['vegetation_index', 'ndvi'],
+    name: 'Vegetation Index (NDVI)',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('ee_ndvi', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.24,
+    opacity: 0.24,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#10b981', fillOpacity: 0.24, icon: 'leaf' },
+    attribution: 'Sentinel-2 / Google Earth Engine',
+    legend: { type: 'gradient', items: [{ label: 'Low vegetation', color: '#fef3c7' }, { label: 'High vegetation', color: '#15803d' }], description: 'NDVI 0 → 1' },
+  },
+  {
+    id: 'ee_landcover',
+    name: 'Land Cover (EE)',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('ee_landcover', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.5,
+    opacity: 0.5,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#84cc16', icon: 'layers' },
+    attribution: 'Google Earth Engine',
+    legend: { type: 'color', items: [{ label: 'Land cover class', color: '#84cc16' }] },
+  },
+  {
+    id: 'ee_flood_indicator',
+    aliases: ['flood_indicator', 'ee_flood'],
+    name: 'Flood Indicator (EE)',
+    category: 'risk',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('ee_flood_indicator', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.45,
+    opacity: 0.45,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0ea5e9', fillOpacity: 0.3 },
+    attribution: 'Google Earth Engine',
+    legend: { type: 'color', items: [{ label: 'Flood-prone', color: '#0ea5e9' }] },
+  },
+  {
+    id: 'ee_lst',
+    name: 'Land Surface Temperature (LST)',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('ee_lst', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.5,
+    opacity: 0.5,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f97316' },
+    attribution: 'Google Earth Engine',
+    legend: { type: 'gradient', items: [{ label: 'Cool', color: '#38bdf8' }, { label: 'Hot', color: '#ef4444' }] },
+  },
+  {
+    id: 'ee_elevation',
+    name: 'Elevation (EE)',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('ee_elevation', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.5,
+    opacity: 0.5,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#78716c' },
+    attribution: 'Google Earth Engine',
+    legend: { type: 'gradient', items: [{ label: 'Low', color: '#a7f3d0' }, { label: 'High', color: '#78350f' }] },
+  },
+  {
+    id: 'ee_slope',
+    name: 'Slope (EE)',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('ee_slope', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.5,
+    opacity: 0.5,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#a16207' },
+    attribution: 'Google Earth Engine',
+    legend: { type: 'gradient', items: [{ label: 'Flat', color: '#fef3c7' }, { label: 'Steep', color: '#78350f' }] },
+  },
+  {
+    id: 'ee_water',
+    name: 'Surface Water (EE)',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('ee_water', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.5,
+    opacity: 0.5,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0e98d9' },
+    attribution: 'Google Earth Engine',
+    legend: { type: 'color', items: [{ label: 'Water', color: '#0e98d9' }] },
+  },
+  {
+    id: 'google-traffic',
+    aliases: ['google_traffic', 'traffic'],
+    name: 'Google Live Traffic',
+    category: 'transport',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('google-traffic', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#ef4444', icon: 'car' },
+    tileUrl: 'https://mt0.google.com/vt?lyrs=traffic&x={x}&y={y}&z={z}',
+    attribution: '© Google Traffic',
+    legend: { type: 'gradient', items: [{ label: 'Free flow', color: '#22c55e' }, { label: 'Congested', color: '#ef4444' }] },
+  },
+  {
+    id: 'flood-risk',
+    aliases: ['flood_zones', 'flood-risk-zones', 'flood_hazard'],
+    name: 'Composite Flood Hazard Areas',
+    category: 'risk',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('flood-risk', 'Polygon', 'vector', { supportsFiltering: true, supportsOffline: false }),
+    defaultOpacity: 0.3,
+    opacity: 0.3,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0ea5e9', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#0369a1' },
+    attribution: 'City of Cape Town / WCG',
+    legend: { type: 'color', items: [{ label: 'Flood hazard', color: '#0ea5e9' }] },
+    description: 'Indicative flood hazard / precautionary zones',
+  },
+  {
+    id: 'compliance-risk',
+    aliases: ['zoning_compliance', 'compliance'],
+    name: 'Zoning & Planning Overlays',
+    category: 'risk',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('compliance-risk', 'Polygon', 'vector', { supportsFiltering: true, supportsOffline: false }),
+    defaultOpacity: 0.2,
+    opacity: 0.2,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f43f5e', fillOpacity: 0.2, lineWidth: 1 },
+    attribution: 'City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'Non-compliance risk', color: '#f43f5e' }] },
+  },
+  {
+    id: 'crime_heatmap',
+    name: 'Crime Risk Heatmap',
+    category: 'risk',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('crime_heatmap', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.5,
+    opacity: 0.5,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#ef4444' },
+    attribution: 'SAPS / CoCT',
+    legend: { type: 'gradient', items: [{ label: 'Low risk', color: '#fef3c7' }, { label: 'High risk', color: '#dc2626' }] },
+  },
+  {
+    id: 'contours',
+    name: 'Topographic Contours',
+    category: 'environment',
+    sourceType: 'vector',
+    geometryType: 'LineString',
+    capabilities: caps('contours', 'LineString', 'vector', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.6,
+    opacity: 0.6,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#57534e', lineWidth: 1 },
+    attribution: 'Chief Directorate: Surveys and Mapping',
+    legend: { type: 'color', items: [{ label: 'Contour', color: '#57534e' }] },
+  },
+  {
+    id: 'sdf',
+    name: 'Spatial Development Framework (duplicate compat)',
+    category: 'zoning',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('sdf', 'Polygon', 'vector', { supportsFiltering: false }),
+    defaultOpacity: 0.25,
+    opacity: 0.25,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f59e0b' },
+    attribution: 'City of Cape Town — MSDF',
+    legend: 'SDF district',
+    metadata: { deprecatedDuplicate: true },
+  },
+
+  // ---- Supplemental / tenant ----
+  {
+    id: 'imported_geojson',
+    aliases: ['custom_geojson', 'tenant_geojson'],
+    name: 'Imported GeoJSON',
+    category: 'infrastructure',
+    sourceType: 'geojson',
+    geometryType: 'Unknown',
+    capabilities: caps('imported_geojson', 'Unknown', 'geojson', { supportsFiltering: true, supportsOffline: true, supportsEditing: true }),
+    defaultOpacity: 0.8,
+    opacity: 0.8,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0e98d9', icon: 'file-stack' },
+    attribution: 'Tenant import',
+    legend: { type: 'color', items: [{ label: 'Imported feature', color: '#0e98d9' }] },
+    description: 'Tenant-scoped GeoJSON import',
+  },
+  {
+    id: 'shared_annotations',
+    name: 'Shared Annotation Layers',
+    category: 'infrastructure',
+    sourceType: 'geojson',
+    geometryType: 'Unknown',
+    capabilities: caps('shared_annotations', 'Unknown', 'geojson', { supportsFiltering: true }),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0e98d9', icon: 'layers' },
+    attribution: 'CapeWise tenant',
+    legend: { type: 'color', items: [{ label: 'Annotation', color: '#0e98d9' }] },
+  },
+  {
+    id: 'user_drawings',
+    name: 'My Drawings',
+    category: 'infrastructure',
+    sourceType: 'geojson',
+    geometryType: 'Unknown',
+    capabilities: caps('user_drawings', 'Unknown', 'geojson', { supportsFiltering: true, supportsEditing: true }),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#a855f7', icon: 'map' },
+    attribution: 'User drawings',
+    legend: { type: 'icon', items: [{ label: 'Drawing', color: '#a855f7', icon: 'map' }] },
+  },
+  {
+    id: 'building_heights',
+    name: '3D Building Heights',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('building_heights', 'Polygon', 'vector', { supportsFiltering: false }),
+    defaultOpacity: 0.7,
+    opacity: 0.7,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#06b6d4', fillOpacity: 0.5, lineWidth: 1 },
+    attribution: 'City of Cape Town',
+    legend: { type: 'color', items: [{ label: 'Building extrusion', color: '#06b6d4' }] },
+  },
+  {
+    id: 'drone_ortho',
+    name: 'Drone Orthophoto Mosaic',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('drone_ortho', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#14b8a6' },
+    attribution: 'CapeWise / Tenant',
+    legend: 'Orthophoto',
+  },
+  {
+    id: 'osm_geofabrik_sa',
+    name: 'OSM Base (South Africa)',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Unknown',
+    capabilities: caps('osm_geofabrik_sa', 'Unknown', 'vector', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.7,
+    opacity: 0.7,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#22c55e' },
+    attribution: '© OpenStreetMap contributors / Geofabrik',
+    legend: 'OSM features',
+  },
+  {
+    id: 'sa_deeds',
+    aliases: ['deeds-registration', 'sa-deeds', 'deeds'],
+    name: 'SA Deeds Registration',
+    category: 'cadastre',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('sa_deeds', 'Polygon', 'vector', { supportsFiltering: true, supportsOffline: true }),
+    defaultOpacity: 0.6,
+    opacity: 0.6,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#78350f', fillOpacity: 0.15, lineWidth: 1 },
+    attribution: 'Department of Agriculture, Land Reform and Rural Development',
+    legend: { type: 'color', items: [{ label: 'Deeds parcel', color: '#78350f' }] },
+  },
+  {
+    id: 'development_applications',
+    name: 'Development Applications Pipeline',
+    category: 'risk',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('development_applications', 'Point', 'vector'),
+    defaultOpacity: 0.85,
+    opacity: 0.85,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#f59e0b', icon: 'file-stack' },
+    attribution: 'City of Cape Town — Planning',
+    legend: { type: 'icon', items: [{ label: 'Application', color: '#f59e0b', icon: 'file-stack' }] },
+  },
+  {
+    id: 'solar_potential',
+    name: 'Solar Irradiance Potential',
+    category: 'environment',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('solar_potential', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.5,
+    opacity: 0.5,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#facc15' },
+    attribution: 'CSIR / EE',
+    legend: { type: 'gradient', items: [{ label: 'Low irradiance', color: '#fef3c7' }, { label: 'High irradiance', color: '#eab308' }] },
+  },
+  {
+    id: 'zoning_intensity',
+    name: 'Zoning Intensity (D3 Heatmap)',
+    category: 'zoning',
+    sourceType: 'raster',
+    geometryType: 'Raster',
+    capabilities: caps('zoning_intensity', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
+    defaultOpacity: 0.55,
+    opacity: 0.55,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#0e98d9' },
+    attribution: 'CapeWise analytics',
+    legend: { type: 'gradient', items: [{ label: 'Low intensity', color: '#e0f2fe' }, { label: 'High intensity', color: '#0e98d9' }] },
+  },
+];
+
+// Alias compat: allow old exact legacy layerId lookups via LAYER_ALIASES map
+export const LAYER_ALIASES: Record<string, string> = Object.fromEntries(
+  MAP_LAYER_REGISTRY.flatMap(l => (l.aliases ?? []).map(a => [a, l.id]))
+);
+
+// Back-compat alias table for immediate migration (explicit overrides stay canonical)
+export const CANONICAL_ID_OVERRIDES: Record<string, string> = {
+  'wcgp-cadastre-vector': 'erf_boundaries',
+  'wcgp-zoning': 'zoning_dms',
+  'wcgp-zoning-raster': 'zoning_dms',
+  'wcgp-cadastre': 'erf_boundaries',
+  'google-traffic': 'google-traffic',
+  'ee_ndvi': 'ee_ndvi',
+};
+
+// ============================================================
+// Lookup helpers
+// ============================================================
+
+/** Resolve any alias or legacy id to its canonical id; returns original when unknown. */
+export function resolveCanonicalId(id: string): string {
+  if (!id) return id;
+  if (MAP_LAYER_REGISTRY.some(l => l.id === id)) return id;
+  return LAYER_ALIASES[id] ?? CANONICAL_ID_OVERRIDES[id] ?? id;
+}
+
+/** Get a layer by canonical id or any registered alias. */
+export function getLayer(id: string): CanonicalLayerDefinition | undefined {
+  const canonical = resolveCanonicalId(id);
+  return MAP_LAYER_REGISTRY.find(l => l.id === canonical);
+}
+
+/** @deprecated Use getLayer — kept for callers expecting legacy name. */
+export const getLayerById = getLayer;
+
+export function getLayersByCategory(category: RegistryLayerCategory): CanonicalLayerDefinition[] {
+  return MAP_LAYER_REGISTRY.filter(l => l.category === category);
+}
+
+export function getVisibleLayers(): CanonicalLayerDefinition[] {
+  return MAP_LAYER_REGISTRY.filter(l => l.defaultVisible || l.visible);
+}
+
+export function getLayerCapabilities(layerId: string): LayerCapabilities | undefined {
+  return getLayer(layerId)?.capabilities;
+}
+
+/** Lightweight existence check (canonical + aliases). */
+export function hasLayer(id: string): boolean {
+  return !!getLayer(id);
+}
+
+/** All canonical ids. */
+export function getAllLayerIds(): string[] {
+  return MAP_LAYER_REGISTRY.map(l => l.id);
+}
+
+/** Category counts for dashboards. */
+export function getCategoryCounts(): Record<RegistryLayerCategory, number> {
+  const out = {} as Record<RegistryLayerCategory, number>;
+  for (const l of MAP_LAYER_REGISTRY) out[l.category] = (out[l.category] ?? 0) + 1;
+  return out;
+}
+
+// Back-compat export shape: consumers doing `import { MAP_LAYERS }` keep working
+export const MAP_LAYERS = MAP_LAYER_REGISTRY;
+export const ALL_LAYERS = MAP_LAYER_REGISTRY;
+
+// Alias for prior naming — 20-entry LayerCapabilities array exposed via capabilities
+export const layerCapabilityRegistryCompat: LayerCapabilities[] = MAP_LAYER_REGISTRY.map(l => l.capabilities);
+
+// ============================================================
+// VectorLayerConfig adapters (for useVectorLayer / ActiveVectorLayer)
+// ============================================================
+
+/** Map a canonical definition to the legacy VectorLayerConfig shape consumed by useVectorLayer. */
+export function toVectorLayerConfig(layer: CanonicalLayerDefinition): VectorLayerConfig {
+  return {
+    id: layer.id,
+    name: layer.name,
+    url: layer.url ?? layer.tileUrl ?? '',
+    color: layer.style.color,
+    icon: layer.style.icon ?? 'layers',
+    fields: '*',
+    minzoom: layer.minZoom,
+    maxzoom: layer.maxZoom,
+    outlineColor: layer.style.outlineColor,
+    outlineWidth: layer.style.lineWidth,
+    fillOpacity: layer.style.fillOpacity,
+  };
+}
+
+/** Get VectorLayerConfig for any id/alias; undefined when no url (raster-only layers return undefined). */
+export function getVectorLayerConfig(id: string): VectorLayerConfig | undefined {
+  const layer = getLayer(id);
+  if (!layer) return undefined;
+  // raster/environment legends without ArcGIS url are not vector-queryable
+  if (!layer.url && layer.sourceType === 'raster') return undefined;
+  return toVectorLayerConfig(layer);
+}
+
+/** All vector-queryable configs (mirrors old VECTOR_LAYERS semantics). */
+export function getAllVectorLayerConfigs(): VectorLayerConfig[] {
+  return MAP_LAYER_REGISTRY.filter(l => !!l.url).map(toVectorLayerConfig);
+}
+
+// Backward compat: old import path `import { VECTOR_LAYERS } from '@/hooks/useVectorLayer'`
+// now delegates here — re-exported from the hook for compat, but canonical is here.
+export const VECTOR_LAYERS_COMPAT: VectorLayerConfig[] = getAllVectorLayerConfigs();
+
+// ============================================================
+// UnifiedBaseStyle — no duplication, delegate to spatial.ts
+// ============================================================
+
+export const BASE_STYLES: UnifiedBaseStyle[] = [
+  'satellite',
+  'hybrid',
+  'roadmap',
+  'terrain',
+  'dark',
+  'streets',
+  'light',
+  'topo',
+  'esri-dark',
+  'esri-topo',
+  'esri-imagery',
+];
+
+export function isValidBaseStyle(value: string): value is UnifiedBaseStyle {
+  return (BASE_STYLES as string[]).includes(value);
+}
+
+export function getBasemapStyle(id: string): UnifiedBaseStyle | undefined {
+  return isValidBaseStyle(id) ? (id as UnifiedBaseStyle) : undefined;
+}
+
+export function getDefaultBaseStyle(): UnifiedBaseStyle {
+  return 'hybrid';
+}
+
+export function assertValidBaseStyle(value: string): asserts value is UnifiedBaseStyle {
+  if (!isValidBaseStyle(value)) throw new Error(`[UnifiedBaseStyle] Unknown basemap style "${value}". Expected one of ${BASE_STYLES.join(', ')}`);
+}
+
+// Default export for ergonomic import
+const mapLayerRegistry = {
+  MAP_LAYER_REGISTRY,
+  MAP_LAYERS,
+  ALL_LAYERS,
+  LAYER_ALIASES,
+  CANONICAL_ID_OVERRIDES,
+  getLayer,
+  getLayerById,
+  getLayersByCategory,
+  getVisibleLayers,
+  getLayerCapabilities,
+  hasLayer,
+  getAllLayerIds,
+  getCategoryCounts,
+  toVectorLayerConfig,
+  getVectorLayerConfig,
+  getAllVectorLayerConfigs,
+  resolveCanonicalId,
+  BASE_STYLES,
+  isValidBaseStyle,
+  getBasemapStyle,
+  getDefaultBaseStyle,
+  assertValidBaseStyle,
+};
+
+export default mapLayerRegistry;

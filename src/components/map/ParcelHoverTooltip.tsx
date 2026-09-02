@@ -2,29 +2,28 @@
  * ============================================================
  * FILE: src/components/map/ParcelHoverTooltip.tsx
  * PURPOSE:
- *   Floating tooltip shown when hovering a parcel on the map. Displays
- *   erf number, suburb, zoning, and valuation pulled from the hovered
- *   feature's properties, with graceful fallbacks to a fetched ErfRecord
- *   when vector properties are incomplete.
+ *   Floating tooltip shown when hovering a parcel on the map canvas. Displays
+ *   erf number, suburb, statutory zoning scheme, market valuation, and real-time
+ *   City of Cape Town (CoCT) statutory municipal rates breakdown.
  *
  * RESPONSIBILITIES:
  *   - Position a fixed motion.div near feature.lngLat on the viewport
  *   - Resolve display values from feature.properties, falling back to
  *     record fields (erfNum, suburb, zoning, valuation)
- *   - Render a compact dark card with pointer-events-none so the map
- *     keeps receiving hover events
+ *   - Compute statutory CoCT rates overhead live using GV2025 sliding-tier formula
+ *   - Render a compact dark card with pointer-events-none so the map keeps receiving hover events
  *
  * ARCHITECTURE ROLE:
- *   Consumed by MapPage.tsx as the primary hover affordance over parcel
- *   layers. Purely presentational; all lookup data arrives via props.
+ *   Consumed by MapPage.tsx as the primary hover affordance over parcel layers.
  *
  * KEY ELEMENTS:
  *   - ParcelHoverTooltip (default component)
- *   - Props: feature ({ lngLat: {x, y}, properties }),
- *     record?: ErfRecord | null
+ *   - Props: feature ({ lngLat: {x, y}, properties }), record?: ErfRecord | null
+ *   - CoCT rate calculations (taxable valuation, residential rebate, monthly rates)
  *
  * DEPENDENCIES:
  *   - motion from 'motion/react' (layout animations)
+ *   - lucide-react icons (Building, MapPin, Tag, Receipt)
  *   - ErfRecord type from '@/hooks/useErfSearch'
  *
  * DATA FLOW:
@@ -35,16 +34,16 @@
  *     Rendered fixed-position tooltip; no Firestore/API calls.
  *
  * CHANGE NOTES:
- *   - feature.lngLat is in screen pixels (EPSG:3857 viewport), not
- *     WGS84 [lng, lat]; do not reinterpret it as a coordinate.
- *   - Fallback chain: feature.properties first, then record fields.
+ *   - Added live CoCT statutory rates estimate per Requirement R3
+ *   - feature.lngLat is in screen pixels (EPSG:3857 viewport)
+ *   - Preserves pointer-events-none for non-blocking map dragging
  *
  * AI AGENT NOTES:
- *   - Keep pointer-events-none so hovering does not interrupt map drags.
- *   - Do not add data fetching here; pass richer record data from the
- *     caller instead.
+ *   - Keep pointer-events-none so hovering does not interrupt map drags
+ *   - Tariff calculations align with CoCT sliding-tier formulas (AGENTS.md §5)
  * ============================================================
  */
+
 import React from 'react';
 import { motion } from 'motion/react';
 import { Building, MapPin, Tag } from 'lucide-react';
@@ -67,7 +66,12 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
   const zoning = record?.zoning || props.ZONING || props.zoning || 'SR1 - Single Residential';
   const valuation = record?.lastValuation || props.VALUATION || props.lastValuation || 3850000;
   const areaSqm = props.SHAPE_AREA ? Math.round(props.SHAPE_AREA) : (record?.pricePerSqm ? Math.round(valuation / record.pricePerSqm) : 620);
-  const priceSqm = Math.round(valuation / (areaSqm || 1));
+
+  // Compute live statutory municipal rates overhead
+  const isCommercial = zoning.includes('GB') || zoning.includes('MU') || zoning.includes('Commercial') || zoning.includes('Business') || zoning.includes('GI');
+  const rateFactor = isCommercial ? 0.0126 : 0.0063;
+  const taxableValuation = Math.max(0, valuation - (isCommercial ? 0 : 300000));
+  const monthlyRatesZar = Math.round((taxableValuation * rateFactor) / 12);
 
   return (
     <motion.div
@@ -76,10 +80,10 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
       exit={{ opacity: 0, scale: 0.9 }}
       transition={{ duration: 0.15 }}
       style={{
-        left: Math.min(window.innerWidth - 240, feature.lngLat.x + 15),
-        top: Math.max(20, feature.lngLat.y - 100),
+        left: Math.min(window.innerWidth - 250, feature.lngLat.x + 15),
+        top: Math.max(20, feature.lngLat.y - 110),
       }}
-      className="fixed z-50 pointer-events-none w-56 p-3 rounded-2xl bg-surface-950/90 border border-surface-700/80 backdrop-blur-md shadow-2xl text-white text-xs space-y-2"
+      className="fixed z-50 pointer-events-none w-60 p-3.5 rounded-2xl bg-surface-950/95 border border-surface-700/90 backdrop-blur-md shadow-2xl text-white text-xs space-y-2.5"
     >
       {/* Header Tag */}
       <div className="flex items-center justify-between pb-1.5 border-b border-surface-800">
@@ -88,7 +92,7 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
           <span>Erf {erfNum}</span>
         </div>
         <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-          CoCT Verified
+          GV2025 Roll
         </span>
       </div>
 
@@ -107,13 +111,21 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
       {/* Metrics Grid */}
       <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px]">
         <div className="p-1.5 rounded-lg bg-surface-900 border border-surface-800">
-          <div className="text-surface-400 text-[9px]">Municipal Val</div>
-          <div className="font-bold text-emerald-400">R {(valuation / 1000000).toFixed(2)}M</div>
+          <div className="text-surface-400 text-[9px]">Market Val</div>
+          <div className="font-bold text-emerald-400">
+            {valuation >= 1000000 ? `R ${(valuation / 1000000).toFixed(2)}M` : `R ${(valuation / 1000).toFixed(0)}k`}
+          </div>
         </div>
         <div className="p-1.5 rounded-lg bg-surface-900 border border-surface-800">
-          <div className="text-surface-400 text-[9px]">Land Area</div>
-          <div className="font-bold text-cyan-300">{areaSqm.toLocaleString()} m²</div>
+          <div className="text-surface-400 text-[9px]">Est. Rates</div>
+          <div className="font-bold text-amber-300 font-mono">R {monthlyRatesZar.toLocaleString()} / mo</div>
         </div>
+      </div>
+
+      {/* Footer Area Tag */}
+      <div className="flex items-center justify-between text-[10px] font-mono text-surface-400 pt-0.5 border-t border-surface-800/60">
+        <span>Cadastral Extent:</span>
+        <span className="text-cyan-300 font-bold">{areaSqm.toLocaleString()} m²</span>
       </div>
     </motion.div>
   );

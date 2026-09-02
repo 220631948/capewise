@@ -74,6 +74,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogC
 import { Input } from "@/components/ui/Input";
 import { MunicipalitySelector } from "./MunicipalitySelector";
 import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
+import { getLayer } from "@/registry/mapLayerRegistry";
+import type { UnifiedBaseStyle } from "@/types/spatial";
+// LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
 import { useProfile } from "@/contexts/useProfile";
 import { useTenantData } from "@/hooks/useTenantData";
 import {
@@ -189,8 +192,10 @@ interface LayerPanelProps {
   onToggleLayer: (layerId: string) => void;
   onSelectLayer: (layerId: string | null) => void;
   onReorderActiveLayers?: (layers: string[]) => void;
-  baseMap?: "satellite" | "hybrid" | "terrain" | "roadmap";
-  setBaseMap?: (v: "satellite" | "hybrid" | "terrain" | "roadmap") => void;
+  baseMap?: UnifiedBaseStyle;
+  setBaseMap?: (v: UnifiedBaseStyle) => void;
+  // compat: callers with narrower string unions can pass Dispatch<SetStateAction<...>>
+  // the implementation only calls with the 4 legacy values, so widening is safe
   is3DMap?: boolean;
   setIs3DMap?: (v: boolean) => void;
   mapTheme?: string;
@@ -213,8 +218,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   onToggleLayer,
   onSelectLayer,
   onReorderActiveLayers,
-  baseMap = "hybrid",
-  setBaseMap = (v: "satellite" | "hybrid" | "terrain" | "roadmap") => {},
+  baseMap = "hybrid" as UnifiedBaseStyle,
+  setBaseMap = (_v: UnifiedBaseStyle) => {},
   is3DMap = false,
   setIs3DMap = (v: boolean) => {},
   mapTheme = 'analyst-neutral',
@@ -438,34 +443,55 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   };
 
   const getLayerInfo = (id: string) => {
+    // Canonical registry is the single source of truth; fallback keeps legacy ids resolvable.
+    try {
+      const canonical = getLayer(id);
+      if (canonical) {
+        const colorByCategory: Record<string, string> = {
+          cadastre: 'text-rose-500',
+          zoning: 'text-blue-500',
+          landuse: 'text-emerald-500',
+          infrastructure: 'text-purple-500',
+          environment: 'text-emerald-600',
+          risk: 'text-amber-500',
+          transport: 'text-orange-500',
+        };
+        return {
+          id,
+          name: canonical.name,
+          color: colorByCategory[canonical.category] ?? 'text-surface-700',
+        };
+      }
+    } catch {
+      // fall through to hardcoded fallback
+    }
     const allLayers = [
-      { id: "erf_boundaries", name: "City of Cape Town (ERF)", color: "text-rose-500" },
-      { id: "general_plans", name: "General Plans", color: "text-rose-500" },
-      { id: "zoning_dms", name: "Zonal Data (DMS base)", color: "text-blue-500" },
-      { id: "land_use_overlay", name: "Land Use Overlay", color: "text-emerald-500" },
-      { id: "infrastructure_overlay", name: "Infrastructure Grid", color: "text-purple-500" },
-      { id: "zoning_overlay", name: "Zoning Overlays", color: "text-blue-500" },
-      { id: "sdf", name: "Spatial Development Framework", color: "text-amber-500" },
-      { id: "contours", name: "Topographic Contours", color: "text-emerald-500" },
-      { id: "flood_zones", name: "Flood Risk Zones", color: "text-emerald-500" },
-      { id: "osm_geofabrik_sa", name: "OSM Base (South Africa)", color: "text-emerald-500" },
-      { id: "wcgp-cadastre-vector", name: "Western Cape Cadastre", color: "text-rose-500" },
-      { id: "wcgp-zoning", name: "Western Cape Zoning", color: "text-blue-500" },
-      { id: "wcgp-topo", name: "Western Cape Topographic Map", color: "text-emerald-500" },
-      { id: "imported_geojson", name: "Imported GeoJSON", color: "text-primary-500" },
-      { id: "building_heights", name: "3D Building Heights", color: "text-cyan-500" },
-      { id: "drone_ortho", name: "Drone Orthophoto Mosaic", color: "text-teal-500" },
-      { id: "shared_annotations", name: "Shared Annotation Layers", color: "text-primary-500" },
-      { id: "schools", name: "Schools", color: "text-blue-500" },
-      { id: "health_care", name: "Health Care", color: "text-red-500" },
-      { id: "train_stations", name: "Train Stations", color: "text-orange-500" },
-      { id: "libraries", name: "Libraries", color: "text-violet-500" },
-      { id: "user_drawings", name: "My Drawings", color: "text-purple-500" },
-      { id: "development_applications", name: "Development Applications", color: "text-amber-500" },
-      { id: "crime_heatmap", name: "Crime Heatmap", color: "text-red-500" },
-      { id: "shared_annotations", name: "Shared Annotation Layers", color: "text-primary-500" }
+      { id: 'erf_boundaries', name: 'City of Cape Town (ERF)', color: 'text-rose-500' },
+      { id: 'general_plans', name: 'General Plans', color: 'text-rose-500' },
+      { id: 'zoning_dms', name: 'Zonal Data (DMS base)', color: 'text-blue-500' },
+      { id: 'land_use_overlay', name: 'Land Use Overlay', color: 'text-emerald-500' },
+      { id: 'infrastructure_overlay', name: 'Infrastructure Grid', color: 'text-purple-500' },
+      { id: 'zoning_overlay', name: 'Zoning Overlays', color: 'text-blue-500' },
+      { id: 'sdf', name: 'Spatial Development Framework', color: 'text-amber-500' },
+      { id: 'contours', name: 'Topographic Contours', color: 'text-emerald-500' },
+      { id: 'flood_zones', name: 'Flood Risk Zones', color: 'text-emerald-500' },
+      { id: 'osm_geofabrik_sa', name: 'OSM Base (South Africa)', color: 'text-emerald-500' },
+      { id: 'wcgp-cadastre-vector', name: 'Western Cape Cadastre', color: 'text-rose-500' },
+      { id: 'wcgp-zoning', name: 'Western Cape Zoning', color: 'text-blue-500' },
+      { id: 'wcgp-topo', name: 'Western Cape Topographic Map', color: 'text-emerald-500' },
+      { id: 'imported_geojson', name: 'Imported GeoJSON', color: 'text-primary-500' },
+      { id: 'building_heights', name: '3D Building Heights', color: 'text-cyan-500' },
+      { id: 'drone_ortho', name: 'Drone Orthophoto Mosaic', color: 'text-teal-500' },
+      { id: 'shared_annotations', name: 'Shared Annotation Layers', color: 'text-primary-500' },
+      { id: 'schools', name: 'Schools', color: 'text-blue-500' },
+      { id: 'health_care', name: 'Health Care', color: 'text-red-500' },
+      { id: 'train_stations', name: 'Train Stations', color: 'text-orange-500' },
+      { id: 'libraries', name: 'Libraries', color: 'text-violet-500' },
+      { id: 'user_drawings', name: 'My Drawings', color: 'text-purple-500' },
+      { id: 'development_applications', name: 'Development Applications', color: 'text-amber-500' },
+      { id: 'crime_heatmap', name: 'Crime Heatmap', color: 'text-red-500' },
     ];
-    return allLayers.find(l => l.id === id) || { id, name: id, color: "text-surface-700" };
+    return allLayers.find(l => l.id === id) || { id, name: id, color: 'text-surface-700' };
   };
 
   useEffect(() => {

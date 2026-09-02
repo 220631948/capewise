@@ -46,11 +46,12 @@ import { MapPresetSelector } from './MapPresetSelector';
 import { ZoomIn, ZoomOut, Maximize2, Minimize2, ShieldAlert, Sparkles, AlertTriangle, Target, Car, Compass } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import type { UnifiedBaseStyle } from '@/types/spatial';
 
 interface MapControllerProps {
   mapRef: React.RefObject<MapRef | null>;
-  baseMap: "satellite" | "hybrid" | "terrain" | "roadmap";
-  setBaseMap: (map: "satellite" | "hybrid" | "terrain" | "roadmap") => void;
+  baseMap: UnifiedBaseStyle;
+  setBaseMap: (map: UnifiedBaseStyle) => void;
   activeLayers: string[];
   setActiveLayers: (layers: string[]) => void;
   currentViewport: { latitude: number; longitude: number; zoom: number };

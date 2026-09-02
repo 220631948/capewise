@@ -45,6 +45,7 @@ import { useEffect } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 import { mapFilterStore, useMapFilterStore } from '../store/mapFilterStore';
 import { VECTOR_LAYERS } from './useVectorLayer';
+import { MAP_LAYER_REGISTRY } from '@/registry/mapLayerRegistry';
 
 const originalFilters = new Map<string, any>();
 
@@ -61,12 +62,13 @@ export function useMunicipalityFilter() {
       const style = maplibreMap.getStyle();
       if (!style || !style.layers) return;
 
+      const allLayerIds = Array.from(new Set([...VECTOR_LAYERS.map(v => v.id), ...MAP_LAYER_REGISTRY.map(l => l.id), ...MAP_LAYER_REGISTRY.flatMap(l => l.aliases ?? [])]));
       const layersToFilter = style.layers.filter(l => {
-        return VECTOR_LAYERS.some(vl => 
-            l.id === `layer-${vl.id}` || 
-            l.id === `layer-${vl.id}-lines` || 
-            l.id === `layer-${vl.id}-fill` ||
-            l.id === `layer-${vl.id}-line`
+        return allLayerIds.some(id =>
+            l.id === `layer-${id}` ||
+            l.id === `layer-${id}-lines` ||
+            l.id === `layer-${id}-fill` ||
+            l.id === `layer-${id}-line`
         ) || l.id.includes('wcgp-') || l.id.includes('cadastre') || l.id.includes('zoning');
       });
 

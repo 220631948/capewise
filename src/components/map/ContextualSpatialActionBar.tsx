@@ -52,7 +52,8 @@ import {
   CheckCircle2, 
   MapPin, 
   X,
-  Briefcase
+  Briefcase,
+  Sliders
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -256,6 +257,16 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
             <Calculator className="w-3.5 h-3.5" />
           )}
           Valuation (GV2025)
+        </Button>
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => window.dispatchEvent(new CustomEvent('capewise:open-geoprocessing'))}
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-primary-600/20 text-primary-400 border-primary-500/30 cursor-pointer font-semibold"
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          ArcGIS Geoprocess
         </Button>
 
         <Button

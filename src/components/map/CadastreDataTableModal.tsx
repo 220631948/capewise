@@ -63,6 +63,7 @@ import { cn } from '@/lib/utils';
 
 export interface CadastreParcelRecord {
   id: string;
+  objectId?: number;
   erfNumber: string;
   address: string;
   suburb: string;
@@ -70,11 +71,12 @@ export interface CadastreParcelRecord {
   allotmentArea: string;
   zoningCode: string;
   zoningDescription: string;
-  extentM2: number;
+  zoningScheme?: string;
+  extentM2?: number;
   valuationZar: number;
   monthlyRatesZar?: number;
   utilityEstimateZar?: number;
-  center: { lat: number; lng: number };
+  center: { lat: number; lng: number } | { lng: number; lat: number };
   coordinates?: number[][][] | [number, number][][];
 }
 
@@ -305,6 +307,27 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  // JSON Dataset Export
+  const handleExportJson = () => {
+    const dataset = {
+      title: 'CapeWise Cadastre & Valuation Roll Dataset',
+      exportDate: new Date().toISOString(),
+      recordCount: sortedData.length,
+      spatialReference: 'EPSG:4326 (WGS84)',
+      provenance: 'City of Cape Town General Valuation (GV2025)',
+      parcels: sortedData
+    };
+    const blob = new Blob([JSON.stringify(dataset, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `capewise-cadastre-dataset-${new Date().toISOString().slice(0, 10)}.json`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -357,7 +380,17 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               className="hidden sm:flex px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer"
             >
               <TableIcon className="w-3.5 h-3.5" />
-              <span>Export GeoJSON</span>
+              <span>GeoJSON</span>
+            </button>
+
+            {/* JSON Dataset Export Button */}
+            <button
+              onClick={handleExportJson}
+              aria-label="Export dataset as JSON"
+              className="hidden sm:flex px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>JSON</span>
             </button>
 
             {/* Fullscreen Toggle */}

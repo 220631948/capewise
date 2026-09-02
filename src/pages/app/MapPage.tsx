@@ -132,6 +132,7 @@ const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerifica
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
 const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
+const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
 
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -220,8 +221,8 @@ export const MapPage = () => {
   }>({ open: false, title: '', description: '', onConfirm: () => {} });
 
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
-  const [baseMap, setBaseMap] = useState<"satellite" | "hybrid" | "terrain" | "roadmap">(
-    () => (initialSession.baseMap as any) || "hybrid"
+  const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
+    () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
   );
 
   // Crosshair Overlay Toggle State
@@ -245,12 +246,20 @@ export const MapPage = () => {
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
   const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
+  const [showGeoprocessing, setShowGeoprocessing] = useState(false);
+  const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
+  const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
 
   // Listen for open spreadsheet custom events
   useEffect(() => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
+    const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
-    return () => window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
+    window.addEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
+    return () => {
+      window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
+      window.removeEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
+    };
   }, []);
 
   const [accordionOpen, setAccordionOpen] = useState({
@@ -2092,10 +2101,10 @@ export const MapPage = () => {
 
   const zoomToErfPolygon = (erf: ErfRecord) => {
     if (!erf) return;
-    const geom = erf.geometry || erf.parcelFeature?.geometry;
+    const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
       try {
-        const bbox = turf.bbox({ type: 'Feature', geometry: geom, properties: {} });
+        const bbox = turf.bbox({ type: 'Feature', geometry: geom, properties: {} } as any);
         if (bbox && bbox.length === 4 && mapRef.current) {
           mapRef.current.fitBounds(
             [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
@@ -3104,6 +3113,8 @@ export const MapPage = () => {
                       hasSelectedFeature={!!selectedErf || !!selectedDrawingId}
                       showBuffer={showBuffer}
                       onToggleBuffer={() => setShowBuffer(!showBuffer)}
+                      showGeoprocessing={showGeoprocessing}
+                      onToggleGeoprocessing={() => setShowGeoprocessing(!showGeoprocessing)}
                       onBookmarkClick={() => setBookmarkDialogOpen(true)}
                       onSaveMapClick={() => setSaveMapDialogOpen(true)}
                       layerOpacity={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
@@ -3574,7 +3585,7 @@ export const MapPage = () => {
         {selectedErf?.geometry && (
           <Source id="selection-highlight-src" type="geojson" data={{
             type: 'Feature',
-            geometry: selectedErf.geometry,
+            geometry: selectedErf.geometry as any,
             properties: {}
           }}>
             <Layer
@@ -4191,6 +4202,28 @@ export const MapPage = () => {
                 </Source>
               )}
 
+              {geoprocessingBuffer && (
+                <Source id="geoprocessing-buffer" type="geojson" data={geoprocessingBuffer}>
+                  <Layer
+                    id="geoprocessing-buffer-fill"
+                    type="fill"
+                    paint={{
+                      "fill-color": "#0ea5e9", // sky-500
+                      "fill-opacity": 0.18,
+                    }}
+                  />
+                  <Layer
+                    id="geoprocessing-buffer-line"
+                    type="line"
+                    paint={{
+                      "line-color": "#0284c7", // sky-600
+                      "line-width": 2.5,
+                      "line-dasharray": [3, 3],
+                    }}
+                  />
+                </Source>
+              )}
+
               <DrawControl
                 ref={drawRef}
                 onCreate={onDrawCreate}
@@ -4199,7 +4232,7 @@ export const MapPage = () => {
               />
 
               {/* Selected ERF highlight */}
-              {selectedErf?.zoningFeature?.geometry && (
+              {(selectedErf?.zoningFeature as any)?.geometry && (
                 <Source
                   id="selected-erf-zoning-source"
                   type="geojson"
@@ -4208,7 +4241,7 @@ export const MapPage = () => {
                     features: [
                       {
                         type: "Feature",
-                        geometry: selectedErf.zoningFeature.geometry,
+                        geometry: (selectedErf.zoningFeature as any).geometry,
                         properties: {},
                       },
                     ],
@@ -4253,7 +4286,7 @@ export const MapPage = () => {
                     features: [
                       {
                         type: "Feature",
-                        geometry: selectedErf.geometry,
+                        geometry: selectedErf.geometry as any,
                         properties: {},
                       },
                     ],
@@ -4729,7 +4762,11 @@ export const MapPage = () => {
             <Suspense fallback={null}>
               <CadastreDataTableModal
                 isOpen={isSpreadsheetOpen}
-                onClose={() => setIsSpreadsheetOpen(false)}
+                onClose={() => {
+                  setIsSpreadsheetOpen(false);
+                  setSpreadsheetParcels(undefined);
+                }}
+                parcels={spreadsheetParcels}
                 onSelectParcel={(parcel) => {
                   if (parcel.center) {
                     mapRef.current?.flyTo({
@@ -4738,6 +4775,34 @@ export const MapPage = () => {
                       duration: 1200
                     });
                   }
+                }}
+              />
+            </Suspense>
+
+            <Suspense fallback={null}>
+              <ArcGisSpatialGeoprocessingHUD
+                center={
+                  selectedErf?.center && selectedErf.center.lng && selectedErf.center.lat
+                    ? [selectedErf.center.lng, selectedErf.center.lat]
+                    : (mapRef.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : [18.4241, -33.9249])
+                }
+                activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
+                isOpen={showGeoprocessing}
+                onClose={() => {
+                  setShowGeoprocessing(false);
+                  setGeoprocessingBuffer(null);
+                }}
+                onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
+                onOpenSpreadsheet={(parcels) => {
+                  setSpreadsheetParcels(parcels);
+                  setIsSpreadsheetOpen(true);
+                }}
+                onCreateDeal={(dealData) => {
+                  window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
+                  toast({
+                    title: "Deal Created From Intersect",
+                    description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
+                  });
                 }}
               />
             </Suspense>

@@ -6,7 +6,7 @@
  *   (mandated by AGENTS.md §6). Defines WGS84 coordinate types, cadastral
  *   parcel geometry, CoCT valuation bands, rates/utility matrices, and
  *   comparable-sale shapes, plus a design-spec comment enforcing EPSG
- *   invariants.
+ *   invariants. Hosts the canonical UnifiedBaseStyle for basemap theming.
  *
  * RESPONSIBILITIES:
  *   - Mandate EPSG:4326 ([lng, lat]) for stored/transported coordinates and
@@ -14,14 +14,17 @@
  *   - Shape cadastral parcels (ParcelProperties / ParcelData), CoCT rate
  *     bands and valuation matrices, comparable matches, and spatial
  *     validation results.
+ *   - Export UnifiedBaseStyle as the single basemap union consumed by
+ *     MapPage, LayerPanel, FloatingMapFAB, and BaseMapToggle.
  *
  * ARCHITECTURE ROLE:
  *   Imported by src/services/SpatialComputationService.ts (rates math,
  *   buffers, validation) and src/components/property/ComparableSalesPanel.tsx,
  *   among spatial consumers. Single source of truth — no duplicated types.
+ *   UnifiedBaseStyle is re-exported by src/types/domain.ts for seam consumers.
  *
  * KEY ELEMENTS:
- *   - LatLng, LngLatTuple, ProjectedXY
+ *   - LatLng, LngLatTuple, ProjectedXY, UnifiedBaseStyle
  *   - ParcelProperties, ParcelData
  *   - ValuationBand, ValuationMatrix, ComparableMatch
  *   - SpatialValidationResult
@@ -36,6 +39,7 @@
  *     and comparable matches from parcel + valuation data.
  *   Output:
  *     Panels and the CoCT rates/utility calculations read these contracts.
+ *     Map consumers read UnifiedBaseStyle for basemap switching.
  *
  * CHANGE NOTES:
  *   - Coordinates MUST stay [lng, lat]; flipping breaks every consumer and
@@ -43,10 +47,15 @@
  *   - ValuationBand and MunicipalValuationBand are two distinct band shapes
  *     (legacy vs live); do not merge them.
  *   - ParcelProperties has an index signature escape hatch for OpenData.
+ *   - UnifiedBaseStyle unifies the 4 prior basemap unions (MapBaseStyle,
+ *     BaseMapType, LayerPanel/MapController inline unions) into one canonical
+ *     superset per FOUNDATION seam; keep it as the only basemap type.
  *
  * AI AGENT NOTES:
  *   - Do NOT duplicate these types elsewhere (AGENTS.md §6).
  *   - Preserve the top-of-file design-spec comment when editing.
+ *   - Import UnifiedBaseStyle from here or via src/types/domain.ts — do not
+ *     re-declare inline "satellite"|"hybrid" unions in components.
  * ============================================================
  */
 /**
@@ -207,3 +216,30 @@ export interface ComparablePropertySale {
 
 export type LngLatTuple = [number, number];
 export type ProjectedXY = [number, number];
+
+/**
+ * Canonical basemap style union — single source per FOUNDATION seam.
+ * Unifies the four prior inline unions:
+ *  - FloatingMapFAB MapBaseStyle ('dark'|'satellite'|'streets'|'topo'|'light'|'esri-*')
+ *  - BaseMapToggle BaseMapType ('satellite'|'hybrid'|'roadmap'|'esri-*')
+ *  - LayerPanel / MapController / MapPage inline ('satellite'|'hybrid'|'terrain'|'roadmap')
+ * Hybrid and roadmap are MapLibre/Carto raster styles; terrain is hillshade;
+ * dark/light/streets/topo map to Carto/MapLibre vector styles; esri-* map to ArcGIS.
+ */
+export type UnifiedBaseStyle =
+  | 'satellite'
+  | 'hybrid'
+  | 'roadmap'
+  | 'terrain'
+  | 'dark'
+  | 'streets'
+  | 'light'
+  | 'topo'
+  | 'esri-dark'
+  | 'esri-topo'
+  | 'esri-imagery';
+
+/** @deprecated Use UnifiedBaseStyle — kept for backward compat during migration. */
+export type MapBaseStyleLegacy = UnifiedBaseStyle;
+/** @deprecated Use UnifiedBaseStyle. */
+export type BaseMapTypeLegacy = UnifiedBaseStyle;

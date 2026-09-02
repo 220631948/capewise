@@ -164,6 +164,9 @@ export interface CadastreParcelRecord {
   zoningDescription: string;
   zoningScheme: string;
   valuationZar: number;
+  extentM2?: number;
+  monthlyRatesZar?: number;
+  utilityEstimateZar?: number;
   center: { lng: number; lat: number };
   coordinates: [number, number][][];
 }
