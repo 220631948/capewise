@@ -138,8 +138,8 @@ export function useImportedGeoJsonLayers(tenantId?: string) {
       const layers = await Promise.all(layersPromises);
       setImportedLayers(layers);
       setLayersLoading(false);
-    }, (error) => {
-      console.warn("Notice fetching importedGeoJsonLayers:", error?.message || error);
+    }, (_error) => {
+      setImportedLayers([]);
       setLayersLoading(false);
     });
 

@@ -131,7 +131,6 @@ export function useBookmarks(projectId?: string) {
       });
       setBookmarks(data);
     } catch (err: any) {
-      console.warn('Bookmarks load error (handled gracefully):', err);
       setError(err.message || 'Failed to load bookmarks.');
     } finally {
       setIsLoading(false);
@@ -175,7 +174,6 @@ export function useBookmarks(projectId?: string) {
       setIsLoading(false);
     },
     (err: any) => {
-      console.warn('Bookmarks real-time subscription error (handled gracefully):', err);
       setError(err.message || 'Failed to load bookmarks.');
       setIsLoading(false);
     },

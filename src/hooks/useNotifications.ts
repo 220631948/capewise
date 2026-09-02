@@ -96,8 +96,8 @@ export function useNotifications() {
 
     return onSnapshot(q, (snap) => {
       setUnreadCount(snap.size);
-    }, (err) => {
-      console.warn("Notification listener info:", err.message);
+    }, (_err) => {
+      setUnreadCount(0);
     });
   }, [user]);
 

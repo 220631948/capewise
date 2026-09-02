@@ -136,7 +136,6 @@ export function useSavedMaps(projectId?: string) {
       });
       setSavedMaps(data);
     } catch (err: any) {
-      console.warn('Saved maps load error (handled gracefully):', err);
       setError(err.message || 'Failed to load saved maps.');
     } finally {
       setIsLoading(false);
@@ -180,7 +179,6 @@ export function useSavedMaps(projectId?: string) {
       setIsLoading(false);
     },
     (err: any) => {
-      console.warn('Saved maps real-time subscription error (handled gracefully):', err);
       setError(err.message || 'Failed to load saved maps.');
       setIsLoading(false);
     },

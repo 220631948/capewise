@@ -216,20 +216,6 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   }
 
   const verboseErrorMessage = `[SafeFirestore Error] Operation: ${operationType}, Path: ${path || 'unknown'}, UID: ${currentUser?.uid || 'none'}, Tenant ID: ${(currentUser as any)?.tenantId || 'none'}. Details: ${errMsg}`;
-  
-  if (process.env.NODE_ENV !== 'production' || (typeof window !== 'undefined' && window.location.hostname === 'localhost')) {
-    if (errMsg.includes('permission-denied') || errMsg.includes('Permission Denied') || errMsg.includes('permission') || errMsg.includes('Restricted')) {
-      console.group(`%c[SafeFirestore Security Diagnostic] Permission Denied Detected!`, 'color: #f97316; font-weight: bold; font-size: 12px;');
-      console.log(`%cOperation: %c${operationType}`, 'color: #94a3b8; font-weight: bold;', 'color: #f1f5f9;');
-      console.log(`%cPath:      %c${path || 'unknown'}`, 'color: #94a3b8; font-weight: bold;', 'color: #38bdf8; font-family: monospace;');
-      console.log(`%cMessage:   %c${errMsg}`, 'color: #94a3b8; font-weight: bold;', 'color: #fca5a5;');
-      console.log(`%cUser UID:  %c${currentUser?.uid || 'Not Authenticated'}`, 'color: #94a3b8; font-weight: bold;', 'color: #fb7185;');
-      console.log(`%cDetails:`, 'color: #94a3b8; font-weight: bold;', errInfo);
-      console.groupEnd();
-    }
-  }
-
-  console.warn(verboseErrorMessage, JSON.stringify(errInfo));
   throw new Error(verboseErrorMessage);
 }
 
@@ -402,7 +388,6 @@ async function withExponentialBackoff<T>(
       }
 
       const backoffMs = baseDelayMs * Math.pow(2, retries);
-      console.warn(`[SafeFirestore] Transient error: "${errMsg}". Retrying in ${backoffMs}ms... (Attempt ${retries + 1}/${maxRetries})`);
       await delay(backoffMs);
       retries++;
     }
