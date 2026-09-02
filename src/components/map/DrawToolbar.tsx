@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/components/map/DrawToolbar.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/map/DrawToolbar.tsx
- * PURPOSE:
  *   Toolbar that selects the active draw tool (point, line, polygon, rectangle,
  *   edit/delete) and provides map navigation shortcuts such as zoom and rotate
  *   while drawing.
@@ -72,7 +34,8 @@
  *
  * CHANGE NOTES:
  *   - Mode changes propagate to the underlying MapboxDraw instance.
- *   - Accessibility: added aria-label="Layer Opacity" on range input for WCAG AA compliance
+ *   - Accessibility: added aria-label="Layer Opacity" on range input for WCAG AA compliance.
+ *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
  *
  * AI AGENT NOTES:
  *   - Disable mode switching mid-draw when the engine rejects it.
@@ -395,27 +358,33 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
   disabled, 
   onClick,
   className
-}) => (
-  <button
-    onClick={onClick}
-    disabled={disabled}
-    title={label}
-    aria-label={label}
-    className={cn(
-      "h-10 w-10 flex items-center justify-center rounded-xl transition-all relative group font-sans active:scale-95",
-      active 
-        ? "bg-primary-600 text-white shadow-xl shadow-primary-500/30 scale-105 ring-2 ring-primary-300 ring-offset-2 z-10" 
-        : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
-      className
-    )}
-  >
-    <Icon className={cn("h-5 w-5", active ? "scale-110 stroke-[2.5]" : "scale-100 transition-transform group-hover:scale-110 stroke-[2]")} />
-    {active && (
-      <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-white rounded-full shadow-sm animate-pulse ring-1 ring-primary-500/20" />
-    )}
-    <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm" aria-hidden="true">
-      {label}
-    </span>
-  </button>
-);
+}) => {
+  const tooltipId = `tooltip-draw-${label.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+  return (
+    <div className="relative group flex items-center justify-center">
+      <button
+        onClick={onClick}
+        disabled={disabled}
+        title={label}
+        aria-label={label}
+        aria-describedby={tooltipId}
+        className={cn(
+          "h-10 w-10 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-xl transition-all relative font-sans active:scale-95 cursor-pointer",
+          active 
+            ? "bg-primary-600 text-white shadow-xl shadow-primary-500/30 scale-105 ring-2 ring-primary-300 ring-offset-2 z-10" 
+            : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
+          className
+        )}
+      >
+        <Icon className={cn("h-5 w-5", active ? "scale-110 stroke-[2.5]" : "scale-100 transition-transform group-hover:scale-110 stroke-[2]")} />
+        {active && (
+          <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-white rounded-full shadow-sm animate-pulse ring-1 ring-primary-500/20" />
+        )}
+      </button>
+      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+        {label}
+      </span>
+    </div>
+  );
+};
 

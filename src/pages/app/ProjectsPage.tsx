@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/pages/app/ProjectsPage.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's pages layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/pages/app/ProjectsPage.tsx
- * PURPOSE:
  *   Saved projects list and creation page. Displays project cards with
  *   source verification badges, supports search filtering, and creates new
  *   projects, navigating to the new project detail on success.
@@ -125,7 +87,10 @@ export const ProjectsPage = () => {
          <div className="flex flex-col md:flex-row gap-4 items-center bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm">
             <div className="relative flex-1 w-full">
                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+               <label htmlFor="filter-projects-input" className="sr-only">Filter projects</label>
                <input 
+                  id="filter-projects-input"
+                  name="searchQuery"
                   type="text" 
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -136,7 +101,10 @@ export const ProjectsPage = () => {
             </div>
             <div className="h-8 w-px bg-surface-200 hidden md:block" />
             <div className="flex gap-2 w-full md:w-auto">
+               <label htmlFor="new-project-name-input" className="sr-only">New project name</label>
                <input 
+                  id="new-project-name-input"
+                  name="newProjectName"
                   type="text" 
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
@@ -145,7 +113,7 @@ export const ProjectsPage = () => {
                   aria-label="New project name"
                   className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
                />
-               <Button onClick={handleCreate} disabled={!newTitle.trim() || isCreating} className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
+               <Button onClick={handleCreate} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
                   <Plus className="h-4 w-4 mr-2" />
                   {isCreating ? 'Creating...' : 'Create'}
                </Button>

@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/components/charts/ValuationTrendChart.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/charts/ValuationTrendChart.tsx
- * PURPOSE:
  *   Renders a valuation trend area chart from an array of ValuationTrend
  *   points, with average/median summary stats. Falls back to a sample
  *   Cape Town valuation series when fewer than 2 data points are provided.
@@ -68,6 +30,7 @@
  * CHANGE NOTES:
  *   - Stats computed via useMemo over valid numeric values.
  *   - isMounted guard provides a pulse skeleton before hydration.
+ *   - Explicit height container prevents Recharts negative dimension errors.
  *
  * AI AGENT NOTES:
  *   - Placeholder data points are labeled GV/Est and are local-only defaults.
@@ -106,7 +69,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
     const median = sorted[Math.floor(sorted.length / 2)];
     
     return { avg, median };
-  }, [data]);
+  }, [chartData]);
 
   const formatCurrency = (value: number) => {
     if (value >= 1000000) {
@@ -122,7 +85,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
 
   return (
     <div className={cn("w-full flex flex-col", className)}>
-      <div className="min-h-[220px] w-full">
+      <div className="h-[220px] min-h-[220px] w-full">
         <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
           <AreaChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
             <defs>
