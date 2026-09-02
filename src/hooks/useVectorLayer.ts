@@ -63,93 +63,134 @@ export interface VectorLayerConfig {
   fillOpacity?: number;
 }
 
-export const VECTOR_LAYERS: VectorLayerConfig[] = [
+// Canonical registry is the single source of truth per audit.
+// This hook derives VECTOR_LAYERS from it so legacy imports keep working.
+import {
+  getVectorLayerConfig as getCanonicalVectorConfig,
+  getAllVectorLayerConfigs as getCanonicalVectorConfigs,
+  resolveCanonicalId,
+} from '@/registry/mapLayerRegistry';
+
+// Fallback hardcoded set retained only for offline/bundling edge cases where
+// the canonical registry fails to load. Do not extend — edit mapLayerRegistry.ts.
+const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'erf_boundaries',
     name: 'Land Parcels (Erven)',
     url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/57',
     color: 'transparent',
-    outlineColor: '#f43f5e', // rose-500
+    outlineColor: '#f43f5e',
     outlineWidth: 1.5,
     fillOpacity: 0,
     minzoom: 13.5,
     maxzoom: 22,
     icon: 'map',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'zoning_dms',
     name: 'Zoning (DMS)',
     url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59',
-    color: '#3b82f6', // blue-500
+    color: '#3b82f6',
     icon: 'layers',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'schools',
     name: 'Schools',
     url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/27',
-    color: '#3b82f6', // blue-500
+    color: '#3b82f6',
     icon: 'book-open',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'health_care',
     name: 'Health Care Facilities',
     url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/45',
-    color: '#ef4444', // red-500
+    color: '#ef4444',
     icon: 'activity',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'taxi_routes',
     name: 'Taxi Routes',
     url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/108',
-    color: '#f97316', // orange-500
+    color: '#f97316',
     icon: 'train',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'libraries',
     name: 'Libraries',
     url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/23',
-    color: '#8b5cf6', // violet-500
+    color: '#8b5cf6',
     icon: 'library',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'parks',
     name: 'Parks & Recreation',
     url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/30',
-    color: '#10b981', // emerald-500
+    color: '#10b981',
     icon: 'leaf',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'informal_trading',
     name: 'Informal Trading',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/41', 
-    color: '#f59e0b', // amber-500
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/41',
+    color: '#f59e0b',
     icon: 'message-square',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'electricity_substations',
     name: 'Electricity Generation',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/2', 
-    color: '#fbbf24', 
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/2',
+    color: '#fbbf24',
     icon: 'zap',
-    fields: '*'
+    fields: '*',
   },
   {
     id: 'sports_grounds',
     name: 'Sports Grounds',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/28', 
-    color: '#3b82f6', 
+    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/28',
+    color: '#3b82f6',
     icon: 'droplets',
-    fields: '*'
-  }
+    fields: '*',
+  },
 ];
+
+let _cachedVectors: VectorLayerConfig[] | null = null;
+function getDerivedVectors(): VectorLayerConfig[] {
+  if (_cachedVectors) return _cachedVectors;
+  try {
+    const derived = getCanonicalVectorConfigs();
+    _cachedVectors = derived.length ? derived : FALLBACK_VECTOR_LAYERS;
+  } catch {
+    _cachedVectors = FALLBACK_VECTOR_LAYERS;
+  }
+  return _cachedVectors;
+}
+
+export const VECTOR_LAYERS: VectorLayerConfig[] = getDerivedVectors();
+
+/** Resolve any alias (e.g. wcgp-cadastre-vector) to canonical VectorLayerConfig. */
+export function getVectorLayerById(id: string): VectorLayerConfig | undefined {
+  const canonical = resolveCanonicalId(id);
+  return (
+    getCanonicalVectorConfig(canonical) ??
+    getCanonicalVectorConfig(id) ??
+    VECTOR_LAYERS.find(l => l.id === canonical) ??
+    VECTOR_LAYERS.find(l => l.id === id) ??
+    FALLBACK_VECTOR_LAYERS.find(l => l.id === id)
+  );
+}
+
+/** @deprecated Use getVectorLayerById — kept for callers that resolved manually. */
+export function resolveVectorLayerId(id: string): string {
+  return resolveCanonicalId(id);
+}
 
 export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isActive: boolean) {
   const [data, setData] = useState<any>(null);

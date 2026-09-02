@@ -245,7 +245,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     confidenceScore: typeof feature.avmConfidenceScore === 'number' ? feature.avmConfidenceScore : feature.avmConfidenceScore === 'High' ? 90 : feature.avmConfidenceScore === 'Medium' ? 60 : 30,
     confidenceCategory: (typeof feature.avmConfidenceScore === 'string' ? feature.avmConfidenceScore : feature.avmConfidenceScore && feature.avmConfidenceScore >= 80 ? 'High' : feature.avmConfidenceScore && feature.avmConfidenceScore >= 50 ? 'Moderate' : 'Low') as 'High' | 'Moderate' | 'Low',
     valuationMethod: 'Automated Valuation Model',
-    valuationTimestamp: feature.updatedAt || new Date().toISOString(),
+    valuationTimestamp: (typeof feature.updatedAt === 'string' ? feature.updatedAt : new Date().toISOString()),
     rentalEstimate: feature.estimatedValueAvm ? Math.round(feature.estimatedValueAvm * 0.006) : undefined, // ~0.6% rule
     marketSegment: marketSegment?.segment || "General",
     keyDrivers: (marketSegment?.drivers?.map(d => typeof d === 'string' ? d : JSON.stringify(d)) as string[]) || ["Location", "Zoning"]
@@ -340,11 +340,11 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
       let perimeter = 0;
       let length = 0;
       
-      const featureGeom = turf.feature(feature.geometry);
+      const featureGeom = turf.feature(feature.geometry as any);
 
       if (geomType === 'Polygon' || geomType === 'MultiPolygon') {
-        area = turf.area(featureGeom);
-        const lineStr = turf.polygonToLine(featureGeom);
+        area = turf.area(featureGeom as any);
+        const lineStr = turf.polygonToLine(featureGeom as any);
         if (lineStr) {
            perimeter = turf.length(lineStr, { units: 'meters' });
         }

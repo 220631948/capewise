@@ -42,22 +42,23 @@
  */
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
-import { useVectorLayer, VECTOR_LAYERS } from '../../hooks/useVectorLayer';
+import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
+import { getLayer as getCanonicalLayer } from '@/registry/mapLayerRegistry';
 import { Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 
-export const ActiveVectorLayer: React.FC<{ 
-  layerId: string; 
-  opacity?: number; 
+export const ActiveVectorLayer: React.FC<{
+  layerId: string;
+  opacity?: number;
   useVectorTiles?: boolean;
   themeConfig?: {
     cadastreColor: string;
     cadastreWidth: number;
     cadastreOpacity: number;
     highContrast: boolean;
-  }
+  };
 }> = ({ layerId, opacity = 1, useVectorTiles = false, themeConfig }) => {
-  const config = useMemo(() => VECTOR_LAYERS.find(l => l.id === layerId), [layerId]);
+  const config = useMemo(() => getVectorLayerById(layerId) ?? getCanonicalLayer(layerId) as any, [layerId]);
   const { data, loading, error } = useVectorLayer(config, !useVectorTiles);
   const { validationResult, validate } = useVectorSchemaValidation();
 

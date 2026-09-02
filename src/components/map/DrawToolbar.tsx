@@ -78,6 +78,8 @@ interface DrawToolbarProps {
   hasSelectedFeature?: boolean;
   showBuffer?: boolean;
   onToggleBuffer?: () => void;
+  showGeoprocessing?: boolean;
+  onToggleGeoprocessing?: () => void;
   onBookmarkClick?: () => void;
   onSaveMapClick?: () => void;
   onShareLinkClick?: () => void;
@@ -97,6 +99,8 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   hasSelectedFeature,
   showBuffer,
   onToggleBuffer,
+  showGeoprocessing,
+  onToggleGeoprocessing,
   onBookmarkClick,
   onSaveMapClick,
   onShareLinkClick,
@@ -219,6 +223,19 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
           active={activeMode === 'radius'} 
           onClick={() => onModeChange('radius')} 
         />
+        {onToggleGeoprocessing && (
+          <ToolbarButton 
+            icon={Compass} 
+            label="ArcGIS Pro Geoprocessing & Spatial Analysis" 
+            active={showGeoprocessing} 
+            onClick={onToggleGeoprocessing}
+            className={cn(
+              showGeoprocessing 
+                ? "bg-primary-600 text-white shadow-[0_0_12px_rgba(14,152,217,0.4)]" 
+                : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
+            )}
+          />
+        )}
       </div>
 
       {isSelected && (

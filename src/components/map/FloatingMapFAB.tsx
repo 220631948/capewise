@@ -44,6 +44,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
+import type { UnifiedBaseStyle } from '@/types/spatial';
 import {
   Compass,
   Ruler,
@@ -60,7 +61,9 @@ import {
   Clock
 } from 'lucide-react';
 
-export type MapBaseStyle = 'dark' | 'satellite' | 'streets' | 'topo' | 'light' | 'esri-dark' | 'esri-imagery' | 'esri-topo';
+export type MapBaseStyle = UnifiedBaseStyle;
+/** @deprecated Use UnifiedBaseStyle — kept for compat */
+export type MapBaseStyleLegacy = MapBaseStyle;
 export type HeatmapMode = 'none' | 'valuation' | 'price_sqm' | 'zoning_density';
 
 interface FloatingMapFABProps {

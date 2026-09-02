@@ -40,8 +40,11 @@
 import React from 'react';
 import { Globe, Map, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { UnifiedBaseStyle } from '@/types/spatial';
 
-export type BaseMapType = 'satellite' | 'hybrid' | 'roadmap' | 'esri-dark' | 'esri-topo';
+export type BaseMapType = UnifiedBaseStyle;
+/** @deprecated Use UnifiedBaseStyle from '@/types/spatial' */
+export type BaseMapTypeLegacy = BaseMapType;
 
 interface BaseMapToggleProps {
   currentBaseMap: BaseMapType;
