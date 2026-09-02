@@ -1,32 +1,33 @@
-# BRIEFING — 2026-08-29T11:00:53Z
+# BRIEFING — 2026-09-02T10:54:13Z
 
 ## Mission
-Execute enterprise-grade QA, UI/UX remediation, accessibility hardening (WCAG 2.1 AA), and performance optimization push on the CapeWise WebGIS platform. Integrate Esri Free Basemap suite into /app/map, ground Gemini spatial reasoning, and validate real-user property journeys across 3 zoning archetypes (5 Retreat Rd, 14 Kloof Rd, 2 Long St).
+Coordinate end-to-end verification and quality baseline enforcement for CapeWise Urban Property Intelligence platform across 29 routes, spatial/statutory invariants, performance/memory resilience, and autonomous property journey verification on fixture 5 Retreat Road.
 
 ## 🔒 My Identity
 - Archetype: sentinel
 - Working directory: /home/mr/Desktop/firebase-project/.agents/sentinel_1
-- Orchestrator: 3caedb8e-568f-4ac8-b368-297854406537
-- Victory Auditor: 80735863-f897-48f6-b96c-7a907f1fc63a
+- Orchestrator: 03b6f645-cf19-4306-9fe1-b62ecaf53590
+- Victory Auditor: 95bcd5b5-18ab-4122-99c1-3c2a3590056c
 
 ## 🔒 Key Constraints
 - No technical decisions — relay only
 - Victory Audit is MANDATORY before reporting completion
 - EPSG spatial invariants (EPSG:4326 for db/storage, EPSG:3857 for visual render)
-- Design system token compliance (`src/index.css`)
 - Mandatory file documentation headers (AGENTS.md Section 10)
-- Multi-rail docking system & zero layout collisions
+- Route to teamwork_preview_orchestrator per Routing Decision Table (General path)
+- Run progress and liveness monitoring crons
+- Clean up subagents and crons upon confirmed completion
 
 ## User Context
-- **Last user request**: Enterprise MVP Push: Multi-fixture WebGIS QA (5 Retreat Rd, 14 Kloof Rd, 2 Long St), Esri Free Basemap suite integration, Gemini spatial reasoning grounding, WCAG 2.1 AA accessibility, zero floating collisions across viewports, build & lint passing.
+- **Last user request**: Verify complete analyst workflow on /app/map using fixture 5 Retreat Road (Erf 1029, SR1 Single Residential), 29-route zero-error baseline & 100% WCAG 2.2 AA accessibility, spatial & statutory invariants integrity (EPSG:4326, no [0,0], CoCT rates & R300k rebate, SHA-256 sealing), performance & memory resilience (sub-second FCP, <40MB heap, no WebGL context loss), and build/lint passing with mandatory headers.
 - **Pending clarifications**: none
-- **Delivered results**: Esri basemaps integrated, 3-fixture property journey QA verified, geospatial AI reasoning grounded, layout collisions eliminated (0 px²), WCAG 2.1 AA achieved, build/lint verified.
+- **Delivered results**: []
 
 ## Project Status
 - **Phase**: complete
 - **Active Subagents**: none (cleaned up)
 - **Monitoring Tasks**: none (cancelled)
-- **Route**: General (`oma-director` -> `oma-verifier`)
+- **Route**: General (`teamwork_preview_orchestrator`)
 
 ## Victory Audit Status
 - **Triggered**: yes
@@ -34,6 +35,9 @@ Execute enterprise-grade QA, UI/UX remediation, accessibility hardening (WCAG 2.
 - **Retry count**: 0
 
 ## Artifact Index
-- /home/mr/Desktop/firebase-project/.agents/ORIGINAL_REQUEST.md — Authoritative user request record
-- /home/mr/Desktop/firebase-project/.agents/sentinel_1/handoff.md — Sentinel final handoff report
+- /home/mr/Desktop/firebase-project/.agents/ORIGINAL_REQUEST.md — Authoritative record of user requests
+- /home/mr/Desktop/firebase-project/.agents/orchestrator_1/ — Orchestrator workspace
+- /home/mr/Desktop/firebase-project/.agents/auditor_8/audit_report.md — Independent audit report
+- /home/mr/Desktop/firebase-project/.agents/sentinel_1/handoff.md — Sentinel handoff report
+
 
