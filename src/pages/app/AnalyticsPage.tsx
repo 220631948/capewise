@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/pages/app/AnalyticsPage.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's pages layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/pages/app/AnalyticsPage.tsx
- * PURPOSE:
  *   Market analytics dashboard presenting regional Cape Town property
  *   statistics (valuations, price per sqm, listings, transaction volume,
  *   zoning distribution) through recharts visualizations. Supplies
@@ -73,7 +35,7 @@
  *
  * CHANGE NOTES:
  *   - Market figures are static seed data, not live municipal records
- *   - Accessibility: added aria-labels to all select/input elements and raised text contrast to text-surface-500/600 for WCAG AA compliance.
+ *   - Accessibility: added aria-labels, id, and name attributes to all select/input elements.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -1128,7 +1090,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0">
               <MapPin className="h-4 w-4 text-surface-500" />
+              <label htmlFor="analytics-region-select" className="sr-only">Select Cape Town Metro Region</label>
               <select 
+                id="analytics-region-select"
+                name="region"
                 value={selectedRegion}
                 onChange={(e) => setSelectedRegion(e.target.value)}
                 aria-label="Select Cape Town Metro Region"
@@ -1774,8 +1739,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <div className="space-y-4 pt-4 border-t border-surface-100">
                   {/* Select Script Type */}
                   <div className="space-y-1.5 text-left">
-                    <label className="text-xs font-bold text-surface-600 font-sans">1. Select Spatial Operation Template</label>
+                    <label htmlFor="analytics-python-template-select" className="text-xs font-bold text-surface-600 font-sans">1. Select Spatial Operation Template</label>
                     <select
+                      id="analytics-python-template-select"
+                      name="pythonTemplate"
                       value={pythonTemplate}
                       onChange={(e) => setPythonTemplate(e.target.value)}
                       aria-label="Select Spatial Operation Template"
@@ -1792,10 +1759,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   {pythonTemplate === 'buffer' && (
                     <div className="space-y-1.5 text-left">
                       <div className="flex justify-between items-center text-xs">
-                        <label className="font-bold text-surface-600 font-sans">Buffer Distance (m)</label>
+                        <label htmlFor="analytics-buffer-radius-input" className="font-bold text-surface-600 font-sans">Buffer Distance (m)</label>
                         <span className="font-mono font-bold text-primary-600 bg-primary-50 px-1.5 py-0.5 rounded text-[10px]">{bufferRadius} meters</span>
                       </div>
                       <input
+                        id="analytics-buffer-radius-input"
+                        name="bufferRadius"
                         type="range"
                         min="100"
                         max="2500"
@@ -1811,8 +1780,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   {/* Zoning selection for buffer, zoning or regression */}
                   {(pythonTemplate === 'buffer' || pythonTemplate === 'zoning' || pythonTemplate === 'regression') && (
                     <div className="space-y-1.5 text-left">
-                      <label className="text-xs font-bold text-surface-600 font-sans">Filter Zoning Class</label>
+                      <label htmlFor="analytics-zoning-code-select" className="text-xs font-bold text-surface-600 font-sans">Filter Zoning Class</label>
                       <select
+                        id="analytics-zoning-code-select"
+                        name="zoningCode"
                         value={zoningCode}
                         onChange={(e) => setZoningCode(e.target.value)}
                         aria-label="Filter Zoning Class"
@@ -1829,18 +1800,21 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   {/* Price budget input for buffer or regression */}
                   {(pythonTemplate === 'buffer' || pythonTemplate === 'regression') && (
                     <div className="space-y-1.5 text-left max-w-full">
-                      <label className="text-xs font-bold text-surface-600 font-sans">Target Valuation Limit (ZAR)</label>
+                      <label htmlFor="analytics-price-limit-input" className="text-xs font-bold text-surface-600 font-sans">Target Valuation Limit (ZAR)</label>
                       <div className="relative rounded-lg shadow-sm">
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                           <span className="text-surface-400 text-xs">R</span>
                         </div>
                         <input
+                          id="analytics-price-limit-input"
+                          name="priceLimit"
                           type="number"
                           min="500000"
                           max="50000000"
                           step="100000"
                           value={priceLimit}
                           onChange={(e) => setPriceLimit(Number(e.target.value))}
+                          aria-label="Target Valuation Limit in ZAR"
                           className="w-full pl-7 pr-3 py-2.5 text-xs rounded-lg border border-surface-200 focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono text-surface-800"
                         />
                       </div>

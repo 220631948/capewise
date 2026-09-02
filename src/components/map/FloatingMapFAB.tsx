@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/components/map/FloatingMapFAB.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/map/FloatingMapFAB.tsx
- * PURPOSE:
  *   Floating action button cluster that gives quick access to map actions such
  *   as switching the base style, toggling heatmap mode, and other primary map
  *   controls without opening the toolbar.
@@ -73,6 +35,7 @@
  *   - Expand/collapse is animation-driven; keep actions idempotent.
  *   - Supports className and style props for responsive dynamic docking without collision.
  *   - Positioned absolute within map canvas container.
+ *   - Enforces min 44x44px touch targets and aria-describedby tooltips.
  *
  * AI AGENT NOTES:
  *   - Keep the FAB above map overlays in z-order.
@@ -332,121 +295,184 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             className="mb-3 flex flex-col items-center gap-2 p-2 rounded-full bg-surface-900/90 border border-surface-700/80 backdrop-blur-xl shadow-2xl"
           >
             {/* 2D / 3D Smooth Animated Toggle */}
-            <button
-              onClick={onToggle3D}
-              title={is3D ? "Switch to 2D Plan View" : "Animate to 3D Perspective View"}
-              className={`p-3 rounded-full transition-all duration-300 flex items-center justify-center ${
-                is3D 
-                  ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(225,29,72,0.5)]' 
-                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
-              }`}
-            >
-              <Box className="w-5 h-5" />
-            </button>
-
-            {/* Base Layer Switcher Button */}
-            <button
-              onClick={() => setActiveSubMenu(activeSubMenu === 'layers' ? 'none' : 'layers')}
-              title="Base Map Styles"
-              className={`p-3 rounded-full transition-all flex items-center justify-center ${
-                activeSubMenu === 'layers' 
-                  ? 'bg-cyan-500 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
-                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
-              }`}
-            >
-              <Layers className="w-5 h-5" />
-            </button>
-
-            {/* Heatmaps Toggle Button */}
-            <button
-              onClick={() => setActiveSubMenu(activeSubMenu === 'heatmaps' ? 'none' : 'heatmaps')}
-              title="Property Heatmaps"
-              className={`p-3 rounded-full transition-all flex items-center justify-center ${
-                activeHeatmap !== 'none' || activeSubMenu === 'heatmaps'
-                  ? 'bg-amber-500 text-surface-950 shadow-[0_0_15px_rgba(245,158,11,0.5)]' 
-                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
-              }`}
-            >
-              <Flame className="w-5 h-5" />
-            </button>
-
-            {/* Distance / Polygon Measure Tool */}
-            <button
-              onClick={onToggleMeasure}
-              title={isMeasuring ? "Disable Measuring Tool" : "Enable Distance & Area Measurement"}
-              className={`p-3 rounded-full transition-all flex items-center justify-center ${
-                isMeasuring 
-                  ? 'bg-emerald-500 text-surface-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
-                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
-              }`}
-            >
-              <Ruler className="w-5 h-5" />
-            </button>
-
-            {/* Time-Series Slider HUD Toggle */}
-            {onToggleTimeSeries && (
+            <div className="relative group flex items-center justify-center">
               <button
-                onClick={onToggleTimeSeries}
-                title={isTimeSeriesActive ? "Close Time-Series Slider Overlay" : "Open Spatial Time-Series Slider Overlay"}
-                className={`p-3 rounded-full transition-all flex items-center justify-center ${
-                  isTimeSeriesActive 
-                    ? 'bg-cyan-400 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                onClick={onToggle3D}
+                title={is3D ? "Switch to 2D Plan View" : "Animate to 3D Perspective View"}
+                aria-label={is3D ? "Switch to 2D Plan View" : "Animate to 3D Perspective View"}
+                aria-describedby="tooltip-fab-3d"
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all duration-300 flex items-center justify-center cursor-pointer ${
+                  is3D 
+                    ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(225,29,72,0.5)]' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
                 }`}
               >
-                <Clock className="w-5 h-5" />
+                <Box className="w-5 h-5" />
               </button>
-            )}
+              <span id="tooltip-fab-3d" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                {is3D ? "2D Plan View" : "3D Perspective"}
+              </span>
+            </div>
 
-            {/* Google Maps Live Traffic Overlay Toggle */}
-            {onToggleTraffic && (
+            {/* Base Layer Switcher Button */}
+            <div className="relative group flex items-center justify-center">
               <button
-                onClick={onToggleTraffic}
-                title={isTrafficActive ? "Disable Google Maps Live Traffic Overlay" : "Enable Google Maps Live Traffic Overlay"}
-                className={`p-3 rounded-full transition-all flex items-center justify-center ${
-                  isTrafficActive 
+                onClick={() => setActiveSubMenu(activeSubMenu === 'layers' ? 'none' : 'layers')}
+                title="Base Map Styles"
+                aria-label="Base Map Styles"
+                aria-describedby="tooltip-fab-basemap"
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                  activeSubMenu === 'layers' 
+                    ? 'bg-cyan-500 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                    : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
+                }`}
+              >
+                <Layers className="w-5 h-5" />
+              </button>
+              <span id="tooltip-fab-basemap" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                Base Layers
+              </span>
+            </div>
+
+            {/* Heatmaps Toggle Button */}
+            <div className="relative group flex items-center justify-center">
+              <button
+                onClick={() => setActiveSubMenu(activeSubMenu === 'heatmaps' ? 'none' : 'heatmaps')}
+                title="Property Heatmaps"
+                aria-label="Property Heatmaps"
+                aria-describedby="tooltip-fab-heatmaps"
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                  activeHeatmap !== 'none' || activeSubMenu === 'heatmaps'
+                    ? 'bg-amber-500 text-surface-950 shadow-[0_0_15px_rgba(245,158,11,0.5)]' 
+                    : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
+                }`}
+              >
+                <Flame className="w-5 h-5" />
+              </button>
+              <span id="tooltip-fab-heatmaps" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                Heatmaps
+              </span>
+            </div>
+
+            {/* Distance / Polygon Measure Tool */}
+            <div className="relative group flex items-center justify-center">
+              <button
+                onClick={onToggleMeasure}
+                title={isMeasuring ? "Disable Measuring Tool" : "Enable Distance & Area Measurement"}
+                aria-label={isMeasuring ? "Disable Measuring Tool" : "Enable Distance & Area Measurement"}
+                aria-describedby="tooltip-fab-measure"
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                  isMeasuring 
                     ? 'bg-emerald-500 text-surface-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
                 }`}
               >
-                <Car className="w-5 h-5" />
+                <Ruler className="w-5 h-5" />
               </button>
+              <span id="tooltip-fab-measure" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                {isMeasuring ? "Stop Measuring" : "Measure Distance & Area"}
+              </span>
+            </div>
+
+            {/* Time-Series Slider HUD Toggle */}
+            {onToggleTimeSeries && (
+              <div className="relative group flex items-center justify-center">
+                <button
+                  onClick={onToggleTimeSeries}
+                  title={isTimeSeriesActive ? "Close Time-Series Slider Overlay" : "Open Spatial Time-Series Slider Overlay"}
+                  aria-label={isTimeSeriesActive ? "Close Time-Series Slider Overlay" : "Open Spatial Time-Series Slider Overlay"}
+                  aria-describedby="tooltip-fab-timeseries"
+                  className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                    isTimeSeriesActive 
+                      ? 'bg-cyan-400 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                      : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
+                  }`}
+                >
+                  <Clock className="w-5 h-5" />
+                </button>
+                <span id="tooltip-fab-timeseries" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                  {isTimeSeriesActive ? "Hide Timeline" : "Spatial Timeline"}
+                </span>
+              </div>
+            )}
+
+            {/* Google Maps Live Traffic Overlay Toggle */}
+            {onToggleTraffic && (
+              <div className="relative group flex items-center justify-center">
+                <button
+                  onClick={onToggleTraffic}
+                  title={isTrafficActive ? "Disable Google Maps Live Traffic Overlay" : "Enable Google Maps Live Traffic Overlay"}
+                  aria-label={isTrafficActive ? "Disable Google Maps Live Traffic Overlay" : "Enable Google Maps Live Traffic Overlay"}
+                  aria-describedby="tooltip-fab-traffic"
+                  className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                    isTrafficActive 
+                      ? 'bg-emerald-500 text-surface-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
+                      : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
+                  }`}
+                >
+                  <Car className="w-5 h-5" />
+                </button>
+                <span id="tooltip-fab-traffic" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                  {isTrafficActive ? "Hide Live Traffic" : "Show Live Traffic"}
+                </span>
+              </div>
             )}
 
             {/* Hover Parcel Tooltip Inspector Toggle */}
-            <button
-              onClick={onToggleHoverInspect}
-              title={isHoverInspectActive ? "Disable Parcel Hover Tooltips" : "Enable Parcel Hover Tooltips"}
-              className={`p-3 rounded-full transition-all flex items-center justify-center ${
-                isHoverInspectActive 
-                  ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.5)]' 
-                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
-              }`}
-            >
-              <Eye className="w-5 h-5" />
-            </button>
+            <div className="relative group flex items-center justify-center">
+              <button
+                onClick={onToggleHoverInspect}
+                title={isHoverInspectActive ? "Disable Parcel Hover Tooltips" : "Enable Parcel Hover Tooltips"}
+                aria-label={isHoverInspectActive ? "Disable Parcel Hover Tooltips" : "Enable Parcel Hover Tooltips"}
+                aria-describedby="tooltip-fab-hover"
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                  isHoverInspectActive 
+                    ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.5)]' 
+                    : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
+                }`}
+              >
+                <Eye className="w-5 h-5" />
+              </button>
+              <span id="tooltip-fab-hover" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                {isHoverInspectActive ? "Disable Hover Inspector" : "Enable Hover Inspector"}
+              </span>
+            </div>
 
             {/* Cape Town Hotspots Jump */}
-            <button
-              onClick={() => setActiveSubMenu(activeSubMenu === 'hotspots' ? 'none' : 'hotspots')}
-              title="Cape Town Core Precinct Hotspots"
-              className={`p-3 rounded-full transition-all flex items-center justify-center ${
-                activeSubMenu === 'hotspots'
-                  ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(244,63,94,0.5)]'
-                  : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
-              }`}
-            >
-              <MapPin className="w-5 h-5" />
-            </button>
+            <div className="relative group flex items-center justify-center">
+              <button
+                onClick={() => setActiveSubMenu(activeSubMenu === 'hotspots' ? 'none' : 'hotspots')}
+                title="Cape Town Core Precinct Hotspots"
+                aria-label="Cape Town Core Precinct Hotspots"
+                aria-describedby="tooltip-fab-hotspots"
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                  activeSubMenu === 'hotspots'
+                    ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(244,63,94,0.5)]'
+                    : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
+                }`}
+              >
+                <MapPin className="w-5 h-5" />
+              </button>
+              <span id="tooltip-fab-hotspots" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                Hotspots
+              </span>
+            </div>
 
             {/* Reset North / Compass */}
-            <button
-              onClick={onResetNorth}
-              title="Reset View to North"
-              className="p-3 rounded-full bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white transition-all flex items-center justify-center"
-            >
-              <Compass className="w-5 h-5" />
-            </button>
+            <div className="relative group flex items-center justify-center">
+              <button
+                onClick={onResetNorth}
+                title="Reset View to North"
+                aria-label="Reset View to North"
+                aria-describedby="tooltip-fab-north"
+                className="min-h-[44px] min-w-[44px] p-3 rounded-full bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white transition-all flex items-center justify-center cursor-pointer"
+              >
+                <Compass className="w-5 h-5" />
+              </button>
+              <span id="tooltip-fab-north" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                Reset North
+              </span>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -456,12 +482,13 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={toggleMenu}
-        className={`w-14 h-14 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 border ${
+        className={`w-14 h-14 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 border cursor-pointer ${
           isOpen
             ? 'bg-rose-600 border-rose-400 text-white shadow-[0_0_25px_rgba(225,29,72,0.6)]'
             : 'bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-600 border-cyan-400/50 text-white shadow-[0_0_25px_rgba(2,132,199,0.6)]'
         }`}
         aria-label="Toggle Geospatial FAB Menu"
+        aria-describedby="tooltip-fab-main"
       >
         <AnimatePresence mode="wait">
           {isOpen ? (
@@ -478,7 +505,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               key="sparkles"
               initial={{ rotate: 90, opacity: 0 }}
               animate={{ rotate: 0, opacity: 1 }}
-              exit={{ rotate: -90, opacity: 0 }}
+              exit={{ rotate: 90, opacity: 0 }}
               className="relative flex items-center justify-center"
             >
               <Sparkles className="w-7 h-7" />
@@ -486,6 +513,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
           )}
         </AnimatePresence>
       </motion.button>
+      <span id="tooltip-fab-main" role="tooltip" className="sr-only">Toggle Geospatial Controls Menu</span>
     </div>
   );
 };

@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/components/map/MapController.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/map/MapController.tsx
- * PURPOSE:
  *   Controller component that provides map view utilities — zoom, fullscreen,
  *   and view-state helpers — and monitors Google Maps quota when applicable.
  *
@@ -71,6 +33,7 @@
  *   - Quota warnings are informational, not blocking.
  *   - Supports className and style props for responsive dynamic docking without collision.
  *   - Default isMinimized set to true to preserve unobstructed map canvas.
+ *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
  *
  * AI AGENT NOTES:
  *   - Delegate heavy logic to hooks; keep controller thin.
@@ -175,34 +138,47 @@ export const MapController: React.FC<MapControllerProps> = ({
         )}
         aria-label="Map Controller Minimized"
       >
-        <button
-          onClick={() => {
-            setIsMinimized(false);
-            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-controller' } }));
-          }}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface-900 hover:bg-surface-800 text-xs font-bold text-surface-200 transition-colors cursor-pointer"
-          title="Expand Map Controller Engine"
-        >
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="font-mono text-[10px] uppercase text-primary-400">Controls</span>
-        </button>
+        <div className="relative group flex items-center justify-center">
+          <button
+            onClick={() => {
+              setIsMinimized(false);
+              window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-controller' } }));
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-surface-900 hover:bg-surface-800 text-xs font-bold text-surface-200 transition-colors cursor-pointer"
+            title="Expand Map Controller Engine"
+            aria-label="Expand Map Controller Engine"
+            aria-describedby="tooltip-ctrl-expand"
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="font-mono text-[10px] uppercase text-primary-400">Controls</span>
+          </button>
+          <span id="tooltip-ctrl-expand" role="tooltip" className="sr-only">Expand Map Controller</span>
+        </div>
         <div className="flex items-center gap-1">
-          <button
-            onClick={handleZoomIn}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
-            title="Zoom In"
-            aria-label="Zoom In"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleZoomOut}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
-            title="Zoom Out"
-            aria-label="Zoom Out"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
+          <div className="relative group flex items-center justify-center">
+            <button
+              onClick={handleZoomIn}
+              className="w-8 h-8 sm:w-8 sm:h-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
+              title="Zoom In"
+              aria-label="Zoom In"
+              aria-describedby="tooltip-ctrl-zoom-in"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <span id="tooltip-ctrl-zoom-in" role="tooltip" className="sr-only">Zoom In</span>
+          </div>
+          <div className="relative group flex items-center justify-center">
+            <button
+              onClick={handleZoomOut}
+              className="w-8 h-8 sm:w-8 sm:h-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
+              title="Zoom Out"
+              aria-label="Zoom Out"
+              aria-describedby="tooltip-ctrl-zoom-out"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span id="tooltip-ctrl-zoom-out" role="tooltip" className="sr-only">Zoom Out</span>
+          </div>
         </div>
       </div>
     );
@@ -347,8 +323,9 @@ export const MapController: React.FC<MapControllerProps> = ({
                 setActiveLayers([...activeLayers, 'google-traffic']);
               }
             }}
+            aria-label="Toggle Traffic Layer"
             className={cn(
-              "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-all",
+              "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-all min-h-[44px] sm:min-h-[36px]",
               activeLayers.includes('google-traffic')
                 ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
                 : "bg-surface-950 text-surface-300 hover:text-white"
@@ -364,7 +341,8 @@ export const MapController: React.FC<MapControllerProps> = ({
             variant="outline"
             size="sm"
             onClick={() => setIsMapFullscreen(!isMapFullscreen)}
-            className="flex items-center gap-1.5 bg-surface-950 border-surface-800 text-surface-300 hover:text-white shrink-0 font-medium cursor-pointer"
+            aria-label={isMapFullscreen ? "Compact Map View" : "Maximize Map View"}
+            className="flex items-center gap-1.5 bg-surface-950 border-surface-800 text-surface-300 hover:text-white shrink-0 font-medium cursor-pointer min-h-[44px] sm:min-h-[36px]"
           >
             {isMapFullscreen ? (
               <>
@@ -385,8 +363,9 @@ export const MapController: React.FC<MapControllerProps> = ({
               variant="outline"
               size="sm"
               onClick={() => setShowCrosshair(!showCrosshair)}
+              aria-label="Toggle Crosshair"
               className={cn(
-                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer",
+                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer min-h-[44px] sm:min-h-[36px]",
                 showCrosshair
                   ? "bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20"
                   : "bg-surface-950 text-surface-300 hover:text-white"
@@ -404,8 +383,9 @@ export const MapController: React.FC<MapControllerProps> = ({
               variant="outline"
               size="sm"
               onClick={() => onSetBearingPitch(0, 0)}
+              aria-label="Reset Orientation to North"
               className={cn(
-                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-all cursor-pointer",
+                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-all cursor-pointer min-h-[44px] sm:min-h-[36px]",
                 (Math.abs(bearing) > 0.5 || pitch > 0.5)
                   ? "bg-rose-500/10 border-rose-500/40 text-rose-400 hover:bg-rose-500/20"
                   : "bg-surface-950 text-surface-300 hover:text-white"
@@ -425,23 +405,31 @@ export const MapController: React.FC<MapControllerProps> = ({
 
         {/* Zoom Operators */}
         <div className="flex items-center gap-1 bg-surface-900 p-0.5 rounded-xl border border-surface-800 shrink-0">
-          <button
-            onClick={handleZoomIn}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
-            title="Zoom In"
-            aria-label="Zoom In"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
+          <div className="relative group flex items-center justify-center">
+            <button
+              onClick={handleZoomIn}
+              className="w-8 h-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
+              title="Zoom In"
+              aria-label="Zoom In"
+              aria-describedby="tooltip-ctrl-zin"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <span id="tooltip-ctrl-zin" role="tooltip" className="sr-only">Zoom In</span>
+          </div>
           <div className="w-px h-4 bg-surface-800" />
-          <button
-            onClick={handleZoomOut}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
-            title="Zoom Out"
-            aria-label="Zoom Out"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
+          <div className="relative group flex items-center justify-center">
+            <button
+              onClick={handleZoomOut}
+              className="w-8 h-8 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 rounded-lg flex items-center justify-center text-surface-400 hover:text-white hover:bg-surface-800 transition-colors cursor-pointer"
+              title="Zoom Out"
+              aria-label="Zoom Out"
+              aria-describedby="tooltip-ctrl-zout"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span id="tooltip-ctrl-zout" role="tooltip" className="sr-only">Zoom Out</span>
+          </div>
         </div>
       </div>
     </div>
