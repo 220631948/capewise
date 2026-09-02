@@ -40,9 +40,10 @@
  *   - Disable mode switching mid-draw when the engine rejects it.
  * ============================================================
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { 
-  Square, 
+  Square,
+  PencilRuler, 
   Type, 
   MousePointer2, 
   Trash2, 
@@ -81,6 +82,7 @@ interface DrawToolbarProps {
   onShareLinkClick?: () => void;
   layerOpacity?: number;
   onLayerOpacityChange?: (opacity: number) => void;
+  forceMinimize?: boolean;
 }
 
 export const DrawToolbar: React.FC<DrawToolbarProps> = ({
@@ -99,7 +101,8 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   onShareLinkClick,
   onModeChange,
   layerOpacity,
-  onLayerOpacityChange
+  onLayerOpacityChange,
+  forceMinimize
 }) => {
   const currentMode = activeMode || mode || 'select';
   const { current: map } = useMap();
@@ -115,6 +118,39 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   const handleResetBearing = () => {
     map?.resetNorthPitch();
   };
+
+  const [isMinimized, setIsMinimized] = useState(false);
+  const [wasMinimizedBefore, setWasMinimizedBefore] = useState(false);
+
+  React.useEffect(() => {
+    if (forceMinimize) {
+      if (!isMinimized) setWasMinimizedBefore(true);
+      setIsMinimized(true);
+    } else if (wasMinimizedBefore) {
+      setIsMinimized(false);
+      setWasMinimizedBefore(false);
+    }
+  }, [forceMinimize]);
+
+  if (isMinimized) {
+    return (
+      <div className={cn(
+        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] p-1",
+        className
+      )}>
+        <button
+          onClick={() => {
+            setIsMinimized(false);
+            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'draw-toolbar' } }));
+          }}
+          title="Expand Draw Tools"
+          className="p-3 bg-surface-100 hover:bg-surface-200 text-surface-600 hover:text-surface-900 rounded-xl transition-all flex items-center justify-center cursor-pointer"
+        >
+          <PencilRuler className="w-5 h-5" />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <>

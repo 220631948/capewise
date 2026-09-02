@@ -38,7 +38,6 @@
  *   - This file is the ONLY theme/color source of truth
  * ============================================================
  */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 
 @custom-variant dark (.dark &);
@@ -135,6 +134,22 @@
 #map-canvas {
   @apply w-full h-full;
   filter: saturate(1.05) contrast(1.02);
+}
+
+.maplibregl-canvas-container {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 400px;
+  position: relative;
+  background-color: var(--surface-100);
+}
+
+.maplibregl-canvas {
+  width: 100% !important;
+  height: 100% !important;
+  position: absolute;
+  top: 0;
+  left: 0;
 }
 
 .maplibre-ctrl-group {

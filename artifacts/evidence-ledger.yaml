@@ -1,0 +1,70 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — EVIDENCE LEDGER
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+entries:
+  - id: "EVID-001"
+    timestamp: "2026-08-31T16:06:26Z"
+    type: "CODEBASE_INSPECTION"
+    claim: "TypeScript compilation and ESLint verification pass with zero errors."
+    method: "Executed `npm run lint` (eslint src/ && tsc --noEmit)"
+    result: "SUCCESS (0 errors, 614 non-fatal warnings documented in AGENTS.md)"
+    confidence: 1.0
+    status: "VERIFIED"
+
+  - id: "EVID-002"
+    timestamp: "2026-08-31T16:05:53Z"
+    type: "ARCHITECTURE_AUDIT"
+    claim: "Express 5 backend implements server-side Gemini SDK proxies and ArcGIS Hartebeesthoek94 reprojection."
+    method: "Static code inspection of `server.ts` lines 1-150 and route registrations."
+    result: "CONFIRMED"
+    confidence: 1.0
+    status: "VERIFIED"
+
+  - id: "EVID-003"
+    timestamp: "2026-08-31T16:06:50Z"
+    type: "SECURITY_AUDIT"
+    claim: "Firestore rules strictly enforce 3-tier custom claim hierarchy and tenant isolation."
+    method: "Static audit of `firestore.rules` helper functions (isSuperAdmin, isTenantAdmin, isTenantMember, isDocTenantMatch)."
+    result: "CONFIRMED"
+    confidence: 1.0
+    status: "VERIFIED"
+
+  - id: "EVID-004"
+    timestamp: "2026-08-31T16:06:53Z"
+    type: "GIS_MATHEMATICAL_AUDIT"
+    claim: "SpatialComputationService implements temporal CoCT tariff bands (FY2024-FY2026) and EPSG:4326/3857/32734 projections."
+    method: "Inspected `src/services/SpatialComputationService.ts` lines 1-100 and static calculation logic."
+    result: "CONFIRMED"
+    confidence: 1.0
+    status: "VERIFIED"
+
+  - id: "EVID-005"
+    timestamp: "2026-08-31T16:08:58Z"
+    type: "DETERMINISTIC_GIS_VALUATION_TEST"
+    claim: "Spatial projections, null-island guardrails, geometry topology, CoCT rates engine, and comparable ranking model pass 100% of deterministic checks."
+    method: "Executed `npx tsx scripts/test_gis_valuation_invariants.ts`"
+    result: "SUCCESS (12 Passed, 0 Failed)"
+    confidence: 1.0
+    status: "VERIFIED"
+
+  - id: "EVID-006"
+    timestamp: "2026-08-31T16:12:02Z"
+    type: "CODEBASE_INSPECTION"
+    claim: "TypeScript compilation and ESLint verification pass with zero errors after adding EvidenceFindingService and ReportPreflightService."
+    method: "Executed `npm run lint` (`eslint src/ && tsc --noEmit`)"
+    result: "SUCCESS (0 errors, 618 non-fatal warnings)"
+    confidence: 1.0
+    status: "VERIFIED"
+
+  - id: "EVID-007"
+    timestamp: "2026-08-31T16:12:14Z"
+    type: "DETERMINISTIC_PREFLIGHT_EVIDENCE_TEST"
+    claim: "Full Slices 04-09 pipeline (Evidence Creation -> Finding Synthesis -> Brief Resolution -> Preflight Blocking/Approval -> SHA-256 Snapshot Sealing & Tamper Detection) passes 100% of test assertions."
+    method: "Executed `npx tsx scripts/test_evidence_finding_preflight.ts`"
+    result: "SUCCESS (12 Passed, 0 Failed)"
+    confidence: 1.0
+    status: "VERIFIED"

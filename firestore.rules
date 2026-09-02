@@ -61,6 +61,7 @@ service cloud.firestore {
     function isDocTenantMember() {
       return isAuth() && (
         isSuperAdmin() ||
+        isDocOwner() ||
         (
           request.auth.token.get('tenantId', '') != '' &&
           resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
@@ -71,6 +72,7 @@ service cloud.firestore {
     function isRequestTenantMatch() {
       return isAuth() && (
         isSuperAdmin() ||
+        isRequestOwnerMatch() ||
         (
           request.auth.token.get('tenantId', '') != '' &&
           request.resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')

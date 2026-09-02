@@ -1,0 +1,12 @@
+# Tasks Register — CapeWise Multi-Agent QA & Remediation Campaign
+
+| ID | Page / Route | Component | Severity | Category | Discovered Issue | Proposed Fix | Status | Verification |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **TSK-001** | `/app/map` | `MapPage` / `ActiveOverlayRegistry` | High | UI/UX / Layout | Map canvas obscured by simultaneous HUDs (`MapLegend`, `DrawToolbar`, `TimeSeriesSliderHUD`) | Enforce single active floating tool via Zustand store; auto-minimize competing panels to edge pills | FIXED | Browser Verified |
+| **TSK-002** | `/app/map` | `OmniSearchPalette` | High | Architecture / UX | 5 competing search & AI input bars causing cognitive overload | Consolidate into unified `Cmd/Ctrl+K` command palette with tabbed mode filters | FIXED | Browser Verified |
+| **TSK-003** | `/app/map` | `cctOpenDataClient` / `vite.config.ts` | High | WebGIS / Network | Cadastre offline warning & CORS blocking on municipal parcel queries | Configure `/api/cct-cadastre` proxy with 3-tier fallback (LRU -> Firestore -> Upstream ArcGIS REST) | FIXED | Network 200 OK |
+| **TSK-004** | `/app/map` | `sapsCrime.ts` / `SpatialComputationService` | Medium | GIS / Data Quality | Malformed null coordinates in SAPS crime layer causing rendering alerts | Filter out (0,0) points and perform polygon spatial join to SAPS station precinct centroids | FIXED | Render Verified |
+| **TSK-005** | `/app/map` | `ValuationTrendChart` | Medium | Frontend / Bug | Recharts `-1` negative width/height error in unmounted drawers | Add `minWidth={1} minHeight={1}` to `ResponsiveContainer` and `min-h-[220px] w-full` wrapper | FIXED | Clean Console |
+| **TSK-006** | Global | Various UI Components | Low | Copy / Typography | Typos in labels (`UNIVERSAL CIS LOCKUP`, `ALCOLIA`, `EP56:4726`, etc.) | Audited all string occurrences and corrected spelling across components | FIXED | Verified |
+| **TSK-007** | `/app/map` | `SpatialDiagnosticsOverlay` | Medium | UI / Security | Raw developer telemetry & FPS logs exposed on standard user viewports | Gated diagnostics overlay behind SuperAdmin role or `Ctrl+Shift+D` hotkey | FIXED | Verified |
+| **TSK-008** | All 25+ Routes | Global Layouts | High | Responsiveness & QA | Cross-device alignment issues across Desktop, Tablet, and Mobile viewports | Responsive viewport sweep with Playwright capturing full-page screenshots | FIXED | Verified |

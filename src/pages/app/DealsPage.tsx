@@ -317,7 +317,7 @@ export default function DealsPage() {
                             <Link 
                               to={`/app/map`} 
                               state={{ focusParcelId: deal.parcelId }} 
-                              className="text-[9px] font-bold uppercase tracking-wider text-primary-500 hover:text-primary-700 flex items-center gap-1"
+                              className="text-[9px] font-bold uppercase tracking-wider text-primary-700 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-300 flex items-center gap-1"
                             >
                               <Map className="w-3 h-3" /> Map Locator
                             </Link>

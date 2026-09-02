@@ -749,4 +749,74 @@ export class SpatialComputationService {
 
     return this.computeComparableRanking(anchorInput, formattedCandidates);
   }
+
+  /**
+   * Sanitizes SAPS crime incident streams by filtering out null or [0,0] coordinates,
+   * then performs a spatial join to SAPS Police Station Precinct polygons.
+   * Calculates the bounding box centroid of each precinct and assigns aggregated crime
+   * metrics to that centroid.
+   */
+  static processSapsCrimeData(
+    incidents: any,
+    precincts: any
+  ): any {
+    if (!incidents || !incidents.features || !precincts || !precincts.features) {
+      return { type: 'FeatureCollection', features: [] };
+    }
+
+    // 1. Sanitize incidents: remove null geometries and [0,0] null island points
+    const validIncidents = incidents.features.filter((f: any) => {
+      if (!f.geometry || !f.geometry.coordinates) return false;
+      const [lng, lat] = f.geometry.coordinates;
+      if (lng === 0 && lat === 0) return false;
+      if (isNaN(lng) || isNaN(lat)) return false;
+      return true;
+    });
+
+    // 2. Process precincts
+    const joinedFeatures = precincts.features.map((precinct: any) => {
+      // Compute bounding box centroid for the precinct polygon
+      const bbox = turf.bbox(precinct);
+      const bboxPolygon = turf.bboxPolygon(bbox);
+      const centroid = turf.centroid(bboxPolygon);
+      
+      // Relational spatial join: find incidents within this precinct
+      // (Using booleanPointInPolygon to check if incident falls inside precinct)
+       
+      const incidentsInPrecinct = validIncidents.filter((incident: any) => {
+        try {
+          return turf.booleanPointInPolygon(incident.geometry, precinct.geometry);
+        } catch (e) {
+          return false;
+        }
+      });
+      
+      const incidentCount = incidentsInPrecinct.length;
+
+      // Assign risk score badge (High/Mod/Low) based on incident counts
+      let riskBadge = 'Low';
+      if (incidentCount > 50) {
+        riskBadge = 'High';
+      } else if (incidentCount > 20) {
+        riskBadge = 'Moderate';
+      }
+
+      // Return a new point feature at the precinct centroid with aggregated metrics
+      return {
+        type: 'Feature',
+        geometry: centroid.geometry,
+        properties: {
+          ...precinct.properties,
+          precinctName: precinct.properties?.name || precinct.properties?.STATION || 'Unknown Precinct',
+          totalIncidents: incidentCount,
+          riskBadge: riskBadge
+        }
+      };
+    });
+
+    return {
+      type: 'FeatureCollection',
+      features: joinedFeatures
+    };
+  }
 }

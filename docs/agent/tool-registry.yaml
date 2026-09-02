@@ -1,0 +1,45 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — TOOL REGISTRY
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+native_tools:
+  - name: "view_file"
+    description: "Read workspace file content with line ranges and slice notation."
+    safety: "READ_ONLY"
+  - name: "replace_file_content"
+    description: "Exact contiguous string replacement in source files."
+    safety: "WRITE_MUTATING"
+  - name: "write_to_file"
+    description: "Create or overwrite files in the workspace."
+    safety: "WRITE_MUTATING"
+  - name: "run_command"
+    description: "Execute shell commands in the Linux bash environment."
+    safety: "EXECUTE_SYSTEM"
+  - name: "grep_search"
+    description: "Ripgrep exact text or regex search across workspace."
+    safety: "READ_ONLY"
+  - name: "find_by_name"
+    description: "Find files and directories by pattern and extension."
+    safety: "READ_ONLY"
+  - name: "ask_question"
+    description: "Solicit user feedback, choices, or approval on strategic options."
+    safety: "INTERACTIVE_GATE"
+
+mcp_servers:
+  - name: "firebase-mcp-server"
+    capabilities: ["firestore_query_collection", "firestore_get_document", "firebase_deploy", "auth_get_users"]
+  - name: "google-cloud-firestore"
+    capabilities: ["get_document", "list_documents", "query_collection", "run_aggregation_query"]
+  - name: "cloud-sql"
+    capabilities: ["list_instances", "execute_sql", "execute_sql_readonly"]
+  - name: "google-maps"
+    capabilities: ["maps_geocode", "maps_reverse_geocode", "maps_search_places", "maps_directions"]
+  - name: "chrome-devtools"
+    capabilities: ["navigate_page", "take_screenshot", "lighthouse_audit", "evaluate_script"]
+  - name: "playwright-automation"
+    capabilities: ["browser_navigate", "browser_click", "browser_snapshot", "browser_take_screenshot"]
+  - name: "sequential-thinking"
+    capabilities: ["sequentialthinking"]

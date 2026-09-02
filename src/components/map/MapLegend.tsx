@@ -45,11 +45,24 @@ import { cn } from '@/lib/utils';
 interface MapLegendProps {
   activeLayers: string[];
   className?: string;
+  forceMinimize?: boolean;
 }
 
-export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className }) => {
-  const [isOpen, setIsOpen] = useState(false);
+export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, forceMinimize }) => {
+  const [isOpen, setIsOpen] = useState(true);
   const [legendTab, setLegendTab] = useState<'active' | 'reference'>('active');
+  const [wasOpenBeforeMinimize, setWasOpenBeforeMinimize] = useState(false);
+
+  // React to forceMinimize from the ActiveOverlayRegistry
+  React.useEffect(() => {
+    if (forceMinimize) {
+      setWasOpenBeforeMinimize(isOpen);
+      setIsOpen(false);
+    } else if (wasOpenBeforeMinimize) {
+      setIsOpen(true);
+      setWasOpenBeforeMinimize(false);
+    }
+  }, [forceMinimize]);
 
   React.useEffect(() => {
     const handleExclusive = (e: any) => {

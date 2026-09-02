@@ -1,112 +1,122 @@
 # Original User Request
 
-## 2026-08-21T16:15:31Z
+## 2026-08-29T11:24:32Z
 
-Execute full end-to-end autonomous self-healing, quality engineering, and code remediation across all layers of the CapeWise `/app/map` WebGIS platform, transforming it into a production-grade, secure, tenant-isolated, spatially valid, accessible, and performant urban property intelligence interface.
+# CAPEWISE — WEBGIS UI/UX REMEDIATION, VIEWPORT DECLUTTERING & OMNI-SEARCH CONSOLIDATION
+
+Working directory: /home/mr/Desktop/firebase-project
+Integrity mode: development
+
+## Overview
+Perform an intensive UI/UX, viewport decluttering, accessibility, and consistency remediation pass on `/app/map` and connected pages:
+1. **Viewport Decluttering & Panel Coordination**: Implement an Exclusive Active Panel Manager (`activeFloatingTool`) to eliminate uncoordinated modal/HUD collisions (GIS Agent Studio vs. Draw Toolbar, Time-Series HUD, Legend).
+2. **Search Consolidation & Command Palette**: Consolidate multiple fragmented search/AI inputs into a unified top search bar + `Cmd/Ctrl + K` Omni-Search palette with mode chips (Address/Erf, AI Spatial Query, Layer Filters).
+3. **Copy, Typography & Text Truncation Audit**: Fix misspellings ("UNIVERSAL CIS LOCKUP", "ALCOLIA PARCEL SEARCH", "STUDTO SAVE", "EP56:4726", "Verified parcal", "High contcncbased", "Pro 12+ serial", "(+ Sign Out Season") and expand truncated layer labels with tooltips.
+4. **Developer Telemetry Gating**: Gate the raw developer telemetry HUD and console logs behind SuperAdmin permissions / shortcut (`Ctrl+Shift+D`), keeping standard user viewports clean.
+5. **Redundant Controls Removal**: Eliminate duplicate sign-out buttons and competing floating triggers.
+
+## Requirements
+
+### R1. Exclusive Active Panel & Overlay Manager
+- Manage floating panels (`activeFloatingTool: 'none' | 'draw' | 'agent' | 'timeseries' | 'analytics' | 'measure'`).
+- Ensure opening `GisAgentPanel` minimizes/docks `DrawToolbar` and `TimeSeriesSliderHUD`.
+- Maintain clean z-index hierarchy and non-overlapping coordinate bounds across viewports (1920x1080, 1024x768, 375x667).
+
+### R2. Unified Omni-Search & Command Palette (Cmd/Ctrl + K)
+- Consolidate competing search bars into a single primary search interface in the header with full keyboard shortcut (`Cmd+K` / `Ctrl+K`) support.
+- Provide quick filter chips:
+  - 📍 `Address / Erf Number`
+  - 🤖 `AI Spatial Query`
+  - 🗂️ `Layer & Styler Filter`
+
+### R3. Typography, Layer Names & Copy Audit
+- Correct all header, card, and sidebar text strings:
+  - `UNIVERSAL CIS LOCKUP` ➔ `Universal GIS Lookup`
+  - `ALCOLIA PARCEL SEARCH` ➔ `Algolia Parcel Search`
+  - `STUDTO SAVE` / `STUTAVE` ➔ `Studio & Save`
+  - `EP56:4726` / `EPS6:4326` ➔ `EPSG:4326`
+  - `Verified parcal...` ➔ `Verified parcel and zoning overlays`
+  - `High contcncbased...` ➔ `High confidence based on recent local transactions`
+  - `Pro 12+ serial urban services` ➔ `Proximate to 12+ essential urban services`
+  - `(+ Sign Out Season` ➔ `Sign Out Session`
+- Fix layer label truncation in `LayerPanel` by displaying full name on hover and flexible width containers.
+
+### R4. Developer Telemetry Gating & Redundancy Removal
+- Gate `SpatialDiagnosticsOverlay` and internal Google Maps loading logs so they only render when `isSuperAdmin` or dev-flag is active.
+- Remove duplicate floating "Sign Out" button from the top-right header, preserving the authenticated profile dropdown and sidebar sign-out action.
+
+## Acceptance Criteria
+
+### Verification Matrix
+- [ ] Only one floating tool/drawer can be active at a time; zero widget collisions.
+- [ ] Omni-search activates via search bar and `Cmd/Ctrl+K` with mode filtering.
+- [ ] All 8 copy/typography errors corrected across all components.
+- [ ] Developer telemetry hidden for standard user roles.
+- [ ] Duplicate sign-out button removed.
+- [ ] `npm run build` and `npm run lint` exit with Code 0.
+
+## 2026-08-29T12:27:11Z
+
+Execute a continuous, multi-agent autonomous QA, UI/UX, mobile responsiveness, accessibility, performance, and WebGIS remediation campaign across ALL application pages and components in CapeWise GIS.
 
 Working directory: `/home/mr/Desktop/firebase-project`
 Integrity mode: development
 
 ## Requirements
 
-### R1. Authenticated User Journey & Multi-Tenant Security Remediation
-- Autonomously audit and verify the full authenticated user journey from real Login UI (`/`) to `/app/map` for both standard seeded users and `super_admin` tenant impersonation flows.
-- Audit and patch Firebase Security Rules and Firestore queries to guarantee strict multi-tenant isolation (specifically verifying `tenant_coct_statutory`, custom claims, and ensuring zero cross-tenant leakage or privilege escalation).
-- Autonomously detect, isolate, and fix all blocking runtime exceptions, state-desync issues, unhandled Firestore permission failures, and tenant mismatch errors.
+### R1. Spatial Canvas Uncluttering & Active Overlay Docking Coordinator
+Implement an active overlay docking coordinator (`ActiveOverlayRegistry`) that guarantees ≥ 75% visible map canvas in the default desktop view. Opening major modals or intelligence drawers (`SimilarParcelsModal`, `GisAgentPanel`) must automatically minimize secondary floating HUDs (`GIS & Security HUD`, `Spatial Time-Series Filter`, `MapLegend`, `DrawToolbar`) into compact edge indicator pills and restore them upon drawer closure, eliminating Z-index collisions and preventing floating tools from colliding with the bottom `ViewportStatusBar`.
 
-### R2. WebGIS Engine & Spatial Data Integrity Remediation (MapLibre & Google Maps)
-- Enforce EPSG spatial invariants: EPSG:4326 (WGS84 `[lng, lat]`) for all Firestore storage, computation, and API boundaries; EPSG:3857 for visual map canvas rendering.
-- Enforce Null-Island guardrails (rejection of `[0,0]` coordinates) and geometry topology sanity checks.
-- Audit and repair the map layer stack across the Seven GIS City Layers (Base Map, Road Networks, Land Use, Built Form, Open Spaces, Public Transport, Risk/Environment) and 12 Characteristics of Great Maps (accuracy, visual hierarchy, color harmony, legibility, etc.).
-- Fix vector tile loading issues, raster overlays, MapLibre styles, Google Maps SDK session loading, and statutory valuation rate calculation formulas (CoCT municipal sliding tiers).
+### R2. Unified Omni-Search Command Palette (`Cmd/Ctrl + K`)
+Consolidate competing search inputs across the interface into a single, keyboard-accessible Omni-Search Command Palette (`Cmd/Ctrl + K`) with instant mode tabs:
+- **Address Geocoding:** Powered by Google Maps Places API / OpenCage proxy.
+- **Erf & Cadastre Lookup:** Algolia / City of Cape Town cadastre index.
+- **AI Spatial Agent:** Natural language zoning & valuation reasoning powered by `@google/genai` / Firebase AI Logic.
+- **Layers & Navigation:** Quick jump to GIS layers, saved views, and application routes.
+Retain a streamlined header trigger while unifying keyboard shortcuts globally.
 
-### R3. Visual Layout, UX/UI, and Responsive Quality Remediation
-- Audit and remediate the full WebGIS shell: header, navigation, sidebar/left panels, right drawers, floating toolbars, compass, legend, property inspector, and measurement HUD.
-- Eliminate layout regressions, map container overflow, touch/pointer interception conflicts, and stacking context / z-index collisions.
-- Verify and repair responsive layout usability across standard viewports (375x667 mobile, 768x1024 tablet, 1280x800, 1440x900, and 1920x1080 desktop).
-- Strictly adhere to `src/index.css` design system tokens (`primary-500` #0e98d9, `surface-*` tokens, semantic state variables, Fynbos accents).
+### R3. 3-Tier Spatial Cadastre Fallback & Upstream Proxying
+Eliminate the cadastre offline warning and map tile CORS rejections by establishing a 3-tier cadastre architecture:
+- **Tier 1 (Memory Cache):** LRU cache for hot bounding boxes and Erf queries (<10ms).
+- **Tier 2 (Firestore Parcel Store):** Indexed offline collection `cadastre_parcels` keyed by `suburb`, `erfNumber`, `zoningCode`, and `geohash`.
+- **Tier 3 (Upstream Municipal Proxy):** Server-side and Vite dev-server proxy (`/api/cct-cadastre`) to City of Cape Town / WCG ArcGIS endpoints.
+- **Reprojection & Normalization:** Utilize `@terraformer/arcgis` and Proj4 to normalize Esri PJSON and transform South African Lo19/Lo27 (`EPSG:2048`, `EPSG:2052`) coordinates to standard WGS84 (`EPSG:4326`) GeoJSON, enforcing zero (0,0) null-island coordinates.
 
-### R4. Accessibility (WCAG 2.1 AA) & Keyboard Navigability Remediation
-- Audit and remediate landmarks, heading structures, accessible names for map controls/buttons, and ARIA attributes.
-- Ensure full keyboard navigable flows, visible focus rings (`focus-ring`), drawer/modal Escape-key dismissibility, and accessible contrast ratios.
+### R4. Data Layer Sanitization, Spatial Centroid Joins & Chart Stability
+- Sanitize SAPS crime incident feeds to filter null / (0,0) coordinates and execute relational spatial joins to SAPS Police Station Precinct polygon centroids with categorical risk scoring (High/Mod/Low badges).
+- Resolve Recharts negative dimension errors (`width(-1)`, `height(-1)`) in `ValuationTrendChart.tsx` and detail drawers by enforcing container sizing (`min-h-[220px] w-full`) and `minWidth={1}` / `minHeight={1}` defaults.
 
-### R5. Performance, Telemetry & State Persistence Remediation
-- Capture baseline and post-fix DevTools telemetry (console errors/warnings, network requests, WebGL context, long tasks, render loops, memory leaks).
-- Audit and remediate persistent MapView state synchronization (`viewState`, `mapTheme`, `baseMap`, active layer IDs, opacity records) under `userPreferences/{uid}` in Firestore with debouncing (>=2000ms).
+### R5. Complete Typography, Copywriting & Developer Telemetry Isolation
+- Correct all UI misspellings and OCR artifacts across all pages (e.g., `"UNIVERSAL CIS LOCKUP"` ➔ `"Universal GIS Lookup"`, `"ALCOLIA PARCEL SEARCH"` ➔ `"Algolia Parcel Search"`, `"EP56:4726"` ➔ `"EPSG:4326"`, `"Verified parcal..."` ➔ `"Verified parcel..."`, `"High contcncbased..."` ➔ `"High confidence based..."`, `"Pro 12+ serial urban services"` ➔ `"Proximate to 12+ essential urban services"`).
+- Expand truncated layer labels (`zonation_o`, `heritage_p`, `Spatial Den`, `municipal-`) with full semantic titles and tooltips.
+- Remove raw debug logs, FPS counters, and developer telemetry from standard user views and relocate them to the Developer / Admin Diagnostics panel.
 
-### R6. Recursive Self-Healing Engine & Regression Verification
-- Run recursive loop for every detected issue: DETECT → ISOLATE → CLASSIFY → FORMULATE → MUTATE → COMPILE → RE-TEST → EVALUATE.
-- Apply minimal, surgical, token-compliant patches adhering to all architectural standards.
-- Enforce mandatory file documentation headers (AGENTS.md Section 10) on all modified/created files.
-- Replay original failure reproductions to prove resolution and verify no regressions across the test suite, linting, and build pipeline (`npm run build`, `npx eslint`).
-- Produce and maintain full artifact trail (`00-mission.md` through `11-final-report.md`).
-
-## Acceptance Criteria
-
-### Security & Tenancy
-- [ ] Standard user login and super_admin impersonation flows reach `/app/map` without unauthorized data exposure or permission denials.
-- [ ] Firestore Security Rules prevent cross-tenant reads/writes and enforce tenancy constraints without weakening security.
-
-### WebGIS & Spatial Correctness
-- [ ] Map initializes reliably without 404/307 vector tile crashes, missing Google Maps sessions, or WebGL context loss.
-- [ ] All spatial operations respect WGS84 `[lng, lat]` coordinates and reject `[0,0]` coordinates.
-- [ ] CoCT statutory valuation and rate formulas compute correctly according to municipal tier schedules.
-
-### UI / UX / Accessibility
-- [ ] Zero layout clipping, panel collisions, or pointer-event interception bugs across 375px, 768px, 1280px, and 1920px viewports.
-- [ ] Critical interactive controls and panels pass WCAG 2.1 AA keyboard navigation and focus visibility checks.
-- [ ] All UI elements strictly utilize canonical `surface-*` and `primary-*` tokens from `src/index.css`.
-
-### Performance & Persistence
-- [ ] MapView state changes debounce and persist correctly to `userPreferences/{uid}` in Firestore across page reload.
-- [ ] No unhandled console errors or runaway re-render loops during map interactions.
-
-### Code Quality, Build & Artifacts
-- [ ] `npm run build` and `npx eslint --quiet "src/"` pass cleanly with zero build errors.
-- [ ] Every modified file contains the complete, up-to-date mandatory `FILE:` documentation header.
-- [ ] Complete mission artifacts (`00-mission.md` through `11-final-report.md`) are generated with verified evidence.
-
-## 2026-08-28T08:39:31Z
-
-Build an enterprise-grade 3D WebGIS and Urban Simulation environment for CapeWise at `/app/map3d`, featuring dynamic 3D building extrusions from parcel zoning bulk, terrain elevation cross-section profiles, solar & shadow exposure simulations across Cape Town coordinates, and smooth cinematic camera flight paths.
-
-Working directory: /home/mr/Desktop/firebase-project
-Integrity mode: development
-
-## Requirements
-
-### R1. 3D Building Bulk & Zoning Envelope Extrusion
-Render interactive 3D structures on `/app/map3d` with realistic building heights and floor levels derived from City of Cape Town zoning regulations (bulk factor, maximum height allowances, setbacks, and land use classes). Support toggleable extrusion color modes (valuation density, zoning class, and solar suitability).
-
-### R2. Terrain Elevation & Topographic Profile HUD
-Implement a high-performance elevation profiling tool allowing analysts to draw or select a transect across Cape Town's topography (Table Mountain, Lion's Head, Atlantic Seaboard, False Bay) to render an interactive cross-section elevation graph with elevation gain/loss, slope gradients, and peak markers.
-
-### R3. Solar & Shadow Simulation Engine
-Provide an accurate astronomical sun position and shadow casting simulator for the Cape Town geographic bounding box (approx. -33.9249° S, 18.4241° E). Allow scrubbing across time-of-day and month-of-year to visualize shading impacts on neighboring properties, rooftop solar irradiance potential, and statutory winter solstice light compliance.
-
-### R4. Camera Flight Paths & Spatial Storytelling
-Build an intuitive waypoint flight controller enabling automated cinematic fly-throughs of major Cape Town precincts (City Bowl CBD, V&A Waterfront, Camps Bay, Claremont Hub, Century City, Bellville Metro) with smooth cubic bezier camera interpolation, altitude transitions, and pause/resume controls.
-
-### R5. Multi-Rail Docking System & Zero Layout Collisions
-Adhere strictly to the established CapeWise layout hierarchy:
-- Non-colliding top-left orientation compass HUD
-- Collapsible bottom-left legend and scale controls
-- Bottom-right coordinated controller stack with `capewise:hud:exclusive-expand` event bus
-- Responsive adaptation across desktop, tablet, and mobile viewports
+### R6. Recursive Route Traversal, Zero Console Errors & 100% Lighthouse Standard
+Traverse and verify all application routes (`/app/map`, `/app/map3d`, `/app/areas`, `/app/projects`, `/app/parcel/:id`, `/app/deals`, `/app/tasks`, `/app/analytics`, `/app/compare`, `/app/drawings`, admin routes, auth routes) across all responsive viewports (390px, 667px, 768px, 1024px, 1280px, 1920px) ensuring:
+- Zero uncaught JavaScript/React exceptions and zero unhandled network rejections.
+- Full WCAG 2.2 AA accessibility with visible focus indicators and semantic hierarchy.
+- 100 / 100 / 100 / 100 Lighthouse audit standard across Performance, Accessibility, Best Practices, and SEO.
 
 ## Acceptance Criteria
 
-### 3D Rendering & Visual Simulation
-- [ ] 3D building fill-extrusion layers render smoothly on the map canvas with distinct heights and zoning-based styling.
-- [ ] Sun position simulator accurately shifts light vector and shadows across 24-hour diurnal and seasonal cycles.
-- [ ] Camera flight path controller animates smoothly between waypoints without abrupt jerks or WebGL context loss.
+### Spatial Overlay & UI Ergonomics
+- [ ] Active overlay coordinator guarantees ≥ 75% visible map canvas in default desktop view.
+- [ ] Z-index layering is strictly structured with zero colliding floating action buttons or overlapped status bars.
+- [ ] Omni-Search palette triggers on `Cmd/Ctrl + K` and executes geocoding, cadastre, and AI spatial queries with keyboard navigation.
 
-### Topographic & Analytical HUDs
-- [ ] Elevation transect tool samples topographic DEM heights along drawn vectors and renders an interactive SVG/Recharts profile graph.
-- [ ] All interactive HUDs (flight player, solar timeline, elevation drawer) maintain clean bounding box separation with 0 layout collisions.
+### Cadastre & Spatial Reliability
+- [ ] Primary test fixture (`5 Retreat Road, Cafda Village, Cape Town, South Africa`) resolves valid cadastre polygon, zoning classification (DMS 2015), and valuation data without offline warnings.
+- [ ] Upstream municipal queries pass through dev/production proxies without CORS rejections.
+- [ ] SAPS crime category selector renders valid non-zero stats joined to precinct centroids without red alert icons or empty data states.
+- [ ] Valuation trend charts and market analytics render without container sizing console errors.
 
-### Quality, Accessibility & Type Safety
-- [ ] `npx tsc --noEmit` passes with 0 type errors.
-- [ ] `npx eslint --quiet "src/"` passes with 0 errors and 0 warnings.
-- [ ] All interactive form elements and buttons include accessible names, `aria-label`, and keyboard event handlers.
-- [ ] Mandatory file documentation headers (`AGENTS.md` Rule 10) are maintained on all modified and newly created source files.
+### Code Quality & Production Readiness
+- [ ] Zero unhandled console errors, network rejections, or TypeScript errors across the test matrix.
+- [ ] Zero typographical errors or OCR artifacts in user-facing UI copy.
+- [ ] All tested routes pass Lighthouse audits targeting 100 Performance, 100 Accessibility, 100 Best Practices, and 100 SEO.
+
+## Verification Resources
+- `scripts/verify-all-flows.ts`: Automated end-to-end HTTP verification of Auth, SuperAdmin RBAC, tenant impersonation, and spatial tax calculations.
+- Chrome DevTools MCP & Playwright Browser Automation for real-user interaction and console/network audits.
+- Codebase linting and typechecking: `npx eslint --quiet "src/"` and `npx tsc --noEmit`.
+

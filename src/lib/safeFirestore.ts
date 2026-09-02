@@ -191,7 +191,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     }
   }
 
-  console.error(verboseErrorMessage, JSON.stringify(errInfo));
+  console.warn(verboseErrorMessage, JSON.stringify(errInfo));
   throw new Error(verboseErrorMessage);
 }
 

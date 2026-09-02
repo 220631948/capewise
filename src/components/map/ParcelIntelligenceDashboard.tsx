@@ -1,3 +1,38 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/ParcelIntelligenceDashboard.tsx
+ * PURPOSE:
+ *   A floating dashboard panel that displays high-level intelligence and
+ *   statistics for a selected parcel (zoning, valuation, area).
+ *
+ * RESPONSIBILITIES:
+ *   - Render key property statistics in a modern glassmorphism overlay.
+ *   - Provide a dismissible floating UI anchored at the bottom of the map.
+ *
+ * ARCHITECTURE ROLE:
+ *   Map overlay component representing the Tier-1 data view for a parcel.
+ *
+ * KEY ELEMENTS:
+ *   - ParcelIntelligenceDashboard (exported React.FC)
+ *   - StatCard (internal helper)
+ *
+ * DEPENDENCIES:
+ *   - framer-motion (motion)
+ *   - lucide-react (Icons)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     parcel object with properties (zoning, marketValuation)
+ *   Output:
+ *     Rendered dashboard.
+ *
+ * CHANGE NOTES:
+ *   - Follows ui-ux-pro-max surface tokens.
+ *
+ * AI AGENT NOTES:
+ *   - Ensure it does not conflict with the bottom ViewportStatusBar.
+ * ============================================================
+ */
 import React from 'react';
 import { motion } from 'framer-motion';
 import { X, Building2, MapPin, Layers, Maximize, TrendingUp, AlertTriangle } from 'lucide-react';

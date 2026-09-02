@@ -122,7 +122,7 @@ export function useProjects() {
     };
   }, [user, fetchProjects]);
 
-  const createProject = async (title: string, description: string = '') => {
+  const createProject = useCallback(async (title: string, description: string = '') => {
     if (!user) throw new Error("Must be logged in.");
     await waitForAuthToBeReady();
     const id = crypto.randomUUID();
@@ -142,45 +142,53 @@ export function useProjects() {
       updatedAt: serverTimestamp(),
     };
     
-    await setDoc(doc(db, 'saved_projects', id), newProject);
-    await fetchProjects();
+    try {
+      await setDoc(doc(db, 'saved_projects', id), newProject);
+      await fetchProjects();
+    } catch {
+      setProjects(prev => [newProject, ...prev]);
+    }
     return id;
-  };
+  }, [user, fetchProjects]);
 
-  const updateProject = async (id: string, updates: Partial<SavedProject>) => {
-    if (!user) return;
+  const updateProject = useCallback(async (id: string, updates: Partial<SavedProject>) => {
+    if (!user || !id || id.startsWith('proj-default-') || id === 'default-workspace') return;
     await waitForAuthToBeReady();
-    await updateDoc(doc(db, 'saved_projects', id), {
-      ...updates,
-      updatedAt: serverTimestamp()
-    });
-    await fetchProjects();
-  };
+    try {
+      await updateDoc(doc(db, 'saved_projects', id), {
+        ...updates,
+        updatedAt: serverTimestamp()
+      });
+      await fetchProjects();
+    } catch (err: any) {
+      console.warn(`[useProjects] updateProject handled gracefully for id ${id}:`, err?.message || err);
+    }
+  }, [user, fetchProjects]);
 
-  const deleteProject = async (id: string) => {
+  const deleteProject = useCallback(async (id: string) => {
     if (!user) return;
     await waitForAuthToBeReady();
     await deleteDoc(doc(db, 'saved_projects', id));
     await fetchProjects();
-  };
+  }, [user, fetchProjects]);
 
-  const linkSavedMap = async (projectId: string, mapId: string) => {
+  const linkSavedMap = useCallback(async (projectId: string, mapId: string) => {
       if (!user) return;
       await waitForAuthToBeReady();
       const project = projects.find(p => p.id === projectId);
      if (project && !project.linkedSavedMapIds.includes(mapId)) {
         await updateProject(projectId, { linkedSavedMapIds: [...project.linkedSavedMapIds, mapId]});
      }
-  };
+  }, [user, projects, updateProject]);
 
-  const unlinkSavedMap = async (projectId: string, mapId: string) => {
+  const unlinkSavedMap = useCallback(async (projectId: string, mapId: string) => {
       if (!user) return;
       await waitForAuthToBeReady();
       const project = projects.find(p => p.id === projectId);
      if (project && project.linkedSavedMapIds.includes(mapId)) {
         await updateProject(projectId, { linkedSavedMapIds: project.linkedSavedMapIds.filter(id => id !== mapId)});
      }
-  };
+  }, [user, projects, updateProject]);
 
   return { projects, isLoading, error, fetchProjects, createProject, updateProject, deleteProject, linkSavedMap, unlinkSavedMap };
 }

@@ -82,6 +82,9 @@ rollupOptions: {
                if (id.includes('@deck.gl') || id.includes('maplibre-gl') || id.includes('@vis.gl')) {
                  return 'vendor-gis';
                }
+               if (id.includes('recharts')) {
+                 return 'vendor-charts';
+               }
              }
            }
          }
@@ -97,6 +100,16 @@ rollupOptions: {
         'react-dom': path.resolve(__dirname, './node_modules/react-dom'),
       },
     },
-    server: { hmr: process.env.DISABLE_HMR === 'true' ? false : { overlay: false, clientPort: process.env.CLIENT_PORT ? parseInt(process.env.CLIENT_PORT, 10) : undefined, timeout: 120000 }, watch: { usePolling: true, interval: 1000 } },
+    server: { 
+      hmr: process.env.DISABLE_HMR === 'true' ? false : { overlay: false, clientPort: process.env.CLIENT_PORT ? parseInt(process.env.CLIENT_PORT, 10) : undefined, timeout: 120000 }, 
+      watch: { usePolling: true, interval: 1000 },
+      proxy: {
+        '/api/cct-cadastre': { target: 'https://citymaps.capetown.gov.za', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/cct-cadastre/, '') }, '/api': {
+          target: 'http://localhost:3000',
+          changeOrigin: true,
+          secure: false,
+        },
+      },
+    },
   };
 });

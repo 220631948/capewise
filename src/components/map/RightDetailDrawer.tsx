@@ -106,7 +106,6 @@ import { PropertyContextSummary } from './PropertyContextSummary';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
 import { PriceForecastChart } from '@/components/charts/PriceForecastChart';
 import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen } from 'lucide-react';
-import { GooglePlacePanel } from './GooglePlacePanel';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { useReactToPrint } from 'react-to-print';
@@ -411,6 +410,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             size="icon"
             onClick={() => setIsOpen(false)}
             className="text-surface-400 hover:text-surface-900"
+            aria-label="Close parcel details drawer"
           >
             <X className="h-4 w-4" />
           </Button>
@@ -770,7 +770,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
                   {/* Rates & Services Scorecard */}
                   <div className="pt-2 border-t border-surface-200 mt-4">
-                     <h4 className="text-xs font-bold text-surface-900 uppercase tracking-wider mb-3 px-1">Rates & Services scorecard</h4>
+                     <h3 className="text-xs font-bold text-surface-900 uppercase tracking-wider mb-3 px-1">Rates & Services Scorecard</h3>
                      {(() => {
                         const baseValuation = feature?.lastValuation || feature?.estimatedValueAvm || 1850000;
                         const annualRates = Math.max(0, (baseValuation - 450000) * 0.006341);
@@ -1274,8 +1274,8 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   {/* Visual Recharts BarChart Variance */}
                   <div className="space-y-3">
                     <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">Visual Variance Analysis</h4>
-                    <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative h-52 w-full min-h-[200px] shadow-inner">
-                      <ResponsiveContainer width="100%" height={200} minHeight={180} minWidth={100}>
+                    <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative min-h-[220px] w-full shadow-inner">
+                      <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
                         <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.6} />
                           <XAxis dataKey="metric" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />

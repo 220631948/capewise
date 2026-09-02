@@ -41,7 +41,7 @@
  *   - ensureWorkspace try/catch must remain to handle transient permission errors
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useProjects, SavedProject } from '@/hooks/useProjects';
 import { useAuth } from './AuthContext';
 import { checkAndSeedDatabase } from '@/utils/dataSeeding';
@@ -61,6 +61,7 @@ const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefin
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const { projects, isLoading: projectsLoading, createProject, updateProject } = useProjects();
+  const initAttemptedRef = useRef(false);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => {
     return localStorage.getItem('workspace_active_project_id');
   });
@@ -84,39 +85,48 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     checkAndSeedDatabase();
   }, []);
 
-  // Automatically create a default project if none exists, or select the first one
+  // Reset init guard on user change
+  useEffect(() => {
+    initAttemptedRef.current = false;
+  }, [user?.uid]);
+
+  // Select active project or assign default local workspace
   useEffect(() => {
     if (!user || projectsLoading) return;
 
-    const ensureWorkspace = async () => {
-      try {
-        if (projects.length === 0) {
-          // Create default project
-          const newId = await createProject('Default Workspace', 'Auto-generated workspace');
-          if (newId) {
-             setActiveProjectId(newId);
-             localStorage.setItem('workspace_active_project_id', newId);
-          }
-        } else {
-          // If there are projects but the active one doesn't exist in the list anymore
-          const currentStillExists = activeProjectId && projects.some(p => p.id === activeProjectId);
-          if (!currentStillExists) {
-            const firstId = projects[0].id;
-            setActiveProjectId(firstId);
-            localStorage.setItem('workspace_active_project_id', firstId);
-          }
-        }
-      } catch (err) {
-         console.warn('[WorkspaceContext] ensureWorkspace error:', err);
+    if (projects.length === 0) {
+      const storedId = localStorage.getItem('workspace_active_project_id') || 'proj-default-workspace';
+      setActiveProjectId(storedId);
+    } else {
+      const currentStillExists = activeProjectId && projects.some(p => p.id === activeProjectId);
+      if (!currentStillExists) {
+        const firstId = projects[0].id;
+        setActiveProjectId(firstId);
+        localStorage.setItem('workspace_active_project_id', firstId);
       }
-    };
+    }
+  }, [user, projectsLoading, projects, activeProjectId]);
 
-    ensureWorkspace();
-  }, [user, projectsLoading, projects, createProject, activeProjectId]);
+  const defaultFallbackProject: SavedProject = useMemo(() => ({
+    id: activeProjectId || 'proj-default-workspace',
+    ownerUid: user?.uid || 'anonymous',
+    tenantId: (user as any)?.tenantId || 'tenant_companya',
+    title: 'Default Workspace',
+    description: 'Workspace',
+    privacy: 'private',
+    status: 'active',
+    tags: [],
+    linkedSavedMapIds: [],
+    bookmarkIds: [],
+    sourceRefs: [],
+    createdAt: null,
+    updatedAt: null,
+  }), [activeProjectId, user]);
 
   const activeProject = useMemo(() => {
-    return activeProjectId ? projects.find(p => p.id === activeProjectId) || null : null;
-  }, [activeProjectId, projects]);
+    if (!activeProjectId) return defaultFallbackProject;
+    return projects.find(p => p.id === activeProjectId) || defaultFallbackProject;
+  }, [activeProjectId, projects, defaultFallbackProject]);
 
   const handleSetActive = useCallback((id: string) => {
     setActiveProjectId(id);

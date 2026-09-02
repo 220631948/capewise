@@ -222,46 +222,68 @@ export function initializeMapsDiagnosticMonitor() {
   };
 
   // Intercept standard console.error to capture specialized Google Maps warnings/errors
+  // wrap diagnostic capture in setTimeout to avoid React state update errors when
+  // console.error is called during render phase; deferring to event loop ensures
+  // we are past any active component render so CustomEvent dispatching cannot
+  // interfere with React state.
   const originalConsoleError = console.error;
   console.error = function (...args: any[]) {
-    const errorString = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
+    // Call original first to preserve existing error logging
+    const result = originalConsoleError.apply(this, args);
     
-    if (errorString.includes('Google Maps JavaScript API error: RefererNotAllowedMapError') || 
-        errorString.includes('RefererNotAllowedMapError')) {
-      MapsDiagnostics.addEvent({
-        type: 'error',
-        category: 'auth',
-        code: 'RefererNotAllowedMapError',
-        message: 'Google Maps Console Violation: RefererNotAllowedMapError. The domain of your application is not in the HTTP referers allowlist of the current API key.',
-        origin: window.location.origin
-      });
-    } else if (errorString.includes('ApiNotActivatedMapError')) {
-      MapsDiagnostics.addEvent({
-        type: 'error',
-        category: 'auth',
-        code: 'ApiNotActivatedMapError',
-        message: 'Google Maps API is not activated for this API key in your GCP Console.',
-        origin: window.location.origin
-      });
-    } else if (errorString.includes('InvalidKeyMapError') || errorString.includes('Google Maps API error: InvalidKeyMapError')) {
-      MapsDiagnostics.addEvent({
-        type: 'error',
-        category: 'auth',
-        code: 'InvalidKeyMapError',
-        message: 'The Google Maps Key provided is syntactically invalid or inactive.',
-        origin: window.location.origin
-      });
-    } else if (errorString.includes('QuotaExceededMapError')) {
-      MapsDiagnostics.addEvent({
-        type: 'warning',
-        category: 'session',
-        code: 'QuotaExceededMapError',
-        message: 'Google Maps API daily quota limits exceeded.',
-        origin: window.location.origin
-      });
+    // Defer diagnostic capture via setTimeout to avoid React state update errors
+    // that can occur when console.error is called during render phase.
+    try {
+      const errorString = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
+      
+      if (errorString.includes('Google Maps JavaScript API error: RefererNotAllowedMapError') || 
+          errorString.includes('RefererNotAllowedMapError')) {
+        setTimeout(() => {
+          MapsDiagnostics.addEvent({
+            type: 'error',
+            category: 'auth',
+            code: 'RefererNotAllowedMapError',
+            message: 'Google Maps Console Violation: RefererNotAllowedMapError. The domain of your application is not in the HTTP referers allowlist of the current API key.',
+            origin: window.location.origin
+          });
+        }, 0);
+      } else if (errorString.includes('ApiNotActivatedMapError')) {
+        setTimeout(() => {
+          MapsDiagnostics.addEvent({
+            type: 'error',
+            category: 'auth',
+            code: 'ApiNotActivatedMapError',
+            message: 'Google Maps API is not activated for this API key in your GCP Console.',
+            origin: window.location.origin
+          });
+        }, 0);
+      } else if (errorString.includes('InvalidKeyMapError') || errorString.includes('Google Maps API error: InvalidKeyMapError')) {
+        setTimeout(() => {
+          MapsDiagnostics.addEvent({
+            type: 'error',
+            category: 'auth',
+            code: 'InvalidKeyMapError',
+            message: 'The Google Maps Key provided is syntactically invalid or inactive.',
+            origin: window.location.origin
+          });
+        }, 0);
+      } else if (errorString.includes('QuotaExceededMapError')) {
+        setTimeout(() => {
+          MapsDiagnostics.addEvent({
+            type: 'warning',
+            category: 'session',
+            code: 'QuotaExceededMapError',
+            message: 'Google Maps API daily quota limits exceeded.',
+            origin: window.location.origin
+          });
+        }, 0);
+      }
+    } catch (e) {
+      // Prevent diagnostic errors from masking the original console error
+      console.error('Diagnostic capture failed:', e);
     }
     
-    return originalConsoleError.apply(this, args);
+    return result;
   };
 
   // Monitor network requests (fetch and XHR) to find 400 session errors

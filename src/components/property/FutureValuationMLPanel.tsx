@@ -381,8 +381,8 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           <span className="text-[10px] text-surface-400 italic">Values expressed in ZAR (Rand)</span>
         </div>
 
-        <div className="h-64 w-full bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
-          <ResponsiveContainer width="100%" height="100%">
+        <div className="h-64 w-full min-h-[256px] bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
+          <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
             <AreaChart 
               data={projectionData.filter(p => p.year <= currentYear + horizonYears)} 
               margin={{ top: 10, right: 15, left: 15, bottom: 5 }}

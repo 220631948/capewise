@@ -69,8 +69,8 @@ const AnalyticsPreview = () => {
           viewport={{ once: true }}
           className="bg-white/5 border border-white/10 rounded-3xl p-6 md:p-10 backdrop-blur-md shadow-2xl"
         >
-          <div className="w-full min-h-[200px]">
-            <ResponsiveContainer width="100%" height={320}>
+          <div className="w-full min-h-[320px]">
+            <ResponsiveContainer width="100%" height={320} minWidth={1} minHeight={1}>
               <BarChart data={data} margin={{ top: 20, right: 30, left: 0, bottom: 0 }}>
                 <XAxis dataKey="name" stroke="#cbd5e1" fontSize={12} tickLine={false} axisLine={false} />
                 <YAxis stroke="#cbd5e1" fontSize={12} tickLine={false} axisLine={false} />

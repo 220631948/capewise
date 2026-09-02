@@ -84,8 +84,8 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
 
   return (
     <div className={cn("w-full flex flex-col", className)}>
-      <div className="min-h-[208px] h-52 w-full">
-        <ResponsiveContainer width="100%" height={208} minHeight={200} minWidth={100}>
+      <div className="min-h-[220px] w-full">
+        <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
           <AreaChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">

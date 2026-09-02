@@ -1,0 +1,25 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — HYPOTHESIS LEDGER
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+hypotheses:
+  - id: "HYP-001"
+    statement: "Positioning GeoVerity as parent spatial intelligence platform while retaining CapeWise as the reference tenant provides optimal multi-region scalability without breaking existing CoCT data models."
+    status: "CONFIRMED_BY_USER"
+    evidence_required: "ADR 0001 documentation, verified tenant scoping in Firestore and Drizzle schema."
+    outcome: "Adopted in ADR 0001."
+
+  - id: "HYP-002"
+    statement: "The existing Express 5 + geojson-vt server architecture delivers vector tiles faster than external proxying during development, making local-first workflows viable without immediate PostGIS tile server migration."
+    status: "TESTING"
+    evidence_required: "Tile latency benchmarks under 50 concurrent requests comparing MVT proxy vs in-memory geojson-vt."
+    outcome: "Under evaluation."
+
+  - id: "HYP-003"
+    statement: "Unifying field observations, property notes, and GIS calculation outputs into a single GeoVerity Evidence Ledger will enable automated report preflight generation with 100% provenance traceability."
+    status: "FORMULATED"
+    evidence_required: "End-to-end Slice 04-08 workflow execution from parcel selection to preflight-validated PDF output."
+    outcome: "Scheduled for Slice 04-08 sprint."

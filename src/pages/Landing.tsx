@@ -16,14 +16,12 @@
  *   local section components.
  *
  * KEY ELEMENTS:
- *   - LandingPage (exported default component)
- *   - ThreeDMapBackground, HeroSection, FeatureGrid, BenefitsSection, CTA
+ *   - LandingPage (exported functional component)
+ *   - AnnouncementBanner, ThreeDMapBackground, HeroSection, FeatureCards, SpatialStorySection, AnalyticsPreview, WorkflowSection, CTASection
  *
  * DEPENDENCIES:
- *   - react, react-router (Link, useNavigate)
- *   - @/contexts/AuthContext (useAuth)
- *   - @/components/ui (Button)
- *   - AnalyticsPreview (lazy-loaded)
+ *   - react
+ *   - @/components/landing/* (HeroSection, FeatureCards, SpatialStorySection, WorkflowSection, CTASection, ThreeDMapBackground, AnnouncementBanner, FlythroughScrollScene, AnalyticsPreview)
  *
  * DATA FLOW:
  *   Input:
@@ -39,6 +37,7 @@
  * ============================================================
  */
 import React from "react";
+import { AnnouncementBanner } from "@/components/landing/AnnouncementBanner";
 import { ThreeDMapBackground } from "@/components/landing/ThreeDMapBackground";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { FeatureCards } from "@/components/landing/FeatureCards";
@@ -53,6 +52,7 @@ const AnalyticsPreview = React.lazy(() => import("@/components/landing/Analytics
 export const LandingPage = () => {
   return (
     <main className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-cyan-500/30">
+      <div className="relative z-50"><AnnouncementBanner /></div>
       <ThreeDMapBackground />
       
       <div className="relative z-10">
@@ -70,7 +70,7 @@ export const LandingPage = () => {
       </div>
 
       {/* Subtle Noise Texture Overlay */}
-      <div className="fixed inset-0 pointer-events-none z-50 opacity-[0.03] mix-blend-overlay bg-[url('https://www.transparenttextures.com/patterns/stardust.png')]" />
+      <div className="fixed inset-0 pointer-events-none z-50 opacity-[0.05] mix-blend-overlay bg-[url('https://www.transparenttextures.com/patterns/stardust.png')]" />
     </main>
   );
 };

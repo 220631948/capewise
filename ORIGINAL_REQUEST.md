@@ -1,0 +1,66 @@
+# Original User Request
+
+## 2026-08-29T12:27:11Z
+
+Execute a continuous, multi-agent autonomous QA, UI/UX, mobile responsiveness, accessibility, performance, and WebGIS remediation campaign across ALL application pages and components in CapeWise GIS.
+
+Working directory: `/home/mr/Desktop/firebase-project`
+Integrity mode: development
+
+## Requirements
+
+### R1. Spatial Canvas Uncluttering & Active Overlay Docking Coordinator
+Implement an active overlay docking coordinator (`ActiveOverlayRegistry`) that guarantees ≥ 75% visible map canvas in the default desktop view. Opening major modals or intelligence drawers (`SimilarParcelsModal`, `GisAgentPanel`) must automatically minimize secondary floating HUDs (`GIS & Security HUD`, `Spatial Time-Series Filter`, `MapLegend`, `DrawToolbar`) into compact edge indicator pills and restore them upon drawer closure, eliminating Z-index collisions and preventing floating tools from colliding with the bottom `ViewportStatusBar`.
+
+### R2. Unified Omni-Search Command Palette (`Cmd/Ctrl + K`)
+Consolidate competing search inputs across the interface into a single, keyboard-accessible Omni-Search Command Palette (`Cmd/Ctrl + K`) with instant mode tabs:
+- **Address Geocoding:** Powered by Google Maps Places API / OpenCage proxy.
+- **Erf & Cadastre Lookup:** Algolia / City of Cape Town cadastre index.
+- **AI Spatial Agent:** Natural language zoning & valuation reasoning powered by `@google/genai` / Firebase AI Logic.
+- **Layers & Navigation:** Quick jump to GIS layers, saved views, and application routes.
+Retain a streamlined header trigger while unifying keyboard shortcuts globally.
+
+### R3. 3-Tier Spatial Cadastre Fallback & Upstream Proxying
+Eliminate the cadastre offline warning and map tile CORS rejections by establishing a 3-tier cadastre architecture:
+- **Tier 1 (Memory Cache):** LRU cache for hot bounding boxes and Erf queries (<10ms).
+- **Tier 2 (Firestore Parcel Store):** Indexed offline collection `cadastre_parcels` keyed by `suburb`, `erfNumber`, `zoningCode`, and `geohash`.
+- **Tier 3 (Upstream Municipal Proxy):** Server-side and Vite dev-server proxy (`/api/cct-cadastre`) to City of Cape Town / WCG ArcGIS endpoints.
+- **Reprojection & Normalization:** Utilize `@terraformer/arcgis` and Proj4 to normalize Esri PJSON and transform South African Lo19/Lo27 (`EPSG:2048`, `EPSG:2052`) coordinates to standard WGS84 (`EPSG:4326`) GeoJSON, enforcing zero (0,0) null-island coordinates.
+
+### R4. Data Layer Sanitization, Spatial Centroid Joins & Chart Stability
+- Sanitize SAPS crime incident feeds to filter null / (0,0) coordinates and execute relational spatial joins to SAPS Police Station Precinct polygon centroids with categorical risk scoring (High/Mod/Low badges).
+- Resolve Recharts negative dimension errors (`width(-1)`, `height(-1)`) in `ValuationTrendChart.tsx` and detail drawers by enforcing container sizing (`min-h-[220px] w-full`) and `minWidth={1}` / `minHeight={1}` defaults.
+
+### R5. Complete Typography, Copywriting & Developer Telemetry Isolation
+- Correct all UI misspellings and OCR artifacts across all pages (e.g., `"UNIVERSAL CIS LOCKUP"` ➔ `"Universal GIS Lookup"`, `"ALCOLIA PARCEL SEARCH"` ➔ `"Algolia Parcel Search"`, `"EP56:4726"` ➔ `"EPSG:4326"`, `"Verified parcal..."` ➔ `"Verified parcel..."`, `"High contcncbased..."` ➔ `"High confidence based..."`, `"Pro 12+ serial urban services"` ➔ `"Proximate to 12+ essential urban services"`).
+- Expand truncated layer labels (`zonation_o`, `heritage_p`, `Spatial Den`, `municipal-`) with full semantic titles and tooltips.
+- Remove raw debug logs, FPS counters, and developer telemetry from standard user views and relocate them to the Developer / Admin Diagnostics panel.
+
+### R6. Recursive Route Traversal, Zero Console Errors & 100% Lighthouse Standard
+Traverse and verify all application routes (`/app/map`, `/app/map3d`, `/app/areas`, `/app/projects`, `/app/parcel/:id`, `/app/deals`, `/app/tasks`, `/app/analytics`, `/app/compare`, `/app/drawings`, admin routes, auth routes) across all responsive viewports (390px, 667px, 768px, 1024px, 1280px, 1920px) ensuring:
+- Zero uncaught JavaScript/React exceptions and zero unhandled network rejections.
+- Full WCAG 2.2 AA accessibility with visible focus indicators and semantic hierarchy.
+- 100 / 100 / 100 / 100 Lighthouse audit standard across Performance, Accessibility, Best Practices, and SEO.
+
+## Acceptance Criteria
+
+### Spatial Overlay & UI Ergonomics
+- [ ] Active overlay coordinator guarantees ≥ 75% visible map canvas in default desktop view.
+- [ ] Z-index layering is strictly structured with zero colliding floating action buttons or overlapped status bars.
+- [ ] Omni-Search palette triggers on `Cmd/Ctrl + K` and executes geocoding, cadastre, and AI spatial queries with keyboard navigation.
+
+### Cadastre & Spatial Reliability
+- [ ] Primary test fixture (`5 Retreat Road, Cafda Village, Cape Town, South Africa`) resolves valid cadastre polygon, zoning classification (DMS 2015), and valuation data without offline warnings.
+- [ ] Upstream municipal queries pass through dev/production proxies without CORS rejections.
+- [ ] SAPS crime category selector renders valid non-zero stats joined to precinct centroids without red alert icons or empty data states.
+- [ ] Valuation trend charts and market analytics render without container sizing console errors.
+
+### Code Quality & Production Readiness
+- [ ] Zero unhandled console errors, network rejections, or TypeScript errors across the test matrix.
+- [ ] Zero typographical errors or OCR artifacts in user-facing UI copy.
+- [ ] All tested routes pass Lighthouse audits targeting 100 Performance, 100 Accessibility, 100 Best Practices, and 100 SEO.
+
+## Verification Resources
+- `scripts/verify-all-flows.ts`: Automated end-to-end HTTP verification of Auth, SuperAdmin RBAC, tenant impersonation, and spatial tax calculations.
+- Chrome DevTools MCP & Playwright Browser Automation for real-user interaction and console/network audits.
+- Codebase linting and typechecking: `npx eslint --quiet "src/"` and `npx tsc --noEmit`.

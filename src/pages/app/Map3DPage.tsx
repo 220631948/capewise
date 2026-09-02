@@ -42,15 +42,14 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Map3D } from '@vis.gl/react-google-maps';
+import Map, { NavigationControl } from 'react-map-gl/maplibre';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { Globe, Compass, Navigation, ZoomIn, ZoomOut, AlertTriangle, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
-
-const API_KEY = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || '';
-const hasValidKey = Boolean(API_KEY) && API_KEY !== 'YOUR_API_KEY';
+import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
 
 interface Viewpoint {
   name: string;
@@ -178,28 +177,6 @@ export const Map3DPage: React.FC = () => {
 
   const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
 
-  if (!hasValidKey) {
-    return (
-      <div className="flex items-center justify-center h-full w-full font-sans bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 p-6">
-        <div className="text-center max-w-lg bg-surface-50 dark:bg-surface-800 p-8 rounded-2xl shadow-xl border border-surface-200 dark:border-surface-700">
-          <div className="h-12 w-12 bg-red-100 dark:bg-red-900/40 rounded-full flex items-center justify-center mx-auto mb-4 text-red-600 dark:text-red-400">
-            <Globe className="h-6 w-6 animate-pulse" />
-          </div>
-          <h2 className="text-xl font-bold mb-4">Google Maps API Key Required</h2>
-          <p className="mb-4 text-surface-600 dark:text-surface-400 text-sm leading-relaxed">
-            Viewing photorealistic 3D models and geographic terrain requires an active Google Maps Platform key with the Maps JavaScript API enabled.
-          </p>
-          <ul className="text-left bg-surface-100 dark:bg-surface-900 p-4 rounded-xl space-y-2 mb-6 font-mono text-xs text-surface-700 dark:text-surface-300">
-            <li>1. Get a key from Google Cloud Console</li>
-            <li>2. Click the gear icon (⚙️ Settings)</li>
-            <li>3. Select <strong>Secrets</strong></li>
-            <li>4. Add <code>GOOGLE_MAPS_PLATFORM_KEY</code></li>
-          </ul>
-        </div>
-      </div>
-    );
-  }
-
   const handleSelectViewpoint = (vp: Viewpoint) => {
     setCamera({
       center: { lat: vp.lat, lng: vp.lng },
@@ -212,7 +189,7 @@ export const Map3DPage: React.FC = () => {
   const handleZoom = (factor: number) => {
     setCamera(prev => ({
       ...prev,
-      range: Math.max(200, Math.min(100000, prev.range * factor))
+      tilt: Math.max(0, Math.min(85, prev.tilt * factor))
     }));
   };
 
@@ -249,24 +226,65 @@ export const Map3DPage: React.FC = () => {
              </div>
           </div>
         ) : (
-            <Map3D
-              center={camera.center}
-              tilt={camera.tilt}
-              heading={camera.heading}
-              range={camera.range}
-              mode={mapMode}
-              onCameraChanged={(e: any) => {
-                if (e.detail?.center) {
-                  setCamera({
-                    center: { lat: e.detail.center.lat, lng: e.detail.center.lng },
-                    tilt: e.detail.tilt ?? camera.tilt,
-                    heading: e.detail.heading ?? camera.heading,
-                    range: e.detail.range ?? camera.range
-                  });
+          <Map
+            initialViewState={{
+              latitude: camera.center.lat,
+              longitude: camera.center.lng,
+              zoom: 14.5,
+              pitch: camera.tilt,
+              bearing: camera.heading,
+            }}
+            style={{ width: '100%', height: '100%' }}
+            mapStyle={{
+              version: 8,
+              sources: {
+                'esri-satellite': {
+                  type: 'raster',
+                  tiles: [
+                    'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                  ],
+                  tileSize: 256,
+                  attribution: '© Esri, Maxar, Earthstar Geographics'
+                },
+                'carto-labels': {
+                  type: 'raster',
+                  tiles: [
+                    'https://basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png'
+                  ],
+                  tileSize: 256
                 }
-              }}
-              defaultUIHidden={false}
-            />
+              },
+              layers: [
+                {
+                  id: 'esri-satellite-layer',
+                  type: 'raster',
+                  source: 'esri-satellite',
+                  minzoom: 0,
+                  maxzoom: 22
+                },
+                ...(mapMode === 'HYBRID' ? [{
+                  id: 'carto-labels-layer',
+                  type: 'raster' as const,
+                  source: 'carto-labels',
+                  minzoom: 0,
+                  maxzoom: 22
+                }] : [])
+              ]
+            }}
+            maxPitch={85}
+            pitch={camera.tilt}
+            bearing={camera.heading}
+            onMove={(e) => {
+              setCamera(prev => ({
+                ...prev,
+                center: { lat: e.viewState.latitude, lng: e.viewState.longitude },
+                tilt: e.viewState.pitch,
+                heading: e.viewState.bearing,
+              }));
+            }}
+          >
+            <NavigationControl position="bottom-right" visualizePitch={true} />
+          </Map>
         )}
 
         {/* Floating Side Info Panel / Viewpoints Selector */}
@@ -384,30 +402,34 @@ export const Map3DPage: React.FC = () => {
             </button>
           </div>
 
-          {/* HUD Telemetry Stats */}
-          <div className="bg-surface-900/90 text-[10px] font-mono p-2.5 rounded-xl border border-surface-800 text-surface-400 flex flex-col gap-1 w-44 backdrop-blur-sm shadow-md">
-            <div className="flex justify-between">
-              <span>LAT:</span>
-              <span className="text-surface-200 font-bold">{camera.center.lat.toFixed(5)}</span>
+          {/* HUD Telemetry Stats - Gated for developers */}
+          {(isSuperAdmin || (typeof window !== 'undefined' && (window as any).__capewise_dev_mode)) && (
+            <div className="bg-surface-900/90 text-[10px] font-mono p-2.5 rounded-xl border border-surface-800 text-surface-400 flex flex-col gap-1 w-44 backdrop-blur-sm shadow-md">
+              <div className="flex justify-between">
+                <span>LAT:</span>
+                <span className="text-surface-200 font-bold">{camera.center.lat.toFixed(5)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>LNG:</span>
+                <span className="text-surface-200 font-bold">{camera.center.lng.toFixed(5)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>HEADING:</span>
+                <span className="text-surface-200 font-bold">{Math.round(camera.heading)}°</span>
+              </div>
+              <div className="flex justify-between">
+                <span>TILT:</span>
+                <span className="text-surface-200 font-bold">{Math.round(camera.tilt)}°</span>
+              </div>
+              <div className="flex justify-between">
+                <span>RANGE:</span>
+                <span className="text-surface-200 font-bold">{Math.round(camera.range)}m</span>
+              </div>
             </div>
-            <div className="flex justify-between">
-              <span>LNG:</span>
-              <span className="text-surface-200 font-bold">{camera.center.lng.toFixed(5)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>HEADING:</span>
-              <span className="text-surface-200 font-bold">{Math.round(camera.heading)}°</span>
-            </div>
-            <div className="flex justify-between">
-              <span>TILT:</span>
-              <span className="text-surface-200 font-bold">{Math.round(camera.tilt)}°</span>
-            </div>
-            <div className="flex justify-between">
-              <span>RANGE:</span>
-              <span className="text-surface-200 font-bold">{Math.round(camera.range)}m</span>
-            </div>
-          </div>
+          )}
         </div>
+
+        <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
 
         {mapsAuthError && (
           <div className="absolute bottom-6 left-6 z-50 max-w-sm w-full bg-red-950/95 border border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 text-white">

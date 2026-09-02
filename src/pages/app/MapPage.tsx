@@ -26,7 +26,7 @@
  *   - CoreMapViewer / UnifiedMapContainer / FloatingMapFAB
  *   - Spatial queries via @/services/spatialAnalysisBus
  *   - Numerous hooks: useProjects, useErfSearch, useDrawings, useAnnotations,
- *     useSavedMaps, useBookmarks, useGoogleMapTiles, useAddressValidation,
+ *     useSavedMaps, useBookmarks, useAddressValidation,
  *     useLayerPreferences, useWorkspace, useOSINTVerification, useImpersonation, etc.
  *
  * DEPENDENCIES:
@@ -81,7 +81,6 @@ import { MapController } from "@/components/map/MapController";
 import { MapCompass } from "@/components/map/MapCompass";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
-import { SearchBar } from "@/components/map/SearchBar";
 import { SourceManager } from "@/components/map/SourceManager";
 import { ProjectPulseLayer } from "@/components/map/ProjectPulseLayer";
 import { ALL_SOURCES } from "@/sources";
@@ -92,7 +91,6 @@ import { DrawControl } from "@/components/map/DrawControl";
 import { DrawToolbar, DrawMode } from "@/components/map/DrawToolbar";
 import { DrawingStyleEditor } from "@/components/map/DrawingStyleEditor";
 import { AnnotationEditor } from "@/components/annotations/AnnotationEditor";
-import { useGoogleMapTiles } from "@/hooks/useGoogleMapTiles";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { FilterPanel } from "@/components/map/FilterPanel";
@@ -134,7 +132,7 @@ const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerifica
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
 
-import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Ruler, Box, Target, MapPin } from "lucide-react";
+import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
 import { cn } from "@/lib/utils";
@@ -145,7 +143,6 @@ import { AnnotationCard } from "@/components/annotations/AnnotationCard";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, SpatialQueryResult } from "@/services/spatialAnalysisBus";
 import { RadiusResultsPanel } from "@/components/map/RadiusResultsPanel";
 import { MapLegend } from "@/components/map/MapLegend";
-import { AlgoliaSearchPanel } from "@/components/algolia/AlgoliaSearchPanel";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
 
@@ -241,7 +238,6 @@ export const MapPage = () => {
       }
     };
   }, []);
-  const googleMapTileSession = useGoogleMapTiles(baseMap);
   const [desktopWidth, setDesktopWidth] = useState(360);
   const [isPanelExpanded, setIsPanelExpanded] = useState(true);
   const [panelWidth, setPanelWidth] = useState(320);
@@ -1662,6 +1658,28 @@ export const MapPage = () => {
     }
   }, [location.state, savedMaps]);
 
+  // Listen for omni:select-property events from OmniSearchPalette
+  useEffect(() => {
+    const handleOmniSelect = (e: CustomEvent<any>) => {
+      if (e.detail) {
+        const record = e.detail;
+        setSelectedErf(record);
+        zoomToErfPolygon(record);
+        setDrawerOpen(true);
+        setShowGisAgent(false);
+        setShowMarketChat(false);
+        setIsToolsOpen(false);
+      }
+    };
+
+    window.addEventListener('omni:focus-erf', handleOmniSelect as EventListener);
+    window.addEventListener('omni:select-property', handleOmniSelect as EventListener);
+    return () => {
+      window.removeEventListener('omni:focus-erf', handleOmniSelect as EventListener);
+      window.removeEventListener('omni:select-property', handleOmniSelect as EventListener);
+    };
+  }, []);
+
   // Sync existing drawings with MapboxDraw
   useEffect(() => {
     if (drawRef.current && drawings) {
@@ -2080,8 +2098,21 @@ export const MapPage = () => {
       }
     }
     if (erf.center && mapRef.current) {
+      const center = erf.center;
+      let flyCenter: [number, number];
+      if (Array.isArray(center) && center.length === 2) {
+        // Array format: [lng, lat] per EPSG:4326 invariant, or [lat, lng] from legacy API
+        // AGENTS.md mandates [lng, lat] for WGS84; treat array as [lng, lat]
+        flyCenter = [center[0], center[1]];
+      } else if (typeof center === 'object' && center.lat !== undefined && center.lng !== undefined) {
+        // Object format: { lat, lng } per ErfRecord interface
+        flyCenter = [center.lng, center.lat];
+      } else {
+        console.warn('zoomToErfPolygon: unrecognized center format', center);
+        return;
+      }
       mapRef.current.flyTo({
-        center: [erf.center.lng, erf.center.lat],
+        center: flyCenter,
         zoom: 18.5,
         duration: 1200
       });
@@ -2507,14 +2538,19 @@ export const MapPage = () => {
               </div>
             ) : (
               <>
-                {/* Universal Search Bar embedded in Left Pane */}
+                {/* Universal Search Hint (OmniSearch replaces embedded search) */}
                 <div className="p-4 border-b border-surface-100 bg-gradient-to-b from-primary-50/20 to-transparent shrink-0 z-30 relative">
-                  <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 block mb-1">Universal GIS Lookup & Voice AI</span>
-                  <SearchBar
-                    onSelect={handleSearchResultSelect}
-                    getMapCenter={() => ({ lat: viewState.latitude, lng: viewState.longitude })}
-                    className="w-full relative z-30"
-                  />
+                  <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 block mb-2">Universal GIS Lookup</span>
+                  <button 
+                    onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-white border border-surface-200 rounded-xl text-surface-400 hover:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all text-sm group shadow-sm hover:shadow-md"
+                  >
+                    <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors" />
+                    <span className="flex-1 text-left">Search addresses, erven, layers...</span>
+                    <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 bg-surface-50 text-[10px] font-mono font-medium text-surface-500 shadow-sm">
+                      <span className="text-xs leading-none">⌘</span>K
+                    </kbd>
+                  </button>
                 </div>
 
                 {/* Collapsible Accordion Components */}
@@ -2533,37 +2569,17 @@ export const MapPage = () => {
                       <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.algoliaSearch && "rotate-180")} />
                     </button>
                     {accordionOpen.algoliaSearch && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <p className="text-xs text-surface-500 mb-2">Search indexed Cape Town Erf municipal plots and property records via Algolia:</p>
-                        <AlgoliaSearchPanel 
-                          onLocate={(lng, lat, hit) => {
-                            if (hit) {
-                              const searchResult = {
-                                type: 'erf',
-                                data: {
-                                  id: hit.objectID || hit.id,
-                                  erfNumber: hit.erfNumber || hit.name || "Erf " + (hit.objectID || hit.id),
-                                  address: hit.address?.street || hit.name || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
-                                  center: { lat, lng },
-                                  properties: hit
-                                }
-                              };
-                              handleSearchResultSelect(searchResult);
-                            } else {
-                              if (mapRef.current) {
-                                mapRef.current.flyTo({
-                                  center: [lng, lat],
-                                  zoom: 18,
-                                  duration: 1500
-                                });
-                              }
-                            }
-                          }}
-                        />
+                      <div className="p-4 bg-surface-50 border-t border-surface-100 flex flex-col items-center justify-center text-center gap-2">
+                        <Search className="w-6 h-6 text-surface-300" />
+                        <p className="text-xs text-surface-500">
+                          Algolia Erf Search has been consolidated into the unified Omni-Search.
+                        </p>
+                        <p className="text-xs font-semibold text-primary-600 mt-1">
+                          Press <kbd className="px-1.5 py-0.5 rounded border border-primary-200 bg-primary-50 font-mono">⌘K</kbd> to search parcels globally.
+                        </p>
                       </div>
                     )}
                   </div>
-
                   {/* Accordion 1: Layers Content */}
                   <div className="border-b border-surface-100">
                     <button
@@ -3373,39 +3389,47 @@ export const MapPage = () => {
         }}
         style={{ width: "100%", height: "100%" }}
       >
-        {googleMapTileSession ? (
-          <Source id="google-maps-basemap" type="raster" tiles={[`/api/maps/tiles/${googleMapTileSession}/{z}/{x}/{y}`]} tileSize={256} maxzoom={19}>
-            <Layer 
-              id="google-maps-basemap-layer" 
-              type="raster" 
-              paint={{ 
-                "raster-opacity": 1,
-                "raster-saturation": themeConfig.basemapSaturation || 0,
-                "raster-contrast": themeConfig.basemapContrast || 0,
-                "raster-brightness-max": themeConfig.basemapBrightness || 1
-              }} 
-            />
-          </Source>
-        ) : (
-          <Source 
-            id="fallback-basemap" 
+        <Source 
+          id="open-mapgl-basemap" 
+          type="raster" 
+          tiles={[
+            baseMap === 'satellite' || baseMap === 'hybrid'
+              ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+              : baseMap === 'terrain'
+              ? "https://tile.opentopomap.org/{z}/{x}/{y}.png"
+              : mapTheme === 'dark-intelligence'
+              ? "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+              : "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
+          ]} 
+          tileSize={256} 
+          maxzoom={19}
+        >
+          <Layer 
+            id="open-mapgl-basemap-layer" 
             type="raster" 
-            tiles={[
-              baseMap === 'satellite' || baseMap === 'hybrid'
-                ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                : mapTheme === 'dark-intelligence'
-                ? "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-                : "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
-            ]} 
-            tileSize={256} 
+            paint={{ 
+              "raster-opacity": 1,
+              "raster-saturation": themeConfig.basemapSaturation || 0,
+              "raster-contrast": themeConfig.basemapContrast || 0,
+              "raster-brightness-max": themeConfig.basemapBrightness || 1
+            }} 
+          />
+        </Source>
+
+        {baseMap === 'hybrid' && (
+          <Source
+            id="open-mapgl-hybrid-labels"
+            type="raster"
+            tiles={["https://basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png"]}
+            tileSize={256}
             maxzoom={19}
           >
-            <Layer 
-              id="fallback-basemap-layer" 
-              type="raster" 
-              paint={{ 
-                "raster-opacity": 1 
-              }} 
+            <Layer
+              id="open-mapgl-hybrid-labels-layer"
+              type="raster"
+              paint={{
+                "raster-opacity": 0.85
+              }}
             />
           </Source>
         )}

@@ -1,0 +1,61 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — LIBRARY REGISTRY
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+libraries:
+  - package: "maplibre-gl"
+    version: "^5.24.0"
+    category: "GIS / Map Rendering"
+    justification: "Open-source, high-performance WebGL/WebGPU vector map renderer with full style specification support."
+    status: "KEEP"
+
+  - package: "@turf/turf"
+    version: "^7.3.5"
+    category: "GIS / Spatial Math"
+    justification: "Standard modular spatial analysis library for EPSG:4326 GeoJSON operations."
+    status: "KEEP"
+
+  - package: "geojson-vt"
+    version: "^4.0.2"
+    category: "GIS / Tile Processing"
+    justification: "In-memory slicing of large GeoJSON features into Mapbox Vector Tiles on the fly."
+    status: "KEEP"
+
+  - package: "vt-pbf"
+    version: "^3.1.3"
+    category: "GIS / Tile Serialization"
+    justification: "Serializes vector tile objects into binary Protocol Buffers (PBF) for MapLibre consumption."
+    status: "KEEP"
+
+  - package: "@deck.gl/core"
+    version: "^9.3.2"
+    category: "Data Visualization"
+    justification: "WebGL2-powered data visualization layers for massive point clouds, 3D polygons, and hexbins."
+    status: "KEEP"
+
+  - package: "@google/genai"
+    version: "^2.3.0"
+    category: "AI / LLM SDK"
+    justification: "Official Google GenAI SDK for Gemini models with structured JSON schema support."
+    status: "KEEP"
+
+  - package: "drizzle-orm"
+    version: "^0.45.2"
+    category: "Database / ORM"
+    justification: "Type-safe, lightweight SQL query builder and schema management for PostgreSQL."
+    status: "KEEP"
+
+  - package: "pdf-lib"
+    version: "^1.17.1"
+    category: "Reporting / Export"
+    justification: "Client and server PDF generation and document assembly without native dependencies."
+    status: "KEEP"
+
+  - package: "zustand"
+    version: "^5.0.14"
+    category: "State Management"
+    justification: "Lightweight, un-opinionated reactive store for spatial view states and map layer filters."
+    status: "KEEP"

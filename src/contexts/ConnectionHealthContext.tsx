@@ -89,9 +89,9 @@ const INITIAL_SERVICES: ServiceHealth[] = [
     lastChecked: null,
   },
   {
-    id: 'ee-api',
-    name: 'Google Earth Engine API',
-    endpoint: 'https://earthengine.googleapis.com/$discovery/rest?version=v1alpha',
+    id: 'open-basemap',
+    name: 'Open MapGL Tile Services',
+    endpoint: '/api/health',
     status: 'checking',
     lastChecked: null,
   }

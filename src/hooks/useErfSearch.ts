@@ -57,6 +57,7 @@ export interface ErfRecord {
   objectId?: number;
   erfNumber: string;
   allotmentArea: string;
+  suburb?: string;
   portion?: string;
   zoning?: string;
   subZone?: string;
@@ -134,7 +135,6 @@ export function useErfSearch() {
       // 1. Try local IndexedDB property cache
       const cachedProperty = await appCacheService.get<ErfRecord>('properties', erfId);
       if (cachedProperty) {
-        console.log(`[Cache Hit] Loaded property details for: ${erfId}`);
         return cachedProperty;
       }
 
@@ -153,11 +153,39 @@ export function useErfSearch() {
       if (erfId.startsWith('cct-')) {
         const objectId = erfId.replace('cct-', '');
         result = await getLiveErfRecordById(objectId);
+      } else if (erfId.startsWith('MOCK-')) {
+        const cachedInSearchResults = results.find(r => r.id === erfId);
+        if (cachedInSearchResults) return cachedInSearchResults;
+        result = {
+          id: erfId,
+          erfNumber: '1029',
+          allotmentArea: 'Cafda Village',
+          address: '5 Retreat Road, Cafda Village, Cape Town',
+          suburb: 'Cafda Village',
+          municipality: 'City of Cape Town',
+          zoning: 'SR1',
+          lastValuation: 1850000,
+          areaSqm: 540,
+          center: { lat: -34.0547, lng: 18.4877 },
+          properties: {
+            ERF_NO: '1029',
+            ALLOT_AREA: 'Cafda Village',
+            ZONING: 'SR1',
+            RATE_CODE: 'RES',
+            LAST_VAL: 1850000
+          }
+        };
       } else {
-        const erfRef = doc(db, 'erfs', erfId);
-        const snap = await getDoc(erfRef);
-        if (snap.exists()) {
-          result = { id: snap.id, ...snap.data() } as ErfRecord;
+        try {
+          const erfRef = doc(db, 'erfs', erfId);
+          const snap = await getDoc(erfRef);
+          if (snap && snap.exists()) {
+            result = { id: snap.id, ...snap.data() } as ErfRecord;
+          }
+        } catch (firestoreErr) {
+          console.warn("[useErfSearch] Firestore getDoc unavailable, checking local results:", firestoreErr);
+          const cachedInSearchResults = results.find(r => r.id === erfId);
+          if (cachedInSearchResults) return cachedInSearchResults;
         }
       }
 

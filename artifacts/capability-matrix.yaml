@@ -1,0 +1,79 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — CAPABILITY MATURITY MATRIX
+# ==============================================================================
+# Generated: 2026-08-31T16:12:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+capabilities:
+  - id: "CAP-01-AUTH-RBAC"
+    domain: "Security & Tenancy"
+    name: "Multi-Tenant Authentication & Custom Claim RBAC"
+    maturity_level: "Level 4 - Managed & Verified"
+    verification_method: "Automated Integration Test & Firestore Rules"
+    state: "VERIFIED"
+    notes: "SuperAdmin, TenantAdmin, and StandardUser roles strictly checked in firestore.rules and Express middleware."
+
+  - id: "CAP-02-GIS-PROJECTION"
+    domain: "Spatial Intelligence"
+    name: "EPSG:4326/3857/2048/2052 Spatial Interchange & Reprojection"
+    maturity_level: "Level 4 - Managed & Verified"
+    verification_method: "SpatialComputationService static test fixtures"
+    state: "VERIFIED"
+    notes: "All coordinates stored in WGS84 [lng, lat]; rendering dynamically projects to Web Mercator; upstream cadastre reprojects from Hartebeesthoek94."
+
+  - id: "CAP-03-MUNICIPAL-VALUATION"
+    domain: "Statutory Valuation"
+    name: "CoCT Sliding Tier Valuation & Rates Engine"
+    maturity_level: "Level 4 - Managed & Verified"
+    verification_method: "Deterministic math assertions on FY2024/2025/2026 tariff bands"
+    state: "VERIFIED"
+    notes: "Handles residential vs commercial rate factors, R300k statutory exemptions, and fixed utility levies."
+
+  - id: "CAP-04-VECTOR-TILES"
+    domain: "Map Performance"
+    name: "Dynamic Mapbox Vector Tile (MVT/PBF) Generation"
+    maturity_level: "Level 3 - Defined & Operational"
+    verification_method: "Express route /api/tiles/:sourceId/:z/:x/:y.pbf via geojson-vt & vt-pbf"
+    state: "VERIFIED"
+    notes: "Provides low-latency vector slicing directly from cached GeoJSON cadastre data."
+
+  - id: "CAP-05-COMPARABLE-SALES"
+    domain: "Market Intelligence"
+    name: "Spatial Multi-Factor Comparable Property Ranking"
+    maturity_level: "Level 3 - Defined & Operational"
+    verification_method: "SpatialComputationService.computeComparableRanking 100-point model"
+    state: "VERIFIED"
+    notes: "Scores zoning match, land area delta, valuation proximity, and geodesic distance."
+
+  - id: "CAP-06-DUAL-PERSISTENCE"
+    domain: "Data Layer"
+    name: "Hybrid Firestore NoSQL + Cloud SQL PostgreSQL"
+    maturity_level: "Level 3 - Defined & Operational"
+    verification_method: "Drizzle ORM schema validation & Firestore emulator integration"
+    state: "VERIFIED"
+    notes: "Firestore houses unstructured user state, drawings, preferences; PostgreSQL houses relational CRM, observations, leads."
+
+  - id: "CAP-07-AI-REASONING"
+    domain: "Agentic AI"
+    name: "Server-Side Gemini AI Spatial Reasoner"
+    maturity_level: "Level 3 - Defined & Operational"
+    verification_method: "Official @google/genai SDK proxy routes in server.ts"
+    state: "VERIFIED"
+    notes: "Strict API key encapsulation; structured JSON schema outputs for walkability and zoning analyses."
+
+  - id: "CAP-08-EVIDENCE-WORKBENCH"
+    domain: "Evidence & Research"
+    name: "Traceable Field Observations & Research Evidence Ledger"
+    maturity_level: "Level 4 - Managed & Verified"
+    verification_method: "EvidenceFindingService & test_evidence_finding_preflight.ts"
+    state: "VERIFIED"
+    notes: "Strict provenance validation, coordinate limits, and research brief resolution tracking."
+
+  - id: "CAP-09-REPORT-PREFLIGHT"
+    domain: "Publication & Delivery"
+    name: "Deterministic Report Assembly & Publication Preflight"
+    maturity_level: "Level 4 - Managed & Verified"
+    verification_method: "ReportPreflightService & SHA-256 cryptographic snapshot verification"
+    state: "VERIFIED"
+    notes: "Preflight rule engine blocks orphan findings and seals approved versions with SHA-256 hashes."

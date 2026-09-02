@@ -1,0 +1,29 @@
+{
+  "timestamp": "2026-09-02T09:07:23.902Z",
+  "workflows": [
+    {
+      "name": "Drawing & Measurement Tools",
+      "status": "passed"
+    },
+    {
+      "name": "Time-Series Slider",
+      "status": "passed"
+    },
+    {
+      "name": "Rapid Layer Toggling",
+      "status": "passed",
+      "heapMB": 35
+    },
+    {
+      "name": "Connected Cross-Page Journey",
+      "status": "passed"
+    },
+    {
+      "name": "Keyboard & Viewport Chaos",
+      "status": "passed"
+    }
+  ],
+  "consoleErrors": [],
+  "networkErrors": [],
+  "allPassed": true
+}

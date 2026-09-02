@@ -1,0 +1,32 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — SKILL REGISTRY
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+skills:
+  - name: "deep-dive"
+    path: "~/.gemini/config/skills/deep-dive/SKILL.md"
+    description: "Comprehensive multi-domain research, architecture deconstruction, and strategic synthesis."
+    status: "ACTIVE"
+
+  - name: "maplibre-vector-tiles"
+    description: "Vector tile performance optimization, MapLibre GL styling, and custom layer management."
+    status: "ACTIVE"
+
+  - name: "postgis-spatial-sql"
+    description: "High-performance PostGIS geometry operations, spatial indexes, and topological validation."
+    status: "ACTIVE"
+
+  - name: "security-and-hardening"
+    description: "Authentication token validation, multi-tenant RLS auditing, and API credential sanitization."
+    status: "ACTIVE"
+
+  - name: "frontend-ui-engineering"
+    description: "Modern Tailwind CSS v4, Vercel design system ergonomics, and 100/100 accessibility standards."
+    status: "ACTIVE"
+
+  - name: "systematic-debugging"
+    description: "Root-cause localization, regression isolation, and test-driven fixes."
+    status: "ACTIVE"

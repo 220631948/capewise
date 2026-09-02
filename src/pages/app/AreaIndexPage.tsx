@@ -41,7 +41,7 @@ import React from 'react';
 import { Link } from 'react-router';
 import { Map as MapIcon, Filter } from 'lucide-react';
 import { Button, DataStatusBanner } from '@/components/ui';
-import { SearchAutocomplete } from '@/components/SearchAutocomplete';
+
 
 export const AreaIndexPage = () => {
   return (
@@ -70,11 +70,7 @@ export const AreaIndexPage = () => {
 
            <div className="bg-surface-50 p-4 border border-surface-200 rounded-lg shadow-sm flex items-center gap-4">
              <div className="relative flex-1">
-               <SearchAutocomplete 
-                  onSelect={(hit) => {
-                     console.log('Selected from AreaIndexPage:', hit);
-                  }}
-               />
+               <div className="text-sm text-surface-500 py-2">Use Omni-Search (Cmd+K) to find areas</div>
              </div>
              <Button variant="outline" disabled>
                <Filter className="w-4 h-4 mr-2" /> Filters
