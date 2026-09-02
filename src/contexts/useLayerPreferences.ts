@@ -184,9 +184,7 @@ export function useLayerPreferences() {
         let snap;
         try {
           snap = await getDocWithRetry(prefRef);
-        } catch (dbErr: any) {
-          console.warn("[Firestore Offline Fallback] Failed to get preferences from Firestore:", dbErr);
-          
+        } catch (_dbErr: any) {
           if (!localPrefs) {
             const cached = localStorage.getItem('capewise_layer_prefs_' + user.uid);
             if (cached) {

@@ -144,7 +144,6 @@ export function useAnnotations(projectId?: string, targetId?: string) {
       });
       setAnnotations(data);
     } catch (err: any) {
-      console.warn('Annotations load error (handled gracefully):', err);
       setError(err.message || 'Failed to load annotations.');
     } finally {
       setIsLoading(false);
@@ -191,7 +190,6 @@ export function useAnnotations(projectId?: string, targetId?: string) {
       setIsLoading(false);
     },
     (err: any) => {
-      console.warn('Annotations real-time subscription error (handled gracefully):', err);
       setError(err.message || 'Failed to load annotations.');
       setIsLoading(false);
     },

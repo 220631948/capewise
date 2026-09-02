@@ -111,10 +111,6 @@ export async function withFirestoreRetry<T>(
 
       if (options.onRetry) {
         options.onRetry(error, attempt);
-      } else {
-        console.warn(
-          `[firestoreRetry] Attempt ${attempt}/${maxRetries} failed with message: "${error?.message || error}". Retrying in ${delay}ms...`
-        );
       }
 
       await new Promise((resolve) => setTimeout(resolve, delay));

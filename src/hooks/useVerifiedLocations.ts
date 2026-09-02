@@ -102,8 +102,8 @@ export function useVerifiedLocations() {
         const snap = await getDocs(q);
         const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as VerifiedLocation));
         setVerifiedLocations(data);
-      } catch (err) {
-        console.error("Failed to load verified locations", err);
+      } catch (_err) {
+        setVerifiedLocations([]);
       } finally {
          setLoading(false);
       }

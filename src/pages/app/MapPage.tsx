@@ -2442,21 +2442,37 @@ export const MapPage = () => {
     }
   };
 
-  const getMapStyle = (theme: string) => {
-    return {
-      version: 8 as const,
-      sources: {}, glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf", sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
-      layers: [
-        {
-          id: 'background',
-          type: 'background' as const,
-          paint: {
-            'background-color': theme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
-          }
+  const mapStyle = useMemo(() => ({
+    version: 8 as const,
+    sources: {},
+    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
+    layers: [
+      {
+        id: 'background',
+        type: 'background' as const,
+        paint: {
+          'background-color': mapTheme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
         }
-      ]
-    };
-  };
+      }
+    ]
+  }), [mapTheme]);
+
+  const getMapStyle = useCallback((theme: string) => ({
+    version: 8 as const,
+    sources: {},
+    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
+    layers: [
+      {
+        id: 'background',
+        type: 'background' as const,
+        paint: {
+          'background-color': theme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
+        }
+      }
+    ]
+  }), []);
 
   if (isSuperAdmin && browseMode === 'admin' && !isImpersonating) {
     return (
@@ -3260,7 +3276,7 @@ export const MapPage = () => {
                 });
               }}
               onIdle={() => setIsMapLoading(false)}
-              mapStyle={getMapStyle(mapTheme)}
+              mapStyle={mapStyle}
               interactiveLayerIds={
                 // Include dynamic layer ids AND exact layer ids defined in sources
                 [

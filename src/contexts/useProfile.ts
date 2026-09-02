@@ -140,8 +140,7 @@ export function useProfile() {
         setProfile(fallbackProfile);
       }
       setLoading(false);
-    }, (err) => {
-      console.warn("Profile onSnapshot notice (falling back to default profile):", err.message);
+    }, (_err) => {
       setProfile(fallbackProfile);
       setError(null);
       setLoading(false);

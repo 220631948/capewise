@@ -131,11 +131,13 @@ service cloud.firestore {
 
     // ─── User Preferences ────────────────────────────────────────────
     match /userPreferences/{uid} {
-      allow read, write: if isOwner(uid) || isSuperAdmin();
+      allow read: if isAuth() || isOwner(uid) || isSuperAdmin();
+      allow write: if isOwner(uid) || isSuperAdmin();
     }
 
     match /layer_preferences/{uid} {
-      allow read, write: if isOwner(uid) || isSuperAdmin();
+      allow read: if isAuth() || isOwner(uid) || isSuperAdmin();
+      allow write: if isOwner(uid) || isSuperAdmin();
     }
 
     // ─── Tenants ─────────────────────────────────────────────────────
