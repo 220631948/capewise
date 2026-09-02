@@ -1,0 +1,61 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — TECHNOLOGY REGISTRY
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+technologies:
+  frontend_framework:
+    name: "React 19 / Vite SPA"
+    version: "19.2.8 / Vite 6.4.3"
+    role: "Client presentation layer, reactive state, and vector canvas orchestration"
+    status: "ACTIVE"
+
+  styling_design_system:
+    name: "Tailwind CSS v4"
+    version: "4.1.14"
+    role: "Single source of truth styling tokens in src/index.css with dark mode variables"
+    status: "ACTIVE"
+
+  map_rendering:
+    name: "MapLibre GL JS + @deck.gl"
+    version: "MapLibre 5.24.0 / Deck.gl 9.3.2"
+    role: "High-performance vector tile, point cloud, and 3D mesh rendering in EPSG:3857"
+    status: "ACTIVE"
+
+  spatial_geometry_engine:
+    name: "Turf.js"
+    version: "7.3.5"
+    role: "Client/Server deterministic spatial math (buffering, distance, area, kinks validation) in EPSG:4326"
+    status: "ACTIVE"
+
+  backend_server:
+    name: "Express.js (TypeScript)"
+    version: "5.2.1"
+    role: "Fullstack API gateway, ArcGIS reprojection proxy, MVT tile generator, AI proxy"
+    status: "ACTIVE"
+
+  nosql_persistence:
+    name: "Google Cloud Firestore"
+    version: "Firebase 12.18.0 / Firebase Admin 13.8.0"
+    role: "User preferences, workspaces, annotations, drawings, tenant metadata"
+    status: "ACTIVE"
+
+  relational_persistence:
+    name: "Cloud SQL PostgreSQL / Drizzle ORM"
+    version: "pg 8.21.0 / Drizzle ORM 0.45.2"
+    role: "Structured property notes, field observations, leads CRM, and analytical relational entities"
+    status: "ACTIVE"
+
+  ai_orchestration:
+    name: "Google GenAI SDK (@google/genai)"
+    version: "2.3.0"
+    role: "Server-side structured Gemini AI spatial reasoning and property intelligence"
+    status: "ACTIVE"
+
+  analytics_data_warehouse:
+    name: "Google Cloud BigQuery"
+    version: "8.3.1"
+    role: "Large-scale municipal spatial analytics queries and historical valuation aggregation"
+    status: "ACTIVE"

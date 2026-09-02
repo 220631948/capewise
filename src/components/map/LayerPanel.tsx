@@ -11,23 +11,22 @@
  *   - Toggle layer visibility and configure per-layer capabilities
  *   - Provide layer search and municipality filtering
  *   - Coordinate verified-location layers
+ *   - Display untruncated full layer names on hover via title attributes and flexible containers
  *
  * ARCHITECTURE ROLE:
  *   Primary layer-management UI driving the map's layer stack and registry.
  *
  * KEY ELEMENTS:
  *   - LayerPanel component
- *   - dnd-kit sortable list (layer ordering)
- *   - SearchBar, MunicipalitySelector sub-components
- *   - layerCapabilityRegistry
- *   - useVerifiedLocations
+ *   - SortableActiveLayerItem (dnd-kit sortable layer item)
+ *   - MunicipalitySelector, AddLayerDialog sub-components
+ *   - layerCapabilityRegistry, useVerifiedLocations
  *
  * DEPENDENCIES:
- *   - React
- *   - @dnd-kit (sortable)
- *   - UI primitives (Panel, Toggle, Input)
- *   - layerCapabilityRegistry
- *   - useVerifiedLocations hook
+ *   - React (@dnd-kit/core, @dnd-kit/sortable, @dnd-kit/utilities)
+ *   - UI primitives (Button, Dialog, Input)
+ *   - layerCapabilityRegistry, useVerifiedLocations hook
+ *   - lucide-react icons; @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input:
@@ -37,7 +36,8 @@
  *
  * CHANGE NOTES:
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
- *   - Added ARIA accessible labels to drag handles, toggle buttons, panel actions, and search inputs for WCAG AA compliance.
+ *   - Added ARIA accessible labels to drag handles, toggle buttons, and inputs.
+ *   - Fixed layer label truncation with flex-1 min-w-0 layout and full-name hover title (R3).
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -72,7 +72,6 @@ import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
-import { SearchBar } from "./SearchBar";
 import { MunicipalitySelector } from "./MunicipalitySelector";
 import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
 import { useProfile } from "@/contexts/useProfile";
@@ -136,19 +135,19 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       >
         <Eye className="h-4 w-4" />
       </button>
-      <div className="flex-1 text-xs font-medium truncate flex flex-col items-start" title={name}>
-        <div className="flex items-center gap-2">
-          {name}
+      <div className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start" title={name}>
+        <div className="flex items-center gap-1.5 w-full min-w-0">
+          <span className="truncate flex-1 min-w-0 font-medium" title={name}>{name}</span>
           {layerStatus[id]?.loaded !== undefined && (
-              <span className="text-[10px] text-surface-500 bg-surface-100 px-1.5 py-0.5 rounded-full ml-1">
+              <span className="text-[10px] text-surface-500 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono ml-1">
                 {layerStatus[id].loaded}{layerStatus[id].total ? ` / ${layerStatus[id].total}` : ''}
               </span>
           )}
           {layerStatus[id]?.loading && (
-            <Loader2 className="h-3 w-3 animate-spin text-surface-400" />
+            <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
           )}
           {layerStatus[id]?.error && (
-            <span className="text-[10px] text-rose-500" title={layerStatus[id]?.error || "Error"}>⚠️</span>
+            <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
           )}
         </div>
       </div>
@@ -204,7 +203,6 @@ interface LayerPanelProps {
   onOpacityChange?: (layerId: string, opacity: number) => void;
   showProjectPulse?: boolean;
   setShowProjectPulse?: (v: boolean) => void;
-  onPropertySelect?: (result: any) => void;
   showInlineHeader?: boolean;
 }
 
@@ -229,7 +227,6 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
   onOpacityChange = (layerId: string, opacity: number) => {},
-  onPropertySelect,
   showInlineHeader = false
 }: LayerPanelProps) => {
   const [isOpen, setIsOpen] = useState(true);
@@ -605,21 +602,23 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   </span>
                 </button>
                 <div
-                  className="flex-1 text-xs font-medium truncate flex flex-col items-start"
+                  className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start"
                   title={layer.name}
                 >
-                  <div className="flex items-center gap-2">
-                    {layer.name}
+                  <div className="flex items-center gap-1.5 w-full min-w-0">
+                    <span className="truncate flex-1 min-w-0 font-medium" title={layer.name}>
+                      {layer.name}
+                    </span>
                     {isActive && layerStatus[layer.id]?.loaded !== undefined && (
-                       <span className="text-[10px] text-surface-500 bg-surface-100 px-1.5 py-0.5 rounded-full ml-1">
+                       <span className="text-[10px] text-surface-500 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono ml-1">
                          {layerStatus[layer.id].loaded}{layerStatus[layer.id].total ? ` / ${layerStatus[layer.id].total}` : ''}
                        </span>
                     )}
                     {isActive && layerStatus[layer.id]?.loading && (
-                      <Loader2 className="h-3 w-3 animate-spin text-surface-400" />
+                      <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
                     )}
                     {isActive && layerStatus[layer.id]?.error && (
-                      <span className="text-[10px] text-rose-500" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
+                      <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
                     )}
                   </div>
                   {caps && (
@@ -721,15 +720,6 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         />
       )}
 
-      {onPropertySelect && (
-        <div className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 bg-gradient-to-b from-primary-500/10 to-transparent flex flex-col gap-1.5 shrink-0 z-30">
-          <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400 font-mono">Property & Cadastre Search</span>
-          <SearchBar 
-            onSelect={onPropertySelect} 
-            className="w-full relative z-30"
-          />
-        </div>
-      )}
 
       <div className="px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50 dark:bg-surface-950">
         <div className="relative flex-1 group">
@@ -773,7 +763,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
              </button>
              {!collapsedSections.activeLayers && (
                <div className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-surface-400 mb-2 leading-tight px-1">
+                 <p className="text-[10px] text-surface-600 dark:text-surface-300 mb-2 leading-tight px-1">
                    Drag layers to reorder them on the map. Top layers render above bottom layers.
                  </p>
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>

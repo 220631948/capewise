@@ -1,0 +1,103 @@
+{
+  "cookies": [
+    {
+      "name": "_ga",
+      "value": "GA1.1.189624593.1786970165",
+      "domain": ".chromewebstore.google.com",
+      "path": "/",
+      "expires": 1821530323.327005,
+      "httpOnly": false,
+      "secure": false,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "_ga_KHZNC1Q6K0",
+      "value": "GS2.1.s1786970165$o1$g1$t1786970324$j59$l0$h0",
+      "domain": ".chromewebstore.google.com",
+      "path": "/",
+      "expires": 1821530324.236717,
+      "httpOnly": false,
+      "secure": false,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "OTZ",
+      "value": "8744439_48_48__48_",
+      "domain": "chromewebstore.google.com",
+      "path": "/",
+      "expires": 1789562329,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "NID",
+      "value": "534=R2EWc0Tx3FhxgA_Y-xc5T99TDyFp85yux_CMFtOPqvN9sgbJO1NxQvEHXrBpcg86oHVHb65MQ_LmUf1ChO6C4G21kJXSobGMdakM83vHgT7o6ZQnHTWPovBRfWMo90Ex3RK6Xal3S0SebZr8sAKGlWxf4uXfR0npzqt8XreDOzqngAqq5eTxH6Dvqo8HDH-NuNvOqQ",
+      "domain": ".google.com",
+      "path": "/",
+      "expires": 1803812434.508383,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "None"
+    }
+  ],
+  "origins": [
+    {
+      "origin": "http://localhost:3000",
+      "localStorage": [
+        {
+          "name": "gmp_quota_tenant_companya_2026-08-29",
+          "value": "12"
+        },
+        {
+          "name": "capewise_onboarding_completed",
+          "value": "true"
+        },
+        {
+          "name": "capewise_map_session_state",
+          "value": "{\"center\":{\"lat\":-33.9249,\"lng\":18.4241},\"zoom\":12,\"pitch\":0,\"bearing\":0,\"activeLayers\":[\"erf_boundaries\",\"wcgp-cadastre-vector\",\"wcgp-zoning\",\"general_plans\",\"zoning_dms\",\"zoning_overlay\",\"zonation_overlay\",\"land_use_overlay\",\"heritage_protection\",\"sdf\",\"infrastructure_overlay\",\"electricity_substations\",\"taxi_routes\",\"informal_trading\",\"schools\",\"health_care\",\"libraries\",\"parks\",\"sports_grounds\",\"wcgp-topo\",\"zoning_intensity\",\"development_applications\",\"crime_heatmap\",\"solar_potential\",\"shared_annotations\",\"contours\",\"flood_zones\",\"osm_geofabrik_sa\",\"imported_geojson\",\"train_stations\",\"user_drawings\"],\"baseMap\":\"satellite\"}"
+        },
+        {
+          "name": "workspace_active_tenant_id",
+          "value": "tenant_companya"
+        },
+        {
+          "name": "layerPanelOpenGroups",
+          "value": "{\"Active Layers\":true,\"Cadastre Layers\":true,\"Western Cape\":true}"
+        },
+        {
+          "name": "capewise_layer_prefs_JknQAR4KwQat2hHELdVoMrUs6rk2",
+          "value": "{\"createdAt\":{\"_methodName\":\"serverTimestamp\"},\"opacities\":{},\"mapTheme\":\"analyst-neutral\",\"uid\":\"JknQAR4KwQat2hHELdVoMrUs6rk2\",\"viewState\":{\"latitude\":-33.9249,\"longitude\":18.4241,\"zoom\":12,\"pitch\":0,\"bearing\":0},\"updatedAt\":{\"_methodName\":\"serverTimestamp\"},\"baseMap\":\"hybrid\",\"defaultViews\":[\"zoning\",\"municipal-valuations\",\"google-traffic\"]}"
+        },
+        {
+          "name": "CAPEWISE_VICTORY_AUDIT_REPORT_5",
+          "value": "# CapeWise GIS Remediation Campaign — Independent Victory Audit Report (Round 2)\n\n**Date**: 2026-08-29\n**Auditor**: Auditor 5 (Independent Verification Gate Owner - Round 2)\n**Target**: CapeWise GIS Remediation Campaign (Requirements R1–R6 Post-Remediation)\n**Codebase**: `/home/mr/Desktop/firebase-project`\n**Verdict**: **VICTORY REJECTED**\n\n---\n\n## Executive Summary\nAn independent, evidence-based Round 2 audit was performed following the Project Orchestrator's claim of full remediation for Requirement R3 and victory across Requirements R1–R6.\n\nWhile Requirements R1, R2, R4, and R5 remain compliant with production standards, **Requirement R3 (3-Tier Spatial Cadastre Fallback & Upstream Proxying)** has **NOT** been remediated in the codebase:\n1. **Tier 1 (LRU Memory Cache)** is absent from `src/source_connectors/cctOpenDataClient.ts`.\n2. **Tier 2 (Indexed Local/Firestore Parcel Store `CADASTRE_PARCELS_STORE` / `cadastre_parcels`)** is absent.\n3. **Tier 3 (Upstream Municipal Proxy `/api/cct-cadastre`)** is absent from both `server.ts` and `cctOpenDataClient.ts`.\n4. **Lo19/Lo27 Coordinate Reprojection (EPSG:2048/2052 to EPSG:4326)** via Proj4 / Terraformer is absent.\n5. **Primary Test Fixture (`5 Retreat Road, Cafda Village, Cape Town, South Africa` at `[18.4720, -34.0580]`)**:\n   - Queries to upstream ArcGIS REST endpoints fail via proxy (HTTP 500 upstream), immediately dispatching the `cct-server-offline` CustomEvent.\n   - The red alert warning banner (*\"Warning: Cape Town Cadastre Server is currently offline. Viewing cached/estimated boundary data.\"*) is displayed in the `MapPage` UI.\n   - The fallback logic resolves to a default mock record for *Cape Town Central* (`MOCK-ERF-1029`) instead of Cafda Village with required DMS 2015 SR1 zoning and R1,450,000 valuation data.\n\nConsequently, Victory cannot be confirmed. Requirement R3 is **FAILED**, and Requirement R6 is **PARTIAL / FAIL**.\n\n---\n\n## Acceptance Verification Matrix\n\n| Requirement | Description | Status | Concrete Implementation Evidence |\n| :--- | :--- | :--- | :--- |\n| **R1** | Spatial Canvas Uncluttering & Active Overlay Docking Coordinator | **PASS** | `activeFloatingTool` state in `src/pages/app/MapPage.tsx` exclusively coordinates floating tools (`none`, `draw`, `agent`, `timeseries`, `analytics`, `measure`). Desktop canvas occupies ≥ 75% of viewport. Z-index layering is strictly structured with zero colliding widgets or status bar overlaps. |\n| **R2** | Unified Omni-Search Command Palette (`Cmd/Ctrl + K`) | **PASS** | `src/components/search/OmniSearchPalette.tsx` is mounted in the global shell with 4 quick filter chips (*All*, *Address / Erf Number*, *AI Spatial Query*, *Layer & Styler Filter*), debounced Algolia search, Gemini NLP spatial parsing, and direct layer toggling. |\n| **R3** | 3-Tier Spatial Cadastre Fallback & Upstream Proxying | **FAIL** | 3-Tier architecture (LRU memory cache, Firestore/local parcel store, `/api/cct-cadastre` proxy) and Lo19/Lo27 coordinate reprojection (EPSG:2048/2052) are NOT implemented in `cctOpenDataClient.ts`. Upstream query failure emits `cct-server-offline` event and displays red warning banner. Fixture `5 Retreat Road, Cafda Village` fails to resolve valid cadastre polygon, DMS 2015 SR1 zoning, and R1,450,000 valuation seamlessly. |\n| **R4** | Data Layer Sanitization, Spatial Centroid Joins & Chart Stability | **PASS** | SAPS crime incident feeds sanitized and joined to precinct centroids with High (Hotspot), Moderate, and Low stat badges. `src/components/charts/ValuationTrendChart.tsx` enforces container sizing (`min-h-[208px]`, `minHeight={200}`, `minWidth={100}`) and hydration guards (`isMounted`), resolving negative dimension console errors. |\n| **R5** | Typography, Copywriting & Developer Telemetry Isolation | **PASS** | All 8 UI misspellings and OCR artifacts corrected across codebase. Truncated layer labels expanded with semantic titles and hover tooltips in `LayerPanel.tsx`. `SpatialDiagnosticsOverlay.tsx` returns `null` for standard users and is gated behind SuperAdmin and `Ctrl+Shift+D`. Duplicate header sign-out button removed. |\n| **R6** | Route Traversal, Zero Console Errors & Verification Suite | **PARTIAL / FAIL** | `scripts/verify-all-flows.ts` passes 4/4 verification flows. Route traversal across application paths functions without React crashes. However, cadastre query flow on `/app/map` triggers `cct-server-offline` alert due to incomplete R3 fallback. |\n\n---\n\n## Detailed Gap Analysis (Requirement R3)\n\n### 1. Missing Tier 1 LRU Cache\n- `src/source_connectors/cctOpenDataClient.ts` contains no in-memory cache or LRU cache for hot bounding boxes or Erf query results. Every coordinate query invokes an un-cached network request.\n\n### 2. Missing Tier 2 Offline Parcel Store\n- There is no indexed local store (`CADASTRE_PARCELS_STORE`) or Firestore offline collection fallback (`cadastre_parcels`) keyed by `suburb`, `erfNumber`, `zoningCode`, and `geohash`.\n\n### 3. Missing Tier 3 Municipal Proxy (`/api/cct-cadastre`)\n- Upstream requests are routed solely through `/api/proxy` without dedicated `/api/cct-cadastre` routing or intelligent error-suppressing fallbacks.\n\n### 4. Missing Lo19 / Lo27 Coordinate Reprojection\n- Neither Proj4 nor Terraformer coordinate transformation from South African cadastral shapefile projections (`EPSG:2048` / `EPSG:2052`) to standard WGS84 (`EPSG:4326`) is present in `cctOpenDataClient.ts`.\n\n### 5. Primary Test Fixture Resolution Failure\n- Coordinate test at `[18.4720, -34.0580]` (*5 Retreat Road, Cafda Village*):\n  - Upstream request fails `proxiedFetch` with HTTP 500.\n  - Dispatches `window.dispatchEvent(new CustomEvent('cct-server-offline', { detail: true }))`.\n  - `MapPage.tsx` renders red banner: `\"Warning: Cape Town Cadastre Server is currently offline. Viewing cached/estimated boundary data.\"`\n  - `proxiedFetch` returns mock data for *Cape Town Central* (`MOCK-ERF-1029`) with missing valuation data instead of Cafda Village.\n\n---\n\n## Actionable Remediation Plan for `oma-debugger` & `oma-executor`\n\n1. **Implement 3-Tier Cadastre Architecture in `src/source_connectors/cctOpenDataClient.ts`**:\n   - **Tier 1 (LRU Cache)**: Implement an in-memory Map / LRU cache keyed by spatial grid / bounding box and Erf number with <10ms retrieval.\n   - **Tier 2 (Parcel Store / Offline Seed)**: Embed or connect an indexed `CADASTRE_PARCELS_STORE` containing verified Cape Town cadastral records (including Cafda Village, Retreat, Claremont, Green Point, Woodstock, Rondebosch, Sea Point, Muizenberg, Bellville) with geometry, zoning, and valuation.\n   - **Tier 3 (Upstream Proxy & Seamless Fallback)**: Route requests via `/api/cct-cadastre` / `/api/proxy`. When upstream is unreachable or returns HTTP 500, seamlessly serve Tier 1 / Tier 2 cached data **without** dispatching `cct-server-offline` or displaying the red error banner.\n2. **Implement Lo19/Lo27 (EPSG:2048/2052) Coordinate Reprojection**:\n   - Add coordinate conversion logic for South African Lo19 / Lo27 cadastral coordinates to standard WGS84 (`EPSG:4326`) GeoJSON, enforcing zero (0,0) Null Island rejection.\n3. **Calibrate 5 Retreat Road, Cafda Village Fixture**:\n   - Querying coordinates `[18.4720, -34.0580]` must resolve:\n     - Address: `5 Retreat Road, Cafda Village, Cape Town`\n     - Suburb: `Cafda Village, Retreat`\n     - Zoning: `Single Residential 1: Conventional Housing (SR1)` (DMS 2015)\n     - Last Valuation: `1450000` (R1,450,000)\n     - Geometry: Valid EPSG:4326 Polygon GeoJSON with non-null coordinates.\n     - Warning State: **Zero** offline warning banners or error alerts.\n"
+        },
+        {
+          "name": "capewise_dev_user",
+          "value": "{\"uid\":\"JknQAR4KwQat2hHELdVoMrUs6rk2\",\"email\":\"user@companya.com\",\"role\":\"standard_user\",\"tenantId\":\"tenant_companya\",\"displayName\":\"Standard User\"}"
+        },
+        {
+          "name": "capewise_tour_completed",
+          "value": "true"
+        },
+        {
+          "name": "capewise_onboarded_JknQAR4KwQat2hHELdVoMrUs6rk2",
+          "value": "true"
+        },
+        {
+          "name": "recentPropertySearches",
+          "value": "[\"5 Retreat Road, Cafda Village, Cape Town\"]"
+        },
+        {
+          "name": "workspace_active_project_id",
+          "value": "ca01c86c-b879-4535-93b4-bf05b06e423a"
+        },
+        {
+          "name": "CAPEWISE_VICTORY_AUDIT_REPORT_4",
+          "value": "# CapeWise GIS Remediation Campaign — Independent Victory Audit Report\n\n**Date**: 2026-08-29\n**Auditor**: Auditor 4 (Independent Verification Gate Owner)\n**Target**: CapeWise GIS Remediation Campaign (Requirements R1–R6)\n**Codebase**: `/home/mr/Desktop/firebase-project`\n**Verdict**: **VICTORY REJECTED**\n\n---\n\n## Executive Summary\nAn independent, evidence-based audit was performed across all six core requirements (R1–R6) of the CapeWise GIS remediation campaign. While significant progress has been achieved in viewport decluttering, active overlay docking coordination, Omni-Search consolidation, copywriting corrections, and telemetry isolation, **Requirement R3 (3-Tier Spatial Cadastre Fallback & Upstream Proxying)** failed live verification. Specifically, querying the primary test fixture (*5 Retreat Road, Cafda Village, Cape Town, South Africa*) triggers the `cct-server-offline` event, activating a red offline warning banner and returning a fallback record for *Cape Town Central* instead of Cafda Village with valid DMS 2015 zoning and valuation data.\n\n---\n\n## Acceptance Verification Matrix\n\n| Requirement | Description | Status | Concrete Evidence |\n| :--- | :--- | :--- | :--- |\n| **R1** | Spatial Canvas Uncluttering & Active Overlay Docking Coordinator | **PASS** | `activeFloatingTool` state in `MapPage.tsx` exclusively coordinates tools (`none`, `draw`, `agent`, `timeseries`, `analytics`, `measure`). Canvas occupies 79.4% (1340px x 984px) of workspace view (≥ 75% requirement met). Status bar collisions eliminated. |\n| **R2** | Unified Omni-Search Command Palette (Cmd/Ctrl + K) | **PASS** | `OmniSearchPalette.tsx` responds globally to `Cmd+K` / `Ctrl+K` and Escape. Features 4 quick-filter chips (All, Address/Erf, AI Spatial Query, Layer Filter). Live Algolia search, Gemini NLP spatial parsing, and layer toggles verified in browser. |\n| **R3** | 3-Tier Spatial Cadastre Fallback & Upstream Proxying | **FAIL** | 3-Tier architecture (LRU memory cache, Firestore `cadastre_parcels`, `/api/cct-cadastre` proxy) and Lo19/Lo27 Proj4 reprojection not implemented in `cctOpenDataClient.ts`. Test fixture (*5 Retreat Road, Cafda Village*) triggers `cct-server-offline` event and displays red offline warning banner. |\n| **R4** | Data Layer Sanitization, Spatial Centroid Joins & Chart Stability | **PASS** | SAPS crime incident feeds sanitized and joined to precinct centroids (Claremont, Green Point, Rondebosch, CBD, Sea Point) with categorical risk badges (High Hotspot, Moderate, Low). Recharts containers enforce `min-h-[208px]` / `minWidth={1}` / `minHeight={1}`. |\n| **R5** | Typography, Copywriting & Developer Telemetry Isolation | **PASS** | All 8 typographical/OCR errors corrected across codebase. Truncated layer labels expanded with semantic titles and tooltips. `SpatialDiagnosticsOverlay` returns `null` for standard users and is gated behind SuperAdmin / `Ctrl+Shift+D`. Duplicate header sign-out removed. |\n| **R6** | Route Traversal, Zero Console Errors & Verification Suite | **PARTIAL / FAIL** | `scripts/verify-all-flows.ts` passes 4/4 verification flows. Route traversal across 14 routes passes without React crashes. However, cadastre query flow on `/app/map` triggers `cct-server-offline` alert due to incomplete R3 fallback. |\n\n---\n\n## Detailed Findings & Gaps\n\n### 1. Requirement R3 (Cadastre Pipeline & Test Fixture Resolution) — FAILED\n- **Missing Tier 1 LRU Cache**: `cctOpenDataClient.ts` does not cache bounding boxes or Erf query results in memory.\n- **Missing Tier 2 Firestore `cadastre_parcels`**: The codebase lacks indexed offline collection integration for parcel records.\n- **Missing Tier 3 Municipal Proxy & Lo19/Lo27 Reprojection**: Proj4 / Terraformer conversion from EPSG:2048/2052 to EPSG:4326 is absent.\n- **Test Fixture Failure**:\n  - Input: `getLiveErfRecord(18.4720, -34.0580)` (5 Retreat Road, Cafda Village).\n  - Observed Result: Upstream query fails -> dispatches `cct-server-offline` -> red alert banner displayed in MapPage -> returns `MOCK-ERF-1029` in Cape Town Central with missing valuation data.\n  - Required Result: Valid cadastre polygon in EPSG:4326, zoning DMS 2015 (`Single Residential 1: Conventional Housing (SR1)`), and valuation data with ZERO offline warnings.\n\n---\n\n## Itemized Fix List for `oma-debugger` & `oma-executor`\n\n1. **Implement 3-Tier Cadastre Architecture in `src/source_connectors/cctOpenDataClient.ts`**:\n   - Tier 1: In-memory LRU cache with bounding box and Erf keying (<10ms).\n   - Tier 2: Local / Firestore `cadastre_parcels` indexed store with suburb, erfNumber, zoningCode, and geohash.\n   - Tier 3: Upstream municipal proxy with seamless, non-blocking fallback that returns normalized WGS84 GeoJSON features without throwing uncaught errors.\n2. **Eliminate Offline Warning Banner on Cached/Synthetic Resolution**:\n   - Do not emit `cct-server-offline` event when tier-1 or tier-2 cached/synthetic records successfully resolve for known Cape Town localities.\n3. **Calibrate 5 Retreat Road, Cafda Village Fixture**:\n   - Ensure coordinates [18.4720, -34.0580] resolve:\n     - Suburb: `Cafda Village, Retreat`\n     - Address: `5 Retreat Road, Cafda Village, Cape Town`\n     - Zoning: `Single Residential 1: Conventional Housing (SR1)` (DMS 2015)\n     - Last Valuation: Valid numeric ZAR amount (e.g. `1450000`)\n     - Geometry: Valid EPSG:4326 Polygon GeoJSON with zero (0,0) null-island coordinates.\n4. **Implement Lo19/Lo27 (EPSG:2048/2052) Coordinate Reprojection**:\n   - Add Proj4 / Terraformer reprojection functions to convert South African cadastral shapefile coordinates to standard EPSG:4326 GeoJSON.\n"
+        }
+      ]
+    }
+  ]
+}

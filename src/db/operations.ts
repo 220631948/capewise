@@ -48,7 +48,6 @@ const isSqlActive = () => {
 
 // 1. Sync Firebase UID and email user to SQL DB
 export async function syncUser(uid: string, email: string, firestoreDb: any) {
-  console.log(`[DB] Syncing user ${uid} (${email})`);
   
   // A. Always sync to Firestore first for backup
   try {
@@ -73,7 +72,6 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
           set: { email }
         })
         .returning();
-      console.log('[DB-SQL] User synced to SQL successfully:', result[0]?.id);
       return result[0];
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to sync user to SQL:', sqlErr);
@@ -85,7 +83,6 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
 
 // 2. Fetch Property Notes (Keep-like notes)
 export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
-  console.log(`[DB] Fetching property notes for: ${propertyId}`);
   
   if (isSqlActive()) {
     try {
@@ -107,7 +104,6 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
       .where(eq(sqlSchema.propertyNotes.propertyId, propertyId))
       .orderBy(desc(sqlSchema.propertyNotes.isPinned), desc(sqlSchema.propertyNotes.createdAt));
       
-      console.log(`[DB-SQL] Fetched ${results.length} notes from SQL`);
       return results;
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to load notes from SQL, falling back to Firestore:', sqlErr);
@@ -144,7 +140,6 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
 
-    console.log(`[DB-FIRESTORE] Fetched ${notes.length} notes from Firestore`);
     return notes;
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Firestore fallback failed for loading notes:', fsErr);
@@ -165,7 +160,6 @@ export async function savePropertyNote(
   }, 
   firestoreDb: any
 ) {
-  console.log(`[DB] Saving property note for: ${propertyId}`, item);
   const now = new Date().toISOString();
 
   // A. Always save to Firestore first as durable fallback
@@ -187,7 +181,6 @@ export async function savePropertyNote(
       userUid: item.userUid,
       userEmail: item.userEmail
     });
-    console.log('[DB-FIRESTORE] Saved note with ID:', docId);
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Failed to save note to Firestore:', fsErr);
   }
@@ -224,7 +217,6 @@ export async function savePropertyNote(
         })
         .returning();
 
-      console.log('[DB-SQL] Saved note to SQL database successfully:', result[0]?.id);
       return { 
         id: result[0]?.id, 
         firestoreId: docId, 
@@ -240,13 +232,11 @@ export async function savePropertyNote(
 
 // 4. Archive, Delete, or Update a Note
 export async function deletePropertyNote(noteId: string | number, firestoreDb: any) {
-  console.log(`[DB] Deleting notes with identifier ID: ${noteId}`);
   
   // Standard Firestore delete (if ID is string)
   if (typeof noteId === 'string') {
     try {
       await firestoreDb.collection('property_notes').doc(noteId).delete();
-      console.log('[DB-FS] Deleted Firestore note:', noteId);
     } catch (fsErr) {
       console.error('[DB-FS-ERROR] Firestore delete failed:', fsErr);
     }
@@ -259,7 +249,6 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
       if (!isNaN(numericId)) {
         await sqlDb.delete(sqlSchema.propertyNotes)
           .where(eq(sqlSchema.propertyNotes.id, numericId));
-        console.log('[DB-SQL] Deleted note from SQL:', numericId);
       }
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to delete note from SQL:', sqlErr);
@@ -271,7 +260,6 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
 
 // 5. Fetch Field Observations
 export async function getFieldObservations(propertyId: string, firestoreDb: any) {
-  console.log(`[DB] Loading field observations for: ${propertyId}`);
 
   if (isSqlActive()) {
     try {
@@ -291,7 +279,6 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
       .where(eq(sqlSchema.fieldObservations.propertyId, propertyId))
       .orderBy(desc(sqlSchema.fieldObservations.createdAt));
 
-      console.log(`[DB-SQL] Loaded ${results.length} observations from SQL`);
       return results;
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed loading observations from SQL, using Firestore fallback:', sqlErr);
@@ -321,7 +308,6 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
     });
 
     results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    console.log(`[DB-FS] Loaded ${results.length} observations from Firestore`);
     return results;
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Firestore fallback failed for observations:', fsErr);
@@ -342,7 +328,6 @@ export async function saveFieldObservation(
   },
   firestoreDb: any
 ) {
-  console.log(`[DB] Recording observation for: ${propertyId}`, item);
   const now = new Date().toISOString();
 
   // Firestore first
@@ -361,7 +346,6 @@ export async function saveFieldObservation(
       userUid: item.userUid,
       userEmail: item.userEmail
     });
-    console.log('[DB-FS] Observation saved into Firestore ID:', docId);
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Observation failed in Firestore:', fsErr);
   }
@@ -396,7 +380,6 @@ export async function saveFieldObservation(
         })
         .returning();
 
-      console.log('[DB-SQL] Saved observation to SQL successfully:', result[0]?.id);
       return { id: result[0]?.id, firestoreId: docId };
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to save observation to SQL:', sqlErr);
@@ -408,7 +391,6 @@ export async function saveFieldObservation(
 
 // 7. Fetch Property CRM Leads
 export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
-  console.log(`[DB] Fetching property leads for: ${propertyId}`);
 
   if (isSqlActive()) {
     try {
@@ -429,7 +411,6 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
       .where(eq(sqlSchema.propertyLeads.propertyId, propertyId))
       .orderBy(desc(sqlSchema.propertyLeads.createdAt));
 
-      console.log(`[DB-SQL] Fetched ${results.length} leads from SQL`);
       return results;
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed fetching leads from SQL, using Firestore:', sqlErr);
@@ -460,7 +441,6 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
     });
 
     results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    console.log(`[DB-FS] Loaded ${results.length} leads from Firestore`);
     return results;
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Firestore fallback failed for leads:', fsErr);
@@ -482,7 +462,6 @@ export async function savePropertyLead(
   },
   firestoreDb: any
 ) {
-  console.log(`[DB] Recording CRM Lead for: ${propertyId}`, item);
   const now = new Date().toISOString();
 
   // Firestore saving
@@ -502,7 +481,6 @@ export async function savePropertyLead(
       userUid: item.userUid,
       userEmail: item.userEmail
     });
-    console.log('[DB-FS] CRM Lead saved into Firestore ID:', docId);
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] CRM Lead saving failed in Firestore:', fsErr);
   }
@@ -537,7 +515,6 @@ export async function savePropertyLead(
         })
         .returning();
 
-      console.log('[DB-SQL] CRM Lead saved to SQL successfully:', result[0]?.id);
       return { id: result[0]?.id, firestoreId: docId };
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to save CRM Lead to SQL:', sqlErr);

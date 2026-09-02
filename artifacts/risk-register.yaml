@@ -1,0 +1,47 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — RISK REGISTER
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+risks:
+  - id: "RISK-01-UPSTREAM-GIS-LATENCY"
+    category: "External Dependency / Performance"
+    severity: "MEDIUM"
+    probability: "HIGH"
+    description: "City of Cape Town open data ArcGIS servers may experience intermittent downtime or rate throttling during bulk cadastre querying."
+    mitigation: "Server-side caching with geojson-vt vector tile slicing, Redis/in-memory parcel cache fallback, and retry decorators with exponential backoff."
+    status: "MITIGATED"
+
+  - id: "RISK-02-NULL-ISLAND-CORRUPTION"
+    category: "GIS Correctness"
+    severity: "HIGH"
+    probability: "LOW"
+    description: "Unsanitized spatial requests or missing geometries defaulting to [0,0] coordinate causing invalid spatial buffer or distance calculations."
+    mitigation: "Strict null-island guardrails implemented across Turf calculation boundaries in SpatialComputationService and spatialFilter.ts throwing explicit geographic threshold exceptions."
+    status: "VERIFIED_GUARDED"
+
+  - id: "RISK-03-API-CREDENTIAL-EXPOSURE"
+    category: "Security"
+    severity: "CRITICAL"
+    probability: "LOW"
+    description: "Client-side bundling of Gemini or Cloud SQL credentials."
+    mitigation: "Strict server-side route proxies (/api/gemini/*, /api/cct-cadastre/*) and zero VITE_ prefix on sensitive private keys. Verified during security scan."
+    status: "VERIFIED_GUARDED"
+
+  - id: "RISK-04-DUAL-DB-SYNC-DESYNCHRONIZATION"
+    category: "Data Integrity"
+    severity: "MEDIUM"
+    probability: "MEDIUM"
+    description: "User profiles or organization identifiers drifting between Firebase Auth / Firestore and Cloud SQL PostgreSQL."
+    mitigation: "Explicit syncUser() database trigger executed on dev-login and profile update routines."
+    status: "MONITORED"
+
+  - id: "RISK-05-VALUATION-YEAR-MISMATCH"
+    category: "Financial / Statutory Calculation"
+    severity: "HIGH"
+    probability: "LOW"
+    description: "Applying outdated municipal valuation tariff rates (e.g. FY2024 instead of FY2025/FY2026) for rates and taxes estimation."
+    mitigation: "Temporal valuation band dictionary keyed by fiscal year based on CoCT statutory July 1st cycle, defaulting to active fiscal year."
+    status: "VERIFIED_GUARDED"

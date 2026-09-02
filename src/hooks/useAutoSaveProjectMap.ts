@@ -94,11 +94,11 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
         latDiff > 0.0005 ||
         lngDiff > 0.0005;
 
-      if (isChanged) {
+      if (isChanged && activeProject.id && !activeProject.id.startsWith('proj-default-') && activeProject.id !== 'default-workspace') {
         lastSavedStateRef.current = s2;
         updateProject(activeProject.id, {
           mapState: debouncedMapState as any
-        }).catch(err => console.error("Auto-save map state failed:", err));
+        }).catch(err => console.warn("[AutoSave] Map state auto-save note:", err?.message || err));
       }
     }
   }, [debouncedMapState, activeProject?.id, updateProject]);

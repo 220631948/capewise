@@ -162,47 +162,15 @@ function EnvWarningBanner({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-function MainRenderer() {
-  const googleMapsKey = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || '';
-  const isKeyMissing = !googleMapsKey || googleMapsKey.trim() === '' || googleMapsKey.includes('YOUR_') || googleMapsKey.includes('MY_');
-  const [showWarning, setShowWarning] = createLocalState(isKeyMissing);
-
-  if (showWarning) {
-    return <EnvWarningBanner onDismiss={() => setShowWarning(false)} />;
-  }
-
-  return <App />;
-}
-
-// Simple state provider for functional hook simulation inside top-level component
-function createLocalState(initialVal: boolean): [boolean, (val: boolean) => void] {
-  let val = initialVal;
-  const listeners: (() => void)[] = [];
-  return [
-    val,
-    (newVal: boolean) => {
-      val = newVal;
-      // Re-trigger rendering
-      reRender();
-    }
-  ];
-}
-
-let reRender = () => {};
-
 const container = document.getElementById('root')!;
 const rootInstance = createRoot(container);
 
-reRender = () => {
-  document.getElementById('debug-initial-load')?.remove();
-  rootInstance.render(
-    <StrictMode>
-      <ErrorBoundary>
-        <MainRenderer />
-      </ErrorBoundary>
-    </StrictMode>
-  );
-};
-
-reRender();
+document.getElementById('debug-initial-load')?.remove();
+rootInstance.render(
+  <StrictMode>
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </StrictMode>
+);
 

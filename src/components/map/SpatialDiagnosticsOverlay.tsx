@@ -10,52 +10,48 @@
  *   Firebase, Google Maps and Algolia backends.
  *
  * RESPONSIBILITIES:
- *   - Poll mapsDiagnostics HTTP logs every 1s + react to the
- *     'maps-diagnostic-update' window event
+ *   - Gate HUD visibility behind SuperAdmin role or dev-mode hotkey (Ctrl+Shift+D)
+ *   - Poll mapsDiagnostics HTTP logs every 1s + react to 'maps-diagnostic-update'
  *   - Track FPS via requestAnimationFrame counting
- *   - Run/refresh a service health check every 10s (Firestore ping,
- *     Google Maps script probe, Algolia index search)
- *   - Render the auth tab from useAuth (uid, email, tenantId, role)
- *   - Render the last Firestore op trace from window.lastFirestoreOp
- *   - Provide the compact FAB summary button (FPS | avg ms | AUTH/ANON)
+ *   - Run/refresh service health checks every 10s
+ *   - Render auth tab from useAuth/useProfile (uid, email, tenantId, role)
+ *   - Render last Firestore op trace from window.lastFirestoreOp
+ *   - Provide compact FAB summary button (FPS | avg ms | AUTH/ANON)
  *
  * ARCHITECTURE ROLE:
  *   Self-contained dev-facing overlay rendered on the map page. Reads
- *   shared diagnostics state from src/utils/mapsDiagnostics (module-level
- *   log buffer) and identity from AuthContext. Not used for production
- *   business logic.
+ *   shared diagnostics state from src/utils/mapsDiagnostics and identity from
+ *   AuthContext/useProfile. Gated from standard users per Requirement R4.
  *
  * KEY ELEMENTS:
- *   - SpatialDiagnosticsOverlay (exported, no props)
+ *   - SpatialDiagnosticsOverlay (exported component)
+ *   - isTelemetryVisible gate (super_admin || devFlag via Ctrl+Shift+D)
  *   - activeTab: 'perf' | 'auth' | 'services'
  *   - checkServicesHealth() - Firestore / Google Maps / Algolia probes
  *
  * DEPENDENCIES:
- *   - ../../utils/mapsDiagnostics (getHttpLogs, MapsDiagnostics,
- *     HttpDiagnosticLog, MapsDiagnosticEvent)
+ *   - @/contexts/useProfile (isSuperAdmin)
+ *   - ../../utils/mapsDiagnostics (getHttpLogs, MapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent)
  *   - ../../contexts/AuthContext (useAuth); ../../lib/firebase (db)
  *   - dynamic imports: firebase/firestore, ../../lib/algolia
- *   - lucide-react icons; VITE_ALGOLIA_APP_ID / VITE_ALGOLIA_SEARCH_KEY
+ *   - lucide-react icons; @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input:
  *     module-level HTTP log buffer, auth claims, window.lastFirestoreOp,
  *     and live service probes.
  *   Output:
- *     Rendered telemetry; no writes. The FAB button is the closed state.
+ *     Rendered telemetry for superadmins / dev mode; null for standard users.
  *
  * CHANGE NOTES:
- *   - A Firestore permission-denied on the ping is treated as 'healthy'
- *     (rules active), not a failure.
- *   - Algolia health is 'degraded' when the mock client / no env is used.
- *   - FPS and latency thresholds drive the emerald/amber/rose coloring.
- *   - Imports Gauge, Wifi, Terminal, AlertTriangle, User, Database, Shield, RefreshCw, Activity, X from lucide-react.
- *   - Performance optimization: Heavy RAF and polling intervals are gated behind `isExpanded` so idle CPU is 0% when closed.
+ *   - Gated behind isSuperAdmin and Ctrl+Shift+D shortcut per Requirement R4
+ *   - Return null early when !isTelemetryVisible to hide FAB trigger from non-admin users
+ *   - Heavy polling and RAF loops remain gated behind isExpanded
+ *   - Fixed FPS and latency threshold color coding
  *
  * AI AGENT NOTES:
  *   - Do not put secret checks here; it renders in the client.
  *   - Heavy polling and RAF loops MUST stay gated behind isExpanded.
- *   - window.lastFirestoreOp is set by the safe Firestore wrapper.
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
@@ -73,6 +69,7 @@ import {
 } from 'lucide-react';
 import { getHttpLogs, MapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
 import { useAuth } from '../../contexts/AuthContext';
+import { useProfile } from '@/contexts/useProfile';
 import { db } from '../../lib/firebase';
 import { cn } from '@/lib/utils';
 
@@ -82,6 +79,30 @@ interface SpatialDiagnosticsOverlayProps {
 
 export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps> = ({ className }) => {
   const { user, claims, role, loading: authLoading } = useAuth();
+  const { isSuperAdmin } = useProfile();
+  const [devFlag, setDevFlag] = useState(() => Boolean(typeof window !== 'undefined' && (window as any).__capewise_dev_mode));
+
+  // Listen for Ctrl+Shift+D to toggle developer telemetry
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
+        e.preventDefault();
+        setDevFlag(prev => {
+          const next = !prev;
+          if (typeof window !== 'undefined') {
+            (window as any).__capewise_dev_mode = next;
+            window.dispatchEvent(new CustomEvent('capewise:dev-mode-change', { detail: { devMode: next } }));
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const isSuperAdminUser = role === 'super_admin' || claims?.role === 'super_admin' || isSuperAdmin;
+  const isTelemetryVisible = isSuperAdminUser || devFlag;
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'perf' | 'auth' | 'services'>('perf');
   const [fps, setFps] = useState(60);
@@ -265,12 +286,18 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       }
     };
 
-    // Initial load
-    updateMetrics();
+    // Initial load deferred to event loop
+    const initialTimer = setTimeout(() => {
+      if (isMounted) updateMetrics();
+    }, 0);
 
     // Listen to custom updates and poll every 2000msecs
     const handleUpdate = () => {
-      if (isMounted) updateMetrics();
+      if (isMounted) {
+        setTimeout(() => {
+          if (isMounted) updateMetrics();
+        }, 0);
+      }
     };
 
     const handleExclusive = (e: any) => {
@@ -309,6 +336,10 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     if (averageLatency > 400) return 'bg-amber-500';
     return 'bg-emerald-500';
   };
+
+  if (!isTelemetryVisible) {
+    return null;
+  }
 
   if (!isOpen) {
     return (

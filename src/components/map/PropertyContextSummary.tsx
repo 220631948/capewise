@@ -97,7 +97,7 @@ export const PropertyContextSummary: React.FC<PropertyContextSummaryProps> = ({
                <Activity className="w-4 h-4" />
             </div>
             <div>
-               <h5 className="text-[10px] font-bold text-amber-800 uppercase tracking-widest leading-none mb-1">Risk Assessment</h5>
+               <h3 className="text-[10px] font-bold text-amber-800 uppercase tracking-widest leading-none mb-1">Risk Assessment</h3>
                <p className="text-xs font-bold text-amber-900 capitalize">{risk.rating} Risk Exposure</p>
             </div>
          </div>

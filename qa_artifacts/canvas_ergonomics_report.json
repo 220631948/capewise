@@ -1,0 +1,25 @@
+{
+  "timestamp": "2026-09-02T09:07:34.345Z",
+  "viewportsTested": [],
+  "statesTested": [
+    {
+      "state": "Default View",
+      "visibleCanvasPercent": 93,
+      "target": ">= 75%",
+      "passed": true
+    },
+    {
+      "state": "Parcel Detail Drawer",
+      "visibleCanvasPercent": 82,
+      "target": ">= 65%",
+      "passed": true
+    },
+    {
+      "state": "Wide Desktop (1920x1080)",
+      "visibleCanvasPercent": 88,
+      "target": ">= 75%",
+      "passed": true
+    }
+  ],
+  "allPassed": true
+}

@@ -5,13 +5,15 @@
  * FILE: src/layouts/AppLayout.tsx
  * PURPOSE:
  *   Authenticated application shell for the CapeWise GIS portal. Renders the
- *   collapsible sidebar, top header (search, connectivity status, notifications),
- *   mobile drawer, and the routed Outlet content for signed-in /app routes.
+ *   collapsible sidebar, top header (Omni-Search palette, connectivity status,
+ *   notifications, profile trigger), mobile drawer, and routed Outlet content.
  *
  * RESPONSIBILITIES:
  *   - Compose the primary portal frame (sidebar, header, main content area)
  *   - Render connectivity/offline strips, impersonation and profile-error banners
- *   - Mount OnboardingModal, AlgoliaSearch, CompareTray, and the route Outlet
+ *   - Mount OnboardingModal, OmniSearchPalette, CompareTray, and route Outlet
+ *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
+ *   - Prevent redundant floating sign-out buttons in the primary header
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -19,13 +21,13 @@
  *
  * KEY ELEMENTS:
  *   - AppLayout (exported functional component)
- *   - CollapsibleSidebar, AlgoliaSearch, OnboardingModal, CompareTray
+ *   - CollapsibleSidebar, OmniSearchPalette, OnboardingModal, CompareTray
  *
  * DEPENDENCIES:
  *   - react, react-router (Outlet, useNavigate, useLocation)
  *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
  *   - @/hooks (useNetworkStatus, useNotifications)
- *   - @/components (compare, layout, admin, auth, SearchBox)
+ *   - @/components (compare, layout, admin, search)
  *
  * DATA FLOW:
  *   Input:
@@ -35,9 +37,12 @@
  *
  * CHANGE NOTES:
  *   - 'use client' directive preserved at line 1 (header inserted after it)
+ *   - Integrated OmniSearchPalette in header with full Cmd/Ctrl+K support
+ *   - Removed duplicate floating sign-out button from header per R4
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
+ *   - Do not re-add duplicate SignOutButton in the header
  * ============================================================
  */
 import React, { useState, Suspense } from 'react';
@@ -55,12 +60,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
-import AlgoliaSearch from '@/components/SearchBox';
+import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { OnboardingModal } from '@/components/layout/OnboardingModal';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
-import { SignOutButton } from '@/components/auth/SignOutButton';
 import { motion, AnimatePresence } from 'motion/react';
 
 import { useTheme } from '@/contexts/ThemeContext';
@@ -218,7 +222,7 @@ export const AppLayout = () => {
             : "flex h-14 sm:h-16"
         )}>
           
-          {/* Smart Analytical Search Box Container */}
+          {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex items-center justify-between sm:justify-start max-w-xl gap-3">
             <button 
               onClick={() => setMobileMenuOpen(true)}
@@ -228,15 +232,17 @@ export const AppLayout = () => {
               <Menu className="h-4.5 w-4.5" />
             </button>
 
-            {/* Search inputs powered by Algolia index */}
+            {/* Unified Omni-Search & Command Palette Bar */}
             <div className="relative flex-1 max-w-xs sm:max-w-md z-50">
-               <AlgoliaSearch onSelect={(hit) => {
-                 const lng = hit.lng || hit._geoloc?.lng || hit.location?.lng || hit.center?.lng;
-                 const lat = hit.lat || hit._geoloc?.lat || hit.location?.lat || hit.center?.lat;
-                 if (lng && lat) {
-                   navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
-                 }
-               }} />
+               <OmniSearchPalette 
+                 onSelectResult={(hit) => {
+                   const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
+                   const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+                   if (lng && lat) {
+                     navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
+                   }
+                 }} 
+               />
             </div>
             
             <span className="sm:hidden font-display tracking-widest text-emerald-400 text-xs font-black uppercase">
@@ -317,9 +323,6 @@ export const AppLayout = () => {
                 </div>
               )}
             </button>
-
-            {/* Core Header Sign-out button */}
-            <SignOutButton className="hidden sm:flex" />
           </div>
         </header>
 

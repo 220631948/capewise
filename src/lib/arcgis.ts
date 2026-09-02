@@ -89,38 +89,37 @@ export async function fetchArcGISLayerAsGeoJSON(
        body: countParams,
        signal
      });
-     if (countReq.ok) {
-       const countData = await countReq.json();
-       if (countData.objectIds && Array.isArray(countData.objectIds)) {
-         objectIds = countData.objectIds;
-         totalCount = objectIds.length;
-       } else {
-         // Fallback to get count only
-         const countOnlyParams = new URLSearchParams(countParams.toString());
-         countOnlyParams.set('returnCountOnly', 'true');
-         countOnlyParams.delete('returnIdsOnly');
-         try {
-           const countOnlyReq = await proxiedFetch(`${url}/query`, {
-             method: 'POST',
-             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-             body: countOnlyParams,
-             signal
-           });
-           if (countOnlyReq.ok) {
-              const res = await countOnlyReq.json();
-              if (res.count !== undefined) {
-                 totalCount = res.count;
-              }
-           }
-         } catch {
-             // Ignore count error
-         }
-       }
-     }
-  } catch (e: any) {
-     if (e.name === 'AbortError') throw e;
-     console.warn('Could not fetch object Ids for', url, e);
-  }
+      if (countReq.ok) {
+        const countData = await countReq.json();
+        if (countData.objectIds && Array.isArray(countData.objectIds)) {
+          objectIds = countData.objectIds;
+          totalCount = objectIds.length;
+        } else {
+          // Fallback to get count only
+          const countOnlyParams = new URLSearchParams(countParams.toString());
+          countOnlyParams.set('returnCountOnly', 'true');
+          countOnlyParams.delete('returnIdsOnly');
+          try {
+            const countOnlyReq = await proxiedFetch(`${url}/query`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: countOnlyParams,
+              signal
+            });
+            if (countOnlyReq.ok) {
+               const res = await countOnlyReq.json();
+               if (res.count !== undefined) {
+                  totalCount = res.count;
+               }
+            }
+          } catch {
+              // Ignore count error
+          }
+        }
+      }
+   } catch (e: any) {
+      if (e.name === 'AbortError') throw e;
+   }
 
   const maxRecordCount = 1000; // Optimal batch size for modern ArcGIS servers
   // Hard limit for province-wide datasets in browser memory to prevent crash
@@ -151,48 +150,42 @@ export async function fetchArcGISLayerAsGeoJSON(
                 outSR: '4326',
                 f: 'geojson'
              }),
-             signal 
+             signal
            });
            if (!req.ok) {
              if (req.status === 404) {
-               console.warn(`Layer not found (404): ${url}`);
-               break; // Gracefully stop fetching
+                break;
              }
-             throw new Error(`HTTP ${req.status}`);
+             throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
            }
            const data = await req.json();
            
            if (data.error) {
              if (data.error.code === 499 || data.error.message?.includes('Token Required')) {
-               console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
                break;
              }
              throw new Error(`ArcGIS Error: ${data.error.message}`);
            }
-           
-           if (data.features) {
+
+           if (data.features && Array.isArray(data.features)) {
              allFeatures = allFeatures.concat(data.features);
+             if (onProgress) {
+               onProgress(allFeatures.length, totalCount);
+             }
            }
            success = true;
-           if (onProgress) onProgress(allFeatures.length, totalCount);
-         } catch(err: any) {
-           if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
-           if (err.message?.includes('Token Required')) {
-             console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
-             break;
-           }
-           console.error(err);
+         } catch (err: any) {
+           if (err.name === 'AbortError' || signal?.aborted) throw err;
            retryCount++;
            if (retryCount > maxRetries) {
-             console.error(`Max retries reached, aborting fetch.`);
              break;
            }
-           await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, retryCount)));
+           await new Promise(res => setTimeout(res, 500 * Math.pow(2, retryCount)));
          }
       }
     }
   } else {
-    // Fallback to resultOffset
+    // Standard pagination by offset
     let offset = 0;
     let hasMore = true;
     let retryCount = 0;
@@ -217,7 +210,6 @@ export async function fetchArcGISLayerAsGeoJSON(
       }
 
       try {
-        console.log(`Fetching offset ${offset}...`);
         const req = await proxiedFetch(`${url}/query`, {
           method: 'POST',
           headers: {
@@ -228,7 +220,6 @@ export async function fetchArcGISLayerAsGeoJSON(
         });
         if (!req.ok) {
           if (req.status === 404) {
-             console.warn(`Layer not found (404 for URL: ${url})`);
              hasMore = false;
              break;
           }
@@ -238,7 +229,6 @@ export async function fetchArcGISLayerAsGeoJSON(
         
         if (data.error) {
           if (data.error.code === 499 || data.error.message?.includes('Token Required')) {
-            console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
             hasMore = false;
             break;
           }

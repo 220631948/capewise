@@ -67,7 +67,7 @@ import { SourceDetailPage } from '@/pages/SourceDetailPage';
 import { OnboardPage } from '@/pages/auth/OnboardPage';
 import { TenantAuthGuard } from '@/components/TenantAuthGuard';
 
-// Lazy load app pages for better performance and route-based chunking
+const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
 const ProjectsPage = lazy(() => import('@/pages/app/ProjectsPage').then(m => ({ default: m.ProjectsPage })));
 const SavedMapsPage = lazy(() => import('@/pages/app/SavedMapsPage').then(m => ({ default: m.SavedMapsPage })));
@@ -112,9 +112,9 @@ const LoadingFallback = () => (
 );
 
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { Toaster } from '@/components/ui/Toaster';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import { initializeMapsDiagnosticMonitor } from '@/utils/mapsDiagnostics';
 import '@/utils/firestoreDiagnostics';
 
@@ -166,14 +166,14 @@ export default function App() {
   }, []);
   
   return (
-    <APIProvider apiKey={GOOGLE_MAPS_API_KEY} version="weekly" solutionChannel="GMP_GCC_spatialintel_v1">
-      <AuthProvider>
-        <WorkspaceProvider>
+    <AuthProvider>
+      <WorkspaceProvider>
         <ConnectionHealthProvider>
         <CompareProvider>
           <EnvironmentalProvider>
           <ImpersonationProvider>
             <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
+              <OverlayRegistryProvider>
                 <Toaster />
                 <BrowserRouter>
                 <Suspense fallback={<LoadingFallback />}>
@@ -194,6 +194,7 @@ export default function App() {
                     {/* App Routes - Map is public, others are protected, wrapped with TenantAuthGuard */}
                     <Route path="/app" element={<TenantAuthGuard><AppLayout /></TenantAuthGuard>}>
                       <Route index element={<IndexRedirect />} />
+                      <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
                       <Route path="map" element={<MapPage />} />
                       
                       {/* SuperAdmin Specific Suites */}
@@ -242,13 +243,15 @@ export default function App() {
                       <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
                       <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
                       <Route path="data-status" element={<RequireAuth><DataStatusDashboard /></RequireAuth>} />
+                      <Route path="feature-verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
                     </Route>
 
-                    {/* Fallback */}
+                    {/* Catch all - Redirect to app landing */}
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
                 </Suspense>
               </BrowserRouter>
+              </OverlayRegistryProvider>
             </ThemeProvider>
           </ImpersonationProvider>
           </EnvironmentalProvider>
@@ -256,6 +259,5 @@ export default function App() {
         </ConnectionHealthProvider>
         </WorkspaceProvider>
       </AuthProvider>
-    </APIProvider>
   );
 }

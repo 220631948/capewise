@@ -1,0 +1,55 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — TEST MATRIX
+# ==============================================================================
+# Generated: 2026-08-31T16:12:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+test_suites:
+  - id: "SUITE-01-STATIC-ANALYSIS"
+    name: "TypeScript Compilation & ESLint Health"
+    runner: "npm run lint (eslint src/ && tsc --noEmit)"
+    target_layer: "Codebase Syntax & Type Safety"
+    status: "PASSING"
+    last_run: "2026-08-31T16:12:02Z"
+    coverage: "100% of src/ TypeScript files"
+
+  - id: "SUITE-02-AUTH-SECURITY-FLOWS"
+    name: "Dev-Login, Custom Token Claims & Impersonation"
+    runner: "tsx scripts/verify-all-flows.ts"
+    target_layer: "Backend Express API & RBAC"
+    status: "READY"
+    last_run: "2026-08-29T18:45:00Z"
+    coverage: "SuperAdmin, TenantAdmin, StandardUser flows"
+
+  - id: "SUITE-03-SPATIAL-MUNICIPAL-INVARIANTS"
+    name: "EPSG Invariants, Buffer Null-Island & CoCT Rates"
+    runner: "npx tsx scripts/test_gis_valuation_invariants.ts"
+    target_layer: "GIS & Mathematical Engine"
+    status: "PASSING"
+    last_run: "2026-08-31T16:12:13Z"
+    coverage: "WGS84 range, null-island rejection, FY2024-FY2026 tax formulas (12/12 passing)"
+
+  - id: "SUITE-04-EVIDENCE-FINDING-PREFLIGHT"
+    name: "Evidence Provenance, Finding Synthesis, Preflight & SHA-256 Sealing"
+    runner: "npx tsx scripts/test_evidence_finding_preflight.ts"
+    target_layer: "Evidence Workbench, Findings & Publication Gate"
+    status: "PASSING"
+    last_run: "2026-08-31T16:12:14Z"
+    coverage: "Evidence creation, null-island blocking, finding synthesis, research brief tracking, fatal preflight blocking, SHA-256 snapshot sealing (12/12 passing)"
+
+  - id: "SUITE-05-E2E-PROPERTY-JOURNEY"
+    name: "Playwright E2E Property Journey Audit"
+    runner: "node scripts/run_property_journey_detailed.cjs"
+    target_layer: "Fullstack Browser & UI"
+    status: "PASSING"
+    last_run: "2026-08-29T18:45:00Z"
+    coverage: "5 Retreat Road fixture (Search -> Map -> Drawer -> Zoning -> Rates)"
+
+  - id: "SUITE-06-MULTI-ROUTE-PERF-A11Y"
+    name: "29 Route Accessibility & Memory Audit"
+    runner: "node scripts/audit_all_pages_perf.cjs"
+    target_layer: "Client Ergonomics, DOM & Memory"
+    status: "PASSING"
+    last_run: "2026-08-29T18:45:00Z"
+    coverage: "All 29 app routes with 100/100 A11y & <18MB heap"

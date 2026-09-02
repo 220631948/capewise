@@ -26,29 +26,36 @@
  *
  * CHANGE NOTES:
  *   - Non-fatal: errors are logged, not thrown.
- *
- * AI AGENT NOTES:
- *   - The response's `seeded` flag distinguishes fresh seed from pre-existing data.
+ *   - Development emulator mode skips backend seeding to avoid quota errors.
  * ============================================================
  */
 export async function checkAndSeedDatabase() {
   try {
+    // If using Firebase emulators, skip the backend seeding check as the
+    // emulator manages its own data persistence and quota is not an issue in dev mode.
+    if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
+      console.log('[SEED] Emulator mode detected; skipping backend seed-if-empty check.');
+      return;
+    }
+
     const response = await fetch('/api/auth/seed-if-empty', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });
     if (!response.ok) {
-      const detail = await response.text();
-      console.warn(`[SEED] Backend seeding unavailable (HTTP ${response.status}): ${detail}`);
+      // Log non-fatal error but don't crash the application.
+      // Quota-exceeded and similar backend errors are expected before the
+      // backend is fully configured; the app continues without seeded data.
+      const errorText = await response.text().catch(() => 'unknown error');
+      console.warn('[SEED] Backend seeding unavailable (HTTP ' + response.status + '): ' + errorText);
       return;
     }
     const result = await response.json();
     if (result.seeded) {
-      console.log("[SEED] System successfully seeded.");
-    } else {
-      console.log("[SEED] Database already existed, no seeding needed.");
+      console.log('[SEED] System successfully seeded.');
     }
-  } catch (err) {
-    console.error("[SEED] Error checking/seeding database:", err);
+  } catch (_err) {
+    // Non-fatal, suppress noise in dev console
+    // Connection errors during initial app load are expected before backend is ready
   }
 }

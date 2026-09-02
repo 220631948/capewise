@@ -59,7 +59,7 @@ import {
   Clock
 } from 'lucide-react';
 
-export type MapBaseStyle = 'dark' | 'satellite' | 'streets' | 'topo' | 'light';
+export type MapBaseStyle = 'dark' | 'satellite' | 'streets' | 'topo' | 'light' | 'esri-dark' | 'esri-imagery' | 'esri-topo';
 export type HeatmapMode = 'none' | 'valuation' | 'price_sqm' | 'zoning_density';
 
 interface FloatingMapFABProps {
@@ -79,6 +79,7 @@ interface FloatingMapFABProps {
   onToggleTraffic?: () => void;
   isTimeSeriesActive?: boolean;
   onToggleTimeSeries?: () => void;
+  forceMinimize?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -100,11 +101,24 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
   onToggleTraffic,
   isTimeSeriesActive = false,
   onToggleTimeSeries,
+  forceMinimize,
   className,
   style
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeSubMenu, setActiveSubMenu] = useState<'none' | 'layers' | 'heatmaps' | 'hotspots'>('none');
+  const [wasOpenBeforeMinimize, setWasOpenBeforeMinimize] = useState(false);
+
+  React.useEffect(() => {
+    if (forceMinimize) {
+      setWasOpenBeforeMinimize(isOpen);
+      setIsOpen(false);
+      setActiveSubMenu('none');
+    } else if (wasOpenBeforeMinimize) {
+      setIsOpen(true);
+      setWasOpenBeforeMinimize(false);
+    }
+  }, [forceMinimize]);
 
   const HOTSPOTS = [
     { name: 'City Bowl & CBD', center: { lat: -33.9249, lng: 18.4241 }, zoom: 15 },
@@ -176,6 +190,9 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                   {[
                     { id: 'dark', label: 'Dark Intelligence', desc: 'High-contrast GIS canvas' },
                     { id: 'satellite', label: 'Satellite Hybrid', desc: 'High-res aerial imagery' },
+                    { id: 'esri-dark', label: 'Esri Dark Gray', desc: 'Official Esri Cartographic Canvas' },
+                    { id: 'esri-imagery', label: 'Esri World Imagery', desc: 'High-res satellite fallback' },
+                    { id: 'esri-topo', label: 'Esri Topographic', desc: 'Contour lines & terrain' },
                     { id: 'streets', label: 'Urban Streets', desc: 'Municipal road vectors' },
                     { id: 'topo', label: 'Topographic', desc: 'Contour lines & terrain' }
                   ].map((mapItem) => (

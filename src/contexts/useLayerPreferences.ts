@@ -93,7 +93,6 @@ export function useLayerPreferences() {
       const userItems = queue.filter(item => item.uid === uid);
       if (userItems.length === 0) return;
 
-      console.log(`[Sync Queue] Found ${userItems.length} pending updates to sync for user ${uid}`);
       const prefRef = doc(db, 'userPreferences', uid);
 
       // Merge-batch: queued updates are partial patches to the same document,
@@ -110,7 +109,6 @@ export function useLayerPreferences() {
         await updateDoc(prefRef, mergedUpdates);
         // Delete only after the merged write is durably applied.
         await Promise.all(userItems.map(item => deleteFromSyncQueue(item.id)));
-        console.log(`[Sync Queue] Successfully synced ${userItems.length} queued preference update(s) for user ${uid}`);
       } catch (err) {
         console.warn(`[Sync Queue] Sync failed for batch of ${userItems.length} item(s):`, err);
         // Stop draining: connection likely dropped; retry on next trigger.

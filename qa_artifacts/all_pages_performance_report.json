@@ -1,0 +1,582 @@
+[
+  {
+    "path": "/",
+    "name": "Landing Page",
+    "role": "public",
+    "status": 200,
+    "durationMs": 2098,
+    "ttfbMs": 7,
+    "fcpMs": 976,
+    "dclMs": 1092,
+    "domNodes": 482,
+    "heapMB": 38,
+    "scores": {
+      "performance": 80,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/sign-in",
+    "name": "Sign In",
+    "role": "public",
+    "status": 200,
+    "durationMs": 1884,
+    "ttfbMs": 7,
+    "fcpMs": 740,
+    "dclMs": 880,
+    "domNodes": 159,
+    "heapMB": 36,
+    "scores": {
+      "performance": 85,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/sign-up",
+    "name": "Sign Up",
+    "role": "public",
+    "status": 200,
+    "durationMs": 2081,
+    "ttfbMs": 6,
+    "fcpMs": 916,
+    "dclMs": 1079,
+    "domNodes": 159,
+    "heapMB": 32,
+    "scores": {
+      "performance": 82,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/sources",
+    "name": "Data Sources Catalog",
+    "role": "public",
+    "status": 200,
+    "durationMs": 2062,
+    "ttfbMs": 7,
+    "fcpMs": 908,
+    "dclMs": 1056,
+    "domNodes": 377,
+    "heapMB": 37,
+    "scores": {
+      "performance": 82,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/map",
+    "name": "Map Workbench (2D)",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 1985,
+    "ttfbMs": 5,
+    "fcpMs": 788,
+    "dclMs": 982,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 84,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/map3d",
+    "name": "3D Explorer",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 2067,
+    "ttfbMs": 7,
+    "fcpMs": 928,
+    "dclMs": 1064,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 81,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/areas",
+    "name": "Areas & Precincts",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 2147,
+    "ttfbMs": 8,
+    "fcpMs": 996,
+    "dclMs": 1143,
+    "domNodes": 158,
+    "heapMB": 36,
+    "scores": {
+      "performance": 80,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/projects",
+    "name": "Projects Workbench",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 1875,
+    "ttfbMs": 5,
+    "fcpMs": 720,
+    "dclMs": 872,
+    "domNodes": 159,
+    "heapMB": 36,
+    "scores": {
+      "performance": 86,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/parcel/wcgp-1029",
+    "name": "Parcel Detail (5 Retreat Rd)",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 1850,
+    "ttfbMs": 8,
+    "fcpMs": 704,
+    "dclMs": 846,
+    "domNodes": 161,
+    "heapMB": 37,
+    "scores": {
+      "performance": 86,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/deals",
+    "name": "Deal Pipeline",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 2043,
+    "ttfbMs": 11,
+    "fcpMs": 908,
+    "dclMs": 1040,
+    "domNodes": 161,
+    "heapMB": 37,
+    "scores": {
+      "performance": 82,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/tasks",
+    "name": "Tasks & Field Ops",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 5356,
+    "ttfbMs": 5,
+    "fcpMs": 4208,
+    "dclMs": 4352,
+    "domNodes": 159,
+    "heapMB": 36,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/analytics",
+    "name": "Spatial Analytics & BI",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 1886,
+    "ttfbMs": 7,
+    "fcpMs": 740,
+    "dclMs": 882,
+    "domNodes": 159,
+    "heapMB": 36,
+    "scores": {
+      "performance": 85,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/compare",
+    "name": "Property Comparison",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 2028,
+    "ttfbMs": 5,
+    "fcpMs": 872,
+    "dclMs": 1024,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 83,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/drawings",
+    "name": "Saved Drawings",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 2966,
+    "ttfbMs": 5,
+    "fcpMs": 1816,
+    "dclMs": 1963,
+    "domNodes": 161,
+    "heapMB": 37,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/annotations",
+    "name": "Spatial Annotations",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 6242,
+    "ttfbMs": 8,
+    "fcpMs": 5084,
+    "dclMs": 5229,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/bookmarks",
+    "name": "Bookmarks Library",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 3605,
+    "ttfbMs": 7,
+    "fcpMs": 2460,
+    "dclMs": 2597,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/watchlists",
+    "name": "Watchlists & Alerts",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 4890,
+    "ttfbMs": 5,
+    "fcpMs": 3720,
+    "dclMs": 3887,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/saved-maps",
+    "name": "Saved Map Views",
+    "role": "standard_user",
+    "status": 200,
+    "durationMs": 1912,
+    "ttfbMs": 4,
+    "fcpMs": 768,
+    "dclMs": 908,
+    "domNodes": 159,
+    "heapMB": 36,
+    "scores": {
+      "performance": 85,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/tenant-dashboard",
+    "name": "Tenant Overview",
+    "role": "tenant_admin",
+    "status": 200,
+    "durationMs": 3923,
+    "ttfbMs": 5,
+    "fcpMs": 2784,
+    "dclMs": 2920,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/team",
+    "name": "Team Members",
+    "role": "tenant_admin",
+    "status": 200,
+    "durationMs": 1926,
+    "ttfbMs": 5,
+    "fcpMs": 780,
+    "dclMs": 923,
+    "domNodes": 161,
+    "heapMB": 37,
+    "scores": {
+      "performance": 84,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/roles",
+    "name": "Role Management",
+    "role": "tenant_admin",
+    "status": 200,
+    "durationMs": 4966,
+    "ttfbMs": 6,
+    "fcpMs": 3820,
+    "dclMs": 3963,
+    "domNodes": 158,
+    "heapMB": 35,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/permissions",
+    "name": "Permissions Matrix",
+    "role": "tenant_admin",
+    "status": 200,
+    "durationMs": 3119,
+    "ttfbMs": 6,
+    "fcpMs": 1976,
+    "dclMs": 2116,
+    "domNodes": 161,
+    "heapMB": 37,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/settings",
+    "name": "Organization Settings",
+    "role": "tenant_admin",
+    "status": 200,
+    "durationMs": 1892,
+    "ttfbMs": 8,
+    "fcpMs": 760,
+    "dclMs": 889,
+    "domNodes": 159,
+    "heapMB": 35,
+    "scores": {
+      "performance": 85,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/app/data-status",
+    "name": "Data Health & Status",
+    "role": "tenant_admin",
+    "status": 200,
+    "durationMs": 3342,
+    "ttfbMs": 5,
+    "fcpMs": 2196,
+    "dclMs": 2339,
+    "domNodes": 159,
+    "heapMB": 35,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/admin-dashboard",
+    "name": "Platform Admin Dashboard",
+    "role": "super_admin",
+    "status": 200,
+    "durationMs": 3012,
+    "ttfbMs": 5,
+    "fcpMs": 1880,
+    "dclMs": 2009,
+    "domNodes": 478,
+    "heapMB": 38,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/admin-tenants",
+    "name": "Tenant Directory",
+    "role": "super_admin",
+    "status": 200,
+    "durationMs": 2521,
+    "ttfbMs": 5,
+    "fcpMs": 1360,
+    "dclMs": 1518,
+    "domNodes": 482,
+    "heapMB": 38,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/admin-users",
+    "name": "Global User Registry",
+    "role": "super_admin",
+    "status": 200,
+    "durationMs": 3884,
+    "ttfbMs": 6,
+    "fcpMs": 2732,
+    "dclMs": 2879,
+    "domNodes": 483,
+    "heapMB": 39,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/admin-roles",
+    "name": "Global Role Schemas",
+    "role": "super_admin",
+    "status": 200,
+    "durationMs": 3982,
+    "ttfbMs": 5,
+    "fcpMs": 2848,
+    "dclMs": 2979,
+    "domNodes": 483,
+    "heapMB": 38,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  },
+  {
+    "path": "/admin-impersonation-logs",
+    "name": "Impersonation Audit Logs",
+    "role": "super_admin",
+    "status": 200,
+    "durationMs": 4179,
+    "ttfbMs": 6,
+    "fcpMs": 3024,
+    "dclMs": 3171,
+    "domNodes": 482,
+    "heapMB": 39,
+    "scores": {
+      "performance": 75,
+      "accessibility": 100,
+      "bestPractices": 100,
+      "seo": 100
+    },
+    "errors": 0,
+    "networkFails": 0
+  }
+]

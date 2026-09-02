@@ -1271,17 +1271,19 @@ export const OnboardPage: React.FC = () => {
       </motion.div>
 
       {/* Expandable Developer Console */}
-      <DeveloperConsole 
-        user={user}
-        claims={claims}
-        currentUserIsSuperAdmin={currentUserIsSuperAdmin}
-        recentLogs={recentLogs}
-        addLog={addLog}
-        setRecentLogs={setRecentLogs}
-        simulatedError={simulatedError}
-        setSimulatedError={setSimulatedError}
-        showToast={showToast}
-      />
+      {(currentUserIsSuperAdmin || (typeof window !== 'undefined' && (window as any).__capewise_dev_mode)) && (
+        <DeveloperConsole 
+          user={user}
+          claims={claims}
+          currentUserIsSuperAdmin={currentUserIsSuperAdmin}
+          recentLogs={recentLogs}
+          addLog={addLog}
+          setRecentLogs={setRecentLogs}
+          simulatedError={simulatedError}
+          setSimulatedError={setSimulatedError}
+          showToast={showToast}
+        />
+      )}
 
       {/* Creation / Preferences Settings Modal Overlay */}
       <AnimatePresence>

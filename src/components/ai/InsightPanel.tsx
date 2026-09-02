@@ -70,7 +70,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
   const [stream, setStream] = useState<AsyncGenerator<string, void, unknown> | null>(null);
   const [loadingContext, setLoadingContext] = useState(false);
   const [engine, setEngine] = useState<'gemini' | 'local'>('gemini');
-  const [aiProvider, setAiProvider] = useState<AiProvider>('firebase-ai');
+  const [aiProvider, setAiProvider] = useState<AiProvider>('proxy');
   const isMounted = useRef(true);
 
   useEffect(() => {

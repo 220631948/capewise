@@ -1,0 +1,23 @@
+# ==============================================================================
+# GEOVERITY / CAPEWISE — SUBAGENT REGISTRY
+# ==============================================================================
+# Generated: 2026-08-31T16:07:00+02:00
+# Authority: Antigravity Autonomous GIS Product Engineering Orchestrator
+# ==============================================================================
+
+subagents:
+  - role: "oma-architect"
+    trigger: "Service boundaries, database schema changes, projection contracts, ADR design."
+    capabilities: ["Architecture design", "Tradeoff analysis", "ADR formulation"]
+
+  - role: "oma-debugger"
+    trigger: "Test failures, runtime crashes, TypeScript compilation errors, unexpected map behavior."
+    capabilities: ["Root-cause analysis", "Stack trace analysis", "Patch synthesis"]
+
+  - role: "oma-verifier"
+    trigger: "Acceptance gate validation, milestone verification, release readiness."
+    capabilities: ["Evidence verification", "Test matrix audit", "Quality scoring"]
+
+  - role: "oma-executor"
+    trigger: "Focused implementation of approved tasks, TDD unit test creation."
+    capabilities: ["Source code authoring", "Refactoring", "Documentation updating"]

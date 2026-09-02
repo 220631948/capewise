@@ -102,10 +102,10 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
     <div className={cn("bg-surface-950 rounded-xl overflow-hidden border border-surface-800 shadow-xl", className)}>
       <div className="p-4 flex items-start justify-between border-b border-surface-800/80">
         <div>
-          <h4 className="text-sm font-bold text-white flex items-center gap-2 font-mono">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2 font-mono">
             <Network className="w-4 h-4 text-primary-400" />
             AI Investment Strategist
-          </h4>
+          </h3>
           <p className="text-xs text-surface-400 flex items-center gap-1.5 mt-1 font-sans">
             <Sparkles className="w-3 h-3 text-fynbos-gold" />
             Thinking Model <span className="opacity-50">|</span> <Search className="w-3 h-3 text-emerald-400" /> Live Search Grounded

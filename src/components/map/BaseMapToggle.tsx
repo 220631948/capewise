@@ -41,7 +41,7 @@ import React from 'react';
 import { Globe, Map, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type BaseMapType = 'satellite' | 'hybrid' | 'roadmap';
+export type BaseMapType = 'satellite' | 'hybrid' | 'roadmap' | 'esri-dark' | 'esri-topo';
 
 interface BaseMapToggleProps {
   currentBaseMap: BaseMapType;
@@ -66,6 +66,18 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
       label: 'Satellite',
       icon: Globe,
       style: 'from-surface-900 to-surface-800 text-white border-surface-700'
+    },
+    {
+      id: 'esri-dark',
+      label: 'Esri Dark',
+      icon: Layers,
+      style: 'from-surface-950 to-surface-900 text-cyan-300 border-cyan-700/60'
+    },
+    {
+      id: 'esri-topo',
+      label: 'Esri Topo',
+      icon: Layers,
+      style: 'from-amber-950 to-stone-900 text-amber-200 border-amber-800'
     },
     {
       id: 'hybrid',

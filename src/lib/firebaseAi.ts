@@ -102,13 +102,26 @@ async function generateViaFirebaseAiSdk(
     ? InferenceMode.PREFER_ON_DEVICE
     : InferenceMode.ONLY_IN_CLOUD;
 
-  const model = getGenerativeModel(ai, {
-    model: modelName,
-    mode: inferenceMode,
-    ...(options?.systemInstruction
-      ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-      : {}),
-  });
+  const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
+    ? {
+        mode: inferenceMode,
+        inCloudParams: {
+          model: modelName,
+          ...(options?.systemInstruction
+            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+            : {}),
+        },
+        onDeviceParams: {}
+      }
+    : {
+        model: modelName,
+        mode: inferenceMode,
+        ...(options?.systemInstruction
+          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+          : {}),
+      };
+
+  const model = getGenerativeModel(ai, modelConfig);
 
   console.log(`[FirebaseAI/SDK] Generating via ${modelName} (mode: ${inferenceMode})...`);
   const result = await model.generateContent(prompt);
@@ -133,13 +146,26 @@ async function* streamViaFirebaseAiSdk(
     ? InferenceMode.PREFER_ON_DEVICE
     : InferenceMode.ONLY_IN_CLOUD;
 
-  const model = getGenerativeModel(ai, {
-    model: modelName,
-    mode: inferenceMode,
-    ...(options?.systemInstruction
-      ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-      : {}),
-  });
+  const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
+    ? {
+        mode: inferenceMode,
+        inCloudParams: {
+          model: modelName,
+          ...(options?.systemInstruction
+            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+            : {}),
+        },
+        onDeviceParams: {}
+      }
+    : {
+        model: modelName,
+        mode: inferenceMode,
+        ...(options?.systemInstruction
+          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+          : {}),
+      };
+
+  const model = getGenerativeModel(ai, modelConfig);
 
   console.log(`[FirebaseAI/SDK] Streaming via ${modelName} (mode: ${inferenceMode})...`);
   const result = await model.generateContentStream(prompt);
@@ -326,7 +352,7 @@ export class FirebaseAiLogic {
       ? { systemInstruction: options }
       : (options ?? {});
 
-    const provider = opts.provider ?? 'firebase-ai';
+    const provider = opts.provider ?? 'proxy';
 
     if (provider === 'firebase-ai') {
       try {
@@ -351,7 +377,7 @@ export class FirebaseAiLogic {
    * Yields text chunks as they arrive from the chosen provider.
    */
   async *streamContent(prompt: string, options?: GenerateOptions): AsyncGenerator<string> {
-    const provider = options?.provider ?? 'firebase-ai';
+    const provider = options?.provider ?? 'proxy';
 
     if (provider === 'firebase-ai') {
       try {
