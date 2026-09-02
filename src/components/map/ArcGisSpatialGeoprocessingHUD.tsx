@@ -481,7 +481,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   return (
     <div 
       className={cn(
-        "fixed z-[120] transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-750 bg-surface-950/95 text-white flex flex-col font-sans",
+        "fixed z-[120] transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-700 bg-surface-950/95 text-white flex flex-col font-sans",
         isMinimized 
           ? "bottom-6 left-6 w-80 rounded-2xl p-4" 
           : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-3xl overflow-hidden"

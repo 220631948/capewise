@@ -69,10 +69,10 @@ const toastVariants = cva(
     variants: {
       variant: {
         default: "border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
-        success: "border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950 text-green-900 dark:text-green-100",
-        destructive: "border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 text-red-900 dark:text-red-100",
-        warning: "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100",
-        info: "border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950 text-blue-900 dark:text-blue-100",
+        success: "border-state-success/20 bg-state-success/10 text-state-success dark:text-state-success",
+        destructive: "border-state-error/20 bg-state-error/10 text-state-error dark:text-state-error",
+        warning: "border-state-warning/20 bg-state-warning/10 text-state-warning dark:text-state-warning",
+        info: "border-state-info/20 bg-state-info/10 text-state-info dark:text-state-info",
       },
     },
     defaultVariants: {
@@ -96,7 +96,7 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-surface-200 dark:border-surface-700 bg-transparent px-3 text-sm font-medium transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-red-100 dark:group-[.destructive]:border-red-800 group-[.destructive]:hover:bg-red-100 dark:group-[.destructive]:hover:bg-red-800 group-[.destructive]:hover:text-red-900 dark:group-[.destructive]:hover:text-red-100 group-[.destructive]:focus:ring-red-400",
+      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-surface-200 dark:border-surface-700 bg-transparent px-3 text-sm font-medium transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-state-error/20 group-[.destructive]:hover:bg-state-error/10 group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error",
       className
     )}
     {...props}
@@ -111,7 +111,7 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "absolute right-2 top-2 rounded-md p-1 text-surface-500 dark:text-surface-400 opacity-0 transition-opacity hover:text-surface-900 dark:hover:text-surface-50 focus:opacity-100 focus:outline-none focus:ring-2 group-hover:opacity-100 group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus:ring-red-400 group-[.destructive]:focus:ring-offset-red-600",
+      "absolute right-2 top-2 rounded-md p-1 text-surface-500 dark:text-surface-400 opacity-0 transition-opacity hover:text-surface-900 dark:hover:text-surface-50 focus:opacity-100 focus:outline-none focus:ring-2 group-hover:opacity-100 group-[.destructive]:text-state-error/60 group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error group-[.destructive]:focus:ring-offset-state-error",
       className
     )}
     toast-close=""
@@ -137,13 +137,13 @@ ToastDescription.displayName = ToastPrimitives.Description.displayName;
 type ToastProps = React.ComponentPropsWithoutRef<typeof Toast>;
 type ToastActionElement = React.ReactElement<typeof ToastAction>;
 
-// Toast icon helper
+// Toast icon helper — uses semantic state-* tokens per design system
 const toastIconMap = {
   default: null,
-  success: <CheckCircle className="h-5 w-5 text-green-500" />,
-  destructive: <AlertCircle className="h-5 w-5 text-red-500" />,
-  warning: <AlertTriangle className="h-5 w-5 text-amber-500" />,
-  info: <Info className="h-5 w-5 text-blue-500" />,
+  success: <CheckCircle className="h-5 w-5 text-state-success" />,
+  destructive: <AlertCircle className="h-5 w-5 text-state-error" />,
+  warning: <AlertTriangle className="h-5 w-5 text-state-warning" />,
+  info: <Info className="h-5 w-5 text-state-info" />,
 };
 
 export {

@@ -441,10 +441,13 @@ export type LayerCategory =
   | 'imagery'
   | 'analysis'
   | 'community'
-  | 'custom';
+  | 'custom'
+  | 'risk'
+  | 'landuse'
+  | 'transport';
 
 export type GeometryType = LayerCapabilities['geometryType'];
-export type SourceType = LayerCapabilities['sourceType'];
+export type SourceType = LayerCapabilities['sourceType'] | 'tiles';
 
 /**
  * Canonical layer definition — extension of LayerCapabilities with

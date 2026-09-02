@@ -2,38 +2,47 @@
  * ============================================================
  * FILE: src/lib/algolia.ts
  * PURPOSE:
- *   Configures the Algolia search client for CapeWise property/address search.
- *   Falls back to a mock client (optionally proxied through /api/search) when
- *   Algolia keys are unconfigured or the app runs on localhost.
+ *   Single Algolia search client for CapeWise property/address search.
+ *   Provides one shared lite client with mock fallback via /api/search when
+ *   Algolia keys are unconfigured. All search UI must import from this seam —
+ *   no duplicate algoliasearch instantiations elsewhere.
  *
  * RESPONSIBILITIES:
  *   - Instantiate the Algolia lite client from env-provided credentials
- *   - Provide a mock client fallback that returns empty/graceful results
+ *   - Export PROPERTIES_INDEX canonical name (properties_index) aligned to backend
+ *   - Provide mock client fallback that proxies through /api/search with tenantId forwarding
+ *   - Guard mock activation via import.meta.env.DEV (not hostname sniffing)
  *
  * ARCHITECTURE ROLE:
- *   Client-side search infrastructure; the exported searchClient is consumed by
- *   the AlgoliaSearch component in the app header.
+ *   Sole client-side search client seam; consumed by OmniSearchPalette (Algolia →
+ *   Google fallback). Enforces tenantId filter at call sites via helper.
  *
  * KEY ELEMENTS:
- *   - searchClient (exported)
- *   - mockClient (internal fallback)
+ *   - searchClient (exported, singleton)
+ *   - PROPERTIES_INDEX (canonical index name, env-overridable, defaults to properties_index)
+ *   - buildAlgoliaFilters helper (tenantId isolation)
+ *   - mockClient (internal fallback, forwards tenantId when present)
  *
  * DEPENDENCIES:
  *   - algoliasearch/lite
- *   - Env vars: VITE_ALGOLIA_APP_ID, VITE_ALGOLIA_SEARCH_KEY
- *   - Backend /api/search endpoint (mock path)
+ *   - Env vars: VITE_ALGOLIA_APP_ID, VITE_ALGOLIA_SEARCH_KEY, VITE_ALGOLIA_INDEX_NAME
+ *   - Backend /api/search endpoint (mock path, tenantId-aware)
  *
  * DATA FLOW:
  *   Input:
- *     env credentials and window hostname
+ *     env credentials, tenantId, query string
  *   Output:
- *     configured Algolia search client (real or mock)
+ *     configured Algolia search client (real or mock) and filter helper
  *
  * CHANGE NOTES:
- *   - Mock path is used when keys are absent or host is localhost
+ *   - isLocal guard replaced with import.meta.env.DEV per platform convention
+ *   - PROPERTIES_INDEX default aligned to properties_index (matches backend)
+ *   - buildAlgoliaFilters centralizes tenantId filter enforcement
  *
  * AI AGENT NOTES:
  *   - Do not hardcode credentials; they come from Vite env only
+ *   - Callers must pass tenantId via buildAlgoliaFilters; never search without it when available
+ *   - Do not create second algoliasearch clients elsewhere — import searchClient from here
  * ============================================================
  */
 import { liteClient as algoliasearch } from 'algoliasearch/lite';
@@ -41,13 +50,36 @@ import { liteClient as algoliasearch } from 'algoliasearch/lite';
 const appId = import.meta.env.VITE_ALGOLIA_APP_ID || '';
 const apiKey = import.meta.env.VITE_ALGOLIA_SEARCH_KEY || '';
 
+export const PROPERTIES_INDEX = import.meta.env.VITE_ALGOLIA_INDEX_NAME || 'properties_index';
+
+/** Build Algolia filters string with mandatory tenantId isolation when available. */
+export function buildAlgoliaFilters(tenantId?: string | null, extra?: string): string {
+  const parts: string[] = [];
+  if (tenantId) parts.push(`tenantId:${tenantId}`);
+  if (extra) parts.push(extra);
+  return parts.join(' AND ');
+}
+
 // Mock client that gracefully falls back to empty search results 
 // when Algolia isn't configured, preventing crashes while letting the UI render.
+// Forwards tenantId via /api/search?tenantId= when caller supplies it in params.filters.
 const mockClient = {
-  search: async (options?: { requests: Array<{ query: string }> }) => {
-    const query = options?.requests?.[0]?.query || '';
+  search: async (options?: { requests: Array<{ query: string; params?: Record<string, string> }> }) => {
+    const req = options?.requests?.[0] as any;
+    const query = req?.query || '';
+    const params = req?.params || {};
+    // Extract tenantId from filters if present (e.g., "tenantId:tenant_x")
+    let tenantId: string | undefined;
+    const filters: string | undefined = params.filters || req?.filters;
+    if (filters) {
+      const m = String(filters).match(/tenantId:([^\s]+)/);
+      if (m) tenantId = m[1];
+    }
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      const url = new URL('/api/search', window.location.origin);
+      url.searchParams.set('q', query);
+      if (tenantId) url.searchParams.set('tenantId', tenantId);
+      const res = await fetch(url.toString());
       if (res.ok) {
         const data = await res.json();
         return {
@@ -65,6 +97,6 @@ const mockClient = {
   searchSingleIndex: async () => ({ hits: [] }),
 };
 
-const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-export const searchClient = (appId && apiKey && !isLocal) ? algoliasearch(appId, apiKey) : mockClient as any;
+const isDev = (import.meta as any).env?.DEV === true;
+export const searchClient = (appId && apiKey && !isDev) ? algoliasearch(appId, apiKey) : mockClient as any;
 
