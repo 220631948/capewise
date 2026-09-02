@@ -131,8 +131,9 @@ const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => 
 const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
+const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
 
-import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin } from "lucide-react";
+import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
 import { cn } from "@/lib/utils";
@@ -243,6 +244,15 @@ export const MapPage = () => {
   const [panelWidth, setPanelWidth] = useState(320);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
+  const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
+
+  // Listen for open spreadsheet custom events
+  useEffect(() => {
+    const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
+    window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
+    return () => window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
+  }, []);
+
   const [accordionOpen, setAccordionOpen] = useState({
     layers: true,
     algoliaSearch: false,
@@ -2554,48 +2564,37 @@ export const MapPage = () => {
               </div>
             ) : (
               <>
-                {/* Universal Search Hint (OmniSearch replaces embedded search) */}
-                <div className="p-4 border-b border-surface-100 bg-gradient-to-b from-primary-50/20 to-transparent shrink-0 z-30 relative">
-                  <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 block mb-2">Universal GIS Lookup</span>
+                {/* Universal Search & Cadastre Data Workbench */}
+                <div className="p-4 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/50 shrink-0 z-30 relative space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400">
+                      Universal GIS Lookup
+                    </span>
+                    <button
+                      onClick={() => setIsSpreadsheetOpen(true)}
+                      title="Open Cadastre Spreadsheet (Excel View)"
+                      aria-label="Open Cadastre Spreadsheet"
+                      className="text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:text-primary-500 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Table View</span>
+                    </button>
+                  </div>
                   <button 
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-white border border-surface-200 rounded-xl text-surface-400 hover:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all text-sm group shadow-sm hover:shadow-md"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl text-surface-400 hover:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer"
+                    aria-label="Search addresses, erven, layers"
                   >
                     <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors" />
-                    <span className="flex-1 text-left">Search addresses, erven, layers...</span>
-                    <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 bg-surface-50 text-[10px] font-mono font-medium text-surface-500 shadow-sm">
+                    <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium">Search addresses, erven, layers...</span>
+                    <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 bg-surface-200/50 dark:bg-surface-800 text-[10px] font-mono font-medium text-surface-500 shadow-2xs">
                       <span className="text-xs leading-none">⌘</span>K
                     </kbd>
                   </button>
                 </div>
 
                 {/* Collapsible Accordion Components */}
-                <div className="flex-1 overflow-y-auto divide-y divide-surface-100 bg-surface-50 text-sm [&_*]:text-sm">
-                  
-                  {/* Accordion: Algolia Parcel Search */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, algoliaSearch: !prev.algoliaSearch }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <MapIcon className="w-4 h-4 text-surface-500" />
-                        Algolia Parcel Search
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.algoliaSearch && "rotate-180")} />
-                    </button>
-                    {accordionOpen.algoliaSearch && (
-                      <div className="p-4 bg-surface-50 border-t border-surface-100 flex flex-col items-center justify-center text-center gap-2">
-                        <Search className="w-6 h-6 text-surface-300" />
-                        <p className="text-xs text-surface-500">
-                          Algolia Erf Search has been consolidated into the unified Omni-Search.
-                        </p>
-                        <p className="text-xs font-semibold text-primary-600 mt-1">
-                          Press <kbd className="px-1.5 py-0.5 rounded border border-primary-200 bg-primary-50 font-mono">⌘K</kbd> to search parcels globally.
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                <div className="flex-1 overflow-y-auto divide-y divide-surface-200 dark:divide-surface-800 bg-surface-50 dark:bg-surface-950 text-sm [&_*]:text-sm">
                   {/* Accordion 1: Layers Content */}
                   <div className="border-b border-surface-100">
                     <button
@@ -4724,6 +4723,22 @@ export const MapPage = () => {
                 drawings={drawings}
                 annotations={annotations}
                 activeLayers={activeLayers}
+              />
+            </Suspense>
+
+            <Suspense fallback={null}>
+              <CadastreDataTableModal
+                isOpen={isSpreadsheetOpen}
+                onClose={() => setIsSpreadsheetOpen(false)}
+                onSelectParcel={(parcel) => {
+                  if (parcel.center) {
+                    mapRef.current?.flyTo({
+                      center: [parcel.center.lng, parcel.center.lat],
+                      zoom: 17.5,
+                      duration: 1200
+                    });
+                  }
+                }}
               />
             </Suspense>
 

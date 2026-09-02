@@ -214,21 +214,54 @@ export const ActiveVectorLayer: React.FC<{
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             paint={{
-              'fill-color': layerId === 'zoning_dms' ? [
+              'fill-color': (layerId === 'zoning_dms' || layerId === 'land_use' || layerId.includes('zoning')) ? [
                 'match',
-                ['get', 'INT_ZONE_C'],
-                'AG', '#84cc16', // Agriculture
-                'CO', '#ef4444', // Commercial
-                'IN', '#a855f7', // Industrial
-                'OS', '#22c55e', // Open Space
-                'RE', '#eab308', // Residential
-                'TR', '#6b7280', // Transport
-                'Utility', '#9ca3af',
-                config.color || 'transparent'
+                ['coalesce', ['get', 'INT_ZONE_C'], ['get', 'ZONING_CODE'], ['get', 'zoningCode'], ['get', 'zoning'], 'UNKNOWN'],
+                'AG', '#84cc16',
+                'CO', '#ec4899',
+                'ED', '#ec4899',
+                'GB', '#0284c7',
+                'GB1', '#0284c7',
+                'GB2', '#0284c7',
+                'GB3', '#0284c7',
+                'GB4', '#0284c7',
+                'GB5', '#0284c7',
+                'GB6', '#0284c7',
+                'GB7', '#0284c7',
+                'GI', '#a855f7',
+                'GR', '#f97316',
+                'GR1', '#f97316',
+                'GR2', '#f97316',
+                'GR3', '#f97316',
+                'GR4', '#f97316',
+                'GR5', '#f97316',
+                'GR6', '#f97316',
+                'IN', '#a855f7',
+                'LI', '#a855f7',
+                'MU', '#8b5cf6',
+                'MU1', '#8b5cf6',
+                'MU2', '#8b5cf6',
+                'MU3', '#8b5cf6',
+                'OS', '#22c55e',
+                'OS1', '#22c55e',
+                'OS2', '#22c55e',
+                'OS3', '#22c55e',
+                'POS', '#22c55e',
+                'RE', '#eab308',
+                'SR', '#eab308',
+                'SR1', '#eab308',
+                'SR2', '#eab308',
+                'TR', '#64748b',
+                'TR1', '#64748b',
+                'TR2', '#64748b',
+                'UR', '#64748b',
+                'UT', '#64748b',
+                'Utility', '#64748b',
+                config.color || '#3b82f6'
               ] : (themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'transparent' : (config.color || 'transparent')),
-              'fill-opacity': config.fillOpacity !== undefined ? config.fillOpacity * opacity : opacity * 0.4,
+              'fill-opacity': config.fillOpacity !== undefined ? config.fillOpacity * opacity : (layerId.includes('cadastre') || layerId === 'erf_boundaries' ? 0.08 : opacity * 0.45),
               'fill-opacity-transition': { duration: 300 },
-              'fill-outline-color': layerId === 'zoning_dms' ? '#ffffff' : (themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreColor : (config.outlineColor || config.color))
+              'fill-outline-color': (layerId === 'zoning_dms' || layerId === 'land_use') ? '#ffffff' : (themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreColor : (config.outlineColor || config.color))
             }}
           />
           {(config.outlineWidth || themeConfig) && (
