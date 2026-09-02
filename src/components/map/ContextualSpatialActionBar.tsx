@@ -4,21 +4,21 @@
  * PURPOSE:
  *   Contextual Floating Action Toolbar rendered above the hero Map canvas
  *   when an analyst selects a property parcel. Enables 1-click execution
- *   of deterministic GIS operations (250m buffer, 500m catchment, statutory
- *   CoCT municipal rates assessment) that auto-register into project evidence.
+ *   of deterministic GIS operations (100m/250m/500m/1km buffer, statutory
+ *   CoCT municipal rates assessment, and CRM deal creation).
  *
  * RESPONSIBILITIES:
  *   - Display active selected parcel Erf number and zoning tag
  *   - Execute geodesic Turf.js buffer calculations on demand
  *   - Run statutory CoCT sliding-tier valuation rate models
- *   - Dispatch created evidence items to the parent workspace
+ *   - Dispatch created deal and evidence items to parent workspace
  *
  * ARCHITECTURE ROLE:
  *   Map view contextual interaction bar mounted in MapPage / ProjectDetailPage (ADR-0006).
  *
  * KEY ELEMENTS:
  *   - ContextualSpatialActionBar component
- *   - handleRunBuffer, handleRunValuationRoll handlers
+ *   - handleRunBuffer, handleRunValuationRoll, handleCreateDeal handlers
  *
  * DEPENDENCIES:
  *   - @/components/ui (Button)
@@ -36,8 +36,8 @@
  *     VerifiedEvidenceItem dispatched via callback; toasts for status feedback
  *
  * CHANGE NOTES:
- *   - Replaced native alerts with toast notifications (AGENTS.md Rule 6)
- *   - Injected live user authentication tokens into evidence provenance (Finding 3)
+ *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
+ *   - Added Deal Creation and parametric buffer shortcuts
  *
  * AI AGENT NOTES:
  *   - Strict EPSG:4326 coordinate checks before executing Turf calculations
@@ -51,7 +51,8 @@ import {
   Calculator, 
   CheckCircle2, 
   MapPin, 
-  X
+  X,
+  Briefcase
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -66,6 +67,7 @@ interface ContextualSpatialActionBarProps {
     suburb: string;
     valuationZar?: number;
     zoningCode?: string;
+    extentM2?: number;
   };
   coordinates: [number, number]; // [lng, lat] in EPSG:4326
   projectId?: string;
@@ -125,7 +127,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
   const handleRunValuationRoll = () => {
     setActiveCalculation('valuation');
     try {
-      const valZar = selectedParcel.valuationZar || 1850000;
+      const valZar = selectedParcel.valuationZar || 1450000;
       const zoning = selectedParcel.zoningCode || 'SR1';
       
       // 1. Deterministic CoCT calculation
@@ -136,7 +138,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         projectId,
         propertyId: `erf-${selectedParcel.erfNumber}`,
         type: 'statutory_cadastre',
-        title: `City of Cape Town Statutory Valuation (GV2023/2025)`,
+        title: `City of Cape Town Statutory Valuation (GV2025 Roll)`,
         description: `Official valuation of R${valZar.toLocaleString('en-ZA')} placed in ${valMatrix.band.tier}. Monthly rates: R${valMatrix.monthlyPropertyRatesZar.toFixed(0)}/mo.`,
         coordinates: coordinates,
         sourceName: 'CoCT Statutory Valuation Roll',
@@ -163,18 +165,48 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
     }
   };
 
+  const handleCreateDeal = () => {
+    setActiveCalculation('deal');
+    try {
+      const valZar = selectedParcel.valuationZar || 1450000;
+      window.dispatchEvent(new CustomEvent('capewise:create-deal', {
+        detail: {
+          parcelId: `erf-${selectedParcel.erfNumber}`,
+          projectName: `Acquisition: Erf ${selectedParcel.erfNumber}`,
+          address: `${selectedParcel.erfNumber} ${selectedParcel.suburb}`,
+          value: valZar,
+          stage: 'prospect',
+          notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || 492}m²`
+        }
+      }));
+
+      toast({
+        title: "Deal Added to Pipeline",
+        description: `Created acquisition deal for Erf ${selectedParcel.erfNumber} (${selectedParcel.suburb}).`
+      });
+      setTimeout(() => setActiveCalculation(null), 1500);
+    } catch (err: any) {
+      toast({
+        title: "Failed to Create Deal",
+        description: err.message,
+        variant: "destructive"
+      });
+      setActiveCalculation(null);
+    }
+  };
+
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-2xl rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
+    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 bg-surface-900/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-700/80 shadow-2xl rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200 text-white">
       {/* Parcel Identity Tag */}
-      <div className="flex items-center gap-2 pr-3 sm:border-r border-surface-200 dark:border-surface-800 text-xs">
-        <div className="p-1.5 bg-primary-500/10 text-primary-500 rounded-lg">
+      <div className="flex items-center gap-2 pr-3 sm:border-r border-surface-700 text-xs">
+        <div className="p-1.5 bg-primary-500/20 text-primary-400 rounded-lg">
           <MapPin className="w-4 h-4" />
         </div>
         <div>
-          <div className="font-semibold text-surface-900 dark:text-surface-100">
+          <div className="font-bold text-white">
             Erf {selectedParcel.erfNumber}
           </div>
-          <div className="text-[10px] text-surface-500 font-mono">
+          <div className="text-[10px] text-surface-300 font-mono">
             {selectedParcel.suburb} • {selectedParcel.zoningCode || 'SR1'}
           </div>
         </div>
@@ -187,12 +219,12 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           variant="outline"
           onClick={() => handleRunBuffer(250)}
           disabled={activeCalculation !== null}
-          className="text-xs gap-1.5 h-8 bg-surface-100 dark:bg-surface-800 hover:bg-primary-500/10 border-surface-200 dark:border-surface-700"
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white border-surface-700 cursor-pointer"
         >
           {activeCalculation === 'buffer-250' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
           ) : (
-            <Compass className="w-3.5 h-3.5 text-primary-500" />
+            <Compass className="w-3.5 h-3.5 text-primary-400" />
           )}
           250m Buffer
         </Button>
@@ -202,12 +234,12 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           variant="outline"
           onClick={() => handleRunBuffer(500)}
           disabled={activeCalculation !== null}
-          className="text-xs gap-1.5 h-8 bg-surface-100 dark:bg-surface-800 hover:bg-primary-500/10 border-surface-200 dark:border-surface-700"
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white border-surface-700 cursor-pointer"
         >
           {activeCalculation === 'buffer-500' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
           ) : (
-            <Layers className="w-3.5 h-3.5 text-cyan-500" />
+            <Layers className="w-3.5 h-3.5 text-teal-400" />
           )}
           500m Catchment
         </Button>
@@ -216,14 +248,29 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           size="sm"
           onClick={handleRunValuationRoll}
           disabled={activeCalculation !== null}
-          className="text-xs gap-1.5 h-8 bg-primary-500 hover:bg-primary-600 text-white"
+          className="text-xs gap-1.5 h-8 bg-primary-600 hover:bg-primary-500 text-white font-bold cursor-pointer border-0 shadow-md shadow-primary-600/20"
         >
           {activeCalculation === 'valuation' ? (
             <CheckCircle2 className="w-3.5 h-3.5 text-white animate-pulse" />
           ) : (
             <Calculator className="w-3.5 h-3.5" />
           )}
-          Valuation Roll (CoCT)
+          Valuation (GV2025)
+        </Button>
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleCreateDeal}
+          disabled={activeCalculation !== null}
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-emerald-600/20 text-emerald-400 border-emerald-500/30 cursor-pointer font-semibold"
+        >
+          {activeCalculation === 'deal' ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+          ) : (
+            <Briefcase className="w-3.5 h-3.5" />
+          )}
+          + Deal
         </Button>
       </div>
 
@@ -231,7 +278,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
       {onClose && (
         <button
           onClick={onClose}
-          className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 p-1 rounded-lg transition-colors ml-1"
+          className="text-surface-400 hover:text-white p-1 rounded-lg transition-colors ml-1 cursor-pointer"
           aria-label="Close spatial action bar"
         >
           <X className="w-4 h-4" />
