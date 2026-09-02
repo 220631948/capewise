@@ -53,7 +53,7 @@ export interface Deal {
   parcelId: string;
   projectName?: string;
   address?: string;
-  stage: 'prospect' | 'contacted' | 'offer' | 'closed';
+  stage: 'prospect' | 'contacted' | 'valuation' | 'zoning' | 'offer' | 'closed';
   value: number;
   notes: string;
   createdAt: any;
