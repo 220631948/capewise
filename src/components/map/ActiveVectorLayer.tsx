@@ -43,7 +43,6 @@
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
-import { getLayer as getCanonicalLayer } from '@/registry/mapLayerRegistry';
 import { Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 
@@ -58,7 +57,7 @@ export const ActiveVectorLayer: React.FC<{
     highContrast: boolean;
   };
 }> = ({ layerId, opacity = 1, useVectorTiles = false, themeConfig }) => {
-  const config = useMemo(() => getVectorLayerById(layerId) ?? getCanonicalLayer(layerId) as any, [layerId]);
+  const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
   const { data, loading, error } = useVectorLayer(config, !useVectorTiles);
   const { validationResult, validate } = useVectorSchemaValidation();
 

@@ -73,7 +73,6 @@
  * ============================================================
  */
 import type { LayerCapabilities } from '../types/LayerCapabilities';
-export type { UnifiedBaseStyle } from '../types/spatial';
 import type { UnifiedBaseStyle } from '../types/spatial';
 import type { VectorLayerConfig } from '../hooks/useVectorLayer';
 
@@ -1102,6 +1101,8 @@ export const VECTOR_LAYERS_COMPAT: VectorLayerConfig[] = getAllVectorLayerConfig
 // ============================================================
 // UnifiedBaseStyle — no duplication, delegate to spatial.ts
 // ============================================================
+
+export type { UnifiedBaseStyle };
 
 export const BASE_STYLES: UnifiedBaseStyle[] = [
   'satellite',
