@@ -2,44 +2,6 @@
  * ============================================================
  * FILE: src/components/landing/WorkflowSection.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/landing/WorkflowSection.tsx
- * PURPOSE:
  *   Landing-page "How it works" section presenting the core
  *   GeoVerity / CapeWise project lifecycle:
  *   Project -> Site -> Research -> Evidence -> Finding -> Preflight -> Sealed Delivery.
@@ -65,6 +27,7 @@
  *     Rendered workflow section
  *
  * CHANGE NOTES:
+ *   - Cleaned duplicate header block
  *   - Upgraded to reflect the authentic 5-stage project lifecycle
  *
  * AI AGENT NOTES:
@@ -100,30 +63,33 @@ const STEPS = [
   },
   { 
     icon: ShieldCheck, 
-    title: "4. Finding Synthesis", 
-    desc: "Compile verified material findings backed by 100% linked evidence items, surfacing contradictory sources with explicit review tags." 
+    title: "4. Material Finding & Audit Log", 
+    desc: "Transform verified spatial computations into defensible due diligence conclusions with auditable data provenance." 
   },
   { 
     icon: FileCheck, 
-    title: "5. Preflight & Sealed Delivery", 
-    desc: "Run automated preflight verification, block fatal orphan claims, seal an immutable SHA-256 snapshot, and export client-ready PDFs." 
+    title: "5. Preflight Gate & SHA-256 Seal", 
+    desc: "Pass publication preflight checks and seal immutable report snapshots with cryptographic SHA-256 digests for legal packaging." 
   }
 ];
 
 export const WorkflowSection: React.FC = () => {
   return (
-    <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10">
+    <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 border-t border-surface-900 bg-surface-950/60">
       <div className="max-w-7xl mx-auto">
-        <div className="mb-12 sm:mb-16 text-center max-w-3xl mx-auto">
-          <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold tracking-tight text-white mb-4">
-            The Evidence-Led Due Diligence Pipeline
+        <div className="mb-16 sm:mb-20 text-center max-w-3xl mx-auto">
+          <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
+            Defensible Process
+          </span>
+          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 text-balance font-display">
+            The Evidence-Led <span className="text-primary-400">Due Diligence Pipeline.</span>
           </h2>
-          <p className="text-surface-400 text-sm sm:text-base font-light">
-            Every material claim is verified by empirical spatial calculations and authoritative municipal registries.
+          <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
+            Every step is traceable from official source extracts to cryptographic SHA-256 sealed delivery.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 max-w-6xl mx-auto">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6">
           {STEPS.map((step, i) => {
             const Icon = step.icon;
             return (
@@ -131,15 +97,15 @@ export const WorkflowSection: React.FC = () => {
                 key={step.title}
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: "-50px" }}
+                viewport={{ once: true }}
                 transition={{ delay: i * 0.1, duration: 0.4 }}
-                className="bg-surface-900/60 border border-surface-800 hover:border-primary-500/40 p-5 rounded-2xl backdrop-blur-sm flex flex-col justify-between"
+                className="bg-surface-900/60 border border-surface-800 hover:border-primary-500/40 rounded-2xl p-6 backdrop-blur-md flex flex-col justify-between transition-all"
               >
                 <div>
-                  <div className="w-10 h-10 rounded-xl bg-primary-500/10 text-primary-400 flex items-center justify-center mb-4">
-                    <Icon className="w-5 h-5" />
+                  <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit mb-4">
+                    <Icon className="w-6 h-6" />
                   </div>
-                  <h3 className="text-sm font-bold text-white mb-2">
+                  <h3 className="text-base font-bold text-white mb-2 font-display">
                     {step.title}
                   </h3>
                   <p className="text-xs text-surface-400 leading-relaxed">
