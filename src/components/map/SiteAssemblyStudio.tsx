@@ -42,6 +42,7 @@
  * CHANGE NOTES:
  *   - Strictly adheres to Tailwind 4 primary-* and surface-* token contracts
  *   - Includes numeric chart/gauge dimensions to avoid layout warnings
+ *   - Migrated alert() dossier notification to useToast (Workstream A, 2026-09-04)
  *
  * AI AGENT NOTES:
  *   - Preserves EPSG:4326 geometry data when exporting GeoJSON
@@ -77,6 +78,7 @@ import type {
   BulkScenario, 
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
+import { useToast } from '@/components/ui/useToast';
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -103,6 +105,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
+  const { toast } = useToast();
 
   // Compute merged spatial properties
   const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = useMemo(() => {
@@ -624,7 +627,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
         <button
           onClick={() => {
-            alert(`Dossier generation queued: Exporting ${parcels.length}-Erf statutory assembly report (${combinedAreaSqm.toLocaleString()} m²).`);
+            toast({
+              title: 'Dossier Queued',
+              description: `Exporting ${parcels.length}-Erf statutory assembly report (${combinedAreaSqm.toLocaleString()} m²).`,
+              variant: 'default',
+            });
           }}
           className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-white transition-colors shadow-sm"
         >
