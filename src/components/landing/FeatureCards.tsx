@@ -30,6 +30,8 @@
  *
  * CHANGE NOTES:
  *   - Upgraded to 6 core pillars: ArcGIS Pro GIS, Salesforce CRM, GV2025 Roll, Cadastre Spreadsheet, SHA-256 Seal, OmniSearch
+ *   - 2026-09-04: Added Open Geospatial Hub & Earth Engine feature pillar highlighting
+ *     live statutory municipal registries and Sentinel-2 satellite feeds.
  *   - Added direct interactive link transitions to /app/map and /app/deals
  *   - Adheres to Section 10 documentation rules and Tailwind 4 valid tokens
  *
@@ -46,7 +48,7 @@ import {
   ShieldCheck, 
   FileSpreadsheet, 
   Building2, 
-  Search,
+  Globe,
   ArrowRight
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -70,12 +72,12 @@ const FEATURES: FeatureItem[] = [
     ctaText: "Launch Geoprocessing"
   },
   {
-    icon: Building2,
-    title: "Salesforce-Grade 10-Stage Pipeline",
-    desc: "Full acquisition CRM lifecycle from Discovery to Transfer Registered, complete with deal valuation scoring and statutory rate overheads.",
-    badge: "Acquisition CRM",
-    href: "/app/deals",
-    ctaText: "Open Deal Pipeline"
+    icon: Globe,
+    title: "Open Geospatial Hub & Earth Engine",
+    desc: "Direct live proxying across City of Cape Town statutory registries, Western Cape spatial data, and Google Earth Engine Sentinel-2 multispectral feeds.",
+    badge: "Open Geospatial Data",
+    href: "/app/map",
+    ctaText: "Launch Open Data Hub"
   },
   {
     icon: Calculator,
@@ -84,6 +86,14 @@ const FEATURES: FeatureItem[] = [
     badge: "Statutory Rates",
     href: "/app/map",
     ctaText: "Explore Valuation Roll"
+  },
+  {
+    icon: Building2,
+    title: "Salesforce-Grade 10-Stage Pipeline",
+    desc: "Full acquisition CRM lifecycle from Discovery to Transfer Registered, complete with deal valuation scoring and statutory rate overheads.",
+    badge: "Acquisition CRM",
+    href: "/app/deals",
+    ctaText: "Open Deal Pipeline"
   },
   {
     icon: FileSpreadsheet,
@@ -95,19 +105,11 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: ShieldCheck,
-    title: "Cryptographic SHA-256 Provenance",
-    desc: "100% auditable provenance chain from Surveyor-General extracts to empirical calculations and tamper-proof SHA-256 sealed due diligence.",
-    badge: "Audit Chain",
+    title: "Cryptographic Provenance & OmniSearch",
+    desc: "100% auditable provenance chain from Surveyor-General extracts with instant Erf number and address resolution powered by Algolia and Google Places.",
+    badge: "Audit & Search",
     href: "/app/deals",
     ctaText: "View Due Diligence"
-  },
-  {
-    icon: Search,
-    title: "Unified OmniSearch & Spatial AI",
-    desc: "Instant Erf number, street address, and municipal suburb resolution powered by Algolia and Google Places with zero coordinate drift.",
-    badge: "OmniSearch",
-    href: "/app/map",
-    ctaText: "Test Location Search"
   }
 ];
 

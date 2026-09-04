@@ -105,6 +105,9 @@
  *   - 2026-09-04: planning overlays hardened — bounded per-parcel/suburb
  *     loading with error toast + retry (no silent console-only failures,
  *     no city-scale raw GeoJSON in browser).
+ *   - 2026-09-04 Provider & Attribution: Added LayerAttributionBar mounting,
+ *     provenance tracking, dynamic opacity adjustments, and layer removal triggers
+ *     for external Open Data & Earth Engine layers.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -214,6 +217,7 @@ import { ParametricBufferLayers } from "@/components/map/buffer/ParametricBuffer
 import { IntersectionResultsPanel } from "@/components/map/intersection/IntersectionResultsPanel";
 import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
+import { LayerAttributionBar, type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
 import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
@@ -322,9 +326,9 @@ export const MapPage = () => {
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
   const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
   const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
-  const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<{ id: string; title: string; color: string; geometryType: string; data: GeoJSON.FeatureCollection }>>([]);
+  const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<ActiveInjectedLayer & { data: GeoJSON.FeatureCollection; geometryType: string }>>([]);
 
-  // Handler for adding dynamic Open Data layers into MapLibre
+  // Handler for adding dynamic Open Data / Provider layers into MapLibre
   const handleAddDatasetToMap = useCallback((dataset: any, payload?: any) => {
     if (!payload?.featureCollection?.features?.length) return;
     setInjectedOpenDataLayers(prev => {
@@ -332,9 +336,14 @@ export const MapPage = () => {
       return [...filtered, {
         id: dataset.id,
         title: dataset.title,
-        color: dataset.color,
-        geometryType: dataset.geometryType,
-        data: payload.featureCollection
+        color: dataset.color || '#0e98d9',
+        geometryType: dataset.geometryType || 'polygon',
+        data: payload.featureCollection,
+        provenance: (dataset.provenance || 'live_external_layer') as any,
+        attribution: dataset.attribution || dataset.metadata?.attribution || 'City of Cape Town Open Data',
+        license: dataset.license || dataset.metadata?.license || 'City of Cape Town Open Data Policy',
+        opacity: 0.35,
+        visible: true
       }];
     });
     try {
@@ -343,6 +352,14 @@ export const MapPage = () => {
     } catch {
       // Bounds fit fallback
     }
+  }, []);
+
+  const handleRemoveInjectedLayer = useCallback((layerId: string) => {
+    setInjectedOpenDataLayers(prev => prev.filter(l => l.id !== layerId));
+  }, []);
+
+  const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
+    setInjectedOpenDataLayers(prev => prev.map(l => l.id === layerId ? { ...l, opacity } : l));
   }, []);
 
   // Handler for syncing Open Data features into CadastreDataTableModal spreadsheet
@@ -5014,7 +5031,7 @@ export const MapPage = () => {
                     filter={["==", "$type", "Polygon"]}
                     paint={{
                       "fill-color": layer.color,
-                      "fill-opacity": 0.35,
+                      "fill-opacity": layer.opacity ?? 0.35,
                     }}
                   />
                   <Layer
@@ -5024,6 +5041,7 @@ export const MapPage = () => {
                     paint={{
                       "line-color": layer.color,
                       "line-width": 2,
+                      "line-opacity": Math.min(1, (layer.opacity ?? 0.35) * 2),
                     }}
                   />
                   <Layer
@@ -5034,7 +5052,8 @@ export const MapPage = () => {
                       "circle-radius": 6,
                       "circle-color": layer.color,
                       "circle-stroke-width": 2,
-                      "circle-stroke-color": "#ffffff"
+                      "circle-stroke-color": "#ffffff",
+                      "circle-opacity": layer.opacity ? Math.min(1, layer.opacity + 0.2) : 0.9,
                     }}
                   />
                 </Source>
@@ -5395,6 +5414,16 @@ export const MapPage = () => {
             <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
               <MapLegend activeLayers={activeLayers} />
             </div>
+
+            {/* Dynamic Open Geospatial Data & External Provider Attribution Bar */}
+            {injectedOpenDataLayers.length > 0 && (
+              <LayerAttributionBar
+                activeLayers={injectedOpenDataLayers}
+                onRemoveLayer={handleRemoveInjectedLayer}
+                onUpdateOpacity={handleUpdateInjectedLayerOpacity}
+                className="bottom-14 left-4 md:left-56"
+              />
+            )}
 
             {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
             <div 
