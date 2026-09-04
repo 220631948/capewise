@@ -189,8 +189,9 @@ const PropertyComparisonModal = lazy(() => import("@/components/compare/Property
 const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
 const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
 const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
+const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 
-import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet } from "lucide-react";
+import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
 import { cn } from "@/lib/utils";
@@ -320,16 +321,78 @@ export const MapPage = () => {
   const [showGeoprocessing, setShowGeoprocessing] = useState(false);
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
   const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
+  const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
+  const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<{ id: string; title: string; color: string; geometryType: string; data: GeoJSON.FeatureCollection }>>([]);
 
-  // Listen for open spreadsheet custom events
+  // Handler for adding dynamic Open Data layers into MapLibre
+  const handleAddDatasetToMap = useCallback((dataset: any, payload?: any) => {
+    if (!payload?.featureCollection?.features?.length) return;
+    setInjectedOpenDataLayers(prev => {
+      const filtered = prev.filter(l => l.id !== dataset.id);
+      return [...filtered, {
+        id: dataset.id,
+        title: dataset.title,
+        color: dataset.color,
+        geometryType: dataset.geometryType,
+        data: payload.featureCollection
+      }];
+    });
+    try {
+      const bbox = turf.bbox(payload.featureCollection);
+      mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 50, maxZoom: 16 });
+    } catch {
+      // Bounds fit fallback
+    }
+  }, []);
+
+  // Handler for syncing Open Data features into CadastreDataTableModal spreadsheet
+  const handleOpenDatasetInSpreadsheet = useCallback((dataset: any, payload: any) => {
+    if (!payload?.featureCollection?.features?.length) return;
+    const mapped = payload.featureCollection.features.map((f: any, idx: number) => {
+      const props = f.properties || {};
+      let lng = 18.4241, lat = -33.9249;
+      try {
+        if (f.geometry?.type === 'Point') {
+          lng = f.geometry.coordinates[0];
+          lat = f.geometry.coordinates[1];
+        } else {
+          const c = turf.centroid(f);
+          lng = c.geometry.coordinates[0];
+          lat = c.geometry.coordinates[1];
+        }
+      } catch {
+        // center fallback
+      }
+      return {
+        id: String(f.id ?? props.OBJECTID ?? props.FID ?? `item-${idx}`),
+        erfNumber: String(props.ERF_NUMBER ?? props.ERF_NO ?? props.OFFICIAL_SUBURB ?? props.STATION_NAME ?? props.STOP_NAME ?? props.PARK_NAME ?? props.LIBRARY_NAME ?? `Feature #${idx + 1}`),
+        address: String(props.STR_NAME ?? props.ADRS_STRT_NAME ?? props.ADDRESS ?? props.SUBURB ?? dataset.title),
+        suburb: String(props.SUBURB ?? props.OFFICIAL_SUBURB ?? props.SUB_COUNCIL ?? 'Cape Town'),
+        municipality: 'City of Cape Town',
+        allotmentArea: String(props.ALLOTMENT_AREA ?? props.CATCHMENT ?? dataset.category?.toUpperCase() ?? 'Metro'),
+        zoningCode: String(props.ZONING ?? props.INT_ZONING ?? props.CATEGORY ?? dataset.category ?? 'N/A'),
+        zoningDescription: String(props.USE_DESC ?? dataset.title),
+        extentM2: Number(props.SHAPE_Area ?? props.MED_LAND_EXTENT_m2 ?? 0),
+        valuationZar: Number(props.GV2025_VAL ?? props.GV2022_VAL ?? 0),
+        center: { lng, lat }
+      };
+    });
+    setSpreadsheetParcels(mapped);
+    setIsSpreadsheetOpen(true);
+  }, []);
+
+  // Listen for open spreadsheet and open data hub custom events
   useEffect(() => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
+    const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
     window.addEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
+    window.addEventListener('capewise:open-data-hub', handleOpenDataHub);
     return () => {
       window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
       window.removeEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
+      window.removeEventListener('capewise:open-data-hub', handleOpenDataHub);
     };
   }, []);
 
@@ -2901,15 +2964,28 @@ export const MapPage = () => {
                     <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400">
                       Universal GIS Lookup
                     </span>
-                    <button
-                      onClick={() => setIsSpreadsheetOpen(true)}
-                      title="Open Cadastre Spreadsheet (Excel View)"
-                      aria-label="Open Cadastre Spreadsheet"
-                      className="text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:text-primary-500 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      <span>Table View</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsOpenDataModalOpen(true)}
+                        title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
+                        aria-label="Open Data Portal Explorer"
+                        className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 flex items-center gap-1 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-lg border border-emerald-500/30 transition-all hover:scale-105"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>Open Data</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsSpreadsheetOpen(true)}
+                        title="Open Cadastre Spreadsheet (Excel View)"
+                        aria-label="Open Cadastre Spreadsheet"
+                        className="text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:text-primary-500 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Table View</span>
+                      </button>
+                    </div>
                   </div>
                   <button 
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
@@ -4924,6 +5000,46 @@ export const MapPage = () => {
               );
               })}
 
+              {/* === Injected City of Cape Town / Western Cape Open Data Portal Layers === */}
+              {injectedOpenDataLayers.map(layer => (
+                <Source
+                  key={`injected-opendata-${layer.id}`}
+                  id={`injected-opendata-${layer.id}`}
+                  type="geojson"
+                  data={layer.data as any}
+                >
+                  <Layer
+                    id={`injected-opendata-fill-${layer.id}`}
+                    type="fill"
+                    filter={["==", "$type", "Polygon"]}
+                    paint={{
+                      "fill-color": layer.color,
+                      "fill-opacity": 0.35,
+                    }}
+                  />
+                  <Layer
+                    id={`injected-opendata-line-${layer.id}`}
+                    type="line"
+                    filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
+                    paint={{
+                      "line-color": layer.color,
+                      "line-width": 2,
+                    }}
+                  />
+                  <Layer
+                    id={`injected-opendata-circle-${layer.id}`}
+                    type="circle"
+                    filter={["==", "$type", "Point"]}
+                    paint={{
+                      "circle-radius": 6,
+                      "circle-color": layer.color,
+                      "circle-stroke-width": 2,
+                      "circle-stroke-color": "#ffffff"
+                    }}
+                  />
+                </Source>
+              ))}
+
               <Source id="map-annotations" type="geojson" data={{
                 type: 'FeatureCollection',
                 features: visibleAnnotations.filter(a => a.geometry).map(a => ({
@@ -5466,6 +5582,15 @@ export const MapPage = () => {
                     });
                   }
                 }}
+              />
+            </Suspense>
+
+            <Suspense fallback={null}>
+              <OpenDataPortalExplorerModal
+                isOpen={isOpenDataModalOpen}
+                onClose={() => setIsOpenDataModalOpen(false)}
+                onAddDatasetToMap={handleAddDatasetToMap}
+                onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
               />
             </Suspense>
 
