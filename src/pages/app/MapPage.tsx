@@ -110,6 +110,8 @@
  *     for external Open Data & Earth Engine layers.
  *   - 2026-09-04 Suitability & Cryptographic Dossier: Mounted SpatialSuitabilityStudioDrawer
  *     with event-driven open triggers from ContextualSpatialActionBar and RightDetailDrawer.
+ *   - 2026-09-04 Valuation Appeal Engine: Mounted ValuationAppealStudioDrawer with
+ *     event-driven triggers from ContextualSpatialActionBar and RightDetailDrawer.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -197,6 +199,7 @@ const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataT
 const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
 const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
+const ValuationAppealStudioDrawer = lazy(() => import("@/components/valuation/ValuationAppealStudioDrawer").then(m => ({ default: m.ValuationAppealStudioDrawer })));
 
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -346,6 +349,24 @@ export const MapPage = () => {
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
     return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
+  }, []);
+
+  const [isValuationAppealStudioOpen, setIsValuationAppealStudioOpen] = useState(false);
+  const [valuationAppealParcel, setValuationAppealParcel] = useState<any>(null);
+  const [valuationAppealCoords, setValuationAppealCoords] = useState<[number, number] | null>(null);
+
+  useEffect(() => {
+    const handler = (e: any) => {
+      if (e.detail?.selectedParcel) {
+        setValuationAppealParcel(e.detail.selectedParcel);
+      }
+      if (e.detail?.coordinates) {
+        setValuationAppealCoords(e.detail.coordinates);
+      }
+      setIsValuationAppealStudioOpen(true);
+    };
+    window.addEventListener('capewise:open-valuation-appeal', handler as EventListener);
+    return () => window.removeEventListener('capewise:open-valuation-appeal', handler as EventListener);
   }, []);
 
   const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<ActiveInjectedLayer & { data: GeoJSON.FeatureCollection; geometryType: string }>>([]);
@@ -5658,6 +5679,26 @@ export const MapPage = () => {
                   address: selectedErf.address,
                 } : null)}
                 coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
+                tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
+              />
+            </Suspense>
+
+            <Suspense fallback={null}>
+              <ValuationAppealStudioDrawer
+                isOpen={isValuationAppealStudioOpen}
+                onClose={() => setIsValuationAppealStudioOpen(false)}
+                selectedParcel={valuationAppealParcel || (selectedErf ? {
+                  erfNumber: selectedErf.erfNumber || selectedErf.id,
+                  suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
+                  address: selectedErf.address,
+                  allotmentArea: selectedErf.allotmentArea,
+                  zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'SR1',
+                  extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 750),
+                  valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 4850000),
+                  lastValuation: Number(selectedErf.lastValuation || 3400000),
+                  historicValuations: (selectedErf as any).historicValuations
+                } : null)}
+                coordinates={valuationAppealCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
                 tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
               />
             </Suspense>

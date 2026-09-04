@@ -40,6 +40,7 @@
  *   - Added Deal Creation and parametric buffer shortcuts
  *   - Integrated useDeals to persist deals directly to CRM pipeline with canonical 'lead' stage
  *   - 2026-09-04: Added 1-click trigger for Spatial Suitability Studio & Cryptographic Dossier Center
+ *   - 2026-09-04: Added 1-click trigger for Valuation Anomaly & MPRA Section 49 Appeal Studio
  *
  * AI AGENT NOTES:
  *   - Strict EPSG:4326 coordinate checks before executing Turf calculations
@@ -56,7 +57,8 @@ import {
   X,
   Briefcase,
   Sliders,
-  ShieldCheck
+  ShieldCheck,
+  Scale
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -296,6 +298,20 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         >
           <ShieldCheck className="w-3.5 h-3.5 text-primary-400" />
           Suitability & Dossier
+        </Button>
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            window.dispatchEvent(new CustomEvent('capewise:open-valuation-appeal', { 
+              detail: { selectedParcel, coordinates } 
+            }));
+          }}
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-amber-600/20 text-amber-300 border-amber-500/40 cursor-pointer font-semibold shadow-sm"
+        >
+          <Scale className="w-3.5 h-3.5 text-amber-400" />
+          Valuation Appeal
         </Button>
 
         <Button

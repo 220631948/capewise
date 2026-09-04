@@ -6,9 +6,11 @@ This guide outlines developer directives and design patterns for implementing Ge
 
 ## 1. SDK Implementation Mandates
 
-*   **Official SDK usage Only:**
-    *   Initialize and interact with Gemini models using exclusively the modern `@google/genai` TypeScript SDK. Do **not** use deprecated packages like `@google/generative-ai` or legacy REST endpoints.
-    *   *Server-Side Proxy Requirement:* To protect credentials, Gemini API interactions **MUST** exist within full-stack route endpoints (e.g. `server.ts` or `/api/gemini/*` proxies). Never prefix API keys with `VITE_` or expose them to client viewports.
+*   **Official SDK usage:**
+    *   Canonical server SDK is the modern `@google/genai` TypeScript SDK (`server.ts` lazy-imports it per request; `functions/src/gisAgent.ts` uses the same package). Do **not** add new usages of the deprecated `@google/generative-ai` package or legacy REST endpoints.
+    *   *Removal debt (verified 2026-09-04):* `@google/generative-ai@^0.24.1` is still listed in root `package.json` and `functions/package.json`. No source file under `src/` or `server.ts` imports it directly (verified by search), but the dependency is not yet removed — treat removal as tech debt, not as completed.
+    *   *Dual-AI client path:* user-facing features may also use the Firebase AI Logic SDK (`firebase/ai`, `GoogleAIBackend`) via `src/lib/firebaseAi.ts` (PATH A: on-device Gemini Nano preferred with cloud fallback; PATH B: existing `/api/gemini` proxy preserved). `VITE_FIREBASE_AI_PROVIDER="Gemini Developer API"`, `VITE_FIREBASE_AI_INITIALIZATION_MODE="prefer_on_device"`, `VITE_FIREBASE_AI_DEFAULT_MODEL="gemini-2.5-flash"` (see `.env.example`). Never delete the proxy path — `src/services/geminiService.ts` and other callers depend on it.
+    *   *Server-Side Proxy Requirement:* To protect credentials, direct Gemini API interactions with `GEMINI_API_KEY` **MUST** exist within full-stack route endpoints (e.g. `server.ts` or `/api/gemini/*` proxies). Never prefix API keys with `VITE_` or expose them to client viewports.
     *   *Lazy Initialization:* Always verify the availability of the `GEMINI_API_KEY` environment variable on module load and only instantiate the client dynamically when invoked to prevent cold-start container crashes.
 
 ```typescript
@@ -32,19 +34,41 @@ export function getGeminiClient(): GoogleGenAI {
 
 ## 2. Model Selection Guidelines
 
-Choose the appropriate model tier based on the computational profile of the task:
+Choose the appropriate model tier based on the computational profile of the task.
+Model strings below are the ones actually invoked in `server.ts` / `src/lib/firebaseAi.ts` (verified 2026-09-04):
 
 1.  **`gemini-2.5-flash` (Default/Performance Tier):**
     *   *Recommended for:* Real-time geocoding extraction, street address parsing, metadata tokenization, and streaming comparable-sales commentary.
-2.  **`gemini-2.5-pro` (Reasoning Tier):**
+    *   *Verified usage:* default for `/api/spatial-analyze` and the Firebase AI Logic path (`firebaseAi.ts` default; `gemini-2.5-flash-lite` is the lite alternate).
+2.  **`gemini-3-flash-preview` (Query-parsing Tier):**
+    *   *Verified usage:* `server.ts` `parseQuery` action (natural-language spatial-filter parsing). Prefer this over `2.5-flash` for NL-to-JSON filter parsing to match the server contract.
+3.  **`gemini-3.5-flash` (Search-Grounded Tier):**
+    *   *Verified usage:* `server.ts` chat/insights with `enableSearch` (Google Search grounding via `tools: [{ googleSearch: {} }]`).
+4.  **`gemini-2.5-pro` (Reasoning Tier, documented option):**
     *   *Recommended for:* Deep comparative municipality reports, municipal evaluation zoning conflict analysis, multi-criteria spatial feasibility reviews, and structured structural audits of multi-polygon boundaries.
-3.  **`gemini-3.1-pro-preview` (High Thinking Tier):**
+    *   *Status:* documented tier; no `server.ts` call site references it as of 2026-09-04 (server uses `3.1-pro-preview` for thinking). Verify before claiming production use.
+5.  **`gemini-3.1-pro-preview` (High Thinking Tier):**
     *   *Recommended for:* Ultra-complex spatial feasibility queries, multi-parcel statutory density optimization, and intricate urban planning risk matrices.
-    *   *Configuration*: When invoking `gemini-3.1-pro-preview`, set `thinkingLevel` to `ThinkingLevel.HIGH` in the generation config (omit `maxOutputTokens`).
+    *   *Configuration*: When invoking `gemini-3.1-pro-preview`, set `thinkingLevel` to `ThinkingLevel.HIGH` in the generation config (omit `maxOutputTokens`). `server.ts` uses `thinkingConfig: { thinkingBudgetTokens: 1024, thinkingLevel: "HIGH" }`.
 
 ---
 
 ## 3. Recommended Prompt Schemas & System Messages
+
+### Market-chat / parcel-insight default (verified in `src/services/geminiService.ts`)
+
+```typescript
+const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
+```
+
+Use this terse factual instruction for market chat and parcel insights. AI estimates must always carry the `AI-generated insight` label.
+
+### Spatial-analysis variant (verified in `server.ts` `/api/spatial-analyze`)
+
+For viewport-grounded spatial synthesis, the server uses a South African Spatial Analyst
+system instruction (ERF/DMS/base-zone vocabulary, advisory-only boundaries — never emit
+"Approved", "Compliant", "Safe to proceed", "No permit required", "Legally allowed",
+"Guaranteed"). Keep new spatial prompts in lockstep with that server instruction.
 
 ### Spatial Amenity Walkability Summarization
 
@@ -81,7 +105,27 @@ const responseSchema = {
 
 ---
 
+## 4. Action Protocol, PII Guard & Quota Handling (verified in `server.ts` + `geminiService.ts`)
+
+*   **Action protocol:** client and server share an `action` field on `POST /api/gemini` — `parseQuery` (NL-to-filter JSON), `chat`, `insights`. Add new actions in lockstep on both sides; the server returns `400` for unknown actions.
+*   **PII scrub mandate:** always run `geminiService.scrubParcelData` (strips owner name/type/category/id) before any parcel payload reaches the proxy or the Firebase AI path. Never send raw owner fields to an LLM.
+*   **Missing-key behavior:** without `GEMINI_API_KEY` the proxy returns HTTP 200 with `{ fallback: true }` (not an error) so the client deterministic fallback engine engages. Do not treat `fallback: true` as a crash.
+*   **Quota/unavailability:** `429` (quota) and `503` (model overloaded) are surfaced with `isQuotaExceeded` / `isUnavailable` flags; the parser treats them as silent/null, chat surfaces a user-facing retry-later warning. Never retry in a hot loop.
+*   **Advisory boundaries:** spatial outputs are advisory only and must state missing-data checks (zoning certificate, CCT portal confirmation). See the server spatial system instruction; do not weaken it in client prompts.
+
+---
+
 ## 5. Troubleshooting Gemini Integrations
 *   **Initialization Errors**: If `@google/genai` throws initialization errors, ensure `process.env.GEMINI_API_KEY` is not empty inside the proxy route (`server.ts`).
-*   **Latency**: If Gemini responses are slow, check network throttling in the proxy route and ensure the `gemini-flash-lite` or `gemini-flash` models are selected, as they offer the lowest TTFT (Time-To-First-Token).
-*   **Permissions**: If proxy routes fail with 403s, ensure the environment-level project has the required Vertex AI API permissions enabled within the Cloud Console.
+*   **Latency**: If Gemini responses are slow, check network throttling in the proxy route and ensure `gemini-2.5-flash` or `gemini-2.5-flash-lite` is selected, as they offer the lowest TTFT (Time-To-First-Token). (`gemini-flash-lite` / `gemini-flash` without a version prefix are not valid model strings in this repo.)
+*   **Permissions**: This repo uses the Gemini Developer API (`GEMINI_API_KEY`), not Vertex AI — proxy `403`s come from missing keys, rate limits, or the `/api/proxy` allowlist, not Cloud Console Vertex permissions.
+*   **Non-authoritative doc:** `docs/ai/gemini-integration.md` describes a FastAPI/Python + Next.js + Ollama stack that does not exist in this repo (actual: Express `server.ts` + React/Vite). Do not follow its implementation specs; it is retained for reference only.
+
+---
+
+## 6. Documentation Freshness
+
+*   **Last Verified:** `2026-09-04`
+*   **Verification Scope:** `package.json`, `functions/package.json`, `server.ts` (`/api/gemini`, `/api/spatial-analyze`), `src/services/geminiService.ts`, `src/lib/firebaseAi.ts`, `functions/src/gisAgent.ts`, `.env.example`.
+*   **Repository State:** Dual-AI (proxy + Firebase AI Logic); server models `gemini-3-flash-preview` / `gemini-3.5-flash` / `gemini-2.5-flash` / `gemini-3.1-pro-preview`; client default `gemini-2.5-flash` (+lite alternate).
+*   **Known Documentation Gaps:** `gemini-2.5-pro` has no `server.ts` call site (documented tier only); `docs/ai/gemini-integration.md` is non-authoritative (FastAPI/Next.js/Ollama).
