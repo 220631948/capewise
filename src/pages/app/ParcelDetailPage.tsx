@@ -43,6 +43,7 @@
  *   - Unprefixed IDs are attempted directly against the live record lookup
  *   - P0 TRUST (2026-09-03): removed Math.random() valuation fallback; missing
  *     OFFICIAL_VALUE now yields null Insufficient Data + warning banner, never random money.
+ *   - 2026-09-04 UI/UX: overlay badge uses surface scrim token; Ref badge 11px.
  *
  * AI AGENT NOTES:
  *   - Keep field access (SHAPE_Area, OFFICIAL_VALUE, zoning) aligned with the
@@ -462,7 +463,7 @@ export const ParcelDetailPage = () => {
                           Risk Assessment Breakdown
                         </h3>
                         <div className="flex gap-2">
-                          <Badge variant="outline" className="text-[10px] uppercase tracking-tighter">
+                          <Badge variant="outline" className="text-[11px] uppercase tracking-tighter">
                             Ref: PR-{parcelId?.slice(-6).toUpperCase()}
                           </Badge>
                         </div>
@@ -614,7 +615,7 @@ export const ParcelDetailPage = () => {
                              location={parcelData.center} 
                              className="w-full h-full"
                           />
-                          <div className="absolute top-2 right-2 bg-black/50 backdrop-blur-sm text-white text-[10px] px-2 py-0.5 rounded pointer-events-none">
+                          <div className="absolute top-2 right-2 bg-surface-950/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
                              Google Street View™
                           </div>
                        </div>

@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Only the organization 'owner' role may save changes
  *   - System roles cannot be edited
+ *   - 2026-09-04 UI/UX: name/description labels explicitly associated (htmlFor).
  *
  * AI AGENT NOTES:
  *   - Permission ids include both feature and dataset-CRUD (create:parcels) forms
@@ -197,8 +198,9 @@ export const TenantRoleEditPage: React.FC = () => {
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Role Name</label>
+                <label htmlFor="role-name-input" className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Role Name</label>
                 <Input
+                  id="role-name-input"
                   type="text"
                   placeholder="e.g. Field Surveyor"
                   value={roleName}
@@ -210,8 +212,9 @@ export const TenantRoleEditPage: React.FC = () => {
               </div>
               
               <div>
-                <label className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Brief Description</label>
+                <label htmlFor="role-desc-input" className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Brief Description</label>
                 <Input
+                  id="role-desc-input"
                   type="text"
                   placeholder="e.g. Can view maps and collect field data"
                   value={roleDesc}

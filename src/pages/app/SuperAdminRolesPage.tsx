@@ -28,6 +28,7 @@
  *
  * CHANGE NOTES:
  *   - Roles/permissions are documentation copies; keep in sync with Auth claims logic
+ *   - 2026-09-04 UI/UX: role meta labels minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Update this page whenever custom claims schema changes
@@ -89,12 +90,12 @@ export const SuperAdminRolesPage: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="font-semibold text-surface-900 dark:text-white text-xs">{role.name}</h2>
-                  <span className="font-mono text-[9px] uppercase text-surface-400 dark:text-surface-500 tracking-widest block mt-0.5">
+                  <span className="font-mono text-[11px] uppercase text-surface-400 dark:text-surface-500 tracking-widest block mt-0.5">
                     ID: {role.id}
                   </span>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-300">
+              <span className="px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-300">
                 {role.scope}
               </span>
             </div>
@@ -104,7 +105,7 @@ export const SuperAdminRolesPage: React.FC = () => {
             </p>
 
             <div className="space-y-1.5 pt-2">
-              <span className="text-[9px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-widest font-bold block">
+              <span className="text-[11px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-widest font-bold block">
                 Privileges Claim Token Keys
               </span>
               <div className="flex flex-wrap gap-1.5">

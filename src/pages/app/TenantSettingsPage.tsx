@@ -38,6 +38,9 @@
  * CHANGE NOTES:
  *   - API key entries are currently local state (not persisted)
  *   - Listens for window 'maps-diagnostic-update' events
+ *   - 2026-09-04 UI/UX: toggles use Switch primitive (focus ring, no gray-300);
+ *     selects meet 44px with focus-ring token; logo hint minimum 11px.
+ *   - 2026-09-04 UI/UX: brand-icon section heading uses span (not unassociated label).
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -65,6 +68,7 @@ import {
   CreditCard
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
@@ -558,18 +562,12 @@ export const TenantSettingsPage: React.FC = () => {
                           Require team analysts to coordinate login with external authenticator apps.
                         </span>
                       </div>
-                      <label htmlFor="security-mfa-toggle" className="relative inline-flex items-center cursor-pointer select-none">
-                        <input 
-                          id="security-mfa-toggle"
-                          name="securityMfaToggle"
-                          type="checkbox" 
-                          checked={mfaEnabled} 
-                          onChange={(e) => setMfaEnabled(e.target.checked)}
-                          aria-label="Enforce Multi-Factor Authentication (MFA)"
-                          className="sr-only peer"
-                        />
-                        <div className="w-9 h-5 bg-surface-200 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-50 after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600" />
-                      </label>
+                      <Switch
+                        id="security-mfa-toggle"
+                        checked={mfaEnabled}
+                        onCheckedChange={setMfaEnabled}
+                        aria-label="Enforce Multi-Factor Authentication (MFA)"
+                      />
                     </div>
 
                     {/* Audit Logs Row */}
@@ -580,18 +578,12 @@ export const TenantSettingsPage: React.FC = () => {
                           Publish continuous user behavior metrics to the central system registry.
                         </span>
                       </div>
-                      <label htmlFor="security-audit-log-toggle" className="relative inline-flex items-center cursor-pointer select-none">
-                        <input 
-                          id="security-audit-log-toggle"
-                          name="securityAuditLogToggle"
-                          type="checkbox" 
-                          checked={auditLogEnabled} 
-                          onChange={(e) => setAuditLogEnabled(e.target.checked)}
-                          aria-label="Impersonation & Access Logs"
-                          className="sr-only peer"
-                        />
-                        <div className="w-9 h-5 bg-surface-200 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-50 after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600" />
-                      </label>
+                      <Switch
+                        id="security-audit-log-toggle"
+                        checked={auditLogEnabled}
+                        onCheckedChange={setAuditLogEnabled}
+                        aria-label="Impersonation & Access Logs"
+                      />
                     </div>
 
                     {/* Password Expiration Options */}
@@ -610,7 +602,7 @@ export const TenantSettingsPage: React.FC = () => {
                           value={passwordExpiration}
                           onChange={(e) => setPasswordExpiration(e.target.value)}
                           aria-label="Password Expiration Policy"
-                          className="px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
+                          className="px-3 py-1.5 min-h-[44px] bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus-ring font-semibold"
                         >
                           <option value="30">Every 30 days</option>
                           <option value="90">Every 90 days</option>
@@ -636,7 +628,7 @@ export const TenantSettingsPage: React.FC = () => {
                           value={sessionTimeout}
                           onChange={(e) => setSessionTimeout(e.target.value)}
                           aria-label="Inactivity Browser Timeout"
-                          className="px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary-500 font-semibold"
+                          className="px-3 py-1.5 min-h-[44px] bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus-ring font-semibold"
                         >
                           <option value="15">15 minutes</option>
                           <option value="30">30 minutes</option>
@@ -830,9 +822,9 @@ export const TenantSettingsPage: React.FC = () => {
 
                   {/* Logo Upload Mock */}
                   <div className="space-y-3">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Organization Brand Icon
-                    </label>
+                    </span>
                     <div className="flex items-center gap-4 p-4 border border-surface-200 rounded-2xl bg-surface-50/50">
                       <div className="w-14 h-14 bg-surface-50 border border-surface-200 rounded-xl flex items-center justify-center text-surface-300 font-mono text-xs overflow-hidden shrink-0">
                         {logoPreview ? (
@@ -840,7 +832,7 @@ export const TenantSettingsPage: React.FC = () => {
                         ) : (
                           <div className="text-center flex flex-col items-center gap-0.5">
                             <Upload className="w-4 h-4 text-surface-400" />
-                            <span className="text-[8px] font-semibold text-surface-400">1:1 ratio</span>
+                            <span className="text-[11px] font-semibold text-surface-400">1:1 ratio</span>
                           </div>
                         )}
                       </div>
@@ -893,16 +885,11 @@ export const TenantSettingsPage: React.FC = () => {
                         Replace platform assets with custom organization banners.
                       </span>
                     </div>
-                    <label className="relative inline-flex items-center cursor-pointer select-none">
-                      <input 
-                        type="checkbox" 
-                        checked={whiteLabeling} 
-                        onChange={(e) => setWhiteLabeling(e.target.checked)}
-                        aria-label="Remove CapeWise Branding"
-                        className="sr-only peer"
-                      />
-                      <div className="w-9 h-5 bg-surface-200 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-50 after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600" />
-                    </label>
+                    <Switch
+                    checked={whiteLabeling}
+                    onCheckedChange={setWhiteLabeling}
+                    aria-label="Remove CapeWise Branding"
+                    />
                   </div>
                 </div>
               </div>

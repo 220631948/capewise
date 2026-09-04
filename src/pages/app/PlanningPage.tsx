@@ -44,6 +44,7 @@
  *
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
+ *   - 2026-09-04 UI/UX: scenario input label explicitly associated (htmlFor).
  *   - Single source of truth design tokens (surface-*, primary-*).
  *   - 2026-09-03: Added bidirectional map navigation action buttons to
  *     Studios 4, 6, 7, and 9 passing activateLayers and targetCoordinates to
@@ -627,8 +628,9 @@ export const PlanningPage: React.FC = () => {
             {/* Scenario Configuration Controls */}
             <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex flex-wrap items-center gap-4 text-xs">
               <div>
-                <label className="block text-[10px] font-semibold text-surface-500 mb-1">Projected New Housing Units</label>
+                <label htmlFor="infra-units-input" className="block text-[10px] font-semibold text-surface-500 mb-1">Projected New Housing Units</label>
                 <input
+                  id="infra-units-input"
                   type="number"
                   value={infraUnitsInput}
                   onChange={(e) => setInfraUnitsInput(Number(e.target.value))}

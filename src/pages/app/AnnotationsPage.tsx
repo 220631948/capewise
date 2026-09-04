@@ -35,6 +35,7 @@
  *
  * CHANGE NOTES:
  *   - Editing uses a local editingAnnotation state (any-typed update payload)
+ *   - 2026-09-04 UI/UX: editor modal scrim uses surface token (dark-flip safe).
  *
  * AI AGENT NOTES:
  *   - Keep annotation targetType values aligned with what the map layer emits
@@ -185,7 +186,7 @@ export const AnnotationsPage = () => {
       )}
 
       {editingAnnotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-950/60 backdrop-blur-sm p-4">
            <AnnotationEditor 
              targetType={editingAnnotation.targetType}
              targetId={editingAnnotation.targetId}

@@ -33,6 +33,7 @@
  *
  * CHANGE NOTES:
  *   - Initial creation for Antigravity 3.0 Evidence Workbench
+ *   - 2026-09-04 UI/UX: modal scrim uses surface token (dark-flip safe).
  *
  * AI AGENT NOTES:
  *   - Follows Tailwind CSS v4 surface-* and primary-500 design tokens
@@ -229,7 +230,7 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
       {/* Add Evidence Modal */}
       {isModalOpen && (
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-surface-950/60 backdrop-blur-xs p-4"
           onClick={() => setIsModalOpen(false)}
         >
           <div 

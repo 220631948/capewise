@@ -37,6 +37,7 @@
  *   - Upgraded button and badge contrast using primary-600 / primary-400 tokens
  *   - Follows Section 10 documentation headers and WCAG 2.2 AA standards
  *   - Fixed invalid bg-surface-850→800 per valid shade contract (src/index.css)
+ *   - 2026-09-04 UI/UX: relay footer trust line minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens exclusively
@@ -208,7 +209,7 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
         
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[9px] text-surface-400 font-bold uppercase tracking-[0.3em] font-mono">
+          <p className="text-[11px] text-surface-400 font-bold uppercase tracking-[0.3em] font-mono">
             Encrypted Relay Network Active • City of Cape Town
           </p>
         </div>

@@ -41,6 +41,7 @@
  *
  * CHANGE NOTES:
  *   - Upgraded for Antigravity 3.0 Project-Centric Spatial Workbench (ADR-0005)
+ *   - 2026-09-04 UI/UX: card actions meet 44px; type badge minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Conforms strictly to Tailwind CSS v4 design tokens and EPSG invariants
@@ -371,7 +372,7 @@ export const ProjectDetailPage: React.FC = () => {
                                  <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
                                     <div className="flex items-start justify-between">
                                        <h4 className="font-semibold text-surface-900 dark:text-surface-100 text-xs line-clamp-1">{bk.label}</h4>
-                                       <span className="text-[9px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">{bk.type}</span>
+                                       <span className="text-[11px] uppercase font-bold text-surface-400 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">{bk.type}</span>
                                     </div>
                                     {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
                                     
@@ -379,7 +380,7 @@ export const ProjectDetailPage: React.FC = () => {
                                        <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded">
                                           <ShieldCheck className="h-3 w-3" /> Verified
                                        </div>
-                                       <Button variant="ghost" size="sm" className="h-6 text-[10px] px-2 text-surface-500 hover:text-surface-900">View</Button>
+                                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900">View</Button>
                                     </div>
                                  </Card>
                               ))}
@@ -417,7 +418,7 @@ export const ProjectDetailPage: React.FC = () => {
                                           <p className="text-[10px] text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
                                        </div>
                                     </div>
-                                    <Button variant="ghost" size="sm" className="h-7 text-[10px] font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })}>View</Button>
+                                    <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })}>View</Button>
                                  </Card>
                               ))}
                            </div>

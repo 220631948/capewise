@@ -37,6 +37,8 @@
  *
  * CHANGE NOTES:
  *   - Removal/seeding feedback via ConfirmDialog + useToast (no native confirm()/alert()).
+ *   - 2026-09-04 UI/UX: users table gains caption/scope/tabular-nums; invalid
+ *     text-2xs thead fixed to 11px.
  *
  * AI AGENT NOTES:
  *   - Super admin path calls getTenantUsers(null) for global view
@@ -326,14 +328,15 @@ export const TenantUsersPage: React.FC = () => {
             </div>
             
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full text-left border-collapse tabular-nums">
+                <caption className="sr-only">Tenant system users with security role, access state, activity period and database actions.</caption>
                 <thead>
-                  <tr className="border-b border-surface-200 text-2xs uppercase tracking-wider text-surface-400 bg-surface-50 font-mono font-bold">
-                    <th className="px-6 py-3.5">System Identifiers & Profile</th>
-                    <th className="px-6 py-3.5">Security Role</th>
-                    <th className="px-6 py-3.5">Access State</th>
-                    <th className="px-6 py-3.5 text-right">Activity Period</th>
-                    <th className="px-6 py-3.5 text-right">Database Actions</th>
+                  <tr className="border-b border-surface-200 text-[11px] uppercase tracking-wider text-surface-400 bg-surface-50 font-mono font-bold">
+                    <th scope="col" className="px-6 py-3.5">System Identifiers & Profile</th>
+                    <th scope="col" className="px-6 py-3.5">Security Role</th>
+                    <th scope="col" className="px-6 py-3.5">Access State</th>
+                    <th scope="col" className="px-6 py-3.5 text-right">Activity Period</th>
+                    <th scope="col" className="px-6 py-3.5 text-right">Database Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100">
