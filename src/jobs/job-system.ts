@@ -38,12 +38,14 @@
  * KEY ELEMENTS:
  *   -JobType enum: "compute-buffer" | "compute-valuation" |
      "determine-zoning" | "write-evidence" | "custom"
- *   -JobStatus enum: "pending" | "running" | "completed" | "failed"
+ *   -JobStatus enum: "pending" | "running" | "completed" | "failed" | "cancelled"
  *   -JobPayload union type covering all supported job shapes
  *   -JobMetadata core fields (id, type, payload, status, tenantId,
- *     createdAt, startedAt, completedAt, error, result)
+ *     createdAt, startedAt, completedAt, error, result, retries, idempotencyKey)
  *   -enqueue() factory: creates a Firestore doc, returns jobId
- *   -Job document ID format: "j-{timestamp}-{randomHex}"
+ *   -cancelJob(): cooperative cancellation pending/running -> cancelled
+ *   -Job document ID format: "j-{timestamp}-{randomHex}" (or deterministic
+ *     "j-{tenant}-{hash}" when idempotencyKey supplied)
  *
  * DEPENDENCIES:
  *   - Firebase Firestore (admin SDK or modular API)
@@ -129,6 +131,7 @@ export enum JobStatus {
   Running = "running",
   Completed = "completed",
   Failed = "failed",
+  Cancelled = "cancelled",
 }
 
 // -------------------------------------------------------------------
@@ -191,10 +194,13 @@ interface JobMetadata {
   status: JobStatus;
   tenantId: string;
   createdAt: string; // ISO 8601
-  startedAt?: string;
-  completedAt?: string;
-  error?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  error?: string | null;
   result?: Record<string, unknown>;
+  retries?: number;
+  idempotencyKey?: string;
+  ownerUid?: string;
 }
 
 // -------------------------------------------------------------------
@@ -205,13 +211,19 @@ const JOB_ID_PREFIX = "j-";
 // -------------------------------------------------------------------
 // enqueue: creates a Firestore job document and returns its id.
 // -------------------------------------------------------------------
-export const enqueue = async (job: JobPayload): Promise<string> => {
-  const jobId = `${JOB_ID_PREFIX}${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2, 8)}`;
+export const enqueue = async (job: JobPayload, opts?: { idempotencyKey?: string; ownerUid?: string }): Promise<string> => {
   const tenantId = (job as any).tenantId;
   if (!tenantId) {
     throw new Error("Job enqueue requires tenantId in payload");
+  }
+  const idempotencyKey = opts?.idempotencyKey?.slice(0, 128);
+  let jobId: string;
+  if (idempotencyKey) {
+    let h = 0;
+    for (let i = 0; i < idempotencyKey.length; i++) h = (h * 31 + idempotencyKey.charCodeAt(i)) >>> 0;
+    jobId = `${JOB_ID_PREFIX}${tenantId.slice(0, 32)}-${h.toString(16)}`;
+  } else {
+    jobId = `${JOB_ID_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
   const metadata: JobMetadata = {
@@ -221,14 +233,18 @@ export const enqueue = async (job: JobPayload): Promise<string> => {
     status: JobStatus.Pending,
     tenantId,
     createdAt: new Date().toISOString(),
+    startedAt: null,
+    completedAt: null,
+    error: null,
+    retries: 0,
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    ...(opts?.ownerUid ? { ownerUid: opts.ownerUid.slice(0, 128) } : {}),
   };
 
   await setDoc(doc(collection(db, "jobs"), jobId), {
     ...metadata,
     createdAt: serverTimestamp(),
-    startedAt: serverTimestamp(),
-    completedAt: serverTimestamp(),
-  });
+  }, { merge: true });
 
   return jobId;
 };
@@ -240,18 +256,24 @@ export const getJob = async (jobId: string) => {
   const docRef = doc(db, "jobs", jobId);
   const snap = await getDoc(docRef);
   if (!snap.exists()) {
-    return { exists: false };
+    return { exists: false as const };
   }
-  const data = snap.data();
+  const data = snap.data() as any;
+  const toIso = (v: any): string | null => {
+    if (v === null || v === undefined) return null;
+    if (typeof v?.toDate === 'function') return v.toDate().toISOString();
+    if (typeof v === 'string') return v;
+    return null;
+  };
   return {
-    exists: true,
+    exists: true as const,
     id: data.id,
     type: data.type,
     status: data.status,
     tenantId: data.tenantId,
-    createdAt: data.createdAt.toDate().toISOString(),
-    startedAt: data.startedAt?.toDate().toISOString(),
-    completedAt: data.completedAt?.toDate().toISOString(),
+    createdAt: toIso(data.createdAt),
+    startedAt: toIso(data.startedAt),
+    completedAt: toIso(data.completedAt),
     error: data.error,
     result: data.result,
     payload: data.payload,
@@ -277,7 +299,7 @@ export const pollJob = async (
     if (!job.exists) {
       throw new Error(`Job ${jobId} not found in Firestore`);
     }
-    if (job.status === JobStatus.Completed || job.status === JobStatus.Failed) {
+    if (job.status === JobStatus.Completed || job.status === JobStatus.Failed || job.status === JobStatus.Cancelled) {
       return {
         status: job.status,
         result: job.result,
@@ -295,14 +317,15 @@ export const pollJob = async (
 export const resetJob = async (jobId: string, maxRetries = 3): Promise<boolean> => {
   const job = await getJob(jobId);
   if (!job.exists) return false;
-  const currentRetries = job.retries ?? 0;
+  if (job.status === JobStatus.Cancelled) return false;
+  const currentRetries = (job as any).retries ?? 0;
   if (currentRetries >= maxRetries) {
     // Max retries exceeded — mark as permanently failed
     await setDoc(doc(db, "jobs", jobId), {
       status: JobStatus.Failed,
       error: `Max retries (${maxRetries}) exceeded`,
       completedAt: new Date().toISOString(),
-    });
+    }, { merge: true });
     return false;
   }
   await setDoc(doc(db, "jobs", jobId), {
@@ -311,6 +334,22 @@ export const resetJob = async (jobId: string, maxRetries = 3): Promise<boolean> 
     startedAt: null,
     completedAt: null,
     retries: currentRetries + 1,
-  });
+  }, { merge: true });
+  return true;
+};
+
+// -------------------------------------------------------------------
+// cancelJob: cooperative cancellation (pending/running -> cancelled)
+// -------------------------------------------------------------------
+export const cancelJob = async (jobId: string): Promise<boolean> => {
+  const job = await getJob(jobId);
+  if (!job.exists) return false;
+  if (job.status === JobStatus.Completed || job.status === JobStatus.Failed || job.status === JobStatus.Cancelled) {
+    return false;
+  }
+  await setDoc(doc(db, "jobs", jobId), {
+    status: JobStatus.Cancelled,
+    completedAt: new Date().toISOString(),
+  }, { merge: true });
   return true;
 };

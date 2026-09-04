@@ -36,6 +36,8 @@
  *   - Supports className and style props for responsive dynamic docking without collision.
  *   - Positioned absolute within map canvas container.
  *   - Enforces min 44x44px touch targets and aria-describedby tooltips.
+ *   - 2026-09-04: tooltips show on keyboard focus (group-focus-within), submenu
+ *     close buttons are 44px labeled targets, main toggle exposes aria-expanded.
  *
  * AI AGENT NOTES:
  *   - Keep the FAB above map overlays in z-order.
@@ -188,7 +190,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               <div>
                 <div className="font-semibold text-surface-300 mb-2 pb-1 border-b border-surface-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5"><Layers className="w-3.5 h-3.5 text-primary-400" /> Base Layers</span>
-                  <button onClick={() => setActiveSubMenu('none')} className="text-surface-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setActiveSubMenu('none')} aria-label="Close submenu" className="text-surface-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><X className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="grid grid-cols-1 gap-1">
                   {[
@@ -229,7 +231,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               <div>
                 <div className="font-semibold text-surface-300 mb-2 pb-1 border-b border-surface-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5"><Flame className="w-3.5 h-3.5 text-amber-400" /> Property Heatmaps</span>
-                  <button onClick={() => setActiveSubMenu('none')} className="text-surface-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setActiveSubMenu('none')} aria-label="Close submenu" className="text-surface-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><X className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="grid grid-cols-1 gap-1">
                   {[
@@ -266,7 +268,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               <div>
                 <div className="font-semibold text-surface-300 mb-2 pb-1 border-b border-surface-800 flex items-center justify-between">
                   <span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-rose-400" /> Cape Town Hotspots</span>
-                  <button onClick={() => setActiveSubMenu('none')} className="text-surface-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+                  <button onClick={() => setActiveSubMenu('none')} aria-label="Close submenu" className="text-surface-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><X className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="grid grid-cols-1 gap-1 max-h-48 overflow-y-auto">
                   {HOTSPOTS.map((hs, i) => (
@@ -313,7 +315,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               >
                 <Box className="w-5 h-5" />
               </button>
-              <span id="tooltip-fab-3d" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+              <span id="tooltip-fab-3d" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                 {is3D ? "2D Plan View" : "3D Perspective"}
               </span>
             </div>
@@ -333,7 +335,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               >
                 <Layers className="w-5 h-5" />
               </button>
-              <span id="tooltip-fab-basemap" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+              <span id="tooltip-fab-basemap" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                 Base Layers
               </span>
             </div>
@@ -353,7 +355,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               >
                 <Flame className="w-5 h-5" />
               </button>
-              <span id="tooltip-fab-heatmaps" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+              <span id="tooltip-fab-heatmaps" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                 Heatmaps
               </span>
             </div>
@@ -373,7 +375,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               >
                 <Ruler className="w-5 h-5" />
               </button>
-              <span id="tooltip-fab-measure" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+              <span id="tooltip-fab-measure" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                 {isMeasuring ? "Stop Measuring" : "Measure Distance & Area"}
               </span>
             </div>
@@ -394,7 +396,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 >
                   <Clock className="w-5 h-5" />
                 </button>
-                <span id="tooltip-fab-timeseries" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                <span id="tooltip-fab-timeseries" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                   {isTimeSeriesActive ? "Hide Timeline" : "Spatial Timeline"}
                 </span>
               </div>
@@ -416,7 +418,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 >
                   <Car className="w-5 h-5" />
                 </button>
-                <span id="tooltip-fab-traffic" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+                <span id="tooltip-fab-traffic" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                   {isTrafficActive ? "Hide Live Traffic" : "Show Live Traffic"}
                 </span>
               </div>
@@ -437,7 +439,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               >
                 <Eye className="w-5 h-5" />
               </button>
-              <span id="tooltip-fab-hover" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+              <span id="tooltip-fab-hover" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                 {isHoverInspectActive ? "Disable Hover Inspector" : "Enable Hover Inspector"}
               </span>
             </div>
@@ -457,7 +459,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               >
                 <MapPin className="w-5 h-5" />
               </button>
-              <span id="tooltip-fab-hotspots" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+              <span id="tooltip-fab-hotspots" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                 Hotspots
               </span>
             </div>
@@ -473,7 +475,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
               >
                 <Compass className="w-5 h-5" />
               </button>
-              <span id="tooltip-fab-north" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+              <span id="tooltip-fab-north" role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 shadow-xl border border-surface-700/50 backdrop-blur-sm">
                 Reset North
               </span>
             </div>
@@ -492,6 +494,8 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             : 'bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-600 border-cyan-400/50 text-white shadow-[0_0_25px_rgba(2,132,199,0.6)]'
         }`}
         aria-label="Toggle Geospatial FAB Menu"
+        aria-expanded={isOpen}
+        aria-controls="fab-submenu"
         aria-describedby="tooltip-fab-main"
       >
         <AnimatePresence mode="wait">

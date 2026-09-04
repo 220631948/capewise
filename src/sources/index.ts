@@ -9,7 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Import all source descriptors from the sibling catalog modules
- *   - Export ALL_SOURCES: MapSourceContract[] (12 entries) for
+ *   - Export ALL_SOURCES: MapSourceContract[] (20 entries) for
  *     registry/layer iteration
  *   - Export getSourceById(id) and getSourcesByCategory(category)
  *     lookup helpers
@@ -23,15 +23,18 @@
  * KEY ELEMENTS:
  *   - ALL_SOURCES: GoogleMapsPlatformSource, GoogleTrafficSource,
  *     SaDeedsSource, Property24Source, CctErfBoundariesSource,
- *     CctZoningSource, EnvironmentalNdviSource, WcgpCadastreSource,
- *     WcgpZoningSource, WcgpAdminBoundariesSource, FloodRiskSource,
- *     ComplianceRiskSource
+ *     CctZoningSource, OdpParkingSource, OdpRailwaySource,
+ *     OdpRoadCenterlineSource, OdpSplitZoningSource, OdpLibrariesSource,
+ *     OdpHealthSource, OdpMyCitiStopsSource, OdpParksSource,
+ *     EnvironmentalNdviSource, WcgpCadastreSource, WcgpZoningSource,
+ *     WcgpAdminBoundariesSource, FloodRiskSource, ComplianceRiskSource
  *   - getSourceById(id): MapSourceContract | undefined (linear find)
  *   - getSourcesByCategory(category): MapSourceContract[]
  *
  * DEPENDENCIES:
  *   - ./GoogleMapsSource, ./DataSources, ./CctSources,
- *     ./EnvironmentalSources, ./WcgpSources, ./RiskSources
+ *     ./OdpAmenitySources, ./EnvironmentalSources, ./WcgpSources,
+ *     ./RiskSources
  *   - ../contracts/MapSourceContract (MapSourceContract type)
  *
  * DATA FLOW:
@@ -45,6 +48,13 @@
  *   - AerialSources (OpenAerialMap / NASA GIBS) is intentionally NOT
  *     aggregated here; add it if imagery should appear in the UI
  *   - getSourceById uses Array.find; fine for the small catalog
+ *   - 2026-09-04 ODP live-swap: registered OdpParkingSource,
+ *     OdpRailwaySource, OdpRoadCenterlineSource from
+ *     ./OdpAmenitySources (verified-live esapqa FeatureServers)
+ *   - 2026-09-04 phase-2 amenity overlays: registered
+ *     OdpSplitZoningSource, OdpLibrariesSource, OdpHealthSource,
+ *     OdpMyCitiStopsSource, OdpParksSource (each verified live with
+ *     curl resultRecordCount=1 + outSR=4326 before wiring)
  *
  * AI AGENT NOTES:
  *   - Pure aggregation - do not add runtime dependencies
@@ -56,6 +66,7 @@ import { GoogleMapsPlatformSource, GoogleTrafficSource } from './GoogleMapsSourc
 import { MapSourceContract } from '../contracts/MapSourceContract';
 import { SaDeedsSource, Property24Source } from './DataSources';
 import { CctErfBoundariesSource, CctZoningSource } from './CctSources';
+import { OdpParkingSource, OdpRailwaySource, OdpRoadCenterlineSource, OdpSplitZoningSource, OdpLibrariesSource, OdpHealthSource, OdpMyCitiStopsSource, OdpParksSource } from './OdpAmenitySources';
 import { EnvironmentalNdviSource } from './EnvironmentalSources';
 import { WcgpCadastreSource, WcgpZoningSource, WcgpAdminBoundariesSource } from './WcgpSources';
 import { FloodRiskSource, ComplianceRiskSource } from './RiskSources';
@@ -67,6 +78,14 @@ export const ALL_SOURCES: MapSourceContract[] = [
   Property24Source,
   CctErfBoundariesSource,
   CctZoningSource,
+  OdpParkingSource,
+  OdpRailwaySource,
+  OdpRoadCenterlineSource,
+  OdpSplitZoningSource,
+  OdpLibrariesSource,
+  OdpHealthSource,
+  OdpMyCitiStopsSource,
+  OdpParksSource,
   EnvironmentalNdviSource,
   WcgpCadastreSource,
   WcgpZoningSource,

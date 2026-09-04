@@ -35,6 +35,8 @@
  * CHANGE NOTES:
  *   - Checks run on mount and on a 3-minute interval.
  *   - Added AbortController 3s timeout to fetch probes and Promise.race to Firestore probe to prevent connection stalls.
+ *   - 2026-09-04: Detect CoCT proxy 200-with-error JSON (499/500) as degraded so
+ *     Systems Normal never hides EGISViewer outages; surfaces Token Required / not started.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
@@ -155,6 +157,29 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
         clearTimeout(timeoutId);
         
         if (response.ok) {
+          // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
+          // is down (499 Token Required / 500 Service not started). Detect body errors
+          // so Systems Normal never hides an upstream outage.
+          try {
+            const clone = response.clone();
+            const ctype = response.headers.get('content-type') || '';
+            if (ctype.includes('json') || service.id.startsWith('cct-')) {
+              const body: any = await clone.json().catch(() => null);
+              const errCode = body?.error?.code;
+              const errMsg = typeof body?.error === 'string' ? body.error : body?.error?.message;
+              if (errCode === 499 || errCode === 500 || (typeof errMsg === 'string' && (errMsg.includes('Token Required') || errMsg.includes('not started')))) {
+                return {
+                  ...service,
+                  status: 'degraded',
+                  lastChecked: new Date(),
+                  httpCode: response.status,
+                  errorMessage: `CoCT EGISViewer ${errCode ?? 'unavailable'}: ${errMsg}`,
+                };
+              }
+            }
+          } catch {
+            // ignore body probe failures, fall through to operational
+          }
           return {
             ...service,
             status: 'operational',

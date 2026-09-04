@@ -40,7 +40,7 @@
  *     errors caused by calling Firestore/admin APIs before auth.currentUser resolves
  *
  * AI AGENT NOTES:
- *   - Uses alert() for role-sync error feedback (existing behavior)
+ *   - Role-sync error feedback via useToast (no native alert()).
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';

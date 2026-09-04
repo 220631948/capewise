@@ -41,6 +41,11 @@
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Uses surface-* and primary-* tokens matching src/index.css.
+ *   - 2026-09-04: Removed hardcoded access/climate snapshots and score
+ *     fallbacks; derived summaries come from ParcelPotentialService with
+ *     explicit fact/estimate/assumption/missing/action labels, units,
+ *     timestamps, confidence, and sources. Fixed nested interactive
+ *     Link-greater-Button and added labeled inputs with 44px targets.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -48,22 +53,23 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router';
+import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { PlanningScreeningService } from '@/services/planning/PlanningScreeningService';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { DevelopmentProposalInput, ScreeningAssessment, ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
-import { 
-  Building2, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Clock, 
-  Waves, 
-  Sparkles, 
+import {
+  Building2,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Waves,
+  Sparkles,
   ArrowRight,
   HelpCircle,
-  FileCheck
+  FileCheck,
+  RefreshCw
 } from 'lucide-react';
 
 export interface ParcelPlanningTabProps {
@@ -76,6 +82,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
+  const [potentialError, setPotentialError] = useState<string | null>(null);
 
   // Proposal Pre-Screening State
   const [landUse, setLandUse] = useState<string>('Residential Multi-Unit');
@@ -94,6 +101,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
   useEffect(() => {
     let isMounted = true;
     setIsLoadingPotential(true);
+    setPotentialError(null);
 
     ParcelPotentialService.evaluateParcelPotential(feature)
       .then(profile => {
@@ -104,11 +112,36 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
       })
       .catch(err => {
         console.warn('Failed to compute parcel potential profile:', err);
-        if (isMounted) setIsLoadingPotential(false);
+        if (isMounted) {
+          setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
+          setIsLoadingPotential(false);
+        }
       });
 
     return () => { isMounted = false; };
   }, [feature.id, feature.erfNumber]);
+
+  const handleRetryPotential = () => {
+    setIsLoadingPotential(true);
+    setPotentialError(null);
+    ParcelPotentialService.evaluateParcelPotential(feature)
+      .then(profile => {
+        setPotentialProfile(profile);
+        setIsLoadingPotential(false);
+      })
+      .catch(err => {
+        setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
+        setIsLoadingPotential(false);
+      });
+  };
+
+  const feasibilityTier = !potentialProfile
+    ? 'Insufficient data'
+    : potentialProfile.developmentPotentialScore >= 75
+      ? 'High Feasibility (estimate)'
+      : potentialProfile.developmentPotentialScore >= 50
+        ? 'Moderate Feasibility (estimate)'
+        : 'Constrained (estimate)';
 
   // Initial screening evaluation
   useEffect(() => {
@@ -178,12 +211,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           </div>
 
           <div className="text-right">
-            <div className="text-3xl font-extrabold text-primary-600 dark:text-primary-400 font-mono">
-              {isLoadingPotential ? '...' : potentialProfile?.developmentPotentialScore || 78}
+            <div className="text-3xl font-extrabold text-primary-600 dark:text-primary-400 font-mono" role="status" aria-live="polite">
+              {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.developmentPotentialScore}` : '—'}
               <span className="text-xs font-normal text-surface-400">/100</span>
             </div>
             <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-              High Feasibility
+              {isLoadingPotential ? 'Evaluating…' : feasibilityTier}
             </span>
           </div>
         </div>
@@ -238,16 +271,31 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           </div>
         )}
 
-        <Link to="/app/planning" state={{ selectedErf: feature }} className="block w-full">
-          <Button
-            size="sm"
-            variant="secondary"
-            className="w-full mt-4 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer h-9"
-          >
-            <span>Open Full District Planning Studio</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Button>
-        </Link>
+        {potentialError && !isLoadingPotential && (
+          <div role="alert" className="mt-4 p-3 rounded-lg border border-state-error/30 text-[11px] space-y-2">
+            <p className="font-semibold">Potential evaluation unavailable: {potentialError}</p>
+            <Button size="sm" variant="secondary" onClick={handleRetryPotential} className="min-h-[44px] text-xs font-semibold cursor-pointer">
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry evaluation
+            </Button>
+          </div>
+        )}
+        {!potentialProfile && !isLoadingPotential && !potentialError && (
+          <p role="status" className="mt-4 p-3 rounded-lg border border-dashed border-surface-200 dark:border-surface-800 text-[11px] text-surface-500">
+            [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
+          </p>
+        )}
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => navigate('/app/planning', { state: { selectedErf: feature } })}
+          className="w-full mt-4 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <span>Open Full District Planning Studio</span>
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+        </Button>
+        {potentialProfile && (
+          <p className="mt-2 text-[10px] text-surface-400 font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
+        )}
       </div>
 
       {/* 2. Interactive Development Pre-Screening Module */}
@@ -265,11 +313,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
         {/* Input Parameters */}
         <div className="grid grid-cols-2 gap-3 text-xs">
           <div>
-            <label className="block text-[10px] font-semibold text-surface-500 mb-1">Proposed Land Use</label>
+            <label htmlFor="parcel-land-use" className="block text-[10px] font-semibold text-surface-500 mb-1">Proposed Land Use</label>
             <select
+              id="parcel-land-use"
               value={landUse}
               onChange={(e) => setLandUse(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus:ring-2 focus:ring-primary-500"
+              className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <option value="Residential Multi-Unit">Residential Multi-Unit</option>
               <option value="Second Dwelling / ADU">Second Dwelling / ADU</option>
@@ -279,33 +328,36 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           </div>
 
           <div>
-            <label className="block text-[10px] font-semibold text-surface-500 mb-1">Floor Area (m²)</label>
+            <label htmlFor="parcel-floor-area" className="block text-[10px] font-semibold text-surface-500 mb-1">Floor Area (m²)</label>
             <input
+              id="parcel-floor-area"
               type="number"
               value={floorArea}
               onChange={(e) => setFloorArea(Number(e.target.value))}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus:ring-2 focus:ring-primary-500"
+              className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
           <div>
-            <label className="block text-[10px] font-semibold text-surface-500 mb-1">Building Height (m)</label>
+            <label htmlFor="parcel-height" className="block text-[10px] font-semibold text-surface-500 mb-1">Building Height (m)</label>
             <input
+              id="parcel-height"
               type="number"
               step="0.5"
               value={height}
               onChange={(e) => setHeight(Number(e.target.value))}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus:ring-2 focus:ring-primary-500"
+              className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
 
           <div>
-            <label className="block text-[10px] font-semibold text-surface-500 mb-1">Parking Bays</label>
+            <label htmlFor="parcel-parking" className="block text-[10px] font-semibold text-surface-500 mb-1">Parking Bays (count)</label>
             <input
+              id="parcel-parking"
               type="number"
               value={parkingBays}
               onChange={(e) => setParkingBays(Number(e.target.value))}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus:ring-2 focus:ring-primary-500"
+              className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
         </div>
@@ -314,10 +366,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           size="sm"
           onClick={handleRunScreening}
           disabled={isScreening}
-          className="w-full text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer h-8"
+          className="w-full text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          <FileCheck className="w-3.5 h-3.5" />
-          <span>{isScreening ? 'Evaluating Rules...' : 'Re-run Statutory By-Law Evaluation'}</span>
+          <FileCheck className="w-3.5 h-3.5" aria-hidden />
+          <span>{isScreening ? 'Evaluating Rules...' : 'Re-run Advisory By-Law Check'}</span>
         </Button>
 
         {/* Rule Evaluations List */}
@@ -326,7 +378,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
             {screeningResult.ruleEvaluations.map((rule) => (
               <div 
                 key={rule.ruleId}
-                className="p-2.5 rounded-lg bg-white dark:bg-surface-950 border border-surface-200 dark:border-surface-800 text-xs"
+                className="p-2.5 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-surface-800 dark:text-surface-200">
@@ -352,41 +404,48 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
         )}
       </div>
 
-      {/* 3. 15-Minute City Snapshot */}
+      {/* 3. 15-Minute City Snapshot (derived from evaluated profile, never hardcoded) */}
       <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 space-y-3 text-xs">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-emerald-500" />
-            15-Minute Urban Access
+            <Clock className="w-4 h-4 text-emerald-500" aria-hidden />
+            15-Minute Urban Access (estimate)
           </span>
-          <span className="text-xs font-bold font-mono text-emerald-600">82/100</span>
+          <span className="text-xs font-bold font-mono text-emerald-600">
+            {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.scoreBreakdown.accessibilityScore}/100` : '—'}
+          </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-[11px]">
-          <div className="p-2 rounded bg-white dark:bg-surface-950 border border-surface-200 dark:border-surface-800">
-            <span className="text-surface-400 block text-[10px]">Transit Corridor</span>
-            <span className="font-semibold text-surface-800 dark:text-surface-200">Retreat Rail Node (650m)</span>
-          </div>
-          <div className="p-2 rounded bg-white dark:bg-surface-950 border border-surface-200 dark:border-surface-800">
-            <span className="text-surface-400 block text-[10px]">Healthcare Access</span>
-            <span className="font-semibold text-surface-800 dark:text-surface-200">Retreat CHC (420m)</span>
-          </div>
-        </div>
+        {potentialProfile ? (
+          <p className="text-[11px] text-surface-600 dark:text-surface-400 leading-relaxed">
+            <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.fifteenMinuteAccessSummary}
+          </p>
+        ) : (
+          <p role="status" className="text-[11px] text-surface-500 italic">[missing] Accessibility snapshot unavailable until potential evaluation completes.</p>
+        )}
+        <p className="text-[10px] text-surface-400 font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
       </div>
 
-      {/* 4. Climate Resilience Snapshot */}
+      {/* 4. Climate Resilience Snapshot (derived, never hardcoded) */}
       <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 space-y-3 text-xs">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-            <Waves className="w-4 h-4 text-cyan-500" />
-            Catchment & Climate Hazards
+            <Waves className="w-4 h-4 text-cyan-500" aria-hidden />
+            Catchment & Climate Hazards (estimate)
           </span>
-          <span className="text-xs font-bold text-cyan-600">Moderate Risk</span>
+          <span className="text-xs font-bold text-cyan-600">
+            {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.scoreBreakdown.climateResilienceScore}/100 resilience` : '—'}
+          </span>
         </div>
 
-        <p className="text-[11px] text-surface-500 leading-relaxed">
-          Keysers River 1:100 year catchment buffer zone (140m). Finished floor levels must exceed ground level by 300mm to comply with stormwater policy.
-        </p>
+        {potentialProfile ? (
+          <p className="text-[11px] text-surface-500 leading-relaxed">
+            <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.climateExposureSummary} Statutory constraints: {potentialProfile.statutoryConstraints.join(' ')}
+          </p>
+        ) : (
+          <p role="status" className="text-[11px] text-surface-500 italic">[missing] Climate snapshot unavailable until potential evaluation completes.</p>
+        )}
+        <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
       </div>
 
       {/* Statutory Disclaimer Notice */}

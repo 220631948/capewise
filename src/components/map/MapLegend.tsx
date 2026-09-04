@@ -56,6 +56,8 @@
  *     land-use tier and erf boundary entries added per spec §3F; light/dark
  *     surfaces use surface-50 / surface-900 tokens (not raw white/black)
  *     and overlapping fill opacity is noted.
+ *   - 2026-09-04: DEMO/ACTIVE badges minimum 11px; legend capped at
+ *     min(285px, 100vw-2rem) for narrow viewports.
  *   - Legend entries must mirror the actual map layer styling.
  *   - Accessibility: use valid descending heading hierarchy (h3 title, h4 groups) for WCAG AA compliance
  *   - P1 registry pass: all non-thematic groups now read registry legends;
@@ -316,7 +318,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
 
   return (
     <div className={cn(
-      "bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[285px]",
+      "bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
       isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
       className
     )}>
@@ -346,7 +348,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
-                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]",
+                "flex-1 text-[11px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]",
                 legendTab === 'active'
                   ? "bg-surface-50 dark:bg-surface-800 text-primary-600 dark:text-primary-400 shadow-xs"
                   : "text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
@@ -357,7 +359,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('reference')}
               className={cn(
-                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]",
+                "flex-1 text-[11px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]",
                 legendTab === 'reference'
                   ? "bg-surface-50 dark:bg-surface-800 text-primary-600 dark:text-primary-400 shadow-xs"
                   : "text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
@@ -374,7 +376,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                 <p className="text-[10px] text-surface-400 leading-normal">
                   No spatial layers currently active on map canvas.
                 </p>
-                <p className="text-[9px] text-primary-500 font-semibold mt-1">
+                <p className="text-[11px] text-primary-500 font-semibold mt-1">
                   Use the Reference Guide tab to view standard symbols.
                 </p>
               </div>
@@ -395,12 +397,12 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                       </span>
                       <span className="flex items-center gap-1">
                         {item.demo && (
-                          <span className="text-[8px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 px-1 py-0.2 rounded-full font-bold">
+                          <span className="text-[11px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 px-1 py-0.2 rounded-full font-bold">
                             DEMO
                           </span>
                         )}
                         {legendTab === 'reference' && isItemActive && (
-                          <span className="text-[8px] bg-primary-500/10 text-primary-500 px-1 py-0.2 rounded-full font-bold">
+                          <span className="text-[11px] bg-primary-500/10 text-primary-500 px-1 py-0.2 rounded-full font-bold">
                             ACTIVE
                           </span>
                         )}
@@ -438,12 +440,12 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                       })}
                     </div>
                     {item.demo && (
-                      <p className="text-[9px] leading-relaxed text-amber-600 dark:text-amber-400 pl-4">
+                      <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400 pl-4">
                         {item.demo}
                       </p>
                     )}
                     {item.detail && (
-                      <p className="text-[9px] leading-relaxed text-surface-500 dark:text-surface-400 pl-4">
+                      <p className="text-[11px] leading-relaxed text-surface-500 dark:text-surface-400 pl-4">
                         {item.detail}
                       </p>
                     )}
@@ -453,7 +455,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             )}
             {legendTab === 'active' && unmatchedActiveLayers.length > 0 && (
               <div className="rounded-lg border border-surface-200/60 dark:border-surface-800/60 bg-surface-100/50 dark:bg-surface-900/40 p-2">
-                <p className="text-[9px] leading-relaxed text-surface-500 dark:text-surface-400">
+                <p className="text-[11px] leading-relaxed text-surface-500 dark:text-surface-400">
                   Active on canvas · no legend symbology: {unmatchedActiveLayers.join(', ')}
                 </p>
               </div>

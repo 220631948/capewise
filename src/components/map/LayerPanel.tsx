@@ -39,6 +39,8 @@
  *   - Added ARIA accessible labels to drag handles, toggle buttons, and inputs.
  *   - Fixed layer label truncation with flex-1 min-w-0 layout and full-name hover title (R3).
  *   - Deduplicate activeLayers on sortable list render to guarantee unique React keys.
+ *   - 2026-09-04: opacity sliders + drag/toggle/export/clear controls wrapped to 44px
+ *     targets with focus-visible rings (WCAG 2.2 AA).
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -130,7 +132,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       )}
       onClick={() => onSelect(id)}
     >
-      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 p-1 rounded">
+      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
         <GripVertical className="h-3.5 w-3.5 text-surface-400" />
       </div>
       <button
@@ -158,6 +160,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         </div>
       </div>
       <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
+      <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
       <input
         id={`layer-opacity-control-${id}`}
         type="range"
@@ -167,10 +170,11 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         value={layerOpacities[id] ?? 1}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
+        className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
         title="Adjust opacity"
         aria-label={`Adjust opacity for ${name}`}
       />
+      </span>
       {id !== 'user_drawings' && (
         <button
           onClick={(e) => {
@@ -179,7 +183,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           }}
           title="Export layer as GeoJSON"
           aria-label={`Export ${name} layer as GeoJSON`}
-          className="shrink-0 p-1 rounded hover:bg-surface-200 text-surface-500 hover:text-surface-700 transition cursor-pointer"
+          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-surface-200 text-surface-500 hover:text-surface-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
         >
           <Download className="h-3.5 w-3.5" />
         </button>
@@ -657,7 +661,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     <div className="flex items-center gap-1 mt-0.5">
                       {caps.supportsOffline && <span title="Supports Offline Cache"><WifiOff className="h-2.5 w-2.5 text-surface-400" /></span>}
                       {caps.supportsFiltering && <span title="Supports Municipality Filtering"><Filter className="h-2.5 w-2.5 text-surface-400" /></span>}
-                      {caps.geometryType && <span className="text-[9px] text-surface-400 px-1 border rounded">{caps.geometryType}</span>}
+                      {caps.geometryType && <span className="text-[11px] text-surface-400 px-1 border rounded">{caps.geometryType}</span>}
                     </div>
                   )}
                   {isSelected && (() => {
@@ -667,12 +671,12 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     return (
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {lg.items.slice(0, 4).map((it: any, idx: number) => (
-                          <span key={idx} className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300">
+                          <span key={idx} className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300">
                             {it.color && <span className="w-2 h-2 rounded-sm shrink-0 border border-black/10" style={{ backgroundColor: it.color }} />}
                             {it.label}
                           </span>
                         ))}
-                        {lg.items.length > 4 && <span className="text-[9px] text-surface-400">+{lg.items.length - 4}</span>}
+                        {lg.items.length > 4 && <span className="text-[11px] text-surface-400">+{lg.items.length - 4}</span>}
                       </div>
                     );
                   })()}
@@ -681,6 +685,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 {isActive && (
                   <>
                     <label htmlFor={`layer-active-opacity-${layer.id}`} className="sr-only">{`Adjust opacity for ${layer.name || layer.id}`}</label>
+                    <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
                     <input
                       id={`layer-active-opacity-${layer.id}`}
                       type="range"
@@ -690,10 +695,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       value={layerOpacities[layer.id] ?? 1}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => { e.stopPropagation(); onOpacityChange(layer.id, parseFloat(e.target.value));}}
-                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
+                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
                     />
+                    </span>
                   </>
                 )}
               </div>
@@ -1080,13 +1086,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 <FileStack className="h-3.5 w-3.5" />
                 Private Tenant Data
               </h3>
-              <div className="px-1.5 py-0.5 rounded-full bg-primary-500/20 text-primary-700 dark:text-primary-300 text-[9px] font-bold font-mono">
+              <div className="px-1.5 py-0.5 rounded-full bg-primary-500/20 text-primary-700 dark:text-primary-300 text-[11px] font-bold font-mono">
                 TENANT SCOPED
               </div>
             </div>
             
             <div className="space-y-3">
-              <div className="text-[9px] text-primary-700/80 dark:text-primary-300/80 leading-relaxed font-sans">
+              <div className="text-[11px] text-primary-700/80 dark:text-primary-300/80 leading-relaxed font-sans">
                 Imported GeoJSON layers are isolated to <strong>{profile.fullName || 'Organization'}</strong>.
               </div>
 
@@ -1179,7 +1185,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             className="space-y-4 text-xs"
           >
             <div className="space-y-1">
-              <label className="text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label className="text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 GeoJSON URL
               </label>
               <Input

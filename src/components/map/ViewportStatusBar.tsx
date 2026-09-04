@@ -34,6 +34,7 @@
  * CHANGE NOTES:
  *   - Defaults are hard-coded Cape Town CBD coordinates.
  *   - Coordinate display follows the EPSG:4326 WGS84 invariant (AGENTS.md).
+ *   - 2026-09-04: status bar uses bg-surface-950 token (was raw hex, broke dark flip).
  *
  * AI AGENT NOTES:
  *   - Keep coordinate formatting consistent (fixed decimal places).
@@ -58,7 +59,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
   lng = 18.4241
 }) => {
   return (
-    <div className={cn("h-8 bg-[#0A0A0F] border-t border-surface-800 flex items-center px-4 justify-between text-[11px] font-medium text-surface-300 font-mono tracking-tight shrink-0 z-20", className)}>
+    <div className={cn("h-8 bg-surface-950 border-t border-surface-800 flex items-center px-4 justify-between text-[11px] font-medium text-surface-300 font-mono tracking-tight shrink-0 z-20", className)}>
       <div className="flex items-center gap-4">
         <span className="flex items-center gap-1.5" title="Current Zoom Level">
           <Navigation className="h-3 w-3 text-surface-400" />

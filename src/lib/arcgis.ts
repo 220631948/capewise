@@ -37,6 +37,8 @@
  *   - Hard cap of 100,000 features to protect browser memory
  *   - Proxy fallback handling: absorbs data.fallback gracefully when external servers are unreachable
  *   - String error normalization: handles data.error string/object variants safely
+ *   - 2026-09-04: Surface CoCT EGISViewer 499 Token Required and 500 Service not started
+ *     as thrown errors so ActiveVectorLayer shows retryable banner instead of silent 0.
  *
  * AI AGENT NOTES:
  *   - Geometry repair assumes South African extent (lon 16-33, lat -35..-22)
@@ -172,8 +174,11 @@ export async function fetchArcGISLayerAsGeoJSON(
 
            if (data.error) {
              const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
-             if (data.error?.code === 499 || errStr.includes('Token Required')) {
-               break;
+             const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
+             // Surface upstream outages instead of silent empty: Token Required (499)
+             // and Service not started (500) must reach ActiveVectorLayer error banner.
+             if (errCode === 499 || errStr.includes('Token Required') || errStr.includes('not started')) {
+               throw new Error(`CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`);
              }
              throw new Error(`ArcGIS Error: ${errStr}`);
            }
@@ -187,6 +192,7 @@ export async function fetchArcGISLayerAsGeoJSON(
            success = true;
          } catch (err: any) {
            if (err.name === 'AbortError' || signal?.aborted) throw err;
+           if (err.message?.includes('CoCT EGISViewer unavailable')) throw err;
            retryCount++;
            if (retryCount > maxRetries) {
              break;
@@ -248,9 +254,9 @@ export async function fetchArcGISLayerAsGeoJSON(
 
         if (data.error) {
           const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
-          if (data.error?.code === 499 || errStr.includes('Token Required')) {
-            hasMore = false;
-            break;
+          const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
+          if (errCode === 499 || errStr.includes('Token Required') || errStr.includes('not started')) {
+            throw new Error(`CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`);
           }
           throw new Error(`ArcGIS Error: ${errStr}`);
         }
@@ -277,9 +283,9 @@ export async function fetchArcGISLayerAsGeoJSON(
         }
       } catch (err: any) {
         if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
-        if (err.message?.includes('Token Required')) {
-          console.warn(`[ArcGIS] Layer requires authentication token: ${url}`);
-          break;
+        if (err.message?.includes('CoCT EGISViewer unavailable')) throw err;
+        if (err.message?.includes('Token Required') && !err.message?.includes('EGISViewer')) {
+          throw new Error(`CoCT EGISViewer unavailable (upstream): ${err.message} for URL: ${url}. Toggle shows error with retry; see diagnostics.`, { cause: err });
         }
         console.error(err);
         retryCount++;

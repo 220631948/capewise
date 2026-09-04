@@ -93,6 +93,16 @@
  *   - Migrated basemap raster sources from CARTO (which displayed 'API KEY REQUIRED' watermarks)
  *     to high-performance, watermark-free Esri Canvas (Light/Dark Gray), Street Map, and Reference overlays.
  *   - Deduplicated activeLayers on initial load and preference sync to eliminate React duplicate key errors.
+ *   - 2026-09-04: analyst-neutral cadastre outline rose-500 #f43f5e width 1.5 opacity 1
+ *     so erf boundaries stay visible on satellite/hybrid (was grey thin invisible).
+ *   - 2026-09-04 UI/UX: GIS Tools open/close + imagery dismiss meet 44px with
+ *     focus rings; crosshair Lat/Lng minimum 11px.
+ *   - 2026-09-04 UI/UX batch 2: micro-labels minimum 11px, keyboard-operable
+ *     drawer resize (separator role + arrows), viewport-capped GIS panel,
+ *     labeled 44px error dismissals.
+ *   - 2026-09-04: planning overlays hardened — bounded per-parcel/suburb
+ *     loading with error toast + retry (no silent console-only failures,
+ *     no city-scale raw GeoJSON in browser).
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -442,9 +452,13 @@ export const MapPage = () => {
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
 
   // Dynamic Planning Intelligence Vector Overlays GeoJSON State
+  // Bounded overlays only: isochrones computed per selected parcel viewport,
+  // floodlines/hotspots are suburb-scoped; city-scale raw GeoJSON is never loaded.
   const [planningIsochronesGeoJSON, setPlanningIsochronesGeoJSON] = useState<any>(null);
   const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
   const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
+  const [planningOverlayError, setPlanningOverlayError] = useState<string | null>(null);
+  const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
 
   // Site Assembly State & 3D Envelope Modeling
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
@@ -1092,7 +1106,9 @@ export const MapPage = () => {
   const sourceManagerSources: MapSourceContract[] = useMemo(() => {
     const map = new globalThis.Map<string, MapSourceContract>();
     for (const s of ALL_SOURCES) map.set(s.id, s);
-    for (const s of customSources) map.set(s.id, s);
+    for (const s of customSources) {
+      if (s.mapLibreSource) map.set(s.id, s);
+    }
     return Array.from(map.values());
   }, [customSources]);
 
@@ -1176,9 +1192,9 @@ export const MapPage = () => {
         };
       default: // analyst-neutral
         return {
-          cadastreColor: '#64748b', // surface-500
-          cadastreWidth: 1,
-          cadastreOpacity: 0.7,
+          cadastreColor: '#f43f5e', // rose-500 erf outline visible on satellite/hybrid
+          cadastreWidth: 1.5,
+          cadastreOpacity: 1,
           basinOpacity: 0.3,
           highContrast: false,
           labelColor: '#1e293b',
@@ -1505,29 +1521,68 @@ export const MapPage = () => {
             : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
         : [18.4735, -34.0583]; // Cafda Village / Retreat center
       try {
+        setPlanningOverlayLoading(true);
+        setPlanningOverlayError(null);
         const geojson = FifteenMinuteCityService.getIsochronesGeoJSON(center);
         setPlanningIsochronesGeoJSON(geojson);
       } catch (err) {
-        console.warn('Failed to compute planning isochrones for map overlay:', err);
+        setPlanningOverlayError(err instanceof Error ? err.message : 'Isochrone overlay failed to compute.');
+        setPlanningIsochronesGeoJSON(null);
+      } finally {
+        setPlanningOverlayLoading(false);
       }
     }
   }, [activeLayers, selectedErf?.id, selectedCenterStr]);
 
   useEffect(() => {
     if (activeLayers.includes('planning_floodlines') && !planningFloodlinesGeoJSON) {
+      setPlanningOverlayLoading(true);
+      setPlanningOverlayError(null);
       ClimateResilienceService.getFloodlinesGeoJSON()
-        .then(setPlanningFloodlinesGeoJSON)
-        .catch(err => console.warn('Failed to load planning floodlines for map overlay:', err));
+        .then((geojson) => {
+          setPlanningFloodlinesGeoJSON(geojson);
+          setPlanningOverlayLoading(false);
+        })
+        .catch(err => {
+          setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
+          setPlanningOverlayLoading(false);
+        });
     }
   }, [activeLayers, planningFloodlinesGeoJSON]);
 
   useEffect(() => {
     if (activeLayers.includes('planning_hotspots') && !planningHotspotsGeoJSON) {
+      setPlanningOverlayLoading(true);
+      setPlanningOverlayError(null);
       ServiceHotspotService.getHotspotsGeoJSON()
-        .then(setPlanningHotspotsGeoJSON)
-        .catch(err => console.warn('Failed to load planning hotspots for map overlay:', err));
+        .then((geojson) => {
+          setPlanningHotspotsGeoJSON(geojson);
+          setPlanningOverlayLoading(false);
+        })
+        .catch(err => {
+          setPlanningOverlayError(err instanceof Error ? err.message : 'Hotspot overlay failed to load.');
+          setPlanningOverlayLoading(false);
+        });
     }
   }, [activeLayers, planningHotspotsGeoJSON]);
+
+  const handleRetryPlanningOverlays = useCallback(() => {
+    setPlanningOverlayError(null);
+    setPlanningFloodlinesGeoJSON(null);
+    setPlanningHotspotsGeoJSON(null);
+    setPlanningIsochronesGeoJSON(null);
+  }, []);
+
+  // Surface planning overlay loading failures (loading/empty/error/stale) via toast, not silent console only
+  useEffect(() => {
+    if (planningOverlayError) {
+      toast({
+        title: 'Planning overlay unavailable',
+        description: `${planningOverlayError} Toggle the layer off/on or retry. Overlays are suburb-scoped; no action needed if no parcel is selected.`,
+        variant: 'destructive',
+      });
+    }
+  }, [planningOverlayError, toast]);
 
   const handleOpacityChange = (layerId: string, opacity: number) => {
     setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
@@ -2959,7 +3014,7 @@ export const MapPage = () => {
                                 <span className="h-2 w-2 rounded-full bg-rose-500" />
                                 Residential Burglary
                               </span>
-                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold font-mono border border-rose-200">HIGH (HOTSPOT)</span>
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold font-mono border border-rose-200">HIGH (HOTSPOT)</span>
                             </button>
                             <button
                               onClick={() => setCrimeCategory('contact')}
@@ -2974,7 +3029,7 @@ export const MapPage = () => {
                                 <span className="h-2 w-2 rounded-full bg-amber-500" />
                                 Contact Crimes (SAPS)
                               </span>
-                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold font-mono border border-amber-200">MODERATE</span>
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold font-mono border border-amber-200">MODERATE</span>
                             </button>
                             <button
                               onClick={() => setCrimeCategory('theft')}
@@ -2989,7 +3044,7 @@ export const MapPage = () => {
                                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
                                 Common Theft (SAPS)
                               </span>
-                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold font-mono border border-emerald-200">LOW</span>
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold font-mono border border-emerald-200">LOW</span>
                             </button>
                           </div>
                         </div>
@@ -3104,7 +3159,7 @@ export const MapPage = () => {
                             Price Valuation Heatmap
                           </span>
                           <span className={cn(
-                            "text-[9px] px-2 py-0.5 rounded-full font-mono font-bold uppercase",
+                            "text-[11px] px-2 py-0.5 rounded-full font-mono font-bold uppercase",
                             showPriceHeatmap ? "bg-amber-200 text-amber-900" : "bg-surface-200 text-surface-600"
                           )}>
                             {showPriceHeatmap ? "ON" : "OFF"}
@@ -3200,7 +3255,7 @@ export const MapPage = () => {
                         {liveMeasurement && (
                           <div className="bg-surface-900 border border-surface-800 text-white rounded-xl p-3.5 space-y-2 w-full shadow-sm animate-in fade-in">
                             <div className="flex items-center justify-between">
-                              <span className="text-[9px] uppercase font-bold tracking-widest text-emerald-400 flex items-center gap-1.5">
+                              <span className="text-[11px] uppercase font-bold tracking-widest text-emerald-400 flex items-center gap-1.5">
                                 <Compass className="h-3.5 w-3.5 text-emerald-400" />
                                 Live GIS Ruler
                               </span>
@@ -3346,7 +3401,7 @@ export const MapPage = () => {
               ) : (
                 /* Expanded Floating GIS Dashboard */
                 <div 
-                  className="bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-4 flex flex-col gap-3.5 w-72 transition-all duration-300 ease-in-out"
+                  className="bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-4 flex flex-col gap-3.5 w-72 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-12rem)] overflow-y-auto transition-all duration-300 ease-in-out"
                 >
                   <div className="flex items-center justify-between border-b border-surface-100 dark:border-surface-800 pb-2">
                     <div className="flex items-center gap-1.5">
@@ -3977,7 +4032,7 @@ export const MapPage = () => {
             >
               <Sparkles className="w-3 h-3 text-amber-400 animate-pulse" />
               <span>ERF {m.erfNo}</span>
-              <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1 rounded text-[8px]">
+              <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1 rounded text-[11px]">
                 {m.similarityScore}%
               </span>
             </button>
@@ -3992,33 +4047,27 @@ export const MapPage = () => {
         />
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
-        {customSources.filter(s => s.type === 'geojson').map(source => (
-          <React.Fragment key={source.id}>
-            <Source id={source.id} type="geojson" data={source.url}>
-               {activeLayers.includes(source.id) && (
-               <>
-                 <Layer 
-                   id={`${source.id}-fill`} 
-                   type="fill" 
-                   filter={["==", "$type", "Polygon"]}
-                   paint={{ "fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1) }} 
-                 />
-                 <Layer 
-                   id={`${source.id}-line`} 
-                   type="line" 
-                   filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-                   paint={{ "line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1) }} 
-                 />
-                 <Layer 
-                   id={`${source.id}-circle`} 
-                   type="circle" 
-                   filter={["==", "$type", "Point"]}
-                   paint={{ "circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1) }} 
-                 />
-               </>
-             )}
-           </Source>
-          </React.Fragment>
+        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => (
+          <Source key={source.id} id={source.id} type="geojson" data={source.url}>
+            <Layer 
+              id={`${source.id}-fill`} 
+              type="fill" 
+              filter={["==", "$type", "Polygon"]}
+              paint={{ "fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1) }} 
+            />
+            <Layer 
+              id={`${source.id}-line`} 
+              type="line" 
+              filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
+              paint={{ "line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1) }} 
+            />
+            <Layer 
+              id={`${source.id}-circle`} 
+              type="circle" 
+              filter={["==", "$type", "Point"]}
+              paint={{ "circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1) }} 
+            />
+          </Source>
         ))}
 
         <ProjectPulseLayer visible={showProjectPulse} />
@@ -5098,7 +5147,8 @@ export const MapPage = () => {
                   <button
                     type="button"
                     onClick={() => setSimilarParcelsState(null)}
-                    className="text-surface-400 hover:text-white p-1 rounded-lg hover:bg-surface-800 transition-colors text-xs shrink-0 flex items-center gap-1 border border-surface-800 hover:border-surface-700"
+                    aria-label="Clear similar parcel highlights"
+                    className="text-surface-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-800 transition-colors text-xs shrink-0 gap-1 border border-surface-800 hover:border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                     title="Clear highlights"
                   >
                     <X className="w-4 h-4" />
@@ -5117,7 +5167,7 @@ export const MapPage = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-bold text-xs text-white group-hover:text-amber-300">ERF {m.erfNo}</span>
-                        <span className="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-bold font-mono">
+                        <span className="text-[11px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-bold font-mono">
                           {m.similarityScore}% Match
                         </span>
                       </div>
@@ -5125,7 +5175,7 @@ export const MapPage = () => {
                         Zoning: <span className="text-surface-200 font-medium">{m.zoning}</span>
                       </p>
                       {m.areaSqm ? (
-                        <p className="text-[9px] text-surface-400">
+                        <p className="text-[11px] text-surface-400">
                           Extent: <span className="text-surface-300">{m.areaSqm.toLocaleString()} m²</span>
                         </p>
                       ) : null}
@@ -5153,11 +5203,11 @@ export const MapPage = () => {
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">
-                      <span className="text-rose-400 font-semibold uppercase tracking-wider text-[8px]">Lat:</span>
+                      <span className="text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
                       <span className="font-bold text-white tracking-tight">{viewState.latitude.toFixed(6)}°</span>
                     </div>
                     <div className="flex items-center gap-1 border-t border-surface-800/80 pt-0.5 mt-0.5 w-full justify-center">
-                      <span className="text-rose-400 font-semibold uppercase tracking-wider text-[8px]">Lng:</span>
+                      <span className="text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
                       <span className="font-bold text-white tracking-tight">{viewState.longitude.toFixed(6)}°</span>
                     </div>
                   </div>
@@ -5188,7 +5238,7 @@ export const MapPage = () => {
                   <Car className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div className="flex flex-col min-w-0">
                     <span className="text-[11px] font-bold text-white leading-none truncate">Google Live Traffic</span>
-                    <span className="text-[9px] text-emerald-400 font-mono mt-0.5 truncate">Real-Time Flow Active</span>
+                    <span className="text-[11px] text-emerald-400 font-mono mt-0.5 truncate">Real-Time Flow Active</span>
                   </div>
                   <button 
                     onClick={() => setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'))}
@@ -5521,19 +5571,20 @@ export const MapPage = () => {
                        The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
                        Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
                      </p>
-                     <p className="text-[9px] text-red-600 dark:text-red-400 mt-1.5 font-mono">
+                     <p className="text-[11px] text-red-600 dark:text-red-400 mt-1.5 font-mono">
                        Sandbox Origin: {window.location.origin}
                      </p>
                      <div className="flex gap-2 mt-3">
                        <button 
                          onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                         className="px-2.5 py-1 bg-red-100 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-800 text-[10px] font-bold text-red-800 dark:text-red-200 rounded transition-colors"
+                         className="px-2.5 py-1 min-h-[44px] bg-red-100 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-800 text-[10px] font-bold text-red-800 dark:text-red-200 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                        >
                          Manage Credentials Referrer
                        </button>
                        <button 
                          onClick={() => setMapsAuthError(false)}
-                         className="px-2 py-1 text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors"
+                         aria-label="Dismiss Google Maps authorization warning"
+                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                        >
                          Dismiss
                        </button>
@@ -5665,7 +5716,7 @@ export const MapPage = () => {
               >
                 <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 pr-4">
-                  <span className="font-bold text-red-900 block uppercase tracking-wider text-[9px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
+                  <span className="font-bold text-red-900 block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
                   <p className="leading-normal font-medium text-red-800">
                     Your drawn shape lies within <span className="font-bold text-red-900">{proximityAlert.distance}m</span> of <span className="font-bold text-red-900 decoration-red-500/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
                   </p>
@@ -5690,7 +5741,7 @@ export const MapPage = () => {
           {oamErrorMsg && (
             <div className="bg-rose-50/95 backdrop-blur border border-rose-200 shadow-md rounded-md px-3 py-2 text-xs font-medium text-rose-700 shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
               <span>{oamErrorMsg}</span>
-              <button onClick={() => setOamErrorMsg(null)} className="text-rose-500 hover:text-rose-800 text-lg leading-none">&times;</button>
+              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-500 hover:text-rose-800 text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">&times;</button>
             </div>
           )}
 
@@ -5719,7 +5770,19 @@ export const MapPage = () => {
             >
               {/* Desktop drag resize trigger handle (Jakob's Law) */}
           <div
-            className="hidden md:block absolute left-0 top-0 bottom-0 w-1 px-0.5 cursor-ew-resize bg-surface-200/50 hover:bg-emerald-500 active:bg-emerald-600 transition-colors z-50 select-none group"
+            className="hidden md:block absolute left-0 top-0 bottom-0 w-1 px-0.5 cursor-ew-resize bg-surface-200/50 hover:bg-emerald-500 active:bg-emerald-600 transition-colors z-50 select-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize detail panel. Use left and right arrow keys to adjust width."
+            aria-valuemin={320}
+            aria-valuemax={800}
+            aria-valuenow={desktopWidth}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+              e.preventDefault();
+              setDesktopWidth((w) => Math.max(320, Math.min(800, w + (e.key === 'ArrowRight' ? -16 : 16))));
+            }}
             onPointerDown={(e) => {
               e.preventDefault();
               const startWidth = desktopWidth;
@@ -5867,7 +5930,7 @@ export const MapPage = () => {
             className="absolute rounded-xl bg-surface-950 border border-surface-800 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-[999] pointer-events-auto flex flex-col gap-0.5"
             style={{ top: contextMenu.y, left: contextMenu.x }}
           >
-            <div className="px-2 py-1.5 border-b border-surface-900 mb-1 text-[9px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
+            <div className="px-2 py-1.5 border-b border-surface-900 mb-1 text-[11px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
               <span>EPSG:4326</span>
             </div>

@@ -50,6 +50,9 @@
  *     are at 0.35–0.45 opacity.
  *   - INT_ZONE_C is the preferred property; CODE_DESC and ZONING_CODE
  *     are fallback coalesce arms per CoCT DMS schema drift.
+ *   - 2026-09-04: Added INT_ZONE_CODE as first coalesce arm
+ *     for live ODP Zoning FeatureServer (services6); INT_ZONE_DESC kept out
+ *     of CODE coalesce (descriptions never match palette keys).
  *   - Overlap opacity is capped at 0.45 for zoning fills so stacked
  *     zoning + land-use overlays never hit >0.75 combined.
  *
@@ -155,7 +158,7 @@ export function normalizeZoneCode(raw: unknown): string {
 
 /** All property keys the CoCT DMS has used for the zone code across exports. */
 export const ZONE_CODE_COALESCE = [
-  'INT_ZONE_C', 'INT_ZONE', 'ZONING_CODE', 'ZONINGCODE', 'ZONING',
+  'INT_ZONE_CODE', 'INT_ZONE_C', 'INT_ZONE', 'ZONING_CODE', 'ZONINGCODE', 'ZONING',
   'CODE_DESC', 'CODE', 'INT_ZONE_D', 'ZONE_CODE', 'zoningCode', 'zoning',
 ] as const;
 

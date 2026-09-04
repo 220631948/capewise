@@ -62,6 +62,18 @@
  *   - defaultOpacity/defaultVisible are authoritative; opacity/visible
  *     are compat mirrors for LayerDefinition consumers
  *   - Do not add raw hex basemap unions; import UnifiedBaseStyle only
+ *   - 2026-09-04 ODP live-swap: erf_boundaries + zoning_dms urls
+ *     repointed from dead citymaps EGISViewer MapServer 57/59 to live
+ *     CoCT Open Data Portal FeatureServers (services6.arcgis.com);
+ *     canonical ids, aliases, minZoom, and style untouched
+ *   - 2026-09-04 phase-2 amenity overlays: appended split_zoning
+ *     (ODP_SPLIT_4/1 polygon, zoning), odp_libraries (ODP_SPLIT_1/15
+ *     point, infrastructure), odp_health (ODP_SPLIT_2/13 point,
+ *     infrastructure), odp_myciti_stops (ODP_SPLIT_6/10 point,
+ *     transport), odp_parks (ODP_SPLIT_2/3 polygon, environment);
+ *     each verified live with curl resultRecordCount=1 + outSR=4326
+ *     ([lng,lat] CoCT extent, no Null-Island hit) before wiring; no
+ *     existing id renamed, erf rose (#f43f5e) untouched
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -185,7 +197,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 10,
     maxZoom: 22,
     style: { color: 'transparent', fillOpacity: 0, lineWidth: 1.5, outlineColor: '#f43f5e', icon: 'map' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/57',
+    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
     tileUrl: '/api/tiles/properties/{z}/{x}/{y}.pbf',
     attribution: 'City of Cape Town / Western Cape Government',
     legend: { type: 'color', items: [{ label: 'Erf boundary', color: '#f43f5e' }], description: 'Cadastral erf / land parcel boundaries' },
@@ -259,7 +271,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59',
+    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     tileUrl: 'https://gis.westerncape.gov.za/server/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image',
     attribution: 'City of Cape Town (DMS) / Western Cape DEADP',
     legend: {
@@ -625,6 +637,115 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#0e98d9', lineWidth: 2, icon: 'bus' },
     attribution: 'City of Cape Town — MyCiTi',
     legend: { type: 'color', items: [{ label: 'MyCiTi route', color: '#0e98d9' }] },
+  },
+
+  // ---- Phase-2 ODP amenity overlays (2026-09-04; all EPSG:4326, outSR=4326,
+  // proxied via /api/proxy; supplements only - erf_boundaries and zoning_dms
+  // stay canonical; styles avoid erf rose #f43f5e) ----
+  {
+    id: 'split_zoning',
+    aliases: ['odp_split_zoning', 'split_zoning_fragments'],
+    name: 'Split Zoning Fragments (ODP)',
+    category: 'zoning',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('split_zoning', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.4,
+    opacity: 0.4,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 10,
+    style: { color: '#8b5cf6', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#7c3aed', icon: 'layers' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer/1',
+    attribution: 'City of Cape Town — Open Data Portal (live)',
+    legend: { type: 'color', items: [{ label: 'Split zoning fragment', color: '#8b5cf6' }] },
+    description: 'Zoning supplement (INT_ZONE_CODE/DESC + SL_ZNG_SPLT_KEY, 21k polygons, bbox-paged); does not replace zoning_dms',
+    sourceId: 'odp_split_zoning',
+    metadata: { epsg: '4326', maxRecordCount: 4000, paging: 'bbox' },
+  },
+  {
+    id: 'odp_libraries',
+    aliases: ['odp-libraries'],
+    name: 'Libraries (ODP Live)',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('odp_libraries', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 11,
+    style: { color: '#3b82f6', icon: 'library' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    attribution: 'City of Cape Town — Open Data Portal (live)',
+    legend: { type: 'icon', items: [{ label: 'Library (live)', color: '#3b82f6', icon: 'library' }] },
+    description: 'Live library points (NAME/CTGY, n=102, single fetch)',
+    sourceId: 'odp_libraries',
+    metadata: { epsg: '4326' },
+  },
+  {
+    id: 'odp_health',
+    aliases: ['odp-health', 'odp_health_care'],
+    name: 'Health Care Facilities (ODP Live)',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('odp_health', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 11,
+    style: { color: '#0e98d9', icon: 'activity' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    attribution: 'City of Cape Town — Open Data Portal (live)',
+    legend: { type: 'icon', items: [{ label: 'Clinic / Hospital (live)', color: '#0e98d9', icon: 'activity' }] },
+    description: 'Live health facility points (NAME/TYPE/ADR, n=159, single fetch)',
+    sourceId: 'odp_health',
+    metadata: { epsg: '4326' },
+  },
+  {
+    id: 'odp_myciti_stops',
+    aliases: ['odp-myciti-stops', 'myciti_stops_live'],
+    name: 'MyCiTi Stops (ODP Live)',
+    category: 'transport',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('odp_myciti_stops', 'Point', 'vector'),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 11,
+    style: { color: '#0e98d9', icon: 'bus' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10',
+    attribution: 'City of Cape Town — Open Data Portal (live)',
+    legend: { type: 'icon', items: [{ label: 'MyCiTi stop (live)', color: '#0e98d9', icon: 'bus' }] },
+    description: 'Live MyCiTi stop points (STOP_NAME/TYPE/STS, single fetch)',
+    sourceId: 'odp_myciti_stops',
+    metadata: { epsg: '4326' },
+  },
+  {
+    id: 'odp_parks',
+    aliases: ['odp-parks', 'parks_live'],
+    name: 'Parks (ODP Live)',
+    category: 'environment',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('odp_parks', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.4,
+    opacity: 0.4,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 10,
+    style: { color: '#22c55e', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#16a34a', icon: 'leaf' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    attribution: 'City of Cape Town — Open Data Portal (live)',
+    legend: { type: 'color', items: [{ label: 'Park (live)', color: '#22c55e' }] },
+    description: 'Live park polygons (PARK_NAME/LU_PARK_TYPE, 5.8k, bbox + paged)',
+    sourceId: 'odp_parks',
+    metadata: { epsg: '4326', paging: 'bbox' },
   },
 
   // ---- Environment / Risk / Transport — raster & analytical ----

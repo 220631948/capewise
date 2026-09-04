@@ -36,7 +36,7 @@
  *     Team directory UI; impersonation; member removal; seeding
  *
  * CHANGE NOTES:
- *   - Uses confirm()/alert() for removal and seeding feedback (existing behavior)
+ *   - Removal/seeding feedback via ConfirmDialog + useToast (no native confirm()/alert()).
  *
  * AI AGENT NOTES:
  *   - Super admin path calls getTenantUsers(null) for global view
