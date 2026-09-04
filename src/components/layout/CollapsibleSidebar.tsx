@@ -1,41 +1,4 @@
 'use client';
-/**
- * ============================================================
- * FILE: src/components/layout/CollapsibleSidebar.tsx
- * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
 
 /**
  * ============================================================
@@ -76,9 +39,18 @@
  *   - Locked (unauthenticated) items render disabled with a lock icon.
  *   - Super admin and tenant admin suites are role-switched via browseMode.
  *   - Accessibility: updated category headers, email, and sign-out button to text-surface-300 / text-surface-200 for 100% WCAG AA contrast.
+ *   - Collapse toggle: min-h 44px + focus-visible:ring-2 focus-ring (2026-09)
+ *   - TRACK R2: verification removed from Studio; data-status + verification live in admin-gated Diagnostics Lab (routes preserved)
+ *   - TRACK R3: added Command Center (/app/dashboard) + Compare Selected (/app/compare) to Pipelines (orphan discovery fix, no new routes)
+ *   - TRACK R4: added Library — All Saved (/app/library); 5 Studio routes kept as deep-links
+ *   - 2026-09-03: Consolidated standard navigation groups into Spatial & Planning, Pipelines & Work,
+ *     and Workspace Library; merged fragmented sub-page links into unified Library workspace.
  *
  * AI AGENT NOTES:
  *   - Large presentational shell; route list is static per role group.
+ *   - Toggle button 44px touch target; focus ring via --focus-ring token.
+ *   - Hide-not-delete: never delete routes/files for dedup; use sidebar hide/gate + Navigate redirects only.
+ *   - Lab group is adminOnly; standard users reach diagnostics via direct URL (preserved routes).
  * ============================================================
  */
 import React, { useState } from 'react';
@@ -98,14 +70,11 @@ import {
   Building2,
   Lock,
   Layers,
-  MessageSquare,
-  Bookmark,
-  Bell,
-  MapPin,
-  Pencil,
   Users,
   Shield,
   LayoutGrid,
+  LayoutDashboard,
+  Library,
   ChevronDown
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -134,6 +103,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     spatial: true,
     pipelines: false,
     studio: false,
+    lab: false,
     superadmin: true,
     tenantadmin: true
   });
@@ -191,9 +161,10 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     navGroups = [
       {
         key: 'spatial',
-        label: 'Spatial Suite',
+        label: 'Spatial & Planning',
         items: [
           { to: '/app/map', icon: Map, label: 'Interactive Map', public: true },
+          { to: '/app/planning', icon: Building2, label: 'Planning Observatory', public: false },
           { to: '/app/map3d', icon: Globe, label: '3D Explorer', public: true },
           { to: '/app/areas', icon: Layers, label: 'Areas & Precincts', public: false },
         ]
@@ -202,22 +173,28 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         key: 'pipelines',
         label: 'Pipelines & Work',
         items: [
-          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: true },
+          { to: '/app/dashboard', icon: LayoutDashboard, label: 'Command Center', public: false },
           { to: '/app/deals', icon: FolderKanban, label: 'Deal Board', public: false },
-          { to: '/app/projects', icon: FolderKanban, label: 'Projects', public: false },
-          { to: '/app/tasks', icon: CheckSquare, label: 'Tasks & Checklists', public: false },
+          { to: '/app/projects', icon: FolderKanban, label: 'Projects & Tasks', public: false },
+          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: true },
         ]
       },
       {
         key: 'studio',
-        label: 'Studio & Save',
+        label: 'Workspace Library',
         items: [
-          { to: '/app/drawings', icon: Pencil, label: 'Drawings', public: false },
-          { to: '/app/annotations', icon: MessageSquare, label: 'Notes', public: false },
-          { to: '/app/bookmarks', icon: Bookmark, label: 'Bookmarks', public: false },
-          { to: '/app/saved-maps', icon: MapPin, label: 'Saved Maps', public: false },
-          { to: '/app/watchlists', icon: Bell, label: 'Alert Watchlists', public: false },
-          { to: '/app/verification', icon: CheckSquare, label: 'Feature Verifier', public: false },
+          { to: '/app/library', icon: Library, label: 'Library — All Saved', public: false },
+        ]
+      },
+      {
+        key: 'lab',
+        label: 'Diagnostics Lab',
+        adminOnly: true,
+        items: [
+          // TRACK R2 (hide-not-delete lab-gate): data-status + verification moved out of Studio group.
+          // Routes preserved; sidebar gated to admins (standard users reach via direct URL only).
+          { to: '/app/data-status', icon: Database, label: 'Source Health', public: false },
+          { to: '/app/verification', icon: CheckSquare, label: 'Diagnostics Lab', public: false },
         ]
       }
     ];
@@ -273,7 +250,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
           onClick={onToggle}
           id="toggle-sidebar-button"
           aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="hidden md:flex p-1.5 rounded-lg bg-surface-900/60 border border-surface-800 hover:bg-surface-800 text-surface-400 hover:text-white transition-all cursor-pointer shadow-sm"
+          className="hidden md:inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1.5 rounded-lg bg-surface-900/60 border border-surface-800 hover:bg-surface-800 text-surface-400 hover:text-white transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>

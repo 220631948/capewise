@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Upgraded button and badge contrast using primary-600 / primary-400 tokens
  *   - Follows Section 10 documentation headers and WCAG 2.2 AA standards
+ *   - Fixed invalid bg-surface-850→800 per valid shade contract (src/index.css)
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens exclusively

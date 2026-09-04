@@ -27,9 +27,11 @@
  *
  * CHANGE NOTES:
  *   - Checked state uses primary-600 token
+ *   - Focus ring统一 to focus-ring token; with:ring-offset handling for AA (2026-09)
  *
  * AI AGENT NOTES:
- *   - Pair with Label for accessible forms
+ *   - Pair with Label for accessible forms; ensure label provides 44px hit area
+ *   - Focus ring uses --focus-ring for light/dark intentional contrast
  * ============================================================
  */
 import * as React from "react";
@@ -42,7 +44,7 @@ const Switch = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SwitchPrimitive.Root
     className={cn(
-      "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-surface-900 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=unchecked]:bg-surface-300 dark:data-[state=unchecked]:bg-surface-600",
+      "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-surface-900 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=unchecked]:bg-surface-300 dark:data-[state=unchecked]:bg-surface-600",
       className
     )}
     {...props}

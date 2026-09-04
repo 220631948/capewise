@@ -31,12 +31,13 @@
  * CHANGE NOTES:
  *   - Anomaly rule: price delta >30% AND <=6 months between transactions.
  *   - Dates localized to en-ZA.
+ *   - Stabilized data memoization via serialized transactions dependency and disabled Line animation to eliminate Recharts update loop (#185).
  *
  * AI AGENT NOTES:
  *   - Filters out rows with NaN dates or non-numeric prices.
  * ============================================================
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import React from 'react';
 import { cn } from '../../lib/utils';
 import { TransactionEvent } from '../../types/history';
@@ -50,6 +51,47 @@ export interface TransactionTimelineProps {
 export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transactions, className }) => {
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
+
+  const serializedTx = useMemo(() => JSON.stringify(transactions || []), [transactions]);
+
+  const { data, anomalies } = useMemo(() => {
+    if (!transactions || transactions.length === 0) {
+      return { data: [], anomalies: [] };
+    }
+
+    const sorted = [...transactions]
+      .filter(t => !isNaN(new Date(t.date).getTime()) && typeof t.price === 'number')
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+    if (sorted.length === 0) {
+      return { data: [], anomalies: [] };
+    }
+
+    const processed = sorted.map((t, i) => {
+      let anomaly = false;
+      if (i > 0) {
+         const prev = sorted[i - 1];
+         const timeDiffMonths = (new Date(t.date).getTime() - new Date(prev.date).getTime()) / (1000 * 3600 * 24 * 30);
+         const priceDelta = Math.abs((t.price - prev.price) / prev.price);
+         if (priceDelta > 0.3 && timeDiffMonths <= 6) {
+            anomaly = true;
+         }
+      }
+      return {
+         date: new Date(t.date).toLocaleDateString('en-ZA', { year: 'numeric', month: 'short' }),
+         timestamp: new Date(t.date).getTime(),
+         price: t.price,
+         type: t.type,
+         anomaly
+      };
+    });
+
+    return {
+      data: processed,
+      anomalies: processed.filter(d => d.anomaly)
+    };
+  }, [serializedTx]);
+
   if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
 
   if (!transactions || transactions.length === 0) {
@@ -60,37 +102,13 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     );
   }
 
-  // Filter and sort by oldest to latest for time series
-  const sorted = [...transactions]
-    .filter(t => !isNaN(new Date(t.date).getTime()) && typeof t.price === 'number')
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-  if (sorted.length === 0) {
+  if (data.length === 0) {
     return (
       <div className={cn("text-xs text-surface-500 py-4 text-center border-t border-surface-200 border-dashed", className)}>
         No valid transaction history available
       </div>
     );
   }
-
-  const data = sorted.map((t, i) => {
-    let anomaly = false;
-    if (i > 0) {
-       const prev = sorted[i - 1];
-       const timeDiffMonths = (new Date(t.date).getTime() - new Date(prev.date).getTime()) / (1000 * 3600 * 24 * 30);
-       const priceDelta = Math.abs((t.price - prev.price) / prev.price);
-       if (priceDelta > 0.3 && timeDiffMonths <= 6) {
-          anomaly = true;
-       }
-    }
-    return {
-       date: new Date(t.date).toLocaleDateString('en-ZA', { year: 'numeric', month: 'short' }),
-       timestamp: new Date(t.date).getTime(),
-       price: t.price,
-       type: t.type,
-       anomaly
-    };
-  });
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -108,8 +126,6 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     }
     return null;
   };
-
-  const anomalies = data.filter(d => d.anomaly);
 
   return (
     <div className={cn("space-y-4", className)}>
@@ -138,6 +154,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
               strokeWidth={2} 
               dot={{ r: 4, strokeWidth: 2, fill: '#fff' }} 
               activeDot={{ r: 6, fill: '#059669', stroke: '#fff', strokeWidth: 2 }} 
+              isAnimationActive={false}
             />
             {anomalies.map((anomaly, i) => (
               <ReferenceLine key={i} x={anomaly.date} stroke="#e11d48" strokeDasharray="3 3" />

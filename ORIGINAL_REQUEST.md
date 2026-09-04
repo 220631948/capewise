@@ -56,3 +56,101 @@ Integrity mode: `development`
 - [ ] Zero ESLint errors (`npx eslint "src/" --quiet`).
 - [ ] 100% Lighthouse Accessibility and SEO scores.
 - [ ] Clean runtime execution verified in live browser with Chrome DevTools MCP and Playwright MCP.
+
+## Follow-up — 2026-09-03T10:26:54Z
+
+# Teamwork Project Prompt — Final
+
+> Status: Launched
+> Goal: Multi-agent execution of CapeWise platform evolution
+> Requested team: Full Autonomous Team (GIS Architect, Property CRM Engineer, Fullstack Architect, UX Specialist, QA Playwright)
+
+CapeWise Urban Property Intelligence is a multi-tenant enterprise GIS, planning, and property analytics platform for the City of Cape Town and Western Cape. This project upgrades and unifies the platform into a production-grade ArcGIS Pro + Salesforce-style property intelligence engine with 10 strategic urban planning capabilities, deterministic spatial processing, and automated browser verification.
+
+Working directory: /home/mr/Desktop/firebase-project
+Integrity mode: development
+
+## Requirements
+
+### R1. GIS Mapping & Professional Spatial Canvas
+- MapLibre GL canvas with keyless raster basemaps (CARTO/Esri) and vector parcel overlays in EPSG:3857 visual rendering and EPSG:4326 API/database boundaries.
+- Interactive multi-select, box/lasso selection, and Turf.js 64-step geodesic parametric buffer generator with real spatial intersection calculation and parcel filtering.
+- Enforcement of strict spatial invariants: WGS84 EPSG:4326 for storage, no Null Island [0,0], valid longitude [-180, 180] and latitude [-90, 90].
+
+### R2. Excel-Grade Attribute Explorer & Property Intelligence Seam
+- High-performance cadastre attribute table synchronized bidirectionally with map selection, supporting column filtering, sorting, and CSV/GeoJSON export.
+- Rich Property Detail Drawer with statutory municipal valuation rolls (GV2025 sliding tariffs, rebates, utility slabs), zoning overlays, and cryptographic SHA-256 audit sealing.
+
+### R3. Property Deal Pipeline & Opportunity Management
+- 10-stage property opportunity pipeline (Lead to Closed) with valuation scores, key dates, risk factors, and spatial parcel linkage.
+- Seamless creation of deals directly from selected map parcels or attribute table rows.
+
+### R4. Consolidated Search & Unified Architecture
+- Single unified OmniSearch palette in AppLayout header supporting address lookup, Erf numbers, AI queries, and layer toggles.
+- Strict multi-tenant isolation (tenantId), custom claims (super_admin, tenant_admin, standard_user), and zero exposed secrets.
+
+### R5. Ten Strategic Urban Planning Capabilities
+- AI-assisted development application pre-screening.
+- Automated urban-growth and settlement-change detection.
+- 15-minute city accessibility analysis.
+- Affordable-housing land suitability and site identification.
+- Predictive infrastructure-demand digital twin.
+- Flood, fire, and climate-resilience planning.
+- Intelligent service-request and maintenance hotspot analysis.
+- Parcel-level urban-development potential API.
+- Participatory planning and community mapping.
+- Cape Town urban data observatory and automated planning reports.
+
+## Acceptance Criteria
+
+### GIS & Spatial Invariants
+- [ ] All coordinates adhere to EPSG:4326 [longitude, latitude] with Null-Island [0,0] guardrails enforced.
+- [ ] Parametric buffer produces real Turf geodesic polygon and filters intersecting parcels deterministically in < 15ms.
+- [ ] Spatial selection updates active feature counts and highlights map geometries without canvas flickering.
+
+### Attribute Table & Property CRM
+- [ ] Selecting parcels on the map highlights corresponding rows in the cadastre attribute table and vice-versa.
+- [ ] Property detail drawer renders verified CoCT statutory valuation and enables 1-click deal creation.
+- [ ] Deal cards transition across stages with persistent state and valuation score visibility.
+
+### Strategic Planning Capabilities
+- [ ] Urban planning modules link directly with map viewport and spatial cadastre data.
+- [ ] AI summaries differentiate verified municipal statutory facts from predictive model estimates.
+
+### Quality & Performance Gates
+- [ ] Production build (npm run build) and lint (npm run lint) pass with 0 errors.
+- [ ] Zero unhandled promise rejections and zero broken network 4xx/5xx requests in browser console.
+- [ ] Playwright verification validates end-to-end critical paths across desktop and mobile viewports.
+
+## Follow-up — 2026-09-04T05:00:53Z
+
+<USER_REQUEST>
+CapeWise Urban Property Intelligence & GIS Platform — Autonomous product engineering team operating under the ARIS v4.1 & Graduated HITL Escalation Contract to audit, harden, expand, and continuously verify the Cape Town municipal GIS MVP.
+
+Working directory: /home/mr/Desktop/firebase-project
+Integrity mode: development
+
+## Requirements
+
+### R1. Autonomous Browser QA & Runtime Verification
+Perform automated multi-viewport browser audits (desktop, tablet, mobile 390px) using Chrome DevTools MCP across primary routes (/app/map, /app/analytics, /app/compare, /app/deals, /admin-dashboard). Capture console logs, network payloads, performance metrics, and visual screenshots to detect regressions or unhandled errors.
+
+### R2. GIS Invariants & Spatial Computation Hardening
+Ensure strict compliance with EPSG spatial invariants (storage in EPSG:4326 WGS84 [lng, lat], viewport rendering in EPSG:3857, zero [0,0] null-island leaks). Verify statutory City of Cape Town property tax & utility rate calculations, zoning classifications, and cadastre vector tile caching.
+
+### R3. Graduated HITL Governance & Anti-Permission Spam
+Enforce the L0–L3 escalation model: L0 (autonomous execution for bug fixes, performance, UI/a11y improvements, test additions), L1 (inform/log for non-breaking architectural adjustments), L2 (confirm for major product direction or reversible scope expansions), and L3 (block for destructive operations or raw secret exposure). Never interrupt the user for routine engineering decisions.
+
+### R4. MVP Gap Discovery & Proactive Continuous Improvement
+Continuously assess the product beyond static checklists. Identify and implement missing MVP capabilities (e.g., advanced spatial parcel filtering, export/reporting workflows, offline resilience, and deep property dossier comparisons) supported by runtime evidence and architectural documentation.
+
+## Acceptance Criteria
+
+### Verification & Quality Gates
+- [ ] Clean typecheck and linting (eslint & tsc --noEmit) with 0 errors
+- [ ] 0 uncaught console errors and 0 unhandled promise rejections on all audited routes
+- [ ] WCAG 2.2 AA accessibility compliance (≥95 Lighthouse accessibility score and 44x44px mobile touch targets)
+- [ ] EPSG:4326 mathematical consistency across all Turf.js spatial queries and Firestore payloads
+- [ ] Visual verification with screenshots captured and documented in artifacts/screenshots/
+- [ ] Continuous decision logging in decision_log.md, qa_execution_log.md, and tasks.md
+</USER_REQUEST>

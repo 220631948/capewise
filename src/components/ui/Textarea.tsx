@@ -25,9 +25,11 @@
  *
  * CHANGE NOTES:
  *   - Min-height 80px; dark-mode styling via surface tokens
+ *   - Added focus-visible:ring-2 focus:ring-focus-ring; placeholder AA (surface-500/400) (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep consistent with Input.tsx styling conventions
+ *   - 80px min-h ensures touch + content; focus ring uses --focus-ring
  * ============================================================
  */
 import React, { forwardRef } from 'react';
@@ -40,7 +42,7 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
     return (
       <textarea
         className={cn(
-          "flex min-h-[80px] w-full rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-3 py-2 text-sm shadow-sm text-surface-900 dark:text-surface-50 placeholder:text-surface-400 dark:placeholder:text-surface-500 disabled:cursor-not-allowed disabled:opacity-50 transition-colors",
+          "flex min-h-[80px] w-full rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-3 py-2 text-sm shadow-sm text-surface-900 dark:text-surface-50 placeholder:text-surface-500 dark:placeholder:text-surface-400 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
           className
         )}
         ref={ref}

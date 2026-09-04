@@ -2,45 +2,51 @@
  * ============================================================
  * FILE: src/components/map/BaseMapToggle.tsx
  * PURPOSE:
- *   Toggle control that switches the map's base style between basemap options
- *   (e.g. satellite, roadmap, hybrid). Sits on top of the map for quick visual
- *   context switching.
+ *   Toggle control that switches the map's UnifiedBaseStyle between
+ *   canonical basemap options (roadmap, satellite, hybrid, terrain,
+ *   dark, streets) shared across LayerPanel, MapController, and
+ *   FloatingMapFAB. Sits on top of the map for quick visual context.
  *
  * RESPONSIBILITIES:
- *   - Present available basemap options
- *   - Dispatch the selected base style to the map store/state
- *   - Indicate the currently active basemap
+ *   - Present canonical basemap options from BASE_STYLES (registry)
+ *   - Dispatch the selected UnifiedBaseStyle to the map store/state
+ *   - Indicate the currently active basemap with surface/primary tokens
  *
  * ARCHITECTURE ROLE:
- *   Small map chrome control feeding the shared map base-style state.
+ *   Small map chrome control feeding the shared UnifiedBaseStyle state.
+ *   Single source for basemap options per AGENTS.md §2 (no duplicate unions).
  *
  * KEY ELEMENTS:
  *   - BaseMapToggle component
- *   - MapBaseStyle values (basemap identifiers)
- *   - Map state/store dispatch for style changes
+ *   - BASEMAP_META canonical label/icon/style map
+ *   - UnifiedBaseStyle (sole basemap union)
  *
  * DEPENDENCIES:
- *   - React
- *   - lucide-react icons
- *   - Map state context/store
+ *   - React, lucide-react icons, @/lib/utils cn
+ *   - @/types/spatial UnifiedBaseStyle
+ *   - @/registry/mapLayerRegistry BASE_STYLES
  *
  * DATA FLOW:
  *   Input:
- *     Current base style from map state.
+ *     Current UnifiedBaseStyle from map state.
  *   Output:
- *     Style change event to the map state store.
+ *     UnifiedBaseStyle change event to the map state store.
  *
  * CHANGE NOTES:
- *   - Only changes the base raster style, never vector overlay layers.
+ *   - 2026-09: Now canonical — options derived from BASE_STYLES with
+ *     surface/primary tokens only; handles light/dark surfaces correctly.
+ *     Only changes the base raster style, never vector overlay layers.
  *
  * AI AGENT NOTES:
- *   - Add new basemap entries to the shared MapBaseStyle enum first.
+ *   - Add new basemaps to UnifiedBaseStyle + BASE_STYLES + BASEMAP_META;
+ *     do not re-declare inline unions in components.
  * ============================================================
  */
 import React from 'react';
 import { Globe, Map, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { UnifiedBaseStyle } from '@/types/spatial';
+import { BASE_STYLES } from '@/registry/mapLayerRegistry';
 
 export type BaseMapType = UnifiedBaseStyle;
 /** @deprecated Use UnifiedBaseStyle from '@/types/spatial' */
@@ -52,50 +58,36 @@ interface BaseMapToggleProps {
   className?: string;
 }
 
+const BASEMAP_META: Record<UnifiedBaseStyle, { label: string; icon: React.ComponentType<any>; style: string }> = {
+  satellite: { label: 'Satellite', icon: Globe, style: 'from-surface-900 to-surface-800 text-white border-surface-700' },
+  hybrid: { label: 'Hybrid', icon: Layers, style: 'from-primary-900 to-primary-800 text-white border-primary-700' },
+  roadmap: { label: 'Street', icon: Map, style: 'from-surface-100 to-surface-50 text-surface-900 border-surface-200' },
+  terrain: { label: 'Terrain', icon: Layers, style: 'from-surface-100 to-surface-50 text-surface-700 border-surface-300' },
+  dark: { label: 'Dark', icon: Layers, style: 'from-surface-950 to-surface-900 text-surface-200 border-surface-800' },
+  streets: { label: 'Streets', icon: Map, style: 'from-surface-100 to-surface-50 text-surface-900 border-surface-200' },
+  light: { label: 'Light', icon: Map, style: 'from-surface-50 to-surface-100 text-surface-900 border-surface-200' },
+  topo: { label: 'Topo', icon: Layers, style: 'from-surface-100 to-surface-200 text-surface-800 border-surface-300' },
+  'esri-dark': { label: 'Esri Dark', icon: Layers, style: 'from-surface-950 to-surface-900 text-primary-300 border-primary-700/60' },
+  'esri-topo': { label: 'Esri Topo', icon: Layers, style: 'from-surface-100 to-surface-200 text-surface-800 border-surface-300' },
+  'esri-imagery': { label: 'Esri Imagery', icon: Globe, style: 'from-surface-900 to-surface-800 text-white border-surface-700' },
+};
+
 export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
   currentBaseMap,
   onBaseMapChange,
   className
 }) => {
-  const options: { id: BaseMapType; label: string; icon: React.ComponentType<any>; style: string }[] = [
-    {
-      id: 'roadmap',
-      label: 'Street',
-      icon: Map,
-      style: 'from-blue-200 to-sky-100 text-blue-900 border-blue-300'
-    },
-    {
-      id: 'satellite',
-      label: 'Satellite',
-      icon: Globe,
-      style: 'from-surface-900 to-surface-800 text-white border-surface-700'
-    },
-    {
-      id: 'esri-dark',
-      label: 'Esri Dark',
-      icon: Layers,
-      style: 'from-surface-950 to-surface-900 text-cyan-300 border-cyan-700/60'
-    },
-    {
-      id: 'esri-topo',
-      label: 'Esri Topo',
-      icon: Layers,
-      style: 'from-amber-950 to-stone-900 text-amber-200 border-amber-800'
-    },
-    {
-      id: 'hybrid',
-      label: 'Hybrid',
-      icon: Layers,
-      style: 'from-emerald-900 to-teal-800 text-white border-emerald-700'
-    }
-  ];
+  const canonicalOrder: UnifiedBaseStyle[] = ['roadmap', 'satellite', 'hybrid', 'terrain', 'dark', 'streets'];
+  const options = canonicalOrder
+    .filter(id => (BASE_STYLES as string[]).includes(id))
+    .map(id => ({ id, ...BASEMAP_META[id] }));
 
   return (
-    <div className={cn("bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5", className)}>
+    <div className={cn("bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5", className)}>
       <span className="text-[9px] uppercase font-bold tracking-widest text-surface-500 px-2 select-none hidden md:inline">
         Basemap:
       </span>
-      <div className="flex gap-1">
+      <div className="flex gap-1 flex-wrap">
         {options.map((option) => {
           const Icon = option.icon;
           const isActive = currentBaseMap === option.id;
@@ -105,11 +97,12 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
               onClick={() => onBaseMapChange(option.id)}
               className={cn(
                 "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 border cursor-pointer",
-                isActive 
+                isActive
                   ? cn("bg-gradient-to-r shadow-md font-bold scale-105", option.style)
-                  : "bg-transparent text-surface-600 border-transparent hover:bg-surface-100 hover:text-surface-900"
+                  : "bg-transparent text-surface-600 dark:text-surface-300 border-transparent hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-white"
               )}
               title={`Switch to ${option.label} View`}
+              aria-pressed={isActive}
             >
               <Icon className="w-3.5 h-3.5" />
               <span>{option.label}</span>

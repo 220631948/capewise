@@ -56,7 +56,7 @@ const USE_CASES = [
 
 export const SpatialStorySection: React.FC = () => {
   return (
-    <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 bg-transparent">
+    <section id="spatial-story" className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 bg-transparent">
       <div className="max-w-7xl mx-auto flex flex-col items-center text-center">
         <motion.div
           initial={{ opacity: 0, y: 20 }}

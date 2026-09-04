@@ -38,6 +38,7 @@
  * CHANGE NOTES:
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
  *   - Added Deal Creation and parametric buffer shortcuts
+ *   - Integrated useDeals to persist deals directly to CRM pipeline with canonical 'lead' stage
  *
  * AI AGENT NOTES:
  *   - Strict EPSG:4326 coordinate checks before executing Turf calculations
@@ -58,6 +59,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useDeals } from '@/hooks/useDeals';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { EvidenceFindingService } from '@/services/EvidenceFindingService';
 import { VerifiedEvidenceItem } from '@/types/evidence';
@@ -86,6 +88,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
   const [activeCalculation, setActiveCalculation] = useState<string | null>(null);
   const { user } = useAuth();
   const { toast } = useToast();
+  const { createDeal } = useDeals();
 
   const handleRunBuffer = (radiusMeters: number) => {
     setActiveCalculation(`buffer-${radiusMeters}`);
@@ -166,20 +169,27 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
     }
   };
 
-  const handleCreateDeal = () => {
+  const handleCreateDeal = async () => {
     setActiveCalculation('deal');
     try {
       const valZar = selectedParcel.valuationZar || 1450000;
-      window.dispatchEvent(new CustomEvent('capewise:create-deal', {
-        detail: {
-          parcelId: `erf-${selectedParcel.erfNumber}`,
-          projectName: `Acquisition: Erf ${selectedParcel.erfNumber}`,
-          address: `${selectedParcel.erfNumber} ${selectedParcel.suburb}`,
-          value: valZar,
-          stage: 'prospect',
-          notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || 492}m²`
-        }
-      }));
+      const dealPayload = {
+        parcelId: `erf-${selectedParcel.erfNumber}`,
+        projectName: `Acquisition: Erf ${selectedParcel.erfNumber}`,
+        address: `${selectedParcel.erfNumber} ${selectedParcel.suburb}`,
+        value: valZar,
+        stage: 'lead' as const,
+        priority: 'Medium' as const,
+        notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || 492}m²`
+      };
+
+      try {
+        await createDeal(dealPayload);
+      } catch (err) {
+        console.warn('Direct deal creation fallback to event:', err);
+      }
+
+      window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealPayload }));
 
       toast({
         title: "Deal Added to Pipeline",

@@ -37,6 +37,7 @@
  * CHANGE NOTES:
  *   - Some stat values are hardcoded fallbacks
  *   - Uses alert() for error feedback in places (existing behavior)
+ *   - TRACK R10: non-live stats carry explicit DEMO badges; memberCount is live from Firestore
  *
  * AI AGENT NOTES:
  *   - memberCount derives from Firestore query results
@@ -177,21 +178,24 @@ export const TenantDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Stats Cards */}
+      {/* Stats Cards — TRACK R10: memberCount is live (Firestore); other three are DEMO placeholders until live project/drawing/task counts land. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total Workspace Team', value: stats.memberCount, icon: Users, desc: 'Registered active analysts', color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20' },
-          { label: 'Active Projects', value: stats.projectCount, icon: FolderKanban, desc: 'Pipeline dealboards active', color: 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 border-cyan-100 dark:border-cyan-500/20' },
-          { label: 'Drawings & Parcels', value: stats.drawingsCount, icon: Activity, desc: 'Layer annotations created', color: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20' },
-          { label: 'Active Tasks & Checklists', value: stats.activeTasks, icon: Key, desc: 'System checklists pending', color: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-100 dark:border-rose-500/20' },
+          { label: 'Total Workspace Team', value: stats.memberCount, icon: Users, desc: 'Registered active analysts', demo: false, color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20' },
+          { label: 'Active Projects', value: stats.projectCount, icon: FolderKanban, desc: 'Pipeline dealboards active', demo: true, color: 'text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 border-cyan-100 dark:border-cyan-500/20' },
+          { label: 'Drawings & Parcels', value: stats.drawingsCount, icon: Activity, desc: 'Layer annotations created', demo: true, color: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20' },
+          { label: 'Active Tasks & Checklists', value: stats.activeTasks, icon: Key, desc: 'System checklists pending', demo: true, color: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-100 dark:border-rose-500/20' },
         ].map((item, index) => (
           <div
             key={item.label}
             className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 flex items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1.5 min-w-0">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 block">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                 {item.label}
+                {item.demo && (
+                  <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
+                )}
               </span>
               <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
                 {item.value}

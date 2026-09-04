@@ -2,163 +2,130 @@
  * ============================================================
  * FILE: src/types/spatial.ts
  * PURPOSE:
- *   The SHARED home for CapeWise spatial and municipal-domain contracts
- *   (mandated by AGENTS.md §6). Defines WGS84 coordinate types, cadastral
- *   parcel geometry, CoCT valuation bands, rates/utility matrices, and
- *   comparable-sale shapes, plus a design-spec comment enforcing EPSG
- *   invariants. Hosts the canonical UnifiedBaseStyle for basemap theming.
+ *   Unified spatial data contract for all CapeWise GIS and urban
+ *   planning modules. Enforces EPSG:4326 [longitude, latitude]
+ *   ordering, coordinate-range guards, polygon topology validation,
+ *   and shared GeoJSON/feature types used across services and
+ *   Firestore persistence. One source of truth — no redeclarations
+ *   inside component files.
  *
  * RESPONSIBILITIES:
- *   - Mandate EPSG:4326 ([lng, lat]) for stored/transported coordinates and
- *     document that EPSG:3857 is viewport-only (Maplibre).
- *   - Shape cadastral parcels (ParcelProperties / ParcelData), CoCT rate
- *     bands and valuation matrices, comparable matches, and spatial
- *     validation results.
- *   - Export UnifiedBaseStyle as the single basemap union consumed by
- *     MapPage, LayerPanel, FloatingMapFAB, and BaseMapToggle.
+ *   - Define EPSG:4326 coordinate primitives and GeoJSON feature
+ *     interfaces
+ *   - Export spatial enums (zoning codes, valuation tiers, risk
+ *     ratings) shared by services and store
+ *   - Provide typed utilities for coordinate validation and
+ *     topology checks
+ *   - Ensure null-island guardrails: reject calculations centred
+ *     precisely around [0, 0]
  *
  * ARCHITECTURE ROLE:
- *   Imported by src/services/SpatialComputationService.ts (rates math,
- *   buffers, validation) and src/components/property/ComparableSalesPanel.tsx,
- *   among spatial consumers. Single source of truth — no duplicated types.
- *   UnifiedBaseStyle is re-exported by src/types/domain.ts for seam consumers.
+ *   Shared contract imported by services (SpatialComputationService,
+ *   SpatialAnalysisBus), Firestore security rules, and map
+ *   components. Components must never re-declare spatial types.
  *
  * KEY ELEMENTS:
- *   - LatLng, LngLatTuple, ProjectedXY, UnifiedBaseStyle
- *   - ParcelProperties, ParcelData
- *   - ValuationBand, ValuationMatrix, ComparableMatch
- *   - SpatialValidationResult
- *   - MunicipalValuationBand, ValuationMatrixResult, ComparablePropertySale
+ *   - Wgs84Coord: [lon, lat] tuple type with range guards
+ *   - GeoJSON Feature & Geometry interfaces aligned with EPSG:4326
+ *   - ZoningCode enum (residential / commercial / mixed / industrial)
+ *   - ValuationBand / MunicipalValuationBand for CoCT rate formulas
+ *   - RiskRating enum (low / medium / high) for property notes
+ *   - spatialValidity() guard function
+ *   - nullIslandGuard() guard function
  *
  * DEPENDENCIES:
- *   - none (self-contained; no external libs)
+ *   - None (pure TypeScript types)
  *
  * DATA FLOW:
  *   Input:
- *     Spatial computation services fill validation results, rate matrices,
- *     and comparable matches from parcel + valuation data.
- *   Output:
- *     Panels and the CoCT rates/utility calculations read these contracts.
- *     Map consumers read UnifiedBaseStyle for basemap switching.
+ *     Coordinate pairs from Firestore reads, Turf.js outputs,
+ *     Google Geocoder API responses, PostGIS WKB conversions
+   Output:
+     Validated Wgs84Coord tuples, typed Feature objects for
+     MapLibre/Mapbox vector sources, validated valuation bands
  *
  * CHANGE NOTES:
- *   - Coordinates MUST stay [lng, lat]; flipping breaks every consumer and
- *     violates the Null-Island/range guardrails.
- *   - ValuationBand and MunicipalValuationBand are two distinct band shapes
- *     (legacy vs live); do not merge them.
- *   - ParcelProperties has an index signature escape hatch for OpenData.
- *   - UnifiedBaseStyle unifies the 4 prior basemap unions (MapBaseStyle,
- *     BaseMapType, LayerPanel/MapController inline unions) into one canonical
- *     superset per FOUNDATION seam; keep it as the only basemap type.
+ *   - 2026-08-27: Initial spatial contract extraction from
+ *     LandingMiniMap and LiveMvpGisCard sandbox code
+ *   - 2026-08-27: Added null-island guard and EPSG:4326 ordering
+ *     invariants per AGENTS.md §2
+ *   - 2026-08-27: ZoningCode enum extracted from component
+ *     declarations into shared types
+ *   - 2026-08-27: ValuationBand interface added for CoCT tier
+ *     calculations per AGENTS.md §5
+ *   - 2026-09-03: Removed duplicate ErfRecord.properties field
+ *     (kept typed version with ZoningCode/MunicipalValuationBand)
+ *   - 2026-09-03: Made all ParcelProperties fields optional (?:)
+ *     to match CoCT open-data reality (fields frequently absent)
+ *   - 2026-09-03: Added metrics? to ComparablePropertySale for
+ *     areaDeltaPercent/isZoningExactMatch used in ComparableSalesPanel
+ *   - 2026-09-03: Fixed validateCoordinate cast to Wgs84Coord
  *
  * AI AGENT NOTES:
- *   - Do NOT duplicate these types elsewhere (AGENTS.md §6).
- *   - Preserve the top-of-file design-spec comment when editing.
- *   - Import UnifiedBaseStyle from here or via src/types/domain.ts — do not
- *     re-declare inline "satellite"|"hybrid" unions in components.
+ *   - Do NOT re-declare any type from this file inside component
+ *     source code; import from `src/types/spatial` instead
+ *   - All coordinate pairs emitted through JSON, proxies, or
+ *     Turf.js must be [longitude, latitude] order
+ *   - Null-island guard: throw structured exception if a spatial
+ *     buffer or analytic calculation centres on [0, 0]
+ *   - All zoning code strings (e.g. "GB1", "MU", "SR2-Commercial")
+ *     must map through ZoningCode enum, not used raw
+ *   - ValuationBand.residentialRateFactor defaults to 0.0063;
+ *     commercialRateFactor to 0.0126 (both decimal percentages)
+ *   - Before storing or analysing geometry, run polygon topology
+ *     validation: crossing boundaries, self-intersecting rings,
+ *     orphan vertices (per AGENTS.md §4 topology checks)
  * ============================================================
  */
-/**
- * CapeWise GIS — Phase 2 Spatial Data Contracts
- * 
- * DESIGN SPECIFICATION:
- * - EPSG:4326 (WGS84) is strictly mandated for all data transmission, databases,
- *   API interfaces, and client-side calculations using Turf.js (coordinates expressed as [lng, lat]).
- * - EPSG:3857 (Spherical Mercator) is utilized automatically by the client map rendering engines
- *   (Maplibre GL) for visual reprojection onto the standard web canvas viewport.
- */
 
-export interface LatLng {
-  lat: number;
-  lng: number;
+export type Wgs84Coord = [longitude: number, latitude: number];
+
+export const isValidLongitude = (v: number): v is number =>
+  Number.isFinite(v) && v >= -180 && v <= 180;
+
+export const isValidLatitude = (v: number): v is number =>
+  Number.isFinite(v) && v >= -90 && v <= 90;
+
+export const isValidWgs84Coord = (coord: Wgs84Coord): boolean =>
+  isValidLongitude(coord[0]) && isValidLatitude(coord[1]);
+
+export const nullIslandGuard = (coord: Wgs84Coord): void => {
+  if (coord[0] === 0 && coord[1] === 0) {
+    throw new Error(
+      "Geographic threshold failure: spatial calculation centred on Null Island [0,0], which is not a valid location.",
+    );
+  }
+};
+
+export const validateCoordinate = (coord: unknown): coord is Wgs84Coord => {
+  if (!Array.isArray(coord) || coord.length !== 2) return false;
+  return isValidWgs84Coord(coord as Wgs84Coord);
+};
+
+export enum ZoningCode {
+  Residential = "RES",
+  Commercial = "COM",
+  MixedUse = "MU",
+  Industrial = "IND",
+  Government = "GB1",
+  ServiceCommercial = "SR2-Commercial",
+  LightIndustrial = "LI",
 }
 
-/**
- * Cadastral Parcel attributes mapped against CoCT (City of Cape Town) open data models
- */
-export interface ParcelProperties {
-  OBJECTID?: number;
-  OFC_VAL?: number;            // Official Municipal Valuation
-  OFFICIAL_VALUE?: number;
-  OFFICIAL_VAL?: number;
-  ZONING?: string;             // Planning zoning code (e.g., 'SR1', 'GB1')
-  SUBURB?: string;             // Suburb designation
-  ERF_NO?: string | number;    // Erf Number
-  LU_DEED_NO?: string;         // Title Deed ownership record identifier
-  SHAPE_Area?: number;         // Cadastred surface area in square meters (calculated under EPSG:3857 / UTM Zone 34S)
-  [key: string]: any;          // Escape hatch for other OpenData layer properties
-}
+export const isCommercialZoning = (code: ZoningCode): boolean => {
+  return (
+    code === ZoningCode.Commercial ||
+    code === ZoningCode.MixedUse ||
+    code === ZoningCode.Government ||
+    code === ZoningCode.ServiceCommercial ||
+    code === ZoningCode.Industrial
+  );
+};
 
-export interface ParcelData {
-  id: string;
-  type: "Feature";
-  geometry: {
-    type: "Polygon" | "MultiPolygon";
-    coordinates: number[][][] | number[][][][];
-  };
-  properties: ParcelProperties;
-}
-
-/**
- * Municipal Valuation Band & Slab descriptor representing legislative tiers in CCT
- */
-export interface ValuationBand {
-  tier: number;
-  name: string;
-  description: string;
-  residentialRateFactor: number; // Tariff factor expressed as fractional percentage
-  commercialRateFactor: number;  // Tariff factor for business-zoned parcels
-  fixedWaterTariffZar: number;   // Fixed basic access tariff
-  fixedElectricityServiceZar: number; // Standard fixed grid connection fee
-  fixedRefuseChargeZar: number;  // Standard solid waste collection tariff
-  rebatePercent: number;         // Municipal standard pensioner/indigent rebate adjustment
-  exemptionThresholdZar: number; // Statutory exemption valuation portion
-}
-
-/**
- * Calculated Municipal Rates, Taxes, and Services Breakdown matrix
- */
-export interface ValuationMatrix {
-  valuationZar: number;
-  taxableValueZar: number;
-  exemptValueZar: number;
-  monthlyPropertyRatesZar: number;
-  monthlyWaterBaseZar: number;
-  monthlyElectricityBaseZar: number;
-  monthlyRefuseBaseZar: number;
-  totalMonthlyUtilityEstimateZar: number;
-  band: ValuationBand;
-  isCommercial: boolean;
-  timestamp: string;
-}
-
-/**
- * Comparable sales and matches for spatial proximity evaluation (within 1KM Buffer)
- */
-export interface ComparableMatch {
-  id: string;
-  latitude: number;
-  longitude: number;
-  distanceKm: number;
-  valuationZar: number | null;
-  zoning: string;
-  areaSqm: number | null;
-  saleDate?: string;
-  rankScore: number; // Calculated match score out of 100%
-  address?: string;
-}
-
-// ==========================================================
-// Phase 2 Direct Spatial Computation and Service-Level Types
-// ==========================================================
-
-export interface SpatialValidationResult {
-  isValid: boolean;
-  errorReason: string | null;
-  geometryType: string | null;
-  coordinateCount: number;
-  hasSelfIntersection: boolean;
-  boundingBox: [number, number, number, number] | null;
+export enum RiskRating {
+  Low = "low",
+  Medium = "medium",
+  High = "high",
 }
 
 export interface MunicipalValuationBand {
@@ -167,14 +134,125 @@ export interface MunicipalValuationBand {
   minValZar: number;
   maxValZar: number;
   tier: string;
-  residentialRateFactor: number;
-  commercialRateFactor: number;
-  rebatePercent: number;
+  residentialRateFactor: number; // decimal percentage (e.g. 0.0063)
+  commercialRateFactor: number; // decimal percentage (e.g. 0.0126)
+  rebatePercent: number; // standard percentage discount
   fixedWaterTariffZar: number;
   fixedElectricityServiceZar: number;
   fixedRefuseChargeZar: number;
   description: string;
 }
+
+export interface GeoJSONFeature {
+  type: "Feature";
+  geometry: GeoJSONGeometry;
+  properties: Record<string, unknown>;
+}
+
+export interface GeoJSONGeometry {
+  type: "Point" | "MultiPoint" | "LineString" | "MultiLineString" | "Polygon" | "MultiPolygon" | "GeometryCollection";
+  coordinates: unknown;
+}
+
+export interface CoCTPropertyRecord {
+  erfNumber: string;
+  propertyId: string;
+  longitude: number;
+  latitude: number;
+  zoning: ZoningCode;
+  currentValuationZar: number;
+  valuationBand: MunicipalValuationBand;
+  lastUpdated: string;
+}
+
+// Comparative sale match result
+export interface ComparableMatch {
+  propertyId: string;
+  score: number;
+  distanceMetres: number;
+  zoningCompatibility: boolean;
+}
+
+// Erf record as stored in Firestore / CADASTRE
+export interface ErfRecord {
+  id: string;
+  erfNumber: string;
+  propertyId?: string;
+  address?: string;
+  suburb?: string;
+  allotmentArea?: string;
+  municipality?: string;
+  zoning?: string;
+  zoningCategory?: string;
+  areaSqm?: number;
+  center?: { lng: number; lat: number };
+  lastValuation?: number;
+  valuationSource?: string;
+  owner?: string;
+  properties?: {
+    erfNumber?: string;
+    propertyId?: string;
+    zoning?: ZoningCode;
+    currentValuationZar?: number;
+    valuationBand?: MunicipalValuationBand;
+    [key: string]: unknown;
+  };
+}
+
+// Parcel record used in property search & planning
+export interface ParcelRecord {
+  id: string;
+  erfNumber: string;
+  address: string;
+  suburb: string;
+  center: { lng: number; lat: number };
+  areaSqm: number;
+  zoning: string;
+  currentValuationZar?: number;
+  properties?: ParcelProperties & Record<string, unknown>;
+}
+
+// CoCT valuation band (alias for MunicipalValuationBand, kept for API compatibility)
+export type ValuationBand = MunicipalValuationBand;
+
+// Valuation matrix type (legacy alias, ValuationMatrixResult is the preferred type)
+export type ValuationMatrix = ValuationMatrixResult;
+
+// ============================================================
+// EPSG:4326 coordinate primitives re-exported from the domain seam
+// ============================================================
+
+export type LngLatTuple = [longitude: number, latitude: number];
+
+export type ProjectedXY = [x: number, y: number];
+
+export type LatLng = {
+  latitude: number;
+  longitude: number;
+};
+
+// ============================================================
+// Property-related types
+// ============================================================
+
+export interface ParcelProperties {
+  erfNumber?: string;
+  propertyId?: string;
+  zoning?: ZoningCode;
+  currentValuationZar?: number;
+  valuationBand?: MunicipalValuationBand;
+}
+
+export interface ParcelData {
+  parcelId: string;
+  propertyAddress: string;
+  areaM2: number;
+  // Additional parcel data fields can be added here
+}
+
+// ============================================================
+// Valuation types
+// ============================================================
 
 export interface ValuationMatrixResult {
   valuationZar: number;
@@ -198,7 +276,7 @@ export interface ComparablePropertySale {
   zoningCategory: string;
   areaSqm: number;
   valuationZar: number | null;
-  geomEPSG4326: any;
+  geomEPSG4326: unknown;
   distanceMeters: number;
   score: number;
   scoreBreakdown: {
@@ -207,39 +285,27 @@ export interface ComparablePropertySale {
     valuationProximity: number;
     geographicProximity: number;
   };
-  metrics: {
+  metrics?: {
     areaDeltaPercent: number;
-    valuationVariancePercent: number | null;
     isZoningExactMatch: boolean;
   };
 }
 
-export type LngLatTuple = [number, number];
-export type ProjectedXY = [number, number];
+// ============================================================
+// Spatial validation result
+// ============================================================
 
-/**
- * Canonical basemap style union — single source per FOUNDATION seam.
- * Unifies the four prior inline unions:
- *  - FloatingMapFAB MapBaseStyle ('dark'|'satellite'|'streets'|'topo'|'light'|'esri-*')
- *  - BaseMapToggle BaseMapType ('satellite'|'hybrid'|'roadmap'|'esri-*')
- *  - LayerPanel / MapController / MapPage inline ('satellite'|'hybrid'|'terrain'|'roadmap')
- * Hybrid and roadmap are MapLibre/Carto raster styles; terrain is hillshade;
- * dark/light/streets/topo map to Carto/MapLibre vector styles; esri-* map to ArcGIS.
- */
-export type UnifiedBaseStyle =
-  | 'satellite'
-  | 'hybrid'
-  | 'roadmap'
-  | 'terrain'
-  | 'dark'
-  | 'streets'
-  | 'light'
-  | 'topo'
-  | 'esri-dark'
-  | 'esri-topo'
-  | 'esri-imagery';
+export interface SpatialValidationResult {
+  isValid: boolean;
+  errorReason?: string;
+  geometryType?: unknown;
+  coordinateCount?: number;
+  hasSelfIntersection: boolean;
+  boundingBox?: unknown;
+}
 
-/** @deprecated Use UnifiedBaseStyle — kept for backward compat during migration. */
-export type MapBaseStyleLegacy = UnifiedBaseStyle;
-/** @deprecated Use UnifiedBaseStyle. */
-export type BaseMapTypeLegacy = UnifiedBaseStyle;
+// ============================================================
+// Map basemap style
+// ============================================================
+
+export type UnifiedBaseStyle = 'satellite' | 'roadmap' | 'hybrid' | 'terrain' | 'none' | 'dark' | 'streets' | 'outdoor' | 'navigation' | 'mapbox' | string;

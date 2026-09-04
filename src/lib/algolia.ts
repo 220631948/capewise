@@ -38,6 +38,7 @@
  *   - isLocal guard replaced with import.meta.env.DEV per platform convention
  *   - PROPERTIES_INDEX default aligned to properties_index (matches backend)
  *   - buildAlgoliaFilters centralizes tenantId filter enforcement
+ *   - isPlaceholderApp check prevents placeholder/dummy App IDs from firing broken 404 requests to Algolia
  *
  * AI AGENT NOTES:
  *   - Do not hardcode credentials; they come from Vite env only
@@ -98,5 +99,7 @@ const mockClient = {
 };
 
 const isDev = (import.meta as any).env?.DEV === true;
-export const searchClient = (appId && apiKey && !isDev) ? algoliasearch(appId, apiKey) : mockClient as any;
+const isPlaceholderApp = !appId || appId === 'VBESLI6BG1' || appId === 'your_algolia_app_id';
+export const searchClient = (appId && apiKey && !isDev && !isPlaceholderApp) ? algoliasearch(appId, apiKey) : mockClient as any;
+
 

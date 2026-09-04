@@ -6,14 +6,20 @@
  *   (via react-map-gl) and integrates the full analytical toolset: layer
  *   panel, draw tools, annotations, filters, search, detail drawer, AI
  *   panels (MarketChat, GisAgent, SpatialCommandBar), saved maps,
- *   bookmarks, compare mode, and spatial diagnostics.
+ *   bookmarks, compare mode, spatial diagnostics, and the new
+ *   ArcGIS Pro-inspired selection/buffer/intersection suite.
  *
  * RESPONSIBILITIES:
  *   - Render and coordinate the 2D map with sources/layers, viewport state, and markers
  *   - Wire drawing, annotation, bookmark, saved-map, and compare workflows
- *   - Orchestrate spatial queries (buffers, nearby features, bbox filters) via spatialAnalysisBus
+ *   - Orchestrate spatial selection (single/multi/lasso/box), parametric
+ *     Turf buffers (steps 64, unit-aware, EPSG:4326 guards, <50000m),
+ *     and true geometry intersection (booleanIntersects/booleanPointInPolygon)
+ *     via spatialAnalysisBus + useSpatialSelection + useParametricBuffer
  *   - Integrate AI assistant panels, OSINT verification, and measurement HUD
- *   - Persist map session state and layer preferences
+ *   - Persist map session state and layer preferences; enforce canvas hierarchy
+ *     buffer < selection < draw (AGENTS.md §2, MAP_HIERARCHY)
+ *   - Reflect selection state in attribute table and intersection panel
  *
  * ARCHITECTURE ROLE:
  *   Central route page of the /app workspace; composes many feature-specific
@@ -23,8 +29,11 @@
  *   - MapPage component (named export at line 151)
  *   - Map/Source/Layer primitives from react-map-gl/maplibre
  *   - LayerPanel, DrawControl, FilterPanel, RightDetailDrawer, SearchBar
+ *   - Selection: SelectionToolbar, SelectionHighlightLayers, useSpatialSelection
+ *   - Buffer: ParametricBufferPanel, ParametricBufferLayers, useParametricBuffer
+ *   - Intersection: IntersectionResultsPanel, queryIntersectingFeatures, collectAllVectorFeatures
  *   - CoreMapViewer / UnifiedMapContainer / FloatingMapFAB
- *   - Spatial queries via @/services/spatialAnalysisBus
+ *   - Spatial queries via @/services/spatialAnalysisBus (Turf)
  *   - Numerous hooks: useProjects, useErfSearch, useDrawings, useAnnotations,
  *     useSavedMaps, useBookmarks, useAddressValidation,
  *     useLayerPreferences, useWorkspace, useOSINTVerification, useImpersonation, etc.
@@ -35,17 +44,25 @@
  *   - @/contexts: WorkspaceContext, ThemeContext, CompareContext, useProfile,
  *     EnvironmentalContext, useLayerPreferences, ImpersonationContext
  *   - @/components/map/*, @/components/ai/*, @/components/compare/*
+ *   - @/components/map/selection/*, @/components/map/buffer/*, @/components/map/intersection/*
+ *   - @/hooks/useSpatialSelection, @/hooks/useParametricBuffer
+ *   - @/services/spatialAnalysisBus (Turf buffer/distance/booleanIntersects/bbox/kinks)
+ *   - @/services/SpatialComputationService (topology validation)
  *   - @/sources (ALL_SOURCES), @/hooks/useVectorLayer (VECTOR_LAYERS)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
+ *   - @/fixtures/mockParcelFixtures (isolated seam, dev-only)
  *   - @/utils: webgl, getViewportBBox, spatialFilter, capeTownMunicipalSearch
  *
  * DATA FLOW:
  *   Input:
  *     Router state (focusAnnotation/focusDrawing/focusErf), user draw/filter/
- *     search interactions, Firestore workspace documents via hooks
+ *     search interactions, map click/selection/buffer/intersection events,
+ *     Firestore workspace documents via hooks
  *   Output:
- *     Interactive map UI; Firestore writes (drawings, annotations, bookmarks,
- *     saved maps); spatial query results; navigation
+ *     Interactive map UI with selection/buffer/intersection layers;
+ *     Firestore writes (drawings, annotations, bookmarks, saved maps);
+ *     spatial query results; navigation; EPSG:4326 GeoJSON storage
+ *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
@@ -54,11 +71,35 @@
  *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
  *   - Performance & A11y optimization: Lazy-loaded modal/drawer components (RightDetailDrawer, AI panels, etc.) wrapped in Suspense; added aria-label on active data opacity slider.
  *   - SuperAdmin browse mode & impersonation support: allows super admin to browse general map or impersonate tenant users cleanly.
+ *   - Spatial Selection: single/multi (Ctrl/Cmd+Shift), lasso/polygon, box/rectangle, clear, count badge, primary-500 highlight distinct from hover amber
+ *   - Parametric Buffer: unit-aware (m/km/ft/mi), steps 64, EPSG:4326 Null-Island/range guards, radius <50000m, clear/replace, buffer under selection
+ *   - Spatial Intersection: true booleanIntersects / booleanPointInPolygon / pointsWithinPolygon with centroid fallback, handles point/line/polygon, table reflection, empty/error states
+ *   - Vector ingestion seam: GeoJSON, API features, imported layers, drawings flow through collectAllVectorFeatures; mock fixtures isolated in src/fixtures/
+ *   - P0-1 save wiring: SaveMapDialog receives live activeLayers plus an
+ *     enriched viewport (baseMap/mapTheme/layerOpacities via workspace
+ *     saveViewPayload); restore applies style extras and labels legacy
+ *     camera-only saves without deleting them
+ *   - P0-2 table-to-map sync: table checkbox ids resolve through the seam
+ *     id/OBJECTID/ERF_NO index (workspace tableMapSync) into
+ *     replaceWithMany/clear so map highlights follow the table
+ *   - P1 legacy buffer hidden (not deleted): RadiusResultsPanel and the
+ *     legacy radius-buffer source are gated off; context-menu radius entry
+ *     routes through ParametricBufferPanel with EPSG:4326 guards
+ *   - Router state idempotency: guarded focusErf, savedMapId, and focusDrawing transitions via refs to prevent re-render cascades (React #185)
+ *   - 2026-09-03: Added activateLayers and targetCoordinates deep-linking support
+ *     in location.state for seamless transitions from Planning Studio (isochrones,
+ *     floodlines, C3 hotspots, zoning).
+ *   - Migrated basemap raster sources from CARTO (which displayed 'API KEY REQUIRED' watermarks)
+ *     to high-performance, watermark-free Esri Canvas (Light/Dark Gray), Street Map, and Reference overlays.
+ *   - Deduplicated activeLayers on initial load and preference sync to eliminate React duplicate key errors.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
  *     growing this file further
  *   - Preserve the eslint-disable directive placement at line 1
+ *   - Keep design tokens surface-*, primary-*, state-* only (AGENTS.md §9), valid shades 50-950
+ *   - All coordinates EPSG:4326 [lng, lat]; assertValidLngLat before Turf ops; Null-Island [0,0] rejected
+ *   - Canvas hierarchy: basemap raster < vector fills/lines < buffer fill/line < selection highlight < draw chrome (no beforeId churn)
  * ============================================================
  */
 
@@ -83,6 +124,7 @@ import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SourceManager } from "@/components/map/SourceManager";
 import { ProjectPulseLayer } from "@/components/map/ProjectPulseLayer";
+import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
@@ -97,7 +139,7 @@ import { FilterPanel } from "@/components/map/FilterPanel";
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
-import { getLiveErfRecord } from "@/source_connectors/cctOpenDataClient";
+import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 import * as d3 from "d3";
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -142,22 +184,36 @@ import { Button } from "@/components/ui/Button";
 import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
 import { VECTOR_LAYERS } from "@/hooks/useVectorLayer";
 import { AnnotationCard } from "@/components/annotations/AnnotationCard";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, SpatialQueryResult } from "@/services/spatialAnalysisBus";
+import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
+import { assertValidLngLat } from "@/types/domain";
 import { RadiusResultsPanel } from "@/components/map/RadiusResultsPanel";
 import { MapLegend } from "@/components/map/MapLegend";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
+import { useSpatialSelection } from "@/hooks/useSpatialSelection";
+import { useParametricBuffer } from "@/hooks/useParametricBuffer";
+import { SelectionToolbar } from "@/components/map/selection/SelectionToolbar";
+import { SelectionHighlightLayers } from "@/components/map/selection/SelectionHighlightLayers";
+import { ParametricBufferPanel } from "@/components/map/buffer/ParametricBufferPanel";
+import { ParametricBufferLayers } from "@/components/map/buffer/ParametricBufferLayers";
+import { IntersectionResultsPanel } from "@/components/map/intersection/IntersectionResultsPanel";
+import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
+import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 
 import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
-import { useMapSessionPersistence, getSavedMapSessionState } from "@/hooks/useMapSessionPersistence";
+import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import { TimeSeriesSliderHUD, TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 import { FloatingMapFAB, MapBaseStyle, HeatmapMode } from "@/components/map/FloatingMapFAB";
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useDeals } from "@/hooks/useDeals";
+import { FifteenMinuteCityService } from "@/services/planning/FifteenMinuteCityService";
+import { ClimateResilienceService } from "@/services/planning/ClimateResilienceService";
+import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
 
 const INITIAL_VIEW_STATE = {
   longitude: 19.0, // Western Cape approximate center
@@ -220,6 +276,7 @@ export const MapPage = () => {
     onConfirm: () => void;
   }>({ open: false, title: '', description: '', onConfirm: () => {} });
 
+  const { createDeal } = useDeals();
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
   const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
     () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
@@ -381,6 +438,11 @@ export const MapPage = () => {
   const [popupInfo, setPopupInfo] = useState<{lngLat: [number, number], feature: any, layerId: string} | null>(null);
   const [hoveredFeature, setHoveredFeature] = useState<any>(null);
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
+
+  // Dynamic Planning Intelligence Vector Overlays GeoJSON State
+  const [planningIsochronesGeoJSON, setPlanningIsochronesGeoJSON] = useState<any>(null);
+  const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
+  const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
 
   // Site Assembly State & 3D Envelope Modeling
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
@@ -745,6 +807,12 @@ export const MapPage = () => {
   const [analysisCenter, setAnalysisCenter] = useState<[number, number] | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [radiusBuffer, setRadiusBuffer] = useState<any>(null);
+  // DEPRECATED legacy radius path kill-switch (hidden, not deleted): all
+  // buffer entry routes through ParametricBufferPanel. Resurface for audit
+  // only via localStorage 'capewise:legacy-radius' = '1'.
+  const showLegacyRadiusPath =
+    typeof window !== 'undefined' &&
+    window.localStorage?.getItem('capewise:legacy-radius') === '1';
 
   const [is3DMap, setIs3DMap] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => {
@@ -754,6 +822,34 @@ export const MapPage = () => {
   const [isHoverInspectActive, setIsHoverInspectActive] = useState(true);
   const [hoveredParcel, setHoveredParcel] = useState<{ lngLat: { x: number; y: number }; properties: any } | null>(null);
   const [isMeasuringMode, setIsMeasuringMode] = useState(false);
+
+  // === CapeWise Spatial Selection (ArcGIS Pro-inspired) ===
+  const spatialSelection = useSpatialSelection();
+  const parametricBuffer = useParametricBuffer(null);
+  const [isBufferPicking, setIsBufferPicking] = useState(false);
+  const [isBufferPanelOpen, setIsBufferPanelOpen] = useState(false);
+  const [intersectionError, setIntersectionError] = useState<string | null>(null);
+  const [lassoFeedback, setLassoFeedback] = useState<string | null>(null);
+
+  // Derived center for buffer from last selection or selectedErf
+  const selectedParcelCenter = (() => {
+    if (spatialSelection.selectedFeatures.length > 0) {
+      const last = spatialSelection.selectedFeatures[spatialSelection.selectedFeatures.length - 1];
+      if (last?.lngLat) return last.lngLat as [number, number];
+    }
+    if (selectedErf?.center && typeof selectedErf.center.lng === 'number' && typeof selectedErf.center.lat === 'number') {
+      return [selectedErf.center.lng, selectedErf.center.lat] as [number, number];
+    }
+    if (selectedErf?.geometry) {
+      try {
+        const c = turf.centroid(selectedErf.geometry as any);
+        return c.geometry.coordinates as [number, number];
+      } catch (err) {
+        void err;
+      }
+    }
+    return null;
+  })();
 
   // Animated camera transition for 2D vs 3D map views
   const handleToggle3D = useCallback(() => {
@@ -974,15 +1070,19 @@ export const MapPage = () => {
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
-    () => initialSession.activeLayers && initialSession.activeLayers.length > 0 
-      ? initialSession.activeLayers 
-      : ['wcgp-cadastre-vector', 'wcgp-zoning']
+    () => Array.from(new Set(
+      (initialSession.activeLayers && initialSession.activeLayers.length > 0 
+        ? initialSession.activeLayers 
+        : ['erf_boundaries', 'zoning_dms']
+      ).map(migrateLegacyLayerId)
+    ))
   );
   const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
     setActiveLayersRaw((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      // Guarantee unique layers to prevent duplicated UI toolbars or repeated data layers
-      const unique = Array.from(new Set(next));
+      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
+      const canonicalized = next.map(migrateLegacyLayerId);
+      const unique = Array.from(new Set(canonicalized));
       return unique;
     });
   }, []);
@@ -1113,38 +1213,14 @@ export const MapPage = () => {
     }, 100);
   }, []);
 
-  // Keep MapboxDraw features on top of dynamic rasters/layers
+  // Professional canvas hierarchy — draw on top, gated behind isStyleLoaded and basemap stability (no beforeId churn)
+  const [isBasemapSwitching, setIsBasemapSwitching] = useState(false);
   useEffect(() => {
-    const map = mapRef.current?.getMap();
-    if (!map) return;
-    
-    const enforceLayerOrder = () => {
-      try {
-        const style = map.getStyle();
-        if (!style) return;
-        
-        // Find all draw layers and move them to top
-        const drawLayers = style.layers.filter(l => l.id.startsWith('gl-draw-') || l.id === "guide");
-        drawLayers.forEach(layer => {
-          if (map.getLayer(layer.id)) map.moveLayer(layer.id);
-        });
-      } catch {
-        // map might be unmounted
-      }
-    };
-
-    map.on('styledata', enforceLayerOrder);
-    map.on('idle', enforceLayerOrder);
-    
-    // Initial run
-    const tid = setTimeout(enforceLayerOrder, 250);
-    
-    return () => {
-      clearTimeout(tid);
-      map.off('styledata', enforceLayerOrder);
-      map.off('idle', enforceLayerOrder);
-    };
-  }, [baseMap, activeLayers, layerOpacities, historicalYear]);
+    setIsBasemapSwitching(true);
+    const t = setTimeout(() => setIsBasemapSwitching(false), 650);
+    return () => clearTimeout(t);
+  }, [baseMap]);
+  useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear], isBasemapSwitching);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [similarParcelsState, setSimilarParcelsState] = useState<{
     anchor: {
@@ -1336,6 +1412,9 @@ export const MapPage = () => {
 
   const mapInitRef = useRef(false);
   const initialLockRef = useRef(false);
+  const handledFocusErfIdRef = useRef<string | null>(null);
+  const handledSavedMapIdRef = useRef<string | null>(null);
+  const handledDrawingIdRef = useRef<string | null>(null);
 
   // Initialize base on profile defaults
   useEffect(() => {
@@ -1360,9 +1439,9 @@ export const MapPage = () => {
         }
       }
       if (layerPrefs?.defaultViews) {
-        setActiveLayers(layerPrefs.defaultViews);
+        setActiveLayers(Array.from(new Set(layerPrefs.defaultViews)));
       } else if (profile?.preferredLayers) {
-        setActiveLayers(profile.preferredLayers);
+        setActiveLayers(Array.from(new Set(profile.preferredLayers)));
       }
       if (layerPrefs?.opacities) {
         setLayerOpacities(layerPrefs.opacities);
@@ -1402,6 +1481,40 @@ export const MapPage = () => {
       }
     }
   }, [activeLayers, updatePreferences]);
+
+  // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
+  const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
+  useEffect(() => {
+    if (activeLayers.includes('planning_isochrones')) {
+      const center: [number, number] = selectedErf?.center
+        ? (Array.isArray(selectedErf.center)
+            ? [selectedErf.center[0], selectedErf.center[1]]
+            : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
+        : [18.4735, -34.0583]; // Cafda Village / Retreat center
+      try {
+        const geojson = FifteenMinuteCityService.getIsochronesGeoJSON(center);
+        setPlanningIsochronesGeoJSON(geojson);
+      } catch (err) {
+        console.warn('Failed to compute planning isochrones for map overlay:', err);
+      }
+    }
+  }, [activeLayers, selectedErf?.id, selectedCenterStr]);
+
+  useEffect(() => {
+    if (activeLayers.includes('planning_floodlines') && !planningFloodlinesGeoJSON) {
+      ClimateResilienceService.getFloodlinesGeoJSON()
+        .then(setPlanningFloodlinesGeoJSON)
+        .catch(err => console.warn('Failed to load planning floodlines for map overlay:', err));
+    }
+  }, [activeLayers, planningFloodlinesGeoJSON]);
+
+  useEffect(() => {
+    if (activeLayers.includes('planning_hotspots') && !planningHotspotsGeoJSON) {
+      ServiceHotspotService.getHotspotsGeoJSON()
+        .then(setPlanningHotspotsGeoJSON)
+        .catch(err => console.warn('Failed to load planning hotspots for map overlay:', err));
+    }
+  }, [activeLayers, planningHotspotsGeoJSON]);
 
   const handleOpacityChange = (layerId: string, opacity: number) => {
     setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
@@ -1591,7 +1704,7 @@ export const MapPage = () => {
     }
   }, [showBuffer, selectedErf, selectedDrawingId, drawings]);
 
-  // Focus ERF handling from Search or Saved Map
+  // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
     const state = location.state as {
       focusErf?: ErfRecord;
@@ -1599,11 +1712,27 @@ export const MapPage = () => {
       savedMapId?: string;
       showBuffer?: boolean;
       queryErfNumber?: string;
+      activateLayers?: string[];
+      targetCoordinates?: [number, number];
+      targetZoom?: number;
     };
     console.log("MapPage location.state updated:", state);
 
     if (state?.showBuffer) {
       setShowBuffer(true);
+    }
+
+    if (state?.activateLayers && Array.isArray(state.activateLayers) && state.activateLayers.length > 0) {
+      setActiveLayers(prev => Array.from(new Set([...prev, ...state.activateLayers!])));
+    }
+
+    if (state?.targetCoordinates && Array.isArray(state.targetCoordinates) && state.targetCoordinates.length === 2) {
+      mapRef.current?.flyTo({
+        center: state.targetCoordinates,
+        zoom: state.targetZoom ?? 16,
+        duration: 1500,
+        essential: true,
+      });
     }
 
     if (state?.queryErfNumber) {
@@ -1637,43 +1766,91 @@ export const MapPage = () => {
       };
       fetchErfByNumber();
     } else if (state?.savedMapId && savedMaps.length > 0) {
-      const sm = savedMaps.find((m) => m.id === state.savedMapId);
-      if (sm) {
-        setViewState({
-          longitude: sm.viewport.longitude,
-          latitude: sm.viewport.latitude,
-          zoom: sm.viewport.zoom,
-          pitch: sm.viewport.pitch || 0,
-          bearing: sm.viewport.bearing || 0,
-        });
-        if (sm.visibleLayers && sm.visibleLayers.length > 0) {
-          setActiveLayers(sm.visibleLayers);
+      if (handledSavedMapIdRef.current !== state.savedMapId) {
+        handledSavedMapIdRef.current = state.savedMapId;
+        const sm = savedMaps.find((m) => m.id === state.savedMapId);
+        if (sm) {
+          setViewState({
+            longitude: sm.viewport.longitude,
+            latitude: sm.viewport.latitude,
+            zoom: sm.viewport.zoom,
+            pitch: sm.viewport.pitch || 0,
+            bearing: sm.viewport.bearing || 0,
+          });
+          if (sm.visibleLayers && sm.visibleLayers.length > 0) {
+            setActiveLayers(sm.visibleLayers);
+          } else {
+            console.info(`[SavedView] ${legacySaveReason(sm)}`);
+          }
+          try {
+            const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
+            if (extras.baseMap) setBaseMap(extras.baseMap as any);
+            if (extras.mapTheme) setMapTheme(extras.mapTheme);
+            if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
+            if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
+              console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
+            }
+          } catch (err) {
+            void err;
+          }
         }
       }
     } else if (state?.focusErf) {
-      setSelectedErf(state.focusErf);
-      zoomToErfPolygon(state.focusErf);
-      setDrawerOpen(true);
-    } else if (state?.focusDrawing) {
-      const drawing = state.focusDrawing;
-      let center: [number, number] = [18.4241, -33.9249];
-      if (drawing.geometryType === "Point") {
-        center = drawing.geometry.coordinates;
-      } else if (
-        drawing.geometryType === "LineString" ||
-        drawing.geometryType === "Polygon"
-      ) {
-        center =
-          drawing.geometryType === "Polygon"
-            ? drawing.geometry.coordinates[0][0]
-            : drawing.geometry.coordinates[0];
+      const rawErf = state.focusErf;
+      const cleanId = String(rawErf.erfNumber || rawErf.id || '').replace(/^erf\s*/i, '').replace(/^mock-/i, '').replace(/^wcgp-/i, '');
+      const matched = CADASTRE_PARCELS_STORE.find(
+        p => p.id === rawErf.id || p.erfNumber === rawErf.id || p.erfNumber === cleanId || p.id.endsWith(cleanId)
+      );
+      const enrichedErf = matched ? {
+        ...rawErf,
+        id: matched.id,
+        erfNumber: matched.erfNumber,
+        allotmentArea: matched.allotmentArea,
+        suburb: matched.suburb,
+        municipality: matched.municipality,
+        zoning: matched.zoningCode,
+        center: rawErf.center || matched.center,
+        geometry: rawErf.geometry || { type: 'Polygon', coordinates: matched.coordinates },
+        properties: {
+          ...(rawErf.properties || {}),
+          'SHAPE.STArea()': matched.extentM2 || 492,
+          ERF_NO: matched.erfNumber,
+          SUBURB: matched.suburb,
+          ZONING: matched.zoningDescription
+        }
+      } : rawErf;
+
+      const erfKey = enrichedErf.id || enrichedErf.erfNumber || JSON.stringify(enrichedErf.center);
+      if (handledFocusErfIdRef.current !== erfKey) {
+        handledFocusErfIdRef.current = erfKey;
+        setSelectedErf(enrichedErf);
+        zoomToErfPolygon(enrichedErf);
+        setDrawerOpen(true);
       }
-      mapRef.current?.flyTo({
-        center,
-        zoom: 16,
-        duration: 1500,
-        essential: true,
-      });
+    } else if (state?.focusDrawing) {
+      const drawingKey = state.focusDrawing.id || JSON.stringify(state.focusDrawing.geometry);
+      if (handledDrawingIdRef.current !== drawingKey) {
+        handledDrawingIdRef.current = drawingKey;
+        const drawing = state.focusDrawing;
+        let center: [number, number] = [18.4241, -33.9249];
+        if (drawing.geometryType === "Point") {
+          center = drawing.geometry.coordinates;
+        } else if (
+          drawing.geometryType === "LineString" ||
+          drawing.geometryType === "Polygon"
+        ) {
+          center =
+            drawing.geometryType === "Polygon"
+              ? drawing.geometry.coordinates[0][0]
+              : drawing.geometry.coordinates[0];
+        }
+        mapRef.current?.flyTo({
+          center,
+          zoom: 16,
+          duration: 1500,
+          essential: true,
+        });
+      }
     }
   }, [location.state, savedMaps]);
 
@@ -1854,11 +2031,66 @@ export const MapPage = () => {
       case "square":
         drawRef.current.changeMode("draw_rectangle");
         break;
+      case "radius":
+        drawRef.current.changeMode("simple_select");
+        setIsBufferPanelOpen(true);
+        break;
+    }
+  };
+
+  // Sync selection mode -> map draw mode for lasso/box
+  const handleSelectionModeChange = (m: import("@/hooks/useSpatialSelection").SelectionMode) => {
+    spatialSelection.setMode(m);
+    if (!drawRef.current) return;
+    if (m === 'lasso') {
+      setDrawMode('polygon');
+      drawRef.current.changeMode('draw_polygon');
+      setLassoFeedback('Draw a polygon — intersecting features will be selected (true intersects: point/line/polygon).');
+      setTimeout(() => setLassoFeedback(null), 4000);
+    } else if (m === 'box') {
+      setDrawMode('square');
+      drawRef.current.changeMode('draw_rectangle');
+      setLassoFeedback('Draw a rectangle — intersecting features will be selected.');
+      setTimeout(() => setLassoFeedback(null), 4000);
+    } else {
+      setDrawMode('select');
+      drawRef.current.changeMode('simple_select');
     }
   };
 
   const onDrawCreate = async (evt: any) => {
     const feature = evt.features[0];
+    // Lasso/Box selection mode: treat drawn polygon as selection query, not persisted drawing
+    if (spatialSelection.mode === 'lasso' || spatialSelection.mode === 'box') {
+      try {
+        const geom = feature.geometry;
+        // Topology guard via SpatialComputationService
+        const { SpatialComputationService } = await import("@/services/SpatialComputationService");
+        const topo = SpatialComputationService.validateGeometry(geom);
+        if (!topo.isValid && topo.hasSelfIntersection) {
+          setIntersectionError('Selection polygon self-intersects — topology check failed. Redraw without crossing edges.');
+          drawRef.current?.delete(feature.id);
+          return;
+        }
+        const allFeatures = collectAllVectorFeatures({ importedLayers, drawings });
+        // Additive selection if features already selected
+        const isAdditive = spatialSelection.selectedCount > 0;
+        // Use spatial bus true intersects
+        const flat = spatialSelection.selectByPolygon(geom, allFeatures as unknown[], isAdditive) as unknown[] | undefined;
+        const count = flat?.length ?? 0;
+        toast({ title: count > 0 ? `Selected ${count} features` : 'No intersecting features', description: count > 0 ? 'True geometry intersects (point/line/polygon — centroid fallback only when needed).' : 'Try a different area or enable more vector layers.', variant: count > 0 ? 'default' : 'default' });
+        // Reflect in table ad-hoc: keep selection state; also clear temp polygon from draw so it doesn't persist
+        drawRef.current?.delete(feature.id);
+        setIntersectionError(null);
+        setDrawMode('select');
+        drawRef.current?.changeMode('simple_select');
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setIntersectionError(msg);
+        drawRef.current?.delete(feature.id);
+      }
+      return;
+    }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
     const newDrawingId = await createDrawing({
@@ -1940,6 +2172,26 @@ export const MapPage = () => {
       setLiveMeasurement(null);
     }
   };
+
+  // Keyboard shortcuts for selection modes (1-4) when not typing
+  React.useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '1') handleSelectionModeChange('single');
+      if (e.key === '2') handleSelectionModeChange('multi');
+      if (e.key === '3') handleSelectionModeChange('lasso');
+      if (e.key === '4') handleSelectionModeChange('box');
+      if (e.key === 'Escape') {
+        if (spatialSelection.selectedCount > 0) {
+          // Single escape clears selection if in select mode; double behaviour handled separately
+        }
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [spatialSelection.mode, spatialSelection.selectedCount]);
 
   const handleDeleteDrawing = async () => {
     if (selectedDrawingId) {
@@ -3296,9 +3548,30 @@ export const MapPage = () => {
                   return;
                 }
 
+                // Buffer center picking mode
+                if (isBufferPicking) {
+                  const { lng, lat } = evt.lngLat;
+                  try {
+                    assertValidLngLat([lng, lat], 'buffer center');
+                    parametricBuffer.setCenter([lng, lat]);
+                    setIsBufferPicking(false);
+                    toast({ title: 'Buffer center set', description: `Center [${lng.toFixed(5)}, ${lat.toFixed(5)}] EPSG:4326` });
+                  } catch (e) {
+                    const msg = e instanceof Error ? e.message : String(e);
+                    parametricBuffer.setCenter(null);
+                    toast({ title: 'Invalid center', description: msg, variant: 'destructive' });
+                  }
+                  return;
+                }
+
+                // In lasso/box drawing mode, let DrawControl handle polygon creation
                 if (drawMode !== "select") return;
 
-                // Handle clicks on interactive vector layers
+                // Selection via lasso/box polygon is handled in onDrawCreate — click selection below
+                const isMultiModifier = (evt.originalEvent as MouseEvent)?.ctrlKey || (evt.originalEvent as MouseEvent)?.metaKey || (evt.originalEvent as MouseEvent)?.shiftKey;
+                const selectionModeIsMulti = spatialSelection.mode === 'multi' || isMultiModifier;
+
+                // Handle clicks on interactive vector layers for selection
                 let clickedMapFeature: any = null;
                 if (evt.features && evt.features.length > 0) {
                   const feature = evt.features[0];
@@ -3326,8 +3599,32 @@ export const MapPage = () => {
 
                   if (isParcelLayer) {
                      clickedMapFeature = feature;
+                     // Sync spatial selection on parcel clicks (single vs multi)
+                     try {
+                       if (selectionModeIsMulti) {
+                         spatialSelection.toggleOne(feature);
+                         // Move focus indicator without replacing all
+                         setPopupInfo({
+                           lngLat: [evt.lngLat.lng, evt.lngLat.lat],
+                           feature: feature,
+                           layerId: feature.layer.id
+                         });
+                       } else {
+                         spatialSelection.selectOne(feature);
+                         setPopupInfo({
+                           lngLat: [evt.lngLat.lng, evt.lngLat.lat],
+                           feature: feature,
+                           layerId: feature.layer.id
+                         });
+                       }
+                     } catch (err) { void err; }
                   } else {
-                    // If it's one of our other defined interactive layers (schools, clinics), show popup
+                    // If it's one of our other defined interactive layers (schools, clinics), show popup and add to selection in multi mode
+                    if (selectionModeIsMulti) {
+                      try { spatialSelection.toggleOne(feature); } catch (err) { void err; }
+                    } else {
+                      try { spatialSelection.selectOne(feature); } catch (err) { void err; }
+                    }
                     setPopupInfo({
                       lngLat: [evt.lngLat.lng, evt.lngLat.lat],
                       feature: feature,
@@ -3335,10 +3632,19 @@ export const MapPage = () => {
                     });
                     return;
                   }
+                } else {
+                  // Clicked empty space — if not multi, clear selection? Keep selection while switching panels per spec, so don't auto-clear. Only clear on explicit Clear button.
+                  // Still clear popup
+                  setPopupInfo(null);
+                  // If clicked off and in single mode, we still fetch location for detail drawer (existing behavior)
                 }
                 
-                // Clicking off vector layers clears it
-                setPopupInfo(null);
+                // For empty clicks, keep selection but clear popup
+                if (!clickedMapFeature) {
+                  setPopupInfo(null);
+                } else {
+                  // Keep popup as set above
+                }
 
                 const { lng, lat } = evt.lngLat;
                 try {
@@ -3423,9 +3729,11 @@ export const MapPage = () => {
               ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
               : baseMap === 'terrain'
               ? "https://tile.opentopomap.org/{z}/{x}/{y}.png"
-              : mapTheme === 'dark-intelligence'
-              ? "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-              : "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
+              : mapTheme === 'dark-intelligence' || baseMap === 'dark'
+              ? "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+              : baseMap === 'streets'
+              ? "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
+              : "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
           ]} 
           tileSize={256} 
           maxzoom={19}
@@ -3446,7 +3754,7 @@ export const MapPage = () => {
           <Source
             id="open-mapgl-hybrid-labels"
             type="raster"
-            tiles={["https://basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png"]}
+            tiles={["https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"]}
             tileSize={256}
             maxzoom={19}
           >
@@ -4180,7 +4488,10 @@ export const MapPage = () => {
           </Source>
         )}
 
-              {radiusBuffer && (
+              {/* DEPRECATED legacy radius-buffer render path (hidden, not deleted):
+                  all buffer entry is routed through ParametricBufferPanel +
+                  ParametricBufferLayers. Kept for audit trail only. */}
+              {showLegacyRadiusPath && radiusBuffer && (
                 <Source id="radius-buffer" type="geojson" data={radiusBuffer}>
                   <Layer
                     id="radius-buffer-fill"
@@ -4224,15 +4535,25 @@ export const MapPage = () => {
                 </Source>
               )}
 
-              <DrawControl
-                ref={drawRef}
-                onCreate={onDrawCreate}
-                onUpdate={onDrawUpdate}
-                onSelectionChange={onSelectionChange}
-              />
+              {VECTOR_LAYERS.map(layer => (
+                activeLayers.includes(layer.id) ? (
+                  <ActiveVectorLayer 
+                    key={layer.id} 
+                    layerId={layer.id} 
+                    opacity={layerOpacities[layer.id] ?? 1} 
+                    themeConfig={themeConfig}
+                  />
+                ) : null
+              ))}
 
-              {/* Selected ERF highlight */}
-              {(selectedErf?.zoningFeature as any)?.geometry && (
+              {/* === Parametric Buffer (EPSG:4326 Turf buffer steps 64) — under selection, above vectors === */}
+              <ParametricBufferLayers bufferFeature={parametricBuffer.bufferFeature as any} />
+
+              {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
+              <SelectionHighlightLayers selectionCollection={spatialSelection.selectionCollection as any} />
+
+
+{(selectedErf?.zoningFeature as any)?.geometry && (
                 <Source
                   id="selected-erf-zoning-source"
                   type="geojson"
@@ -4322,7 +4643,16 @@ export const MapPage = () => {
                 </Source>
               )}
 
-              {/* Buffer Layer */}
+
+              <DrawControl
+                ref={drawRef}
+                onCreate={onDrawCreate}
+                onUpdate={onDrawUpdate}
+                onSelectionChange={onSelectionChange}
+              />
+
+              {/* Selected ERF highlight */}
+                            {/* Buffer Layer */}
               {showBuffer && bufferFeature && (
                 <Source
                   id="buffer-source"
@@ -4349,16 +4679,79 @@ export const MapPage = () => {
                 </Source>
               )}
 
-              {VECTOR_LAYERS.map(layer => (
-                activeLayers.includes(layer.id) ? (
-                  <ActiveVectorLayer 
-                    key={layer.id} 
-                    layerId={layer.id} 
-                    opacity={layerOpacities[layer.id] ?? 1} 
-                    themeConfig={themeConfig}
+              {/* === 15-Minute City Walkability Isochrones Overlay === */}
+              {activeLayers.includes('planning_isochrones') && planningIsochronesGeoJSON && (
+                <Source id="planning-isochrones-src" type="geojson" data={planningIsochronesGeoJSON}>
+                  <Layer
+                    id="planning-isochrones-fill"
+                    type="fill"
+                    paint={{
+                      'fill-color': ['get', 'color'],
+                      'fill-opacity': (layerOpacities['planning_isochrones'] ?? 0.35) * 0.45
+                    }}
                   />
-                ) : null
-              ))}
+                  <Layer
+                    id="planning-isochrones-line"
+                    type="line"
+                    paint={{
+                      'line-color': ['get', 'color'],
+                      'line-width': 2,
+                      'line-dasharray': [2, 2],
+                      'line-opacity': 0.8
+                    }}
+                  />
+                </Source>
+              )}
+
+              {/* === Catchment Floodlines (1:100 Year) & Wetland Buffers Overlay === */}
+              {activeLayers.includes('planning_floodlines') && planningFloodlinesGeoJSON && (
+                <Source id="planning-floodlines-src" type="geojson" data={planningFloodlinesGeoJSON}>
+                  <Layer
+                    id="planning-floodlines-fill"
+                    type="fill"
+                    paint={{
+                      'fill-color': '#06b6d4',
+                      'fill-opacity': (layerOpacities['planning_floodlines'] ?? 0.4) * 0.5
+                    }}
+                  />
+                  <Layer
+                    id="planning-floodlines-line"
+                    type="line"
+                    paint={{
+                      'line-color': '#0284c7',
+                      'line-width': 2.5,
+                      'line-dasharray': [4, 2]
+                    }}
+                  />
+                </Source>
+              )}
+
+              {/* === C3 Service Request Maintenance Hotspots Overlay === */}
+              {activeLayers.includes('planning_hotspots') && planningHotspotsGeoJSON && (
+                <Source id="planning-hotspots-src" type="geojson" data={planningHotspotsGeoJSON}>
+                  <Layer
+                    id="planning-hotspots-circles"
+                    type="circle"
+                    paint={{
+                      'circle-radius': 9,
+                      'circle-color': ['get', 'color'],
+                      'circle-stroke-width': 2,
+                      'circle-stroke-color': '#ffffff',
+                      'circle-opacity': layerOpacities['planning_hotspots'] ?? 0.85
+                    }}
+                  />
+                  <Layer
+                    id="planning-hotspots-glow"
+                    type="circle"
+                    paint={{
+                      'circle-radius': 18,
+                      'circle-color': ['get', 'color'],
+                      'circle-opacity': 0.25,
+                      'circle-blur': 0.8
+                    }}
+                  />
+                </Source>
+              )}
 
               {activeLayers.includes("imported_geojson") && importedLayers.map(layer => {
                 const data = layer.geojson || (layer.features ? { type: "FeatureCollection", features: layer.features } : null);
@@ -4550,9 +4943,127 @@ export const MapPage = () => {
                   onFindSimilar={handleFindSimilar}
                 />
               )}
+              <MapCanvasControls />
               <ScaleControl position="bottom-left" maxWidth={200} unit="metric" />
               <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '180px', marginBottom: '8px' }} />
             </Map>
+            <MapCanvasStatusOverlay activeLayers={activeLayers} />
+
+            {/* === Spatial Selection Toolbar (ArcGIS Pro-inspired) === */}
+            <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
+              <SelectionToolbar
+                mode={spatialSelection.mode}
+                selectedCount={spatialSelection.selectedCount}
+                onModeChange={handleSelectionModeChange}
+                onClear={() => {
+                  spatialSelection.clear();
+                  setIntersectionError(null);
+                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
+                }}
+              />
+              {lassoFeedback && (
+                <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
+                  {lassoFeedback}
+                </div>
+              )}
+              {isBufferPicking && (
+                <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300">
+                  Buffer picking: click the map to set center • EPSG:4326 [lng, lat]
+                </div>
+              )}
+            </div>
+
+            {/* === Parametric Buffer + Intersection Stack (right dock, avoids RightDetailDrawer) === */}
+            <div
+              style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
+              className="absolute top-20 z-30 flex max-h-[calc(100vh-6rem)] flex-col gap-3 overflow-y-auto pointer-events-auto transition-all duration-300"
+            >
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBufferPanelOpen((v) => !v)}
+                  aria-pressed={isBufferPanelOpen}
+                  aria-label={isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'}
+                  className="inline-flex items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100"
+                >
+                  <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
+                  {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
+                </button>
+                {parametricBuffer.bufferFeature && (
+                  <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-sm">
+                    {parametricBuffer.intersectingFlat.length} intersecting
+                  </span>
+                )}
+              </div>
+
+              {isBufferPanelOpen && (
+                <ParametricBufferPanel
+                  hook={parametricBuffer}
+                  selectedCenter={selectedParcelCenter}
+                  onUseSelectedCenter={() => {
+                    if (selectedParcelCenter) {
+                      parametricBuffer.setCenter(selectedParcelCenter);
+                      toast({ title: 'Center set to selection', description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326` });
+                    } else {
+                      toast({ title: 'No selection', description: 'Select a parcel first or pick on map.', variant: 'destructive' });
+                    }
+                  }}
+                  onPickOnMap={() => setIsBufferPicking((v) => !v)}
+                  isPicking={isBufferPicking}
+                  onGenerateWithFeatures={() => {
+                    let centerToUse: [number, number] | null = parametricBuffer.center ?? selectedParcelCenter;
+                    if (!centerToUse && selectedParcelCenter) {
+                      parametricBuffer.setCenter(selectedParcelCenter);
+                      centerToUse = selectedParcelCenter;
+                    }
+                    if (!centerToUse) {
+                      toast({ title: 'No center', description: 'Pick a center via selected parcel or map click.', variant: 'destructive' });
+                      return;
+                    }
+                    const allFeatures = collectAllVectorFeatures({ importedLayers, drawings } as unknown as Parameters<typeof collectAllVectorFeatures>[0]);
+                    try {
+                      const result = parametricBuffer.generate({ center: centerToUse, distance: parametricBuffer.distance, unit: parametricBuffer.unit, allFeatures: allFeatures as unknown[] });
+                      if (result) {
+                        setIntersectionError(null);
+                        toast({ title: 'Buffer generated', description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326` });
+                      } else if (parametricBuffer.error) {
+                        setIntersectionError(parametricBuffer.error);
+                      }
+                    } catch (e) {
+                      const msg = e instanceof Error ? e.message : String(e);
+                      setIntersectionError(msg);
+                    }
+                  }}
+                  onClose={() => setIsBufferPanelOpen(false)}
+                />
+              )}
+
+              {(parametricBuffer.bufferFeature || intersectionError) && (
+                <IntersectionResultsPanel
+                  grouped={parametricBuffer.intersectingGrouped as any}
+                  flat={parametricBuffer.intersectingFlat as any}
+                  bufferPresent={!!parametricBuffer.bufferFeature}
+                  error={intersectionError ?? parametricBuffer.error}
+                  onRowClick={(feature) => {
+                    const f = feature as GeoJSON.Feature;
+                    try {
+                      const bbox = turf.bbox(f as any);
+                      mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 80, duration: 900, maxZoom: 18 });
+                    } catch {
+                      const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as [number, number] | undefined;
+                      if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
+                    }
+                    // Also add to selection so table reflects
+                    try { spatialSelection.toggleOne(f); } catch (err) { void err; }
+                  }}
+                  onShowInTable={() => setIsSpreadsheetOpen(true)}
+                  onClear={() => {
+                    parametricBuffer.clear();
+                    setIntersectionError(null);
+                  }}
+                />
+              )}
+            </div>
             
             {/* Similar Parcels Floating Intelligence HUD */}
             {similarParcelsState && (
@@ -4766,7 +5277,54 @@ export const MapPage = () => {
                   setIsSpreadsheetOpen(false);
                   setSpreadsheetParcels(undefined);
                 }}
-                parcels={spreadsheetParcels}
+                parcels={
+                  spreadsheetParcels ??
+                  (parametricBuffer.intersectingFlat.length > 0
+                    ? (parametricBuffer.intersectingFlat as unknown as GeoJSON.Feature[]).map((f: GeoJSON.Feature & { properties: Record<string, unknown> }) => {
+                        const props = (f.properties ?? {}) as Record<string, unknown>;
+                        let lng = 18.4241, lat = -33.9249;
+                        try {
+                          const cc = turf.centroid(f as unknown as GeoJSON.Feature);
+                          lng = (cc.geometry.coordinates as [number, number])[0];
+                          lat = (cc.geometry.coordinates as [number, number])[1];
+                        } catch { if (f.geometry?.type === 'Point') { const c = (f.geometry as GeoJSON.Point).coordinates as [number, number]; lng = c[0]; lat = c[1]; } }
+                        const erf = String(props.ERF_NO ?? props.erfNumber ?? props.TAG_VALUE ?? f.id ?? 'Unknown');
+                        return {
+                          id: String(f.id ?? erf),
+                          erfNumber: erf,
+                          address: String(props.ADRS_STRT_NAME ?? props.address ?? `${props.SUBURB ?? ''}, Cape Town`),
+                          suburb: String(props.SUBURB ?? props.suburb ?? props.Town_name ?? 'Cape Town'),
+                          municipality: String(props.MUNICIPALITY ?? props.municipality ?? 'City of Cape Town'),
+                          allotmentArea: String(props.ALLOTMENT_AREA ?? props.allotmentArea ?? props.SUBURB ?? 'Cape Town'),
+                          zoningCode: String(props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'),
+                          zoningDescription: String(props.ZONING ?? props.zoning ?? 'Unknown'),
+                          valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 1500000,
+                          center: { lng, lat },
+                          coordinates: (f.geometry as GeoJSON.Polygon)?.coordinates as unknown as [number, number][][]
+                        };
+                      })
+                    : undefined)
+                }
+                selectedIds={spatialSelection.selectedIds}
+                onSelectionChange={(ids) => {
+                  // P0-2 table-to-map sync: resolve table checkbox ids through
+                  // the single vector seam (id/OBJECTID/ERF_NO index) so the
+                  // map highlight follows the table. Empty set clears.
+                  try {
+                    const features = resolveTableIdsToFeatures(ids, {
+                      importedLayers: importedLayers as unknown as Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>,
+                      drawings: drawings as unknown as Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>,
+                      fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{ id: string; center?: { lng: number; lat: number } | null; coordinates?: unknown }>,
+                    });
+                    if (features.length === 0) {
+                      spatialSelection.clear();
+                    } else {
+                      spatialSelection.replaceWithMany(features as unknown[]);
+                    }
+                  } catch (err) {
+                    void err;
+                  }
+                }}
                 onSelectParcel={(parcel) => {
                   if (parcel.center) {
                     mapRef.current?.flyTo({
@@ -4774,6 +5332,37 @@ export const MapPage = () => {
                       zoom: 17.5,
                       duration: 1200
                     });
+                    // Reflect selection in map: add to spatial selection (EPSG:4326)
+                    const feat: GeoJSON.Feature = {
+                      type: 'Feature',
+                      id: parcel.id,
+                      geometry: parcel.coordinates ? { type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry : { type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] },
+                      properties: { ERF_NO: parcel.erfNumber, SUBURB: parcel.suburb, ZONING: parcel.zoningDescription, ZONING_CODE: parcel.zoningCode, VALUATION: parcel.valuationZar, layerId: 'wcgp-cadastre-vector', category: 'cadastre' }
+                    };
+                    spatialSelection.toggleOne(feat);
+                    // Surgical MAP→TABLE→DETAIL bridge: also hydrate RightDetailDrawer directly (avoids race on dispatch)
+                    try {
+                      const erfLike = {
+                        id: parcel.id,
+                        erfNumber: parcel.erfNumber,
+                        address: parcel.address,
+                        allotmentArea: parcel.allotmentArea,
+                        municipality: parcel.municipality,
+                        zoning: parcel.zoningCode,
+                        zoningCategory: parcel.zoningCode.split(' ')[0],
+                        center: parcel.center,
+                        geometry: parcel.coordinates ? ({ type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry) : ({ type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] } as unknown as GeoJSON.Geometry),
+                        lastValuation: parcel.valuationZar,
+                        landValue: parcel.valuationZar,
+                        properties: { 'SHAPE.STArea()': parcel.extentM2 } as unknown as Record<string, unknown>,
+                        status: 'live' as const,
+                      } as unknown as typeof selectedErf;
+                      setSelectedErf(erfLike);
+                      setDrawerOpen(true);
+                    } catch {
+                      // fallback to dispatch path
+                      window.dispatchEvent(new CustomEvent('omni:select-property', { detail: parcel }));
+                    }
                   }
                 }}
               />
@@ -4797,12 +5386,20 @@ export const MapPage = () => {
                   setSpreadsheetParcels(parcels);
                   setIsSpreadsheetOpen(true);
                 }}
-                onCreateDeal={(dealData) => {
-                  window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
-                  toast({
-                    title: "Deal Created From Intersect",
-                    description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
-                  });
+                onCreateDeal={async (dealData) => {
+                  try {
+                    await createDeal(dealData as any);
+                    toast({
+                      title: "Deal Saved to Pipeline",
+                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
+                    });
+                  } catch {
+                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
+                    toast({
+                      title: "Deal Created From Intersect",
+                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
+                    });
+                  }
                 }}
               />
             </Suspense>
@@ -5199,8 +5796,8 @@ export const MapPage = () => {
           <SaveMapDialog
             isOpen={saveMapDialogOpen}
             onClose={() => setSaveMapDialogOpen(false)}
-            viewport={viewState}
-            visibleLayers={[]} // We aren't fully managing layer state yet
+            viewport={buildSaveViewViewport(viewState, { baseMap: baseMap as string, mapTheme, layerOpacities })}
+            visibleLayers={activeLayers}
           />
         </Suspense>
       )}
@@ -5213,7 +5810,10 @@ export const MapPage = () => {
         </div>
       )}
 
-      {analysisCenter && radiusBuffer && (
+      {/* DEPRECATED legacy RadiusResultsPanel path (hidden, not deleted):
+          superseded by ParametricBufferPanel + IntersectionResultsPanel.
+          All buffer entry is routed through the parametric panel. */}
+      {showLegacyRadiusPath && analysisCenter && radiusBuffer && (
         <RadiusResultsPanel 
           radius={analysisRadius}
           center={analysisCenter}
@@ -5284,7 +5884,22 @@ export const MapPage = () => {
             </button>
 
             <button
-              onClick={() => handleStartRadiusSearchAt(contextMenu.lng, contextMenu.lat)}
+              onClick={() => {
+                // Canonical buffer entry: route through ParametricBufferPanel
+                // (legacy radius path hidden). EPSG:4326 + Null-Island guards.
+                const lng = contextMenu.lng;
+                const lat = contextMenu.lat;
+                try {
+                  assertValidLngLat([lng, lat] as [number, number]);
+                } catch {
+                  setContextMenu(null);
+                  return;
+                }
+                parametricBuffer.setCenter([lng, lat]);
+                setIsBufferPanelOpen(true);
+                setContextMenu(null);
+                setToastMsg("Center set — adjust distance in Buffer Tools.");
+              }}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
             >
               <Disc3 className="h-4 w-4 text-pink-400 animate-spin" />

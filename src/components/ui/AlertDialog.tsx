@@ -33,9 +33,11 @@
  *
  * CHANGE NOTES:
  *   - Styling uses primary-500/600 and surface tokens from the design system
+ *   - Action/Cancel: min-h 44px + focus-ring; Description AA surface-600/300 (2026-09)
  *
  * AI AGENT NOTES:
  *   - Pure presentational wrapper; keep class merging via cn()
+ *   - Focus ring uses --focus-ring; 44px targets enforced
  * ============================================================
  */
 import * as React from "react";
@@ -101,7 +103,7 @@ export const AlertDialogDescription = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <AlertDialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-500 dark:text-surface-400", className)} {...props} />
+  <AlertDialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
 ));
 AlertDialogDescription.displayName = AlertDialogPrimitive.Description.displayName;
 
@@ -112,7 +114,7 @@ export const AlertDialogAction = React.forwardRef<
   <AlertDialogPrimitive.Action
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:pointer-events-none disabled:opacity-50 bg-primary-600 text-white hover:bg-primary-500 active:scale-[0.98]",
+      "inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50 bg-primary-600 text-white hover:bg-primary-500 active:scale-[0.98]",
       className
     )}
     {...props}
@@ -127,7 +129,7 @@ export const AlertDialogCancel = React.forwardRef<
   <AlertDialogPrimitive.Cancel
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface-400 disabled:pointer-events-none disabled:opacity-50 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 active:scale-[0.98]",
+      "inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 active:scale-[0.98]",
       className
     )}
     {...props}

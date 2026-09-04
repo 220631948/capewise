@@ -2,49 +2,69 @@
  * ============================================================
  * FILE: src/components/map/ActiveVectorLayer.tsx
  * PURPOSE:
- *   Renders an active vector data source as a MapLibre GL source and layer pair
- *   within the map canvas. Provides schema-validated dynamic rendering of live
- *   vector layers toggled from the layer panel.
+ *   Renders an active vector data source as a MapLibre GL source and layer
+ *   pair within the map canvas. Provides schema-validated thematic rendering
+ *   for cadastre, zoning, and land-use tiers with overlap-safe opacities
+ *   and light/dark outline contrast.
  *
  * RESPONSIBILITIES:
  *   - Resolve the active layer configuration from the vector layer registry
- *   - Render a MapLibre Source + Layer with the configured style
+ *   - Render a MapLibre Source + Layer with thematic match expressions
+ *     (ThematicStyles) and per-layer opacity caps for overlap readability
  *   - Validate incoming GeoJSON feature schema before rendering
+ *   - Surface loading spinners and error banners with retry, using
+ *     surface/primary/state tokens for light/dark fidelity
  *
  * ARCHITECTURE ROLE:
- *   Client-side layer renderer that bridges the vector layer registry to the
- *   MapLibre GL map instance inside the main map container.
+ *   Client-side layer renderer that bridges the vector layer registry and
+ *   ThematicStyles to the MapLibre GL map instance inside the main map
+ *   container. Occupies the VECTOR_FILL / VECTOR_POINT levels in the
+ *   MapCanvas hierarchy.
  *
  * KEY ELEMENTS:
  *   - ActiveVectorLayer component
- *   - VECTOR_LAYERS registry (source of layer configs)
- *   - useVectorLayer hook (active layer resolution)
+ *   - THEMATIC_LAYER_IDS / LAND_USE_TIER_IDS sets
+ *   - buildZoningFillExpression / ZONING_OPACITY caps
+ *   - useVectorLayer hook (active layer resolution + WFS)
  *   - useVectorSchemaValidation hook (GeoJSON schema guard)
  *
  * DEPENDENCIES:
  *   - react-map-gl / maplibre-gl (Source, Layer)
+ *   - ./ThematicStyles (thematic palette, match builders, opacity caps)
  *   - Vector layer registry and hooks (useVectorLayer, useVectorSchemaValidation)
- *   - GeoJSON features passed from the layer state
+ *   - lucide-react (Loader2, AlertCircle, ShieldAlert, RefreshCw)
  *
  * DATA FLOW:
  *   Input:
- *     Active layer id / vector layer config; GeoJSON feature collection.
+ *     Active layer id / vector layer config; GeoJSON feature collection;
+ *     opacity slider value (0..1); optional themeConfig and onRetry.
  *   Output:
- *     MapLibre Source + Layer elements mounted under the map.
+ *     MapLibre Source + Layer elements (fill + line or circle clusters)
+ *     mounted under the map; loading/error status overlays.
  *
  * CHANGE NOTES:
+ *   - 2026-09: Thematic zoning fills now centralized via ThematicStyles;
+ *     single_residential / general_business / mixed_land_use etc. use
+ *     solid palette colors with capped opacities so overlapping fills
+ *     remain readable.
  *   - Renders nothing when no active vector layer is configured.
- *   - Layer paint/typography properties are driven by the registry, not hardcoded.
+ *   - Layer paint properties driven by registry + thematic caps, not hard-coded.
  *
  * AI AGENT NOTES:
- *   - To add a new renderable layer, extend the registry rather than this component.
+ *   - To add a new renderable layer, extend the registry and/or
+ *     ZONING_PALETTE — do not duplicate match arrays here.
+ *   - Opacities are capped via ZONING_OPACITY; keep shades to valid tokens.
  * ============================================================
  */
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
-import { Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
+import { Loader2, AlertCircle, ShieldAlert, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
+import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
+
+const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
+const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
 
 export const ActiveVectorLayer: React.FC<{
   layerId: string;
@@ -56,7 +76,8 @@ export const ActiveVectorLayer: React.FC<{
     cadastreOpacity: number;
     highContrast: boolean;
   };
-}> = ({ layerId, opacity = 1, useVectorTiles = false, themeConfig }) => {
+  onRetry?: () => void;
+}> = ({ layerId, opacity = 1, useVectorTiles = false, themeConfig, onRetry }) => {
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
   const { data, loading, error } = useVectorLayer(config, !useVectorTiles);
   const { validationResult, validate } = useVectorSchemaValidation();
@@ -110,20 +131,52 @@ export const ActiveVectorLayer: React.FC<{
 
   if (!config) return null;
   
+  const thematicFill = useMemo(() => {
+    if (THEMATIC_LAYER_IDS.has(layerId)) return buildZoningFillExpression(config.color || '#3b82f6') as any;
+    if (LAND_USE_TIER_IDS.has(layerId)) return config.color || '#3b82f6';
+    return null;
+  }, [layerId, config.color]);
+  const isCadastre = layerId === 'erf_boundaries' || layerId.includes('cadastre');
+  const isThematic = THEMATIC_LAYER_IDS.has(layerId);
+  const effectiveFillOpacity = useMemo(() => {
+    if (isCadastre) return ZONING_OPACITY.cadastreFill * opacity;
+    if (isThematic) return Math.min(ZONING_OPACITY.fill, ZONING_OPACITY.fillMaxWithSlider) * opacity;
+    const base = (config as any).fillOpacity ?? 0.35;
+    return Math.min(base, ZONING_OPACITY.fillMaxWithSlider) * opacity;
+  }, [isCadastre, isThematic, config, opacity]);
+  const thematicOutline = useMemo(() => buildZoningOutlineExpression(!!themeConfig?.highContrast), [themeConfig?.highContrast]);
+
   if (loading && (!data || !data.features || data.features.length === 0)) {
     return (
-      <div className="absolute top-8 left-1/2 -translate-x-1/2 bg-surface-50 border border-surface-200 px-4 py-2 rounded-full shadow-lg z-[100] text-sm font-medium text-surface-700 flex items-center gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-primary-500 shrink-0" />
-        Loading {config.name}...
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none absolute top-8 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+      >
+        <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
+        <span className="text-xs font-medium text-surface-700 dark:text-surface-200">Loading {config.name}…</span>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="absolute top-8 left-1/2 -translate-x-1/2 bg-rose-50 border border-rose-200 px-4 py-2 rounded-lg shadow-lg z-[100] text-sm font-medium text-rose-700 flex items-center gap-2 max-w-sm">
-        <AlertCircle className="w-5 h-5 text-rose-500 shrink-0" />
-        <span className="truncate">Failed to load {config.name}: {error}</span>
+      <div
+        role="alert"
+        className="pointer-events-auto absolute top-14 left-1/2 z-30 flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50 dark:bg-surface-900 px-3.5 py-2 shadow-xl"
+      >
+        <AlertCircle className="h-5 w-5 shrink-0 text-state-error" />
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-surface-700 dark:text-surface-200">
+          Failed to load {config.name}: {error}
+        </span>
+        {onRetry && (
+          <button
+            onClick={onRetry}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2 py-1 text-[11px] font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800"
+          >
+            <RefreshCw className="h-3 w-3" /> Retry
+          </button>
+        )}
       </div>
     );
   }
@@ -134,32 +187,24 @@ export const ActiveVectorLayer: React.FC<{
 
   if (useVectorTiles) {
     return (
-      <Source 
-        id={`src-${layerId}`} 
-        type="vector" 
+      <Source
+        id={`src-${layerId}`}
+        type="vector"
         tiles={[`${window.location.origin}/api/tiles/${layerId}/{z}/{x}/{y}.pbf`]}
         minzoom={config.minzoom}
         maxzoom={config.maxzoom}
       >
-        <Layer 
-          id={`layer-${layerId}-fill`} 
-          type="fill" 
+        <Layer
+          id={`layer-${layerId}-fill`}
+          type="fill"
           source-layer={layerId}
           paint={{
-            'fill-color': layerId === 'zoning_dms' ? [
-              'match',
-              ['get', 'INT_ZONE_C'],
-              'AG', '#84cc16', // Agriculture
-              'CO', '#ef4444', // Commercial
-              'IN', '#a855f7', // Industrial
-              'OS', '#22c55e', // Open Space
-              'RE', '#eab308', // Residential
-              'TR', '#6b7280', // Transport
-              'Utility', '#9ca3af',
-              config.color || 'transparent'
-            ] : (themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'transparent' : (config.color || 'transparent')),
-            'fill-opacity': config.fillOpacity !== undefined ? config.fillOpacity * opacity : opacity * 0.4,
-            'fill-outline-color': layerId === 'zoning_dms' ? '#ffffff' : (themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreColor : (config.outlineColor || config.color))
+            'fill-color': isThematic
+              ? (thematicFill as any)
+              : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+            'fill-opacity': effectiveFillOpacity,
+            'fill-opacity-transition': { duration: 300 },
+            'fill-outline-color': isThematic ? thematicOutline : (isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color)),
           }}
         />
         {(config.outlineWidth || themeConfig) && (
@@ -168,9 +213,10 @@ export const ActiveVectorLayer: React.FC<{
             type="line"
             source-layer={layerId}
             paint={{
-              'line-color': themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreColor : (config.outlineColor || config.color),
-              'line-width': themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
-              'line-opacity': themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreOpacity * opacity : opacity
+              'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
+              'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
+              'line-opacity': isCadastre && themeConfig ? themeConfig.cadastreOpacity * opacity : opacity,
+              'line-opacity-transition': { duration: 300 },
             } as any}
           />
         )}
@@ -208,60 +254,20 @@ export const ActiveVectorLayer: React.FC<{
       )}
       {isPolygon ? (
         <Source id={`src-${layerId}`} type="geojson" data={processedData}>
-          <Layer 
-            id={`layer-${layerId}-fill`} 
-            type="fill" 
+          <Layer
+            id={`layer-${layerId}-fill`}
+            type="fill"
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             paint={{
-              'fill-color': (layerId === 'zoning_dms' || layerId === 'land_use' || layerId.includes('zoning')) ? [
-                'match',
-                ['coalesce', ['get', 'INT_ZONE_C'], ['get', 'ZONING_CODE'], ['get', 'zoningCode'], ['get', 'zoning'], 'UNKNOWN'],
-                'AG', '#84cc16',
-                'CO', '#ec4899',
-                'ED', '#ec4899',
-                'GB', '#0284c7',
-                'GB1', '#0284c7',
-                'GB2', '#0284c7',
-                'GB3', '#0284c7',
-                'GB4', '#0284c7',
-                'GB5', '#0284c7',
-                'GB6', '#0284c7',
-                'GB7', '#0284c7',
-                'GI', '#a855f7',
-                'GR', '#f97316',
-                'GR1', '#f97316',
-                'GR2', '#f97316',
-                'GR3', '#f97316',
-                'GR4', '#f97316',
-                'GR5', '#f97316',
-                'GR6', '#f97316',
-                'IN', '#a855f7',
-                'LI', '#a855f7',
-                'MU', '#8b5cf6',
-                'MU1', '#8b5cf6',
-                'MU2', '#8b5cf6',
-                'MU3', '#8b5cf6',
-                'OS', '#22c55e',
-                'OS1', '#22c55e',
-                'OS2', '#22c55e',
-                'OS3', '#22c55e',
-                'POS', '#22c55e',
-                'RE', '#eab308',
-                'SR', '#eab308',
-                'SR1', '#eab308',
-                'SR2', '#eab308',
-                'TR', '#64748b',
-                'TR1', '#64748b',
-                'TR2', '#64748b',
-                'UR', '#64748b',
-                'UT', '#64748b',
-                'Utility', '#64748b',
-                config.color || '#3b82f6'
-              ] : (themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'transparent' : (config.color || 'transparent')),
-              'fill-opacity': config.fillOpacity !== undefined ? config.fillOpacity * opacity : (layerId.includes('cadastre') || layerId === 'erf_boundaries' ? 0.08 : opacity * 0.45),
+              'fill-color': isThematic
+                ? (thematicFill as any)
+                : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+              'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
-              'fill-outline-color': (layerId === 'zoning_dms' || layerId === 'land_use') ? '#ffffff' : (themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreColor : (config.outlineColor || config.color))
+              'fill-outline-color': isThematic
+                ? thematicOutline
+                : (isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color)),
             }}
           />
           {(config.outlineWidth || themeConfig) && (
@@ -271,9 +277,9 @@ export const ActiveVectorLayer: React.FC<{
                 minzoom={config.minzoom}
                 maxzoom={config.maxzoom}
                 paint={{
-                   'line-color': themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreColor : (config.outlineColor || config.color),
-                   'line-width': themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
-                   'line-opacity': themeConfig && (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? themeConfig.cadastreOpacity * opacity : opacity,
+                   'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
+                   'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
+                   'line-opacity': isCadastre && themeConfig ? themeConfig.cadastreOpacity * opacity : opacity,
                    'line-opacity-transition': { duration: 300 }
                 } as any}
              />

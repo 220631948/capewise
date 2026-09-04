@@ -32,9 +32,13 @@
  *   - Uses @ts-expect-error for cobe onRender typing.
  *   - Theta clamped to [-PI/2, PI/2] to prevent flipping.
  *   - Switched to @react-spring/web for targeted web-only bundle.
+ *   - P1 a11y: auto-rotation disabled under prefers-reduced-motion (static globe, drag still works).
  *
  * AI AGENT NOTES:
  *   - Auto-rotation pauses while the pointer is interacting.
+ *   - PAUSE-BEFORE-REMOUNT: cleanup calls globe.destroy() + removes resize listener; this pauses
+ *     the onRender loop before unmount. Do NOT add remount/re-init logic (single mount per lifecycle).
+ *     If a parent must hide the globe, pause (unmount once) rather than remounting in a loop.
  * ============================================================
  */
 import { useEffect, useRef } from 'react';
@@ -76,6 +80,12 @@ export const InteractiveGlobe = () => {
 
     if (!canvasRef.current) return;
 
+    // P1 reduced-motion: static globe (no auto-rotation); drag-to-rotate still works on demand.
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
     const globe = createGlobe(canvasRef.current, {
       devicePixelRatio: 2,
       width: width * 2,
@@ -94,8 +104,8 @@ export const InteractiveGlobe = () => {
       ],
       // @ts-expect-error - Handling cobe typing where onRender might be missing in some TS versions
       onRender: (state: any) => {
-        if (!pointerInteracting.current) {
-          // Subtle auto-rotation
+        if (!pointerInteracting.current && !prefersReducedMotion) {
+          // Subtle auto-rotation (paused during interaction + disabled for reduced motion)
           currentPhi -= 0.003;
         }
         const [rx, ry] = r.get();

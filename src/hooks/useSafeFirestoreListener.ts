@@ -117,6 +117,6 @@ export function useSafeFirestoreListener(
         }
       }
     };
-    // eslint-disable-next-line
+     
   }, [listenerId, ...deps]);
 }

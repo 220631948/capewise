@@ -84,10 +84,7 @@ export const GoogleTrafficSource: MapSourceContract = {
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://mt0.google.com/vt?lyrs=traffic&x={x}&y={y}&z={z}',
-      'https://mt1.google.com/vt?lyrs=traffic&x={x}&y={y}&z={z}',
-      'https://mt2.google.com/vt?lyrs=traffic&x={x}&y={y}&z={z}',
-      'https://mt3.google.com/vt?lyrs=traffic&x={x}&y={y}&z={z}'
+      '/api/tiles/traffic/{z}/{x}/{y}'
     ],
     tileSize: 256,
     attribution: '© Google Traffic'

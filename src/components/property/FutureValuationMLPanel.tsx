@@ -34,6 +34,8 @@
  * CHANGE NOTES:
  *   - Forecasts are heuristic/simulated, not a trained model output
  *   - suburbMomentum uses keyword-matching against known suburbs
+ *   - P0 TRUST (2026-09-03): missing currentValuation no longer silently fakes
+ *     R3,850,000 as production; illustrative baseline is DEMO-badged Insufficient Data.
  * ============================================================
  */
 import React, { useState, useMemo } from 'react';
@@ -59,7 +61,7 @@ import { cn } from '@/lib/utils';
 
 interface FutureValuationMLPanelProps {
   parcelData?: any;
-  currentValuation?: number;
+  currentValuation?: number | null;
   zoning?: string;
   suburb?: string;
   areaSqm?: number;
@@ -81,7 +83,7 @@ interface ProjectionDataPoint {
 
 export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
   parcelData,
-  currentValuation = 3850000,
+  currentValuation,
   zoning = 'SR1 - Single Residential',
   suburb = 'Cape Town',
   areaSqm = 650
@@ -90,7 +92,10 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
   const [scenario, setScenario] = useState<ScenarioType>('base');
   const [horizonYears, setHorizonYears] = useState<number>(5);
 
-  const baseVal = currentValuation || 3850000;
+  // P0 TRUST: never fake production money. Missing baseline uses illustrative
+  // R3,850,000 DEMO baseline and surfaces Insufficient Data banner below.
+  const hasLiveBaseline = typeof currentValuation === 'number' && Number.isFinite(currentValuation) && (currentValuation as number) > 0;
+  const baseVal = hasLiveBaseline ? (currentValuation as number) : 3850000;
   const currentYear = 2026;
 
   // Derive neighborhood momentum based on suburb
@@ -190,6 +195,12 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
 
   return (
     <div className="bg-surface-50 rounded-2xl border border-surface-200/80 shadow-sm overflow-hidden space-y-6 p-6">
+      {!hasLiveBaseline && (
+        <div role="status" aria-label="Insufficient baseline" className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-700">
+          <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest">Demo</span>
+          <p>Insufficient Data — no live valuation baseline. Forecast uses illustrative R3,850,000 DEMO baseline; heuristic only, not a valuation.</p>
+        </div>
+      )}
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-100 pb-5">
         <div>

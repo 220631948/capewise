@@ -120,6 +120,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@playwright/test": "1.54",
     "@types/d3": "^7.4.3",
     "@types/eslint": "^9.6.1",
     "@types/mapbox__mapbox-gl-draw": "^1.4.9",

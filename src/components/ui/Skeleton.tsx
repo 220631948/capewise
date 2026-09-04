@@ -24,9 +24,12 @@
  *
  * CHANGE NOTES:
  *   - Uses surface-200 token for the placeholder fill
+ *   - Added dark:bg-surface-800 variant for proper dark-mode contrast
+ *   - Added role="status" aria-label for screen readers (2026-09)
  *
  * AI AGENT NOTES:
  *   - Prefer SkeletonBlock when line/rounded control is needed
+ *   - Contrast intentional via surface tokens in both themes
  * ============================================================
  */
 import React from 'react';
@@ -38,6 +41,8 @@ function Skeleton({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      role="status"
+      aria-label="Loading"
       className={cn("animate-pulse rounded-md bg-surface-200 dark:bg-surface-800", className)}
       {...props}
     />

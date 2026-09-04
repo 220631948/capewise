@@ -33,6 +33,9 @@
  * CHANGE NOTES:
  *   - Service exceptions are mapped to isValid:false with a descriptive reason
  *   - Designed for async callers even though the service call is synchronous
+ *   - 2026-09-03: Added explicit casts from unknown to typed values returned
+ *     by SpatialComputationService.validateGeometry (geometryType, boundingBox,
+ *     coordinateCount, errorReason) to satisfy SpatialValidationState contract.
  *
  * AI AGENT NOTES:
  *   - Keep result fields aligned with SpatialComputationService.validateGeometry.
@@ -71,11 +74,11 @@ export function useSpatialValidation() {
       
       setValidationState({
         isValid: result.isValid,
-        errorReason: result.errorReason,
-        geometryType: result.geometryType,
-        coordinateCount: result.coordinateCount,
+        errorReason: result.errorReason as string | null,
+        geometryType: result.geometryType as string | null,
+        coordinateCount: result.coordinateCount as number,
         hasSelfIntersection: result.hasSelfIntersection,
-        boundingBox: result.boundingBox,
+        boundingBox: result.boundingBox as [number, number, number, number] | null,
         isValidating: false
       });
       

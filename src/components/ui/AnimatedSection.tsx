@@ -29,13 +29,15 @@
  *
  * CHANGE NOTES:
  *   - Triggers only once per mount (useInView once: true)
+ *   - P1 a11y: slide/y offset disabled under prefers-reduced-motion (opacity-only reveal, mirrors ScrollScene)
  *
  * AI AGENT NOTES:
  *   - Keep the easing curve and duration consistent with other reveal wrappers
+ *   - Never translate reduced-motion users; fade only
  * ============================================================
  */
 import React from 'react';
-import { motion, useInView } from 'motion/react';
+import { motion, useInView, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
 
 interface AnimatedSectionProps {
@@ -51,13 +53,15 @@ export const AnimatedSection: React.FC<AnimatedSectionProps> = ({
 }) => {
   const ref = React.useRef(null);
   const isInView = useInView(ref, { once: true, amount: 0.3 });
+  // P1 reduced-motion guard (mirrors DepthCard/ScrollScene): fade only, no y slide.
+  const shouldReduceMotion = useReducedMotion();
 
   return (
     <motion.div
       ref={ref}
-      initial={{ opacity: 0, y: 20 }}
-      animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 20 }}
-      transition={{ duration: 0.6, delay, ease: [0.21, 0.47, 0.32, 0.98] }}
+      initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
+      animate={isInView ? { opacity: 1, y: 0 } : shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
+      transition={{ duration: shouldReduceMotion ? 0.01 : 0.6, delay, ease: [0.21, 0.47, 0.32, 0.98] }}
       className={cn(className)}
     >
       {children}

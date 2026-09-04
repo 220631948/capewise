@@ -59,7 +59,7 @@ import { searchCCTParcels, getLiveErfRecordById } from '@/source_connectors/cctO
 import { appCacheService } from '@/services/appCacheService';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord as CanonicalParcelRecord } from '@/types/domain';
-import { isValidLngLat, assertValidLngLat } from '@/types/domain';
+import { isValidLngLat } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 
 export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';

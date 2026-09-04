@@ -32,9 +32,11 @@
  * CHANGE NOTES:
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
  *   - Complies with Section 10 documentation headers and WCAG 2.2 AA standards
+ *   - P1 a11y: billing toggle uses role=switch + aria-checked, >=44px target, focus-visible ring; CTAs >=44px + focus ring
  *
  * AI AGENT NOTES:
  *   - Standard ZAR currency formatting with South African tax context
+ *   - Toggle MUST keep role=switch + aria-checked (do not revert to plain button)
  * ============================================================
  */
 
@@ -122,21 +124,26 @@ export const PricingSection: React.FC = () => {
 
           {/* Billing Interval Toggle */}
           <div className="flex items-center justify-center gap-3 mt-8">
-            <span className={`text-xs font-semibold ${!isAnnual ? 'text-white' : 'text-surface-400'}`}>Monthly</span>
+            <span id="billing-monthly-label" className={`text-xs font-semibold ${!isAnnual ? 'text-white' : 'text-surface-400'}`}>Monthly</span>
             <button
-              onClick={() => setIsAnnual(!isAnnual)}
+              type="button"
+              role="switch"
+              aria-checked={isAnnual}
+              aria-labelledby="billing-monthly-label billing-annual-label"
               aria-label="Toggle annual billing"
-              className="w-12 h-6.5 rounded-full bg-surface-800 p-1 relative transition-colors cursor-pointer border border-surface-700"
+              onClick={() => setIsAnnual(!isAnnual)}
+              className="min-h-[44px] min-w-[44px] w-12 h-11 rounded-full bg-surface-800 p-1 relative transition-colors cursor-pointer border border-surface-700 flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <div
+                aria-hidden="true"
                 className={`w-4.5 h-4.5 rounded-full bg-primary-600 transition-transform ${
                   isAnnual ? 'translate-x-5.5' : 'translate-x-0'
                 }`}
               />
             </button>
-            <span className={`text-xs font-semibold flex items-center gap-1.5 ${isAnnual ? 'text-white' : 'text-surface-400'}`}>
+            <span id="billing-annual-label" className={`text-xs font-semibold flex items-center gap-1.5 ${isAnnual ? 'text-white' : 'text-surface-400'}`}>
               Annual Billing
-              <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border border-emerald-500/30">
+              <span className="bg-state-success/20 text-state-success text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border border-state-success/30">
                 Save 20%
               </span>
             </span>
@@ -191,7 +198,7 @@ export const PricingSection: React.FC = () => {
                       </div>
                     )}
                     {isAnnual && price !== null && (
-                      <p className="text-[11px] text-emerald-400 mt-1 font-mono font-semibold">Billed annually (R {(price * 12).toLocaleString()} / yr)</p>
+                      <p className="text-[11px] text-state-success mt-1 font-mono font-semibold">Billed annually (R {(price * 12).toLocaleString()} / yr)</p>
                     )}
                   </div>
 
@@ -208,13 +215,13 @@ export const PricingSection: React.FC = () => {
 
                 <Link
                   to={plan.ctaLink}
-                  className={`w-full py-3.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`w-full min-h-[44px] py-3.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all inline-flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     plan.popular
                       ? 'bg-primary-600 hover:bg-primary-500 text-white shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95'
                       : 'bg-surface-800 hover:bg-surface-700 text-surface-100 hover:text-white border border-surface-700 font-semibold'
                   }`}
                 >
-                  {plan.ctaText} <ArrowRight className="w-4 h-4" />
+                  {plan.ctaText} <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
               </motion.div>
             );

@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Market figures are static seed data, not live municipal records
  *   - Accessibility: added aria-labels, id, and name attributes to all select/input elements.
+ *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel-comps CTA added (copy-only)
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -1080,10 +1081,15 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div>
             <div className="flex items-center gap-2">
               <span className="bg-primary-50 text-primary-700 text-xs font-mono py-1 px-2.5 rounded-sm uppercase tracking-wider font-semibold">Intelligence Dashboard</span>
-              <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 text-[10px] font-mono py-0.5 px-2 rounded-sm font-semibold flex items-center gap-1">● MARKET DATA LIVE</span>
+              <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
             </div>
             <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight mt-1 font-display">Property Market Analytics</h1>
             <p className="text-surface-500 mt-0.5 text-sm">Spatial distribution, value progression indices, and zoning breakdown dashboards for Cape Town Metro.</p>
+            {/* TRACK R7 copy-only: seed figures are static DEMO illustrations, not live municipal records. Live parcel comps live on parcel dossiers. */}
+            <div className="mt-3 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+              <span><strong>DEMO — static seed illustrations.</strong> Regional figures below are curated static seeds for layout and chart preview, not live Deeds or GV2025 records.</span>
+              <a href="/app/parcel/wcgp-1029" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-surface-900 px-4 py-2 text-xs font-bold text-white hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">View live parcel comps</a>
+            </div>
           </div>
           
           {/* Market Selector & Actions */}

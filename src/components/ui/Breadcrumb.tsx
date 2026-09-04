@@ -30,9 +30,11 @@
  *
  * CHANGE NOTES:
  *   - BreadcrumbPage is aria-current="page"; separators are aria-hidden
+ *   - BreadcrumbLink: min-h 44px + focus-visible:ring-2 focus-ring (2026-09)
  *
  * AI AGENT NOTES:
  *   - All subcomponents must be exported together in the named export block
+ *   - Ensure 44px touch target for links; focus ring uses --focus-ring
  * ============================================================
  */
 import * as React from "react";
@@ -47,7 +49,7 @@ Breadcrumb.displayName = "Breadcrumb";
 
 const BreadcrumbList = React.forwardRef<HTMLOListElement, React.ComponentPropsWithoutRef<"ol">>(
   ({ className, ...props }, ref) => (
-    <ol ref={ref} className={cn("flex flex-wrap items-center gap-1.5 break-words text-sm text-surface-500 dark:text-surface-400 sm:gap-2.5", className)} {...props} />
+    <ol ref={ref} className={cn("flex flex-wrap items-center gap-1.5 break-words text-sm text-surface-600 dark:text-surface-300 sm:gap-2.5", className)} {...props} />
   )
 );
 BreadcrumbList.displayName = "BreadcrumbList";
@@ -62,7 +64,7 @@ BreadcrumbItem.displayName = "BreadcrumbItem";
 const BreadcrumbLink = React.forwardRef<HTMLAnchorElement, React.ComponentPropsWithoutRef<"a"> & { asChild?: boolean }>(
   ({ asChild, className, ...props }, ref) => {
     const Comp = asChild ? Slot : "a";
-    return <Comp ref={ref} className={cn("transition-colors hover:text-surface-900 dark:hover:text-surface-50", className)} {...props} />;
+    return <Comp ref={ref} className={cn("inline-flex min-h-[44px] items-center transition-colors hover:text-surface-900 dark:hover:text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:rounded-sm", className)} {...props} />;
   }
 );
 BreadcrumbLink.displayName = "BreadcrumbLink";

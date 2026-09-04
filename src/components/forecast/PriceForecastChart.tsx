@@ -31,12 +31,13 @@
  * CHANGE NOTES:
  *   - Uses currentYear as the reference line position.
  *   - Filters out entries where both series are null.
+ *   - Stabilized uniqueData memoization and disabled Line animations to eliminate Recharts update-depth loop (#185).
  *
  * AI AGENT NOTES:
  *   - Distinct from src/components/charts/PriceForecastChart (different props/series).
  * ============================================================
  */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { PriceForecastResult } from '../../types/forecast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 
@@ -45,19 +46,28 @@ interface Props {
   className?: string;
 }
 
-export const PriceForecastChart: React.FC<Props> = ({ forecast, className }) => {
+export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }) => {
   const currentYear = new Date().getFullYear();
-  
-  const chartData = forecast.historicalData.map(d => ({ year: d.year, Historical: d.value, Forecast: null }))
-    .concat([
-      { year: currentYear, Historical: forecast.historicalData.find(h => h.year === currentYear)?.value || null, Forecast: forecast.historicalData.find(h => h.year === currentYear)?.value || null }
-    ])
-    .concat(forecast.forecastData.map(d => ({ year: d.year, Historical: null, Forecast: d.value })))
-    .filter(d => d.Historical !== null || d.Forecast !== null)
-    .sort((a, b) => a.year - b.year);
 
-  // Remove duplicates in same year (keep logic simple for chart)
-  const uniqueData = Array.from(new Map(chartData.map(item => [item.year, item])).values());
+  const serializedData = useMemo(() => JSON.stringify({
+    h: forecast?.historicalData || [],
+    f: forecast?.forecastData || []
+  }), [forecast?.historicalData, forecast?.forecastData]);
+
+  const uniqueData = useMemo(() => {
+    if (!forecast || !forecast.historicalData) return [];
+    
+    const chartData = forecast.historicalData.map(d => ({ year: d.year, Historical: d.value, Forecast: null }))
+      .concat([
+        { year: currentYear, Historical: forecast.historicalData.find(h => h.year === currentYear)?.value || null, Forecast: forecast.historicalData.find(h => h.year === currentYear)?.value || null }
+      ])
+      .concat(forecast.forecastData.map(d => ({ year: d.year, Historical: null, Forecast: d.value })))
+      .filter(d => d.Historical !== null || d.Forecast !== null)
+      .sort((a, b) => a.year - b.year);
+
+    // Remove duplicates in same year (keep logic simple for chart)
+    return Array.from(new Map(chartData.map(item => [item.year, item])).values());
+  }, [serializedData, currentYear]);
 
   const formatCurrency = (val: number) => {
     if (val >= 1000000) return `R${(val / 1000000).toFixed(1)}m`;
@@ -92,8 +102,8 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className }) => 
             contentStyle={{ fontSize: '11px', borderRadius: '4px', border: '1px solid #e2e8f0' }}
           />
           <ReferenceLine x={currentYear} stroke="#94a3b8" strokeDasharray="3 3" label={{ position: 'top', value: 'Now', fill: '#94a3b8', fontSize: 10 }} />
-          <Line type="monotone" dataKey="Historical" stroke="#0ea5e9" strokeWidth={2} dot={{ r: 3, fill: '#0ea5e9' }} activeDot={{ r: 5 }} />
-          <Line type="monotone" dataKey="Forecast" stroke="#10b981" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: '#10b981' }} activeDot={{ r: 5 }} />
+          <Line type="monotone" dataKey="Historical" stroke="#0ea5e9" strokeWidth={2} dot={{ r: 3, fill: '#0ea5e9' }} activeDot={{ r: 5 }} isAnimationActive={false} />
+          <Line type="monotone" dataKey="Forecast" stroke="#10b981" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: '#10b981' }} activeDot={{ r: 5 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>

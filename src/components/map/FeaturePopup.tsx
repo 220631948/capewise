@@ -37,19 +37,19 @@
  *     Popup UI; PDF print action; detail-drawer navigation.
  *
  * CHANGE NOTES:
- *   - Popup content is derived from feature properties; missing fields degrade
- *     gracefully.
+ *   - Popup content is derived from feature properties; missing fields degrade gracefully.
+ *   - 2026-09-03: Removed unused hidden PropertyPDFReport and react-to-print ref which caused
+ *     React error #185 (infinite update loop in Recharts inside hidden container). Direct PDF
+ *     generation is handled cleanly via generatePropertyPDFReport.
  *
  * AI AGENT NOTES:
  *   - Popup anchor position is managed by the map's popup API.
  * ============================================================
  */
-import React, { useRef, useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Sparkles, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
-import { useReactToPrint } from 'react-to-print';
-import { PropertyPDFReport } from '../report/PropertyPDFReport';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
 import { 
@@ -137,11 +137,6 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     }
   ];
   
-  const reportRef = useRef<HTMLDivElement>(null);
-  const handlePrint = useReactToPrint({
-    contentRef: reportRef,
-  });
-  
   let osint: any = null;
   if (typeof popupInfo.feature.properties?._osint === 'string') {
     try { osint = JSON.parse(popupInfo.feature.properties._osint); } catch { /* Ignore malformed JSON override */ }
@@ -218,13 +213,16 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
     return `R ${val}`;
   };
 
-  const trendData = officialValue ? [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
-    const multiplier = Math.pow(1.04, index - 5);
-    return {
-      year: String(year),
-      value: Math.round(officialValue * multiplier)
-    };
-  }) : null;
+  const trendData = useMemo(() => {
+    if (!officialValue) return null;
+    return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
+      const multiplier = Math.pow(1.04, index - 5);
+      return {
+        year: String(year),
+        value: Math.round(officialValue * multiplier)
+      };
+    });
+  }, [officialValue]);
 
   const yMin = trendData ? Math.min(...trendData.map(d => d.value)) : 0;
   const yMax = trendData ? Math.max(...trendData.map(d => d.value)) : 0;
@@ -806,16 +804,6 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
           </div>
         </div>
       )}
-
-      {/* Hidden printable report layout */}
-      <div className="hidden">
-        <PropertyPDFReport 
-          ref={reportRef}
-          properties={popupInfo.feature.properties}
-          lngLat={popupInfo.lngLat}
-          layerId={popupInfo.layerId}
-        />
-      </div>
     </Popup>
   );
 };

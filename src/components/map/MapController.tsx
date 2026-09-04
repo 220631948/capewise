@@ -122,11 +122,14 @@ export const MapController: React.FC<MapControllerProps> = ({
     }
   };
 
-  const MAP_TYPES: Array<{ id: typeof baseMap; label: string }> = [
-    { id: 'hybrid', label: 'Hybrid' },
-    { id: 'satellite', label: 'Satellite' },
+  // Canonical basemap order — shared with BaseMapToggle / LayerPanel via UnifiedBaseStyle (AGENTS.md §2)
+  const MAP_TYPES: Array<{ id: UnifiedBaseStyle; label: string }> = [
     { id: 'roadmap', label: 'Roadmap' },
+    { id: 'satellite', label: 'Satellite' },
+    { id: 'hybrid', label: 'Hybrid' },
     { id: 'terrain', label: 'Terrain' },
+    { id: 'dark', label: 'Dark' },
+    { id: 'streets', label: 'Streets' },
   ];
 
   if (isMinimized) {

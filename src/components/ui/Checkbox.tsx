@@ -28,9 +28,11 @@
  *
  * CHANGE NOTES:
  *   - Checked state uses primary-600 token
+ *   - Focus ring统一 to focus-ring token (surface-aware) for AA (2026-09)
  *
  * AI AGENT NOTES:
  *   - Do not add label logic here; pair with Label component at call sites
+ *   - Label wrapper must provide 44px hit area; focus ring uses --focus-ring
  * ============================================================
  */
 import * as React from "react";
@@ -45,7 +47,7 @@ const Checkbox = React.forwardRef<
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      "peer h-5 w-5 shrink-0 rounded border border-surface-300 dark:border-surface-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=checked]:border-primary-600 data-[state=checked]:text-white",
+      "peer h-5 w-5 shrink-0 rounded border border-surface-300 dark:border-surface-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=checked]:border-primary-600 data-[state=checked]:text-white",
       className
     )}
     {...props}

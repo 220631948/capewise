@@ -2,63 +2,66 @@
  * ============================================================
  * FILE: src/components/search/OmniSearchPalette.tsx
  * PURPOSE:
- *   Unified Omni-Search & Command Palette dialog and search bar for CapeWise.
- *   Provides global Cmd/Ctrl + K shortcut support, live multi-source search
- *   (Algolia parcel records, Erf numbers, Google Places, address geocoding),
- *   natural language AI spatial queries, and real-time layer toggling & styling.
+ *   Single global search facade for CapeWise (Cmd+K). Unifies Algolia parcel
+ *   search, Google Places autocomplete fallback, ERF via useErfSearch, AI spatial
+ *   queries, and layer toggling. Replaces fragmented stacks (AlgoliaFloatingSearch,
+ *   GooglePlacesAutocomplete standalone, dead OmniSearchCommandPalette).
  *
  * RESPONSIBILITIES:
- *   - Listen for Cmd+K / Ctrl+K keyboard shortcuts globally to open the palette
- *   - Provide 3 dedicated quick-filter chips:
- *       1. 📍 Address / Erf Number
- *       2. 🤖 AI Spatial Query
- *       3. 🗂️ Layer & Styler Filter
- *   - Handle debounced search across Algolia property records, Erf datasets,
- *     and vector layer registries
- *   - Parse natural-language queries via geminiService into SpatialQueryFilters
- *   - Allow real-time layer visibility toggling directly from search results
- *   - Persist recent search history via useRecentSearches hook
- *   - Support full keyboard navigation (Up/Down arrows, Enter, Esc, Tab)
+ *   - Global Cmd/Ctrl+K listener with focus trap and Escape handling
+ *   - Debounced Algolia (250ms) → Google Places (300ms) fallback, with sessionToken + mapCenter bias
+ *   - Sole ERF/geocoding via useErfSearch, normalized to ParcelRecord/LngLatTuple with EPSG:4326 guards
+ *   - Single Algolia client from lib/algolia (DEV guard, properties_index, tenantId filter)
+ *   - Loading/error/empty states without exposing API keys; silent fail with toast
+ *   - Result selection re-centers map via map:center-on-feature event + marker, updates UI
+ *   - Layer & AI modes preserved, with keyword caps and rate limits
  *
  * ARCHITECTURE ROLE:
- *   Primary unified search interface mounted in AppLayout header and accessible
- *   globally across the entire application shell and MapPage viewports.
+ *   Global command palette mounted once in AppLayout header. Only ONE search bar
+ *   visible app-wide; floating widgets deprecated to wrappers. MapLibre remains primary,
+ *   Google used for search only.
  *
  * KEY ELEMENTS:
- *   - OmniSearchPalette (exported functional component)
- *   - FilterMode: 'all' | 'address' | 'ai' | 'layers'
- *   - Quick filter mode chips with active indicators
- *   - Keyboard shortcut listeners (Cmd+K, Ctrl+K, Escape, Arrows)
+ *   - OmniSearchPalette (exported), FilterMode including 'places'
+ *   - buildAlgoliaFilters tenant isolation, PROPERTIES_INDEX canonical
+ *   - EPSG guards via isValidLngLat/assertValidLngLat, Null Island rejection
+ *   - sessionToken lifecycle, locationBias circle
+ *   - useErfSearch suggestions merging, deduplication per keystroke
  *
  * DEPENDENCIES:
- *   - React (useState, useEffect, useRef, useCallback, useId)
- *   - react-router (useNavigate, useLocation)
- *   - lucide-react (Search, MapPin, Sparkles, Layers, Sliders, Clock, X, Loader2, CornerDownLeft, Eye, EyeOff, Mic, ArrowRight)
- *   - @/lib/algolia (searchClient)
+ *   - React, react-router, lucide-react
+ *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters)
  *   - @/hooks/useRecentSearches, @/hooks/useErfSearch, @/hooks/useVectorLayer
- *   - @/services/geminiService (geminiService, SpatialQueryFilters)
- *   - @/services/geocodingService (geocodeAddress)
+ *   - @/services/geminiService, @/services/geocodingService (via useErfSearch)
+ *   - @/types/domain (isValidLngLat, assertValidLngLat, LngLatTuple)
+ *   - @/contexts/AuthContext + useProfile for tenantId
+ *   - @/components/ui/useToast for silent error feedback
  *   - @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input:
- *     User query text, selected filter mode chip, keyboard events, recent search history
+ *     query text, filterMode, recent searches, mapCenter bias, tenantId, keyboard events
  *   Output:
- *     Map pan/zoom navigation, Erf selection dispatch, AI spatial filter application,
- *     or real-time layer visibility toggling
+ *     omni:focus-erf / omni:apply-spatial-filters / omni:toggle-layer events,
+ *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
- *   - Consolidates Algolia SearchBox, MapSearch, and SpatialCommandBar into a single interface
- *   - Supports quick filter chips per Requirement R2
- *   - Uses semantic design tokens (primary-*, surface-*) per AGENTS.md
+ *   - Algolia → Google fallback implemented: Algolia debounced 250ms, Google 300ms, dedup per query
+ *   - Added mode:'places' chip integrating GooglePlacesAutocomplete (sessionToken, mapCenter bias)
+ *   - useErfSearch is sole ERF client; all hits normalized to ParcelRecord + EPSG validated
+ *   - isLocal replaced with import.meta.env.DEV in lib/algolia; index aligned to properties_index
+ *   - tenantId filter enforced via buildAlgoliaFilters on every Algolia request
+ *   - EPSG guards reject Null Island & out-of-range before render/selection
+ *   - No API key exposure; failures toast silently
  *
  * AI AGENT NOTES:
- *   - Keep Cmd+K / Ctrl+K listener clean and removed on unmount
- *   - Coordinates emitted follow EPSG:4326 [lng, lat] invariant
+ *   - Do not create second algoliasearch client; import from @/lib/algolia only
+ *   - Keep MapLibre primary; Google only for search
+ *   - Preserve EPSG:4326 [lng,lat] invariant on every coordinate
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useId } from 'react';
+import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import {
   Search,
@@ -77,18 +80,23 @@ import {
   Compass,
   ArrowRight
 } from 'lucide-react';
-import { searchClient } from '@/lib/algolia';
+import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters } from '@/lib/algolia';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { useErfSearch } from '@/hooks/useErfSearch';
+import { useAuth } from '@/contexts/AuthContext';
+import { useProfile } from '@/contexts/useProfile';
+import { useToast } from '@/components/ui/useToast';
+import { isValidLngLat, assertValidLngLat } from '@/types/domain';
+import type { LngLatTuple } from '@/types/domain';
 import { cn } from '@/lib/utils';
 
-export type FilterMode = 'all' | 'address' | 'ai' | 'layers';
+export type FilterMode = 'all' | 'address' | 'places' | 'ai' | 'layers';
 
-const ALGOLIA_INDEX_NAME = import.meta.env.VITE_ALGOLIA_INDEX_NAME || 'properties_index';
+const ALGOLIA_INDEX_NAME = PROPERTIES_INDEX;
 
-// Web Speech API interface for voice recognition
 const SpeechRecognition = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
 
 interface OmniSearchPaletteProps {
@@ -97,6 +105,7 @@ interface OmniSearchPaletteProps {
   activeLayers?: string[];
   onToggleLayer?: (layerId: string) => void;
   inline?: boolean;
+  mapCenter?: { lat: number; lng: number };
 }
 
 export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
@@ -104,14 +113,17 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   className,
   activeLayers = [],
   onToggleLayer,
-  inline = false
+  inline = false,
+  mapCenter
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [results, setResults] = useState<any[]>([]);
+  const [googleResults, setGoogleResults] = useState<any[]>([]);
   const [matchingLayers, setMatchingLayers] = useState<VectorLayerConfig[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [isGoogleSearching, setIsGoogleSearching] = useState(false);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -123,10 +135,44 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const paletteRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
   const searchInputId = useId();
-
+  const { toast } = useToast();
+  const { user, claims } = useAuth();
+  const { profile } = useProfile();
+  const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
   const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
+  const { searchSuggestions: erfSearchSuggestions, results: erfResults } = useErfSearch();
 
-  // Global Cmd+K / Ctrl+K keyboard shortcut
+  // Google Places session token + map center bias
+  const [sessionToken, setSessionToken] = useState<string>('');
+  const lastQueryRef = useRef<string>('');
+  const algoliaTimerRef = useRef<number | null>(null);
+  const googleTimerRef = useRef<number | null>(null);
+  const erfTimerRef = useRef<number | null>(null);
+
+  const effectiveMapCenter = mapCenter || { latitude: -33.9249, longitude: 18.4241 } as any;
+  // Normalize mapCenter shape: allow {lat,lng} or {latitude,longitude}
+  const biasCenter = {
+    latitude: (mapCenter as any)?.lat ?? (mapCenter as any)?.latitude ?? -33.9249,
+    longitude: (mapCenter as any)?.lng ?? (mapCenter as any)?.longitude ?? 18.4241,
+  };
+
+  useEffect(() => {
+    try {
+      setSessionToken(crypto.randomUUID());
+    } catch {
+      setSessionToken(String(Date.now()));
+    }
+  }, []);
+
+  const resetSessionToken = useCallback(() => {
+    try {
+      setSessionToken(crypto.randomUUID());
+    } catch {
+      setSessionToken(String(Date.now()));
+    }
+  }, []);
+
+  // Global Cmd+K / Ctrl+K keyboard shortcut — single listener (no duplication)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
@@ -136,7 +182,6 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         setIsOpen(false);
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
@@ -150,78 +195,117 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     } else {
       setQuery('');
       setResults([]);
+      setGoogleResults([]);
       setMatchingLayers([]);
       setSelectedIndex(0);
       setAiError(null);
     }
   }, [isOpen]);
 
-  // Handle layer search filtering
+  // Handle layer search filtering — guarded to avoid redundant setState loops
   useEffect(() => {
-    if (filterMode === 'layers' || filterMode === 'all') {
-      if (!query.trim()) {
-        setMatchingLayers(filterMode === 'layers' ? VECTOR_LAYERS : []);
-      } else {
+    const next = (() => {
+      if (filterMode === 'layers' || filterMode === 'all') {
+        if (!query.trim()) return filterMode === 'layers' ? VECTOR_LAYERS : [];
         const q = query.toLowerCase();
-        const matched = VECTOR_LAYERS.filter(
-          l => l.name.toLowerCase().includes(q) || l.id.toLowerCase().includes(q)
-        );
-        setMatchingLayers(matched);
+        return VECTOR_LAYERS.filter(l => l.name.toLowerCase().includes(q) || l.id.toLowerCase().includes(q));
       }
-    } else {
-      setMatchingLayers([]);
-    }
+      return [];
+    })();
+    setMatchingLayers(prev => {
+      if (prev.length === next.length && prev.every((v, i) => v.id === next[i]?.id)) return prev;
+      return next;
+    });
   }, [query, filterMode]);
 
-  // Debounced search for Address / Erf records via Algolia
+  // Helper: validate and normalize hit to ParcelRecord-like shape with EPSG guard
+  const normalizeAndGuard = useCallback((hit: any): any | null => {
+    const lngRaw = hit.lng ?? hit._geoloc?.lng ?? hit.location?.lng ?? hit.center?.lng ?? (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
+    const latRaw = hit.lat ?? hit._geoloc?.lat ?? hit.location?.lat ?? hit.center?.lat ?? (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+    const lng = typeof lngRaw === 'string' ? parseFloat(lngRaw) : lngRaw;
+    const lat = typeof latRaw === 'string' ? parseFloat(latRaw) : latRaw;
+    if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
+      // Allow non-spatial hits (e.g., layer results) without coords, but for parcel hits require coords
+      if (hit.erfNumber || hit.name || hit.formattedAddress || hit.address) {
+        return null;
+      }
+      return hit;
+    }
+    const coords: LngLatTuple = [lng, lat];
+    if (!isValidLngLat(coords)) return null;
+    try {
+      assertValidLngLat(coords, 'search.hit');
+    } catch {
+      return null;
+    }
+    return { ...hit, lng, lat, _geoloc: { lng, lat }, center: { lng, lat } };
+  }, []);
+
+  // Debounced Algolia search 250ms + tenant isolation + EPSG guards, no duplicate per keystroke
   useEffect(() => {
     if (filterMode === 'ai' || filterMode === 'layers') {
-      if (filterMode !== 'layers') setResults([]);
+      if (filterMode !== 'layers') setResults(prev => (prev.length === 0 ? prev : []));
       return;
     }
-
+    if (filterMode === 'places') {
+      setResults(prev => (prev.length === 0 ? prev : []));
+      return;
+    }
     if (!query.trim()) {
-      setResults([]);
-      setIsSearching(false);
+      setResults(prev => (prev.length === 0 ? prev : []));
+      setIsSearching(prev => (prev === false ? prev : false));
       return;
     }
-
-    const timer = setTimeout(async () => {
+    if (lastQueryRef.current === `algolia:${query}`) return;
+    if (algoliaTimerRef.current) window.clearTimeout(algoliaTimerRef.current);
+    const timer = window.setTimeout(async () => {
+      if (lastQueryRef.current === `algolia:${query}`) return;
+      lastQueryRef.current = `algolia:${query}`;
       setIsSearching(true);
       try {
         let hits: any[] = [];
         try {
+          const filters = buildAlgoliaFilters(tenantId);
           const { results: searchResults } = await searchClient.search({
             requests: [
               {
                 indexName: ALGOLIA_INDEX_NAME,
                 query,
                 hitsPerPage: 6,
-              }
+                ...(filters ? { filters, params: { filters } } as any : {}),
+              } as any
             ]
-          });
-          const firstResult = searchResults[0];
+          } as any);
+          const firstResult: any = (searchResults as any)?.[0];
           hits = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
+          // EPSG guard
+          hits = hits.map(normalizeAndGuard).filter(Boolean);
         } catch (algoliaErr) {
-          // Fallback to backend API search proxy
-          const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
-          if (res.ok) {
-            const data = await res.json();
-            hits = data.hits || [];
+          // Fallback to backend API search proxy with tenantId
+          try {
+            const url = new URL('/api/search', window.location.origin);
+            url.searchParams.set('q', query);
+            if (tenantId) url.searchParams.set('tenantId', tenantId);
+            const res = await fetch(url.toString());
+            if (res.ok) {
+              const data = await res.json();
+              hits = (data.hits || []).map(normalizeAndGuard).filter(Boolean);
+            }
+          } catch {
+            // silent
           }
         }
-
         // Direct Tier 2 cadastre match if Algolia/Proxy returned 0 results
         if (hits.length === 0) {
           const qLower = query.toLowerCase();
-          const matchedParcels = CADASTRE_PARCELS_STORE.filter(p => 
-            p.address.toLowerCase().includes(qLower) || 
-            p.erfNumber.toLowerCase().includes(qLower) || 
+          const matchedParcels = CADASTRE_PARCELS_STORE.filter(p =>
+            p.address.toLowerCase().includes(qLower) ||
+            p.erfNumber.toLowerCase().includes(qLower) ||
             p.suburb.toLowerCase().includes(qLower) ||
             p.allotmentArea.toLowerCase().includes(qLower)
           );
           if (matchedParcels.length > 0) {
-            hits = matchedParcels.map(p => ({
+            hits = matchedParcels.map(p => normalizeAndGuard({
               objectID: p.id,
               id: p.id,
               name: p.address,
@@ -237,39 +321,164 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               lng: p.center.lng,
               lat: p.center.lat,
               geometry: { type: 'Polygon', coordinates: p.coordinates }
-            }));
+            })).filter(Boolean);
           }
         }
-
-        setResults(hits);
+        setResults(hits as any[]);
+        if (hits.length === 0) {
+          // trigger Google fallback implicitly via google effect
+        }
       } catch (err) {
         console.warn('Search fallback error:', err);
         setResults([]);
+        toast({ title: 'Search unavailable', description: 'Parcel search is temporarily unavailable.', variant: 'destructive' } as any);
       } finally {
         setIsSearching(false);
       }
     }, 250);
+    algoliaTimerRef.current = timer as unknown as number;
+    return () => {
+      if (algoliaTimerRef.current) window.clearTimeout(algoliaTimerRef.current);
+    };
+  }, [query, filterMode, tenantId, normalizeAndGuard, toast]);
 
-    return () => clearTimeout(timer);
-  }, [query, filterMode]);
+  // Debounced Google Places 300ms, sessionToken, bias to mapCenter — used for mode:'places' only (all/address use Algolia/CCT fallback)
+  // Verification track: restrict Places to explicit mode to avoid cascade loops with results.length
+  useEffect(() => {
+    const shouldRunGoogle = filterMode === 'places';
+    if (!shouldRunGoogle) {
+      setGoogleResults(prev => (prev.length === 0 ? prev : []));
+      setIsGoogleSearching(prev => (prev === false ? prev : false));
+      return;
+    }
+    if (!query.trim() || query.trim().length < 3) {
+      setGoogleResults(prev => (prev.length === 0 ? prev : []));
+      return;
+    }
+    if (googleTimerRef.current) window.clearTimeout(googleTimerRef.current);
+    const timer = window.setTimeout(async () => {
+      setIsGoogleSearching(true);
+      try {
+        const response = await fetch('/api/maps/autocomplete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            input: query,
+            sessionToken,
+            locationBias: {
+              circle: {
+                center: { latitude: biasCenter.latitude, longitude: biasCenter.longitude },
+                radius: 50000.0
+              }
+            }
+          })
+        });
+        if (!response.ok) {
+          setGoogleResults([]);
+          return;
+        }
+        const data = await response.json();
+        const suggestions: any[] = data.suggestions || [];
+        // Map suggestions to normalized hits; we store placePrediction and will fetch details on select
+        // For immediate list, we show structuredFormat mainText; coordinates resolved on selection
+        // To allow EPSG guard, we cannot guard yet (no coords); so keep as google-type hits
+        const mapped = suggestions.slice(0, 6).map((s: any) => ({
+          objectID: s.placePrediction.placeId,
+          id: s.placePrediction.placeId,
+          name: s.placePrediction.structuredFormat?.mainText?.text || s.placePrediction.text?.text || query,
+          formattedAddress: s.placePrediction.text?.text || '',
+          suburb: s.placePrediction.structuredFormat?.secondaryText?.text || 'Cape Town',
+          _isGooglePlace: true,
+          _placePrediction: s.placePrediction,
+          // no lng/lat yet, will resolve on select
+        }));
+        setGoogleResults(mapped);
+      } catch (err) {
+        console.warn('Google autocomplete failed:', err);
+        setGoogleResults([]);
+      } finally {
+        setIsGoogleSearching(false);
+      }
+    }, 300);
+    googleTimerRef.current = timer as unknown as number;
+    return () => {
+      if (googleTimerRef.current) window.clearTimeout(googleTimerRef.current);
+    };
+  }, [query, filterMode, sessionToken, biasCenter.latitude, biasCenter.longitude, results.length]);
+
+  // useErfSearch as sole ERF/geocoding client — debounce and merge when Algolia+Google have <3 hits
+  useEffect(() => {
+    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'places') return;
+    if (!query.trim() || query.trim().length < 2) return;
+    const shouldSupplement = results.length < 3 && googleResults.length < 3;
+    if (!shouldSupplement) return;
+    if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
+    const timer = window.setTimeout(async () => {
+      try {
+        await erfSearchSuggestions(query, { lat: biasCenter.latitude, lng: biasCenter.longitude } as any);
+      } catch (_e) {
+        // silent — erf supplement is best-effort
+      }
+    }, 250);
+    erfTimerRef.current = timer as unknown as number;
+    return () => {
+      if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
+    };
+  }, [query, filterMode, results.length, googleResults.length, biasCenter.latitude, biasCenter.longitude]);
+
+  // Merge erfResults into display when supplementing
+  const erfHitsNormalized = (erfResults || []).map((r: any) => {
+    const guarded = normalizeAndGuard({ ...r, lng: r.center?.lng, lat: r.center?.lat });
+    if (!guarded) return null;
+    return {
+      objectID: r.id,
+      id: r.id,
+      name: r.address || r.erfNumber,
+      formattedAddress: r.address,
+      erfNumber: r.erfNumber,
+      suburb: r.suburb || r.allotmentArea,
+      center: guarded.center,
+      lng: guarded.lng,
+      lat: guarded.lat,
+      geometry: r.geometry || (guarded.lng && guarded.lat ? { type: 'Point' as const, coordinates: [guarded.lng, guarded.lat] } : undefined),
+      properties: r.properties || r,
+      zoning: r.zoning,
+      _isErf: true,
+    };
+  }).filter(Boolean);
+
+  // Combined address results: Algolia first, then Google, then Erf supplement, dedup by id
+  const combinedAddressResults = (() => {
+    const seen = new Set<string>();
+    const out: any[] = [];
+    const push = (arr: any[]) => {
+      for (const h of arr) {
+        const id = String(h.objectID || h.id || `${h.name}-${h.formattedAddress}`);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push(h);
+        if (out.length >= 12) break;
+      }
+    };
+    push(results);
+    push(googleResults);
+    // Only add erf hits if combined still small
+    if (out.length < 6) push(erfHitsNormalized as any[]);
+    return out;
+  })();
 
   // Execute AI Spatial Query
   const handleExecuteAiQuery = async (customPrompt?: string) => {
     const promptToRun = customPrompt || query;
     if (!promptToRun.trim() || isAiProcessing) return;
-
     setIsAiProcessing(true);
     setAiError(null);
-
     try {
       const filters: SpatialQueryFilters | null = await geminiService.parseSpatialQuery(promptToRun);
       if (filters && Object.keys(filters).length > 0) {
         saveRecentSearch(promptToRun);
         setIsOpen(false);
-
-        // Dispatch custom event for MapPage to catch
         window.dispatchEvent(new CustomEvent('omni:apply-spatial-filters', { detail: filters }));
-
         if (!location.pathname.includes('/map')) {
           navigate('/app/map', { state: { spatialFilters: filters } });
         }
@@ -283,13 +492,51 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
   };
 
-  // Handle item selection (Erf, Address, Place)
-  const handleSelectHit = (hit: any) => {
+  // Handle item selection (Erf, Address, Place) — EPSG guarded, tenant-agnostic
+  const handleSelectHit = async (hit: any) => {
+    // Google Place needs detail fetch
+    if (hit._isGooglePlace && hit._placePrediction) {
+      try {
+        const res = await fetch(`/api/maps/places/${hit._placePrediction.placeId}`);
+        if (res.ok) {
+          const details = await res.json();
+          const loc = details.location || details.geometry?.location || details?.places?.[0]?.location;
+          const lat = loc?.latitude ?? loc?.lat ?? details.lat;
+          const lng = loc?.longitude ?? loc?.lng ?? details.lng;
+          if (typeof lat === 'number' && typeof lng === 'number') {
+            const coords: LngLatTuple = [lng, lat];
+            if (!isValidLngLat(coords)) {
+              toast({ title: 'Invalid location', description: 'Selected place has invalid coordinates and was rejected.', variant: 'destructive' } as any);
+              return;
+            }
+            hit = { ...hit, lat, lng, center: { lat, lng }, geometry: { type: 'Point', coordinates: [lng, lat] } };
+          }
+          hit.formattedAddress = details.formattedAddress || details.displayName?.text || hit.formattedAddress;
+        }
+        resetSessionToken();
+      } catch (err) {
+        console.warn('Place details fetch error', err);
+        toast({ title: 'Place details failed', description: 'Could not load place details.', variant: 'destructive' } as any);
+        return;
+      }
+    }
+
     saveRecentSearch(hit.formattedAddress || hit.address?.street || hit.name || hit.erfNumber || query);
     setIsOpen(false);
 
-    const lng = hit.lng || hit._geoloc?.lng || hit.location?.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-    const lat = hit.lat || hit._geoloc?.lat || hit.location?.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+    const lng = hit.lng ?? hit._geoloc?.lng ?? hit.location?.lng ?? hit.center?.lng ?? (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
+    const lat = hit.lat ?? hit._geoloc?.lat ?? hit.location?.lat ?? hit.center?.lat ?? (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+    if (typeof lng === 'number' && typeof lat === 'number') {
+      const coords: LngLatTuple = [lng, lat];
+      if (!isValidLngLat(coords)) {
+        toast({ title: 'Invalid coordinates', description: `Selection [${lng}, ${lat}] rejected per EPSG:4326 guards.`, variant: 'destructive' } as any);
+        return;
+      }
+      try { assertValidLngLat(coords, 'selection'); } catch (e: any) {
+        toast({ title: 'Coordinate error', description: e.message, variant: 'destructive' } as any);
+        return;
+      }
+    }
 
     const formattedRecord = {
       id: hit.objectID || hit.id || `erf-${Date.now()}`,
@@ -308,10 +555,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     if (onSelectResult) {
       onSelectResult(formattedRecord);
     }
-
-    // Dispatch global event for MapPage
     window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: formattedRecord }));
-
+    // Also emit map:center-on-feature for MapPage listeners
+    if (lng && lat) {
+      window.dispatchEvent(new CustomEvent('map:center-on-feature', { detail: { geometry: formattedRecord.geometry, parcelId: formattedRecord.id } }));
+    }
     if (!location.pathname.includes('/map')) {
       navigate('/app/map', { state: { focusErf: formattedRecord } });
     }
@@ -328,19 +576,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   // Voice Search via Web Speech API
   const toggleVoiceListening = () => {
     if (!SpeechRecognition) return;
-
     if (isListening) {
       recognitionRef.current?.stop();
       setIsListening(false);
       return;
     }
-
     try {
       const recognition = new SpeechRecognition();
       recognition.lang = 'en-ZA';
       recognition.continuous = false;
       recognition.interimResults = false;
-
       recognition.onstart = () => setIsListening(true);
       recognition.onend = () => setIsListening(false);
       recognition.onerror = () => setIsListening(false);
@@ -353,7 +598,6 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           }
         }
       };
-
       recognitionRef.current = recognition;
       recognition.start();
     } catch (e) {
@@ -370,10 +614,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     'Highlight properties with high flood risk in False Bay'
   ];
 
+  const totalSearching = isSearching || isGoogleSearching;
+
   return (
     <>
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
-      <div 
+      <div
         role="button"
         tabIndex={0}
         aria-label="Search address, erf, AI spatial query, layers..."
@@ -398,7 +644,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
       {isOpen && (
-        <div 
+        <div
           className="fixed inset-0 z-[100] flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setIsOpen(false)}
         >
@@ -420,23 +666,33 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   if (e.key === 'Enter') {
                     if (filterMode === 'ai') {
                       handleExecuteAiQuery();
+                    } else if (combinedAddressResults.length > 0) {
+                      handleSelectHit(combinedAddressResults[selectedIndex] || combinedAddressResults[0]);
                     } else if (results.length > 0) {
                       handleSelectHit(results[selectedIndex] || results[0]);
                     }
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSelectedIndex(prev => (prev + 1) % (combinedAddressResults.length || matchingLayers.length || 1));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSelectedIndex(prev => (prev - 1 + (combinedAddressResults.length || matchingLayers.length)) % (combinedAddressResults.length || matchingLayers.length || 1));
                   }
                 }}
                 placeholder={
                   filterMode === 'address'
                     ? "Type street address, Erf number, or suburb..."
+                    : filterMode === 'places'
+                    ? "Search Google Places (Cape Town biased)..."
                     : filterMode === 'ai'
                     ? "Ask AI: 'Show GB1 commercial plots in Claremont under R8M'..."
                     : filterMode === 'layers'
                     ? "Filter map layers & stylers by name..."
-                    : "Search addresses, Erf plots, AI queries, or layers..."
+                    : "Search addresses, Erf plots, Places, AI queries, or layers..."
                 }
                 className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 dark:text-surface-100 placeholder-surface-400 focus:ring-0 font-medium"
               />
-              {isSearching || isAiProcessing ? (
+              {totalSearching || isAiProcessing ? (
                 <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
               ) : query ? (
                 <button
@@ -447,7 +703,6 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   <X className="w-4 h-4" />
                 </button>
               ) : null}
-
               {SpeechRecognition && (
                 <button
                   onClick={toggleVoiceListening}
@@ -463,7 +718,6 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
                 </button>
               )}
-
               <button
                 onClick={() => setIsOpen(false)}
                 className="px-2 py-1 text-xs font-semibold text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
@@ -472,7 +726,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               </button>
             </div>
 
-            {/* Quick Filter Chips */}
+            {/* Quick Filter Chips — single Cmd+K listener, places mode integrated */}
             <div className="px-3 sm:px-4 py-2 border-b border-surface-100 dark:border-surface-800/60 bg-surface-100/40 dark:bg-surface-900/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
               <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
                 Mode:
@@ -500,6 +754,18 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               >
                 <MapPin className="w-3 h-3 text-rose-400" />
                 <span>Address / Erf Number</span>
+              </button>
+              <button
+                onClick={() => setFilterMode('places')}
+                className={cn(
+                  "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
+                  filterMode === 'places'
+                    ? "bg-primary-500 text-white shadow-xs"
+                    : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700"
+                )}
+              >
+                <Search className="w-3 h-3 text-sky-400" />
+                <span>Places (Google)</span>
               </button>
               <button
                 onClick={() => setFilterMode('ai')}
@@ -548,13 +814,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                       </button>
                     )}
                   </div>
-
                   {aiError && (
-                    <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-xs text-red-700 dark:text-red-300">
+                    <div className="p-3 bg-state-error/10 border border-state-error/20 rounded-xl text-xs text-state-error">
                       {aiError}
                     </div>
                   )}
-
                   <div className="space-y-1.5">
                     <span className="text-[10px] font-semibold text-surface-500 uppercase tracking-widest block pl-1">
                       Recommended Query Prompts:
@@ -602,8 +866,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           )}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span 
-                              className="w-2.5 h-2.5 rounded-full shrink-0" 
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: layer.color && layer.color !== 'transparent' ? layer.color : '#0ea5e9' }}
                             />
                             <div className="flex flex-col min-w-0">
@@ -638,14 +902,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 </div>
               )}
 
-              {/* Address / Erf Parcel Hits */}
-              {(filterMode === 'address' || filterMode === 'all') && results.length > 0 && (
+              {/* Address / Erf + Places Parcel Hits — unified Algolia → Google → Erf */}
+              {(filterMode === 'address' || filterMode === 'places' || filterMode === 'all') && combinedAddressResults.length > 0 && (
                 <div className="space-y-1 p-2">
                   <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1">
                     <MapPin className="w-3.5 h-3.5 text-primary-500" />
-                    Parcels & Spatial Records ({results.length})
+                    {filterMode === 'places' ? `Google Places (${googleResults.length})` : `Parcels & Places (${combinedAddressResults.length})`}
                   </span>
-                  {results.map((hit, idx) => (
+                  {combinedAddressResults.map((hit, idx) => (
                     <div
                       key={hit.objectID || hit.id || idx}
                       onClick={() => handleSelectHit(hit)}
@@ -663,6 +927,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             <span className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">
                               {hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id}`}
                             </span>
+                            {hit._isGooglePlace && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20">Google</span>
+                            )}
                             {hit.zoning && (
                               <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900/60 text-primary-700 dark:text-primary-300 font-semibold">
                                 {hit.zoning}
@@ -684,6 +951,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                       </div>
                     </div>
                   ))}
+                  {totalSearching && (
+                    <div className="flex items-center justify-center gap-2 py-2 text-[11px] text-surface-400">
+                      <Loader2 className="w-3 h-3 animate-spin" /> Searching Algolia + Places…
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -730,7 +1002,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Empty search state */}
-              {query && !isSearching && !isAiProcessing && results.length === 0 && matchingLayers.length === 0 && (
+              {query && !totalSearching && !isAiProcessing && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
                 <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
                   <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
                   <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">

@@ -30,7 +30,8 @@
  *     Rendered red-tinted error card with optional retry button
  *
  * CHANGE NOTES:
- *   - Uses red color family directly (not state-error tokens) in current styling
+ *   - Migrated from raw red-50/100/600/700/900 to semantic state-error tokens (bg-state-error/10 etc)
+ *   - Now uses surface-agnostic state-error with dark-aware opacity for 100% token compliance
  *
  * AI AGENT NOTES:
  *   - Extend description to show error details when provided

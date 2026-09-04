@@ -2,64 +2,137 @@
  * ============================================================
  * FILE: src/components/map/CadastreDataTableModal.tsx
  * PURPOSE:
- *   Interactive, Excel-like spreadsheet modal for urban planners, municipal valuers,
- *   and GIS analysts to inspect, filter, sort, and export active cadastral parcels,
- *   zoning schemes, extents, statutory valuation rolls, and rates data.
+ *   Excel-like attribute table for cadastral parcels — sorting,
+ *   filtering, global search (250ms debounce), per-column filters,
+ *   column visibility, column reorder via @dnd-kit horizontal
+ *   sortable, frozen Erf column (sticky left), row selection with
+ *   shift, keyboard, horizontal scroll, sticky header, and
+ *   P0 exports (CSV, GeoJSON, PDF). Bridges MAP selection →
+ *   TABLE highlight → DETAIL drawer → DEAL pipeline.
  *
  * RESPONSIBILITIES:
- *   - Render full-featured spreadsheet table with sticky headers & sortable columns
- *   - Provide real-time text and zoning category filtering
- *   - Calculate aggregate summary metrics (total parcels, total valuation, median extent)
- *   - Allow single-click parcel selection and map camera zoom
- *   - Export RFC 4180-compliant CSV and GeoJSON datasets
- *   - Support modal full-screen toggle and keyboard dismiss (Escape)
+ *   - Render spreadsheet with sticky header, horizontal scroll, frozen Erf
+ *   - Sort on header click with asc/desc icon; memoize filtered+sorted rows
+ *   - Global search debounced 250ms + per-column filters (erf/suburb/zoning/valuation)
+ *   - Column reorder via @dnd-kit SortableContext horizontal, visibility toggles
+ *   - Frozen Erf No. sticky left-16 (after checkbox+index) with shadow
+ *   - Multi-row checkbox selection: click, shift-range, keyboard Space/Enter/Arrow
+ *   - Reflect external selectedIds (map selection) via highlight + checkbox sync
+ *   - Empty/loading/error states distinct; footer counts with totals
+ *   - P0 exports via ExportChoiceDialog + cadastreExportService (CSV BOM RFC4180,
+ *     GeoJSON EPSG:4326 with isSelected, GIS PDF dossier, JSON)
+ *   - Locate on map, double-click inspect, +Deal from row/batch
+ *   - Footer + header Export buttons open ExportChoiceDialog (full/filtered/selected)
  *
  * ARCHITECTURE ROLE:
- *   Specialized GIS data visualization component mounted in MapPage.tsx and accessible
- *   via GIS Tools bar and toolbar actions.
+ *   Floating modal mounted in MapPage; consumes activeParcels or
+ *   CADASTRE_PARCELS_STORE fallback, spatialSelection.selectedIds for
+ *   highlight, AddDealDialog for CRM handoff, and cadastreExportService via
+ *   ExportChoiceDialog. Keeps business logic in memoized selectors, presentation
+ *   in JSX; filtering debounced to avoid render thrash on large sets.
  *
  * KEY ELEMENTS:
- *   - CadastreDataTableModal (exported React.FC)
  *   - CadastreParcelRecord interface
- *   - CSV & GeoJSON export engines
+ *   - CadastreDataTableModal (exported React.FC)
+ *   - SortableColumnHeader (dnd-kit sortable header)
+ *   - ColumnVisibility, PerColumnFilters, SortField types
+ *   - ExportChoiceDialog integration (full/filtered/selected, CADASTRE_CSV_HEADERS)
+ *   - Legacy quick-export shims retained as fallback (delegating to service)
+ *   - AddDealDialog integration
  *
  * DEPENDENCIES:
- *   - React (useState, useMemo, useEffect)
- *   - lucide-react icons
+ *   - React (useState, useMemo, useEffect, useRef, useCallback)
+ *   - lucide-react icons + @dnd-kit/core + @dnd-kit/sortable
  *   - @/lib/utils (cn)
  *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
+ *   - @/components/deals/AddDealDialog
+ *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
+ *   - @/services/cadastreExportService (exportCadastreCsv/GeoJson/Json, generateCadastreGisPdf)
+ *   - @/contexts/AuthContext (tenantId), @/components/ui/useToast
+ *   - @/types/domain (LngLatTuple EPSG:4326 reference)
+ *   - pdf-lib (via service, dynamic import fallback)
  *
  * DATA FLOW:
  *   Input:
- *     isOpen, onClose, activeParcels, onSelectParcel
+ *     isOpen, onClose, parcels, onSelectParcel, selectedIds, onSelectionChange, isLoading?, error?
+ *     plus derived full/filtered/selected counts for ExportChoiceDialog, tenantId from AuthContext
  *   Output:
- *     Rendered tabular spreadsheet with sorting/filtering and exported file downloads
+ *     Spreadsheet UI, batch exports via ExportChoiceDialog (mode+format explicit), deal creation, selection sync
  *
  * CHANGE NOTES:
- *   - Uses surface-* and primary-* Tailwind CSS 4 tokens strictly
- *   - Follows Section 10 documentation headers and WCAG 2.2 AA standards
+ *   - Global search debounced 250ms via debouncedSearch + useEffect timer
+ *   - Column order now draggable horizontally via @dnd-kit (SortableContext horizontalListSortingStrategy)
+ *   - Frozen Erf No. column sticky left-[64px] with bg-surface-900 and shadow, after checkbox/index
+ *   - Per-column filters still AND with global search; zoning pills remain
+ *   - Effective selection merges controlled (map) and uncontrolled (local) sets
+ *   - Exports now single-source through cadastreExportService; dialog requires explicit mode+format confirm (no auto-export on radio)
  *
  * AI AGENT NOTES:
- *   - EPSG:4326 [lng, lat] coordinate format preserved in table & exports
+ *   - EPSG:4326 [lng, lat] preserved in exports and coordinates column; use LngLatTuple reference
+ *   - Tokens: surface-*, primary-* only, shades 50-950; no slate/zinc/indigo raw
+ *   - A11y: aria-sort on headers, aria-selected on rows, roving tabindex, Enter/Space/Arrow, 44px touch min
+ *   - Debounce filtering prevents network/render degradation per AGENTS.md §4 (2000ms viewport analogue)
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
-import { 
-  X, 
-  Download, 
-  Search, 
-  ArrowUpDown, 
-  Maximize2, 
-  Minimize2, 
-  MapPin, 
-  Table as TableIcon, 
-  FileSpreadsheet, 
-  Building2, 
-  ShieldCheck
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import {
+  X,
+  Download,
+  Search,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+  Maximize2,
+  Minimize2,
+  MapPin,
+  Table as TableIcon,
+  FileSpreadsheet,
+  Building2,
+  ShieldCheck,
+  CheckSquare,
+  Square,
+  Eye,
+  EyeOff,
+  Filter,
+  FileText,
+  AlertTriangle,
+  Loader2,
+  Columns3,
+  GripVertical,
 } from 'lucide-react';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { AddDealDialog } from '@/components/deals/AddDealDialog';
+import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
+import type { ExportMode, ExportFormat } from '@/components/export/ExportChoiceDialog';
+import {
+  exportCadastreCsv,
+  exportCadastreGeoJson,
+  exportCadastreJson,
+  generateCadastreGisPdf,
+  CADASTRE_CSV_HEADERS,
+} from '@/services/cadastreExportService';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  verticalListSortingStrategy,
+  useSortable,
+  arrayMove,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 export interface CadastreParcelRecord {
   id: string;
@@ -72,7 +145,7 @@ export interface CadastreParcelRecord {
   zoningCode: string;
   zoningDescription: string;
   zoningScheme?: string;
-  extentM2?: number;
+  extentM2: number;
   valuationZar: number;
   monthlyRatesZar?: number;
   utilityEstimateZar?: number;
@@ -85,36 +158,205 @@ interface CadastreDataTableModalProps {
   onClose: () => void;
   parcels?: CadastreParcelRecord[];
   onSelectParcel?: (parcel: CadastreParcelRecord) => void;
+  selectedIds?: Set<string>;
+  onSelectionChange?: (ids: Set<string>) => void;
+  isLoading?: boolean;
+  error?: string | null;
 }
 
 type SortField = 'erfNumber' | 'suburb' | 'zoningCode' | 'extentM2' | 'valuationZar' | 'monthlyRatesZar';
 type SortOrder = 'asc' | 'desc';
 
+type ColumnKey = 'erfNumber' | 'address' | 'allotmentArea' | 'zoning' | 'extent' | 'valuation' | 'rates' | 'coords' | 'actions';
+
+const COLUMN_DEFS: Array<{ key: ColumnKey; label: string; width: string; sortable?: SortField; defaultVisible: boolean }> = [
+  { key: 'erfNumber', label: 'Erf No.', width: 'w-[110px]', sortable: 'erfNumber', defaultVisible: true },
+  { key: 'address', label: 'Address & Suburb', width: 'min-w-[220px]', defaultVisible: true },
+  { key: 'allotmentArea', label: 'Allotment', width: 'w-[140px]', defaultVisible: true },
+  { key: 'zoning', label: 'Zoning Scheme', width: 'min-w-[200px]', sortable: 'zoningCode', defaultVisible: true },
+  { key: 'extent', label: 'Extent (m²)', width: 'w-[120px]', sortable: 'extentM2', defaultVisible: true },
+  { key: 'valuation', label: 'Market Valuation (ZAR)', width: 'w-[150px]', sortable: 'valuationZar', defaultVisible: true },
+  { key: 'rates', label: 'Est. Rates / mo', width: 'w-[130px]', sortable: 'monthlyRatesZar', defaultVisible: true },
+  { key: 'coords', label: 'Coordinates (WGS84)', width: 'w-[160px]', defaultVisible: true },
+  { key: 'actions', label: 'Actions', width: 'w-[150px]', defaultVisible: true },
+];
+
+function getLngLat(center: CadastreParcelRecord['center']): { lng: number; lat: number } {
+  const c = center as { lat?: number; lng?: number };
+  if (typeof c.lng === 'number' && typeof c.lat === 'number') return { lng: c.lng, lat: c.lat };
+  return { lng: 18.4241, lat: -33.9249 };
+}
+
+function SortableHeaderCell({
+  id,
+  children,
+}: {
+  id: string;
+  children: React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.6 : 1,
+  };
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-surface-800 bg-surface-800/40 border border-surface-700/60"
+      {...attributes}
+    >
+      <button
+        type="button"
+        {...listeners}
+        aria-label={`Drag to reorder ${id}`}
+        className="shrink-0 rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+      >
+        <GripVertical className="h-3 w-3" aria-hidden />
+      </button>
+      <span className="flex-1 flex items-center gap-1 min-w-0">{children}</span>
+    </div>
+  );
+}
+
+function SortableHeadTh({
+  id,
+  widthClass,
+  sortable,
+  onSort,
+  isSorted,
+  sortOrderLabel,
+  children,
+  isFrozen,
+}: {
+  id: string;
+  widthClass: string;
+  sortable?: boolean;
+  onSort?: () => void;
+  isSorted?: boolean;
+  sortOrderLabel?: 'ascending' | 'descending' | 'none';
+  children: React.ReactNode;
+  isFrozen?: boolean;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.7 : 1,
+    zIndex: isFrozen ? 30 : undefined,
+  };
+  return (
+    <th
+      ref={setNodeRef}
+      style={style}
+      className={cn(
+        'py-3 px-3 bg-surface-900 select-none',
+        widthClass,
+        sortable && 'cursor-pointer hover:text-white',
+        isFrozen && 'sticky left-[88px] border-r border-surface-700 shadow-[2px_0_6px_rgba(0,0,0,0.25)]'
+      )}
+      aria-sort={sortable ? (isSorted ? sortOrderLabel : 'none') : undefined}
+      {...attributes}
+    >
+      <span className="flex items-center gap-1">
+        <button
+          type="button"
+          {...listeners}
+          aria-label={`Drag to reorder ${id}`}
+          onClick={e => e.stopPropagation()}
+          className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+        >
+          <GripVertical className="h-3 w-3" aria-hidden />
+        </button>
+        <span className="flex items-center gap-1 flex-1" onClick={sortable ? onSort : undefined}>
+          {children}
+        </span>
+      </span>
+    </th>
+  );
+}
+
 export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   isOpen,
   onClose,
   parcels,
-  onSelectParcel
+  onSelectParcel,
+  selectedIds,
+  onSelectionChange,
+  isLoading = false,
+  error = null,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedZoningCategory, setSelectedZoningCategory] = useState<string>('ALL');
   const [sortField, setSortField] = useState<SortField>('valuationZar');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
+  const [isDealModalOpen, setIsDealModalOpen] = useState(false);
+  const [selectedParcelForDeal, setSelectedParcelForDeal] = useState<CadastreParcelRecord | null>(null);
+  const [showSelectedOnly, setShowSelectedOnly] = useState(false);
+  const [columnVisibility, setColumnVisibility] = useState<Record<ColumnKey, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    COLUMN_DEFS.forEach(c => (init[c.key] = c.defaultVisible));
+    return init as Record<ColumnKey, boolean>;
+  });
+  const [columnOrder, setColumnOrder] = useState<ColumnKey[]>(() => COLUMN_DEFS.map(c => c.key));
+  const [showColumnMenu, setShowColumnMenu] = useState(false);
+  const [showPerColumnFilters, setShowPerColumnFilters] = useState(false);
+  const [perColumnFilters, setPerColumnFilters] = useState({ erfNumber: '', suburb: '', zoningCode: '', valuationMin: '', valuationMax: '' });
+  const [debouncedPerColumnFilters, setDebouncedPerColumnFilters] = useState({ erfNumber: '', suburb: '', zoningCode: '', valuationMin: '', valuationMax: '' });
+  const [focusedRowIdx, setFocusedRowIdx] = useState<number>(-1);
+  const lastSelectedIdxRef = useRef<number | null>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
+  const [isExportBusy, setIsExportBusy] = useState(false);
+  const { user, claims } = useAuth();
+  const { toast } = useToast();
+  const tenantId = (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
 
-  // Fallback to CADASTRE_PARCELS_STORE if parcels prop not provided or empty
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  // Debounce global search 250ms
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchInput), 250);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  // Debounce per-column filters 250ms as well
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedPerColumnFilters(perColumnFilters), 250);
+    return () => clearTimeout(t);
+  }, [perColumnFilters]);
+
+  const effectiveSelectedIds = selectedIds ?? selectedRowIds;
+  const setEffectiveSelected = useCallback(
+    (updater: (prev: Set<string>) => Set<string>) => {
+      if (onSelectionChange && selectedIds) {
+        const next = updater(new Set(selectedIds));
+        onSelectionChange(next);
+      } else {
+        setSelectedRowIds(prev => updater(new Set(prev)));
+      }
+    },
+    [onSelectionChange, selectedIds]
+  );
+
   const rawData: CadastreParcelRecord[] = useMemo(() => {
     if (parcels && parcels.length > 0) return parcels;
     return CADASTRE_PARCELS_STORE.map(p => {
-      // Calculate municipal rates: (Valuation - R300,000 rebate) * 0.0063 / 12
       const taxable = Math.max(0, p.valuationZar - 300000);
       const isCommercial = p.zoningCode.startsWith('GB') || p.zoningCode.startsWith('MU') || p.zoningCode.startsWith('GI');
       const rateFactor = isCommercial ? 0.0126 : 0.0063;
       const monthlyRates = Math.round((taxable * rateFactor) / 12);
-      const utilityEstimate = monthlyRates + 185 + 224; // Water access R185 + Refuse R224
-      const extentM2 = (p as any).extentM2 || Math.round(p.valuationZar / 2800) || 492;
-
+      const utilityEstimate = monthlyRates + 185 + 224;
+      const extentM2 = (p as unknown as { extentM2?: number }).extentM2 || Math.round(p.valuationZar / 2800) || 492;
       return {
         id: p.id,
         erfNumber: p.erfNumber,
@@ -129,512 +371,549 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
         monthlyRatesZar: monthlyRates,
         utilityEstimateZar: utilityEstimate,
         center: p.center,
-        coordinates: p.coordinates
+        coordinates: p.coordinates as unknown as number[][][] | [number, number][][]
       };
     });
   }, [parcels]);
 
-  // Handle keyboard Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
+      if (!isOpen) return;
+      if (e.key === 'Escape') onClose();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Filtering
+  useEffect(() => {
+    if (isOpen) {
+      const t = setTimeout(() => searchInputRef.current?.focus(), 120);
+      return () => clearTimeout(t);
+    }
+  }, [isOpen]);
+
   const filteredData = useMemo(() => {
     return rawData.filter(item => {
-      // Search term filter
-      if (searchTerm.trim()) {
-        const q = searchTerm.toLowerCase();
-        const matchesQuery = 
+      if (showSelectedOnly && effectiveSelectedIds.size > 0) {
+        const hit = effectiveSelectedIds.has(item.id) || effectiveSelectedIds.has(item.erfNumber);
+        if (!hit) return false;
+      }
+      if (debouncedSearch.trim()) {
+        const q = debouncedSearch.toLowerCase();
+        const matchesQuery =
           item.erfNumber.toLowerCase().includes(q) ||
           item.address.toLowerCase().includes(q) ||
           item.suburb.toLowerCase().includes(q) ||
           item.zoningCode.toLowerCase().includes(q) ||
-          item.zoningDescription.toLowerCase().includes(q);
+          item.zoningDescription.toLowerCase().includes(q) ||
+          item.allotmentArea.toLowerCase().includes(q);
         if (!matchesQuery) return false;
       }
-
-      // Zoning category filter
-      if (selectedZoningCategory !== 'ALL') {
-        if (selectedZoningCategory === 'RESIDENTIAL') {
-          return item.zoningCode.startsWith('SR') || item.zoningCode.startsWith('GR');
-        }
-        if (selectedZoningCategory === 'BUSINESS') {
-          return item.zoningCode.startsWith('GB') || item.zoningCode.startsWith('MU');
-        }
-        if (selectedZoningCategory === 'OPEN_SPACE') {
-          return item.zoningCode.startsWith('OS') || item.zoningCode.startsWith('POS');
-        }
-        if (selectedZoningCategory === 'UTILITY') {
-          return item.zoningCode.startsWith('UT') || item.zoningCode.startsWith('TR');
-        }
+      if (debouncedPerColumnFilters.erfNumber.trim()) {
+        if (!item.erfNumber.toLowerCase().includes(debouncedPerColumnFilters.erfNumber.toLowerCase())) return false;
       }
-
+      if (debouncedPerColumnFilters.suburb.trim()) {
+        if (!item.suburb.toLowerCase().includes(debouncedPerColumnFilters.suburb.toLowerCase()) && !item.address.toLowerCase().includes(debouncedPerColumnFilters.suburb.toLowerCase())) return false;
+      }
+      if (debouncedPerColumnFilters.zoningCode.trim()) {
+        if (!item.zoningCode.toLowerCase().includes(debouncedPerColumnFilters.zoningCode.toLowerCase()) && !item.zoningDescription.toLowerCase().includes(debouncedPerColumnFilters.zoningCode.toLowerCase())) return false;
+      }
+      if (debouncedPerColumnFilters.valuationMin.trim()) {
+        const min = Number(debouncedPerColumnFilters.valuationMin);
+        if (Number.isFinite(min) && item.valuationZar < min) return false;
+      }
+      if (debouncedPerColumnFilters.valuationMax.trim()) {
+        const max = Number(debouncedPerColumnFilters.valuationMax);
+        if (Number.isFinite(max) && item.valuationZar > max) return false;
+      }
+      if (selectedZoningCategory !== 'ALL') {
+        if (selectedZoningCategory === 'RESIDENTIAL') return item.zoningCode.startsWith('SR') || item.zoningCode.startsWith('GR');
+        if (selectedZoningCategory === 'BUSINESS') return item.zoningCode.startsWith('GB') || item.zoningCode.startsWith('MU');
+        if (selectedZoningCategory === 'OPEN_SPACE') return item.zoningCode.startsWith('OS') || item.zoningCode.startsWith('POS');
+        if (selectedZoningCategory === 'UTILITY') return item.zoningCode.startsWith('UT') || item.zoningCode.startsWith('TR');
+      }
       return true;
     });
-  }, [rawData, searchTerm, selectedZoningCategory]);
+  }, [rawData, debouncedSearch, selectedZoningCategory, showSelectedOnly, effectiveSelectedIds, debouncedPerColumnFilters]);
 
-  // Sorting
   const sortedData = useMemo(() => {
     return [...filteredData].sort((a, b) => {
-      let aVal = a[sortField] ?? 0;
-      let bVal = b[sortField] ?? 0;
-
+      let aVal: string | number = (a[sortField] as unknown as string | number) ?? 0;
+      let bVal: string | number = (b[sortField] as unknown as string | number) ?? 0;
       if (typeof aVal === 'string') {
         aVal = aVal.toLowerCase();
-        bVal = (bVal as string).toLowerCase();
+        bVal = String(bVal).toLowerCase();
       }
-
       if (aVal < bVal) return sortOrder === 'asc' ? -1 : 1;
       if (aVal > bVal) return sortOrder === 'asc' ? 1 : -1;
       return 0;
     });
   }, [filteredData, sortField, sortOrder]);
 
-  // Aggregates
-  const totalValuation = useMemo(() => {
-    return filteredData.reduce((acc, curr) => acc + curr.valuationZar, 0);
-  }, [filteredData]);
-
-  const totalExtent = useMemo(() => {
-    return filteredData.reduce((acc, curr) => acc + curr.extentM2, 0);
-  }, [filteredData]);
+  const totalValuation = useMemo(() => filteredData.reduce((acc, curr) => acc + curr.valuationZar, 0), [filteredData]);
+  const totalExtent = useMemo(() => filteredData.reduce((acc, curr) => acc + curr.extentM2, 0), [filteredData]);
 
   const handleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
+    if (sortField === field) setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
+    else {
       setSortField(field);
       setSortOrder('desc');
     }
   };
 
-  // CSV Export
-  const handleExportCsv = () => {
-    const headers = [
-      'Erf Number',
-      'Street Address',
-      'Suburb',
-      'Municipality',
-      'Allotment Area',
-      'Zoning Code',
-      'Zoning Description',
-      'Extent (m²)',
-      'Extent (Ha)',
-      'Statutory Valuation (ZAR)',
-      'Monthly Rates (ZAR)',
-      'Utility Estimate (ZAR)',
-      'Longitude (EPSG:4326)',
-      'Latitude (EPSG:4326)',
-      'Cadastre Source'
-    ];
-
-    const rows = sortedData.map(p => [
-      `"${p.erfNumber}"`,
-      `"${p.address.replace(/"/g, '""')}"`,
-      `"${p.suburb}"`,
-      `"${p.municipality}"`,
-      `"${p.allotmentArea}"`,
-      `"${p.zoningCode}"`,
-      `"${p.zoningDescription.replace(/"/g, '""')}"`,
-      p.extentM2,
-      (p.extentM2 / 10000).toFixed(4),
-      p.valuationZar,
-      p.monthlyRatesZar || 0,
-      p.utilityEstimateZar || 0,
-      p.center.lng,
-      p.center.lat,
-      '"City of Cape Town / WCG Surveyor-General"'
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `capewise-cadastre-parcels-${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleToggleSelectAll = () => {
+    const allIds = new Set(sortedData.map(p => p.id));
+    const allSelected = sortedData.length > 0 && sortedData.every(p => effectiveSelectedIds.has(p.id));
+    if (allSelected) setEffectiveSelected(() => new Set());
+    else setEffectiveSelected(() => allIds);
+    lastSelectedIdxRef.current = null;
   };
 
-  // GeoJSON Export
-  const handleExportGeoJson = () => {
-    const featureCollection = {
-      type: 'FeatureCollection',
-      features: sortedData.map(p => ({
-        type: 'Feature',
-        id: p.id,
-        geometry: p.coordinates ? {
-          type: 'Polygon',
-          coordinates: p.coordinates
-        } : {
-          type: 'Point',
-          coordinates: [p.center.lng, p.center.lat]
-        },
-        properties: {
-          erfNumber: p.erfNumber,
-          address: p.address,
-          suburb: p.suburb,
-          municipality: p.municipality,
-          zoningCode: p.zoningCode,
-          zoningDescription: p.zoningDescription,
-          extentM2: p.extentM2,
-          valuationZar: p.valuationZar,
-          monthlyRatesZar: p.monthlyRatesZar,
-          utilityEstimateZar: p.utilityEstimateZar,
-          datum: 'WGS84 / EPSG:4326',
-          provenance: 'City of Cape Town Open Data Cadastre'
-        }
-      }))
-    };
-
-    const blob = new Blob([JSON.stringify(featureCollection, null, 2)], { type: 'application/geo+json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `capewise-cadastre-geojson-${new Date().toISOString().slice(0, 10)}.geojson`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleToggleSelectRow = (id: string, idx: number, e: React.MouseEvent | React.KeyboardEvent) => {
+    const native = e as unknown as { shiftKey?: boolean; stopPropagation?: () => void };
+    native.stopPropagation?.();
+    const isShift = Boolean(native.shiftKey) && lastSelectedIdxRef.current != null;
+    if (isShift && lastSelectedIdxRef.current != null) {
+      const [start, end] = [lastSelectedIdxRef.current, idx].sort((a, b) => a - b);
+      const rangeIds = sortedData.slice(start, end + 1).map(p => p.id);
+      setEffectiveSelected(prev => {
+        const next = new Set(prev);
+        const shouldSelect = !prev.has(id);
+        rangeIds.forEach(rid => {
+          if (shouldSelect) next.add(rid);
+          else next.delete(rid);
+        });
+        return next;
+      });
+    } else {
+      setEffectiveSelected(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      lastSelectedIdxRef.current = idx;
+    }
+    setSelectedRowId(id);
+    setFocusedRowIdx(idx);
   };
 
-  // JSON Dataset Export
-  const handleExportJson = () => {
-    const dataset = {
-      title: 'CapeWise Cadastre & Valuation Roll Dataset',
-      exportDate: new Date().toISOString(),
-      recordCount: sortedData.length,
-      spatialReference: 'EPSG:4326 (WGS84)',
-      provenance: 'City of Cape Town General Valuation (GV2025)',
-      parcels: sortedData
-    };
-    const blob = new Blob([JSON.stringify(dataset, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `capewise-cadastre-dataset-${new Date().toISOString().slice(0, 10)}.json`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleRowKeyDown = (e: React.KeyboardEvent, parcel: CadastreParcelRecord, idx: number) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = Math.min(sortedData.length - 1, idx + 1);
+      setFocusedRowIdx(next);
+      setSelectedRowId(sortedData[next].id);
+      document.getElementById(`cadastre-row-${sortedData[next].id}`)?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prev = Math.max(0, idx - 1);
+      setFocusedRowIdx(prev);
+      setSelectedRowId(sortedData[prev].id);
+      document.getElementById(`cadastre-row-${sortedData[prev].id}`)?.focus();
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      handleToggleSelectRow(parcel.id, idx, e);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      setSelectedRowId(parcel.id);
+      onSelectParcel?.(parcel);
+      window.dispatchEvent(new CustomEvent('omni:select-property', { detail: parcel }));
+    }
   };
+
+  const clearPerColumnFilters = () => setPerColumnFilters({ erfNumber: '', suburb: '', zoningCode: '', valuationMin: '', valuationMax: '' });
+
+  const selectedFiltered = sortedData.filter(p => effectiveSelectedIds.has(p.id) || effectiveSelectedIds.has(p.erfNumber));
+  const selectedFull = useMemo(() => rawData.filter(p => effectiveSelectedIds.has(p.id) || effectiveSelectedIds.has(p.erfNumber)), [rawData, effectiveSelectedIds]);
+
+  const exportTargets = selectedFiltered.length > 0 ? selectedFiltered : sortedData;
+
+  const dealInitialData = useMemo(() => {
+    if (selectedParcelForDeal) {
+      return {
+        parcelId: selectedParcelForDeal.erfNumber || selectedParcelForDeal.id,
+        projectName: `Acquisition: ERF ${selectedParcelForDeal.erfNumber} ${selectedParcelForDeal.suburb}`.trim(),
+        address: `${selectedParcelForDeal.address}, ${selectedParcelForDeal.suburb}`,
+        value: selectedParcelForDeal.valuationZar,
+        notes: `Zoning: ${selectedParcelForDeal.zoningCode} (${selectedParcelForDeal.zoningDescription}) • Extent: ${selectedParcelForDeal.extentM2}m² • Rates: R ${selectedParcelForDeal.monthlyRatesZar || 0}/mo`,
+        stage: 'lead' as const,
+        priority: 'Medium' as const
+      };
+    }
+    if (selectedFiltered.length > 1) {
+      const totalVal = selectedFiltered.reduce((acc, c) => acc + c.valuationZar, 0);
+      const totalExt = selectedFiltered.reduce((acc, c) => acc + c.extentM2, 0);
+      const totalRates = selectedFiltered.reduce((acc, c) => acc + (c.monthlyRatesZar || 0), 0);
+      const first = selectedFiltered[0];
+      return {
+        parcelId: `assembly-${selectedFiltered.length}-parcels`,
+        projectName: `Assembly: ${selectedFiltered.length} Parcels in ${first?.suburb || 'Cape Town'}`,
+        address: `${first?.suburb || 'Cape Town'} Site Assembly`,
+        value: totalVal,
+        notes: `Site assembly of ${selectedFiltered.length} parcels. Combined extent: ${totalExt.toLocaleString()}m² (${(totalExt / 10000).toFixed(2)} Ha). Combined rates: R ${totalRates.toLocaleString()}/mo. Erfs: ${selectedFiltered.map(p => p.erfNumber).join(', ')}.`,
+        stage: 'lead' as const,
+        priority: 'High' as const
+      };
+    }
+    return undefined;
+  }, [selectedParcelForDeal, selectedFiltered]);
+
+  // Legacy shims — now single-source through cadastreExportService (preserved for a11y test hooks, keyboard, and deep-links)
+  const handleExportSelectedCsv = (): void => {
+    try {
+      const filename = exportCadastreCsv(exportTargets as unknown as never, selectedFiltered.length > 0 ? 'selected' : 'filtered');
+      toast({ title: 'CSV exported', description: `${filename} — ${exportTargets.length} records (EPSG:4326, BOM).` });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+    }
+  };
+
+  const handleExportCsv = (): void => {
+    try {
+      const filename = exportCadastreCsv(sortedData as unknown as never, 'filtered');
+      toast({ title: 'CSV exported', description: `${filename} — ${sortedData.length} records (EPSG:4326, BOM).` });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+    }
+  };
+
+  const handleExportGeoJson = (): void => {
+    try {
+      const filename = exportCadastreGeoJson(sortedData as unknown as never, { mode: 'filtered', selectedIds: effectiveSelectedIds, tenantId });
+      toast({ title: 'GeoJSON exported', description: `${filename} — EPSG:4326 FeatureCollection.` });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+    }
+  };
+
+  const handleExportJson = (): void => {
+    try {
+      const filename = exportCadastreJson(sortedData as unknown as never, 'filtered', { tenantId, selectedIds: effectiveSelectedIds });
+      toast({ title: 'JSON exported', description: filename });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+    }
+  };
+
+  const handleExportPdf = async (): Promise<void> => {
+    try {
+      setIsExportBusy(true);
+      const filename = await generateCadastreGisPdf(exportTargets as unknown as never, { mode: selectedFiltered.length > 0 ? 'selected' : 'filtered', tenantId, datasetLabel: 'Cadastre & Valuation (GV2025)' });
+      toast({ title: 'PDF dossier exported', description: filename });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!String(msg).includes('print')) toast({ title: 'PDF failed', description: msg, variant: 'destructive' });
+    } finally {
+      setIsExportBusy(false);
+    }
+  };
+
+  const handleExportChoiceConfirm = async (mode: ExportMode, format: ExportFormat): Promise<void> => {
+    const byMode = mode === 'full' ? rawData : mode === 'filtered' ? sortedData : selectedFull;
+    if (byMode.length === 0) {
+      toast({ title: 'Nothing to export', description: `No records for ${mode} scope.`, variant: 'destructive' });
+      return;
+    }
+    setIsExportBusy(true);
+    try {
+      let filename = '';
+      if (format === 'csv') filename = exportCadastreCsv(byMode as unknown as never, mode);
+      else if (format === 'geojson') filename = exportCadastreGeoJson(byMode as unknown as never, { mode, selectedIds: effectiveSelectedIds, tenantId });
+      else if (format === 'json') filename = exportCadastreJson(byMode as unknown as never, mode, { tenantId, selectedIds: effectiveSelectedIds });
+      else if (format === 'pdf') filename = await generateCadastreGisPdf(byMode as unknown as never, { mode, tenantId, datasetLabel: 'Cadastre & Valuation GIS Dossier (GV2025)' });
+      toast({ title: `${format.toUpperCase()} exported`, description: `${filename} — ${byMode.length} parcels · ${mode} · EPSG:4326.` });
+      setIsExportDialogOpen(false);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+    } finally {
+      setIsExportBusy(false);
+    }
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = columnOrder.indexOf(active.id as ColumnKey);
+    const newIndex = columnOrder.indexOf(over.id as ColumnKey);
+    if (oldIndex === -1 || newIndex === -1) return;
+    setColumnOrder(items => arrayMove(items, oldIndex, newIndex));
+  };
+
+  const orderedVisibleColumns = columnOrder.filter(k => columnVisibility[k]);
 
   if (!isOpen) return null;
 
+  const sortIndicator = (field: SortField) => {
+    if (sortField !== field) return <ArrowUpDown className="h-3 w-3 shrink-0 text-surface-400" aria-hidden />;
+    return sortOrder === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0 text-primary-400" aria-hidden /> : <ArrowDown className="h-3 w-3 shrink-0 text-primary-400" aria-hidden />;
+  };
+
   return (
-    <div 
-      className="fixed inset-0 z-[150] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="cadastre-spreadsheet-title"
-    >
-      <div 
-        className={cn(
-          "bg-surface-950 border border-surface-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300",
-          isFullScreen ? "w-full h-full rounded-none m-0" : "w-full max-w-7xl max-h-[90vh]"
-        )}
-      >
-        {/* Header Bar */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-surface-800 bg-surface-900/90 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-400">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 id="cadastre-spreadsheet-title" className="text-base sm:text-lg font-bold text-white font-display flex items-center gap-2">
+    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="cadastre-spreadsheet-title">
+      <div className={cn('bg-surface-950 border border-surface-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300', isFullScreen ? 'w-full h-full rounded-none m-0' : 'w-full max-w-7xl max-h-[90vh]')}>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-surface-800 bg-surface-900/90 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-400 shrink-0"><FileSpreadsheet className="h-5 w-5" aria-hidden /></div>
+            <div className="min-w-0">
+              <h2 id="cadastre-spreadsheet-title" className="text-base sm:text-lg font-bold text-white font-display flex flex-wrap items-center gap-2">
                 Cadastral Parcel & Valuation Spreadsheet
-                <span className="text-xs font-mono font-normal text-surface-400 bg-surface-800 px-2 py-0.5 rounded-full border border-surface-700">
-                  {filteredData.length} Parcels
-                </span>
+                <span className="text-xs font-mono font-normal text-surface-400 bg-surface-800 px-2 py-0.5 rounded-full border border-surface-700">{filteredData.length} of {rawData.length} parcels</span>
+                {sortedData.length > 500 && <span className="text-[11px] font-mono font-normal text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">Scroll windowing active (no virtualization under 500)</span>}
               </h2>
-              <p className="text-xs text-surface-400 font-sans">
-                Official City of Cape Town Cadastre (GV2025 Roll) • Hartebeesthoek94 / EPSG:4326
-              </p>
+              <p className="text-xs text-surface-400 font-sans">Official City of Cape Town Cadastre (GV2025 Roll) · Hartebeesthoek94 / EPSG:4326 · MAP → TABLE → DETAIL → DEAL → EXPORT</p>
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            {/* CSV Export Button */}
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
-              onClick={handleExportCsv}
-              aria-label="Export table data as CSV"
-              className="px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-lg shadow-primary-600/20 cursor-pointer"
+              type="button"
+              onClick={() => setIsExportDialogOpen(true)}
+              aria-label={`Open export dialog — ${rawData.length} total, ${sortedData.length} filtered, ${selectedFull.length} selected`}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-lg shadow-primary-600/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
+              <Download className="h-3.5 w-3.5" aria-hidden /> Export
+              <span className="hidden sm:inline font-mono font-normal text-primary-100">· {sortedData.length}/{selectedFull.length > 0 ? `${selectedFull.length} sel` : `${rawData.length}`}</span>
             </button>
-
-            {/* GeoJSON Export Button */}
-            <button
-              onClick={handleExportGeoJson}
-              aria-label="Export parcels as GeoJSON"
-              className="hidden sm:flex px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer"
-            >
-              <TableIcon className="w-3.5 h-3.5" />
-              <span>GeoJSON</span>
-            </button>
-
-            {/* JSON Dataset Export Button */}
-            <button
-              onClick={handleExportJson}
-              aria-label="Export dataset as JSON"
-              className="hidden sm:flex px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>JSON</span>
-            </button>
-
-            {/* Fullscreen Toggle */}
-            <button
-              onClick={() => setIsFullScreen(!isFullScreen)}
-              aria-label={isFullScreen ? "Exit Fullscreen" : "Enter Fullscreen"}
-              className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer"
-            >
-              {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-
-            {/* Close Button */}
-            <button
-              onClick={onClose}
-              aria-label="Close Spreadsheet Modal"
-              className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Toolbar: Search, Filters & Summary Cards */}
-        <div className="px-6 py-3 border-b border-surface-800/80 bg-surface-900/50 flex flex-col md:flex-row items-center justify-between gap-4 shrink-0">
-          {/* Search & Category Filter */}
-          <div className="flex items-center gap-3 w-full md:w-auto flex-1 max-w-2xl">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filter by Erf, address, suburb, or zoning code..."
-                aria-label="Search within spreadsheet"
-                className="w-full bg-surface-900 border border-surface-700 text-surface-100 text-xs rounded-xl pl-9 pr-8 py-2 placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono"
-              />
-              {searchTerm && (
-                <button
-                  onClick={() => setSearchTerm('')}
-                  aria-label="Clear search text"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-surface-400 hover:text-white"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+            <button type="button" onClick={handleExportCsv} aria-label="Quick export filtered data as CSV" className="hidden lg:inline-flex min-h-[44px] px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Download className="h-3.5 w-3.5" aria-hidden /> CSV</button>
+            <button type="button" onClick={handleExportGeoJson} aria-label="Quick export parcels as GeoJSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><TableIcon className="h-3.5 w-3.5" aria-hidden /> GeoJSON</button>
+            <button type="button" onClick={handleExportPdf} aria-label="Quick export parcels as PDF dossier" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><FileText className="h-3.5 w-3.5" aria-hidden /> PDF</button>
+            <button type="button" onClick={handleExportJson} aria-label="Quick export dataset as JSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Download className="h-3.5 w-3.5" aria-hidden /> JSON</button>
+            <div className="relative">
+              <button type="button" onClick={()=>setShowColumnMenu(v=>!v)} aria-label="Toggle column visibility" aria-expanded={showColumnMenu} className="inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Columns3 className="h-4 w-4" aria-hidden /></button>
+              {showColumnMenu && (
+                <div className="absolute right-0 top-11 z-20 w-72 rounded-2xl border border-surface-700 bg-surface-900 p-3 shadow-2xl">
+                  <p className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-400">Columns — drag to reorder (grip), toggle visibility</p>
+                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                    <SortableContext items={columnOrder} strategy={verticalListSortingStrategy}>
+                      <div className="space-y-1.5 max-h-[280px] overflow-auto">
+                        {columnOrder.map(colKey => {
+                          const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
+                          return (
+                            <SortableHeaderCell key={colKey} id={colKey}>
+                              <label className="flex items-center justify-between gap-2 w-full cursor-pointer flex-1">
+                                <span className="flex items-center gap-2 text-xs font-medium text-surface-200">
+                                  <input type="checkbox" checked={columnVisibility[colKey]} onChange={()=>setColumnVisibility(v=>({...v,[colKey]:!v[colKey]}))} className="h-3.5 w-3.5 rounded border-surface-600 bg-surface-800 text-primary-600 focus:ring-primary-500" />
+                                  {def.label}
+                                </span>
+                                <span className="text-[11px] font-mono text-surface-500">{def.width}</span>
+                              </label>
+                            </SortableHeaderCell>
+                          );
+                        })}
+                      </div>
+                    </SortableContext>
+                  </DndContext>
+                  <p className="mt-2 text-[11px] text-surface-500">Drag grip to reorder columns. Order persists for this session. Visibility toggles hide/show without layout thrash.</p>
+                  <button type="button" onClick={()=>{const nv: Record<string,boolean>={}; COLUMN_DEFS.forEach(c=> (nv[c.key]=true)); setColumnVisibility(nv as Record<ColumnKey,boolean>);}} className="mt-2 w-full rounded-lg bg-surface-800 hover:bg-surface-700 py-1.5 text-xs font-semibold text-surface-200 min-h-[44px]">Reset visibility</button>
+                  <button type="button" onClick={()=> setColumnOrder(COLUMN_DEFS.map(c=>c.key))} className="mt-1 w-full rounded-lg bg-surface-800 hover:bg-surface-700 py-1.5 text-xs font-semibold text-surface-200 min-h-[44px]">Reset order</button>
+                </div>
               )}
             </div>
+            <button type="button" onClick={()=> setShowPerColumnFilters(v=>!v)} aria-pressed={showPerColumnFilters} aria-label="Toggle per-column filters" className={cn('inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', showPerColumnFilters? 'bg-primary-600 text-white border-primary-500':'bg-surface-800 hover:bg-surface-700 text-surface-300 border-surface-700')}><Filter className="h-4 w-4" aria-hidden /></button>
+            <button type="button" onClick={()=>setIsFullScreen(!isFullScreen)} aria-label={isFullScreen? "Exit Fullscreen":"Enter Fullscreen"} className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px]">{isFullScreen ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}</button>
+            <button type="button" onClick={onClose} aria-label="Close Spreadsheet Modal" className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px]"><X className="h-4 w-4" aria-hidden /></button>
+          </div>
+        </div>
 
-            {/* Zoning Category Pill Switcher */}
-            <div className="hidden lg:flex items-center gap-1 bg-surface-900 p-1 rounded-xl border border-surface-800 text-xs">
-              {[
-                { id: 'ALL', label: 'All' },
-                { id: 'RESIDENTIAL', label: 'Residential (SR/GR)' },
-                { id: 'BUSINESS', label: 'Business (GB/MU)' },
-                { id: 'OPEN_SPACE', label: 'Open Space (OS)' },
-                { id: 'UTILITY', label: 'Utility (UT)' }
-              ].map(cat => (
-                <button
-                  key={cat.id}
-                  onClick={() => setSelectedZoningCategory(cat.id)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg font-medium transition-all text-xs cursor-pointer",
-                    selectedZoningCategory === cat.id
-                      ? "bg-primary-600 text-white font-bold shadow-xs"
-                      : "text-surface-400 hover:text-surface-200"
-                  )}
-                >
-                  {cat.label}
+        <div className="px-6 py-3 border-b border-surface-800/80 bg-surface-900/50 flex flex-col gap-3 shrink-0">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            <div className="flex flex-1 items-center gap-2 max-w-2xl">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+                <input ref={searchInputRef} type="text" value={searchInput} onChange={e=>setSearchInput(e.target.value)} placeholder="Search Erf, address, suburb, zoning, allotment… (Ctrl+K) — debounced 250ms" aria-label="Search within spreadsheet" className="w-full bg-surface-900 border border-surface-700 text-surface-100 text-xs rounded-xl pl-9 pr-8 py-2 placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono min-h-[44px]" />
+                {searchInput && <button type="button" onClick={()=>{setSearchInput(''); setDebouncedSearch('');}} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-surface-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center"><X className="h-3.5 w-3.5" aria-hidden /></button>}
+              </div>
+              <div className="hidden lg:flex items-center gap-1 bg-surface-900 p-1 rounded-xl border border-surface-800 text-xs shrink-0">
+                {[{id:'ALL',label:'All'},{id:'RESIDENTIAL',label:'Residential (SR/GR)'},{id:'BUSINESS',label:'Business (GB/MU)'},{id:'OPEN_SPACE',label:'Open Space'},{id:'UTILITY',label:'Utility'}].map(cat=>(
+                  <button key={cat.id} type="button" onClick={()=>setSelectedZoningCategory(cat.id)} className={cn('min-h-[44px] px-2.5 py-1 rounded-lg font-medium transition-all text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', selectedZoningCategory===cat.id? 'bg-primary-600 text-white font-bold shadow-xs':'text-surface-400 hover:text-surface-200')}>{cat.label}</button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {effectiveSelectedIds.size>0 && (
+                <button type="button" onClick={()=>setShowSelectedOnly(v=>!v)} aria-pressed={showSelectedOnly} className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold transition-colors border-surface-700 bg-surface-900 text-surface-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]">
+                  {showSelectedOnly ? <Eye className="h-3.5 w-3.5" aria-hidden /> : <EyeOff className="h-3.5 w-3.5" aria-hidden />}
+                  {showSelectedOnly ? `Selected only (${effectiveSelectedIds.size})` : `Show selected (${effectiveSelectedIds.size})`}
                 </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Quick Metrics Bar */}
-          <div className="flex items-center gap-4 text-xs font-mono text-surface-300 w-full md:w-auto justify-end">
-            <div className="flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800">
-              <span className="text-surface-400 font-sans">Total Roll Valuation:</span>
-              <span className="font-bold text-white">R {totalValuation.toLocaleString()}</span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800">
-              <span className="text-surface-400 font-sans">Total Extent:</span>
-              <span className="font-bold text-emerald-400">{(totalExtent / 10000).toFixed(2)} Ha</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Spreadsheet Data Grid */}
-        <div className="flex-1 overflow-auto bg-surface-950 p-2">
-          <table className="w-full text-left border-collapse text-xs">
-            {/* Sticky Table Header */}
-            <thead className="sticky top-0 z-10 bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none">
-              <tr>
-                <th className="py-3 px-3 w-10 text-center">#</th>
-                <th 
-                  className="py-3 px-3 cursor-pointer hover:text-white"
-                  onClick={() => handleSort('erfNumber')}
-                >
-                  <div className="flex items-center gap-1">
-                    <span>Erf No.</span>
-                    <ArrowUpDown className="w-3 h-3 text-surface-500" />
-                  </div>
-                </th>
-                <th className="py-3 px-3">Address & Suburb</th>
-                <th 
-                  className="py-3 px-3 cursor-pointer hover:text-white"
-                  onClick={() => handleSort('zoningCode')}
-                >
-                  <div className="flex items-center gap-1">
-                    <span>Zoning Scheme</span>
-                    <ArrowUpDown className="w-3 h-3 text-surface-500" />
-                  </div>
-                </th>
-                <th 
-                  className="py-3 px-3 text-right cursor-pointer hover:text-white"
-                  onClick={() => handleSort('extentM2')}
-                >
-                  <div className="flex items-center justify-end gap-1">
-                    <span>Extent (m²)</span>
-                    <ArrowUpDown className="w-3 h-3 text-surface-500" />
-                  </div>
-                </th>
-                <th 
-                  className="py-3 px-3 text-right cursor-pointer hover:text-white"
-                  onClick={() => handleSort('valuationZar')}
-                >
-                  <div className="flex items-center justify-end gap-1">
-                    <span>Market Valuation (ZAR)</span>
-                    <ArrowUpDown className="w-3 h-3 text-surface-500" />
-                  </div>
-                </th>
-                <th 
-                  className="py-3 px-3 text-right cursor-pointer hover:text-white"
-                  onClick={() => handleSort('monthlyRatesZar')}
-                >
-                  <div className="flex items-center justify-end gap-1">
-                    <span>Est. Rates / Mo</span>
-                    <ArrowUpDown className="w-3 h-3 text-surface-500" />
-                  </div>
-                </th>
-                <th className="py-3 px-3 text-center">Coordinates (WGS84)</th>
-                <th className="py-3 px-3 text-center">Action</th>
-              </tr>
-            </thead>
-
-            {/* Table Body */}
-            <tbody className="divide-y divide-surface-800">
-              {sortedData.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-16 text-center text-surface-400">
-                    <Building2 className="w-8 h-8 mx-auto mb-2 text-surface-600 opacity-50" />
-                    <p className="font-semibold text-surface-300">No cadastral parcels matched your filter criteria.</p>
-                    <p className="text-xs text-surface-500 mt-1">Try refining your search keyword or switching zoning categories.</p>
-                  </td>
-                </tr>
-              ) : (
-                sortedData.map((parcel, index) => {
-                  const isSelected = selectedRowId === parcel.id;
-                  const isRes = parcel.zoningCode.startsWith('SR') || parcel.zoningCode.startsWith('GR');
-                  const isBus = parcel.zoningCode.startsWith('GB') || parcel.zoningCode.startsWith('MU');
-                  const isOS = parcel.zoningCode.startsWith('OS') || parcel.zoningCode.startsWith('POS');
-
-                  return (
-                    <tr 
-                      key={parcel.id}
-                      onClick={() => setSelectedRowId(parcel.id)}
-                      className={cn(
-                        "transition-colors group hover:bg-surface-900/80 cursor-pointer",
-                        isSelected ? "bg-primary-500/10 border-l-2 border-primary-500" : "bg-surface-950"
-                      )}
-                    >
-                      <td className="py-2.5 px-3 text-center font-mono text-surface-500 text-[11px]">
-                        {index + 1}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-white">
-                        <span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">
-                          {parcel.erfNumber}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-medium text-surface-100">{parcel.address}</div>
-                        <div className="text-[11px] text-surface-400 font-mono">{parcel.suburb}, {parcel.municipality}</div>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono">
-                        <span className={cn(
-                          "px-2 py-0.5 rounded text-[11px] font-bold border",
-                          isRes && "bg-amber-500/10 text-amber-400 border-amber-500/30",
-                          isBus && "bg-sky-500/10 text-sky-400 border-sky-500/30",
-                          isOS && "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
-                          !isRes && !isBus && !isOS && "bg-surface-800 text-surface-300 border-surface-700"
-                        )}>
-                          {parcel.zoningCode}
-                        </span>
-                        <span className="text-[11px] text-surface-400 font-sans ml-2 truncate max-w-[140px] inline-block align-middle">
-                          {parcel.zoningDescription}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-surface-200">
-                        {parcel.extentM2.toLocaleString()} m²
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-white">
-                        R {parcel.valuationZar.toLocaleString()}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-primary-400 font-semibold">
-                        R {(parcel.monthlyRatesZar || 0).toLocaleString()} / mo
-                      </td>
-                      <td className="py-2.5 px-3 text-center font-mono text-[11px] text-surface-400">
-                        [{parcel.center.lng.toFixed(4)}, {parcel.center.lat.toFixed(4)}]
-                      </td>
-                      <td className="py-2.5 px-3 text-center">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (onSelectParcel) {
-                              onSelectParcel(parcel);
-                            }
-                            // Also trigger global property focus event
-                            window.dispatchEvent(new CustomEvent('omni:select-property', { detail: parcel }));
-                            onClose();
-                          }}
-                          aria-label={`View ${parcel.address} on map`}
-                          className="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-all border border-surface-700 flex items-center gap-1 mx-auto cursor-pointer"
-                        >
-                          <MapPin className="w-3 h-3" />
-                          <span>Locate</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
               )}
-            </tbody>
-          </table>
+              <div className="flex items-center gap-2 text-xs font-mono text-surface-300">
+                <span className="hidden sm:inline-flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800"><span className="text-surface-400 font-sans">Total Roll:</span><span className="font-bold text-white">R {totalValuation.toLocaleString()}</span></span>
+                <span className="hidden sm:inline-flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800"><span className="text-surface-400 font-sans">Extent:</span><span className="font-bold text-emerald-400">{(totalExtent/10000).toFixed(2)} Ha</span></span>
+              </div>
+              {debouncedSearch !== searchInput && <span className="text-[11px] text-amber-400 font-mono hidden sm:inline">Typing… debounced 250ms</span>}
+            </div>
+          </div>
+          {showPerColumnFilters && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-xl border border-surface-800 bg-surface-950 p-3">
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Erf contains<input value={perColumnFilters.erfNumber} onChange={e=>setPerColumnFilters(v=>({...v,erfNumber:e.target.value}))} placeholder="e.g. 1029" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Suburb/Address<input value={perColumnFilters.suburb} onChange={e=>setPerColumnFilters(v=>({...v,suburb:e.target.value}))} placeholder="e.g. Retreat" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Zoning<input value={perColumnFilters.zoningCode} onChange={e=>setPerColumnFilters(v=>({...v,zoningCode:e.target.value}))} placeholder="e.g. SR1" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Min valuation<input value={perColumnFilters.valuationMin} onChange={e=>setPerColumnFilters(v=>({...v,valuationMin:e.target.value}))} placeholder="e.g. 1000000" type="number" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Max valuation<input value={perColumnFilters.valuationMax} onChange={e=>setPerColumnFilters(v=>({...v,valuationMax:e.target.value}))} placeholder="e.g. 5000000" type="number" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
+              <div className="col-span-2 sm:col-span-5 flex gap-2 justify-end"><button type="button" onClick={clearPerColumnFilters} className="rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-surface-200 hover:bg-surface-700 min-h-[44px]">Clear filters</button><span className="text-[11px] text-surface-500 self-center">Per-column filters AND with global search — both debounced 250ms</span></div>
+            </div>
+          )}
         </div>
 
-        {/* Footer Provenance Note */}
-        <div className="px-6 py-3 border-t border-surface-800 bg-surface-900/80 flex flex-col sm:flex-row items-center justify-between text-xs text-surface-400 shrink-0 gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Statutory Verification: City of Cape Town General Valuation (GV2025) & WCG Cadastre Database</span>
+        {effectiveSelectedIds.size>0 && (
+          <div className="px-6 py-2.5 bg-primary-950/70 border-b border-primary-500/30 flex flex-wrap items-center justify-between gap-3 text-xs text-primary-200 shrink-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-bold px-2.5 py-1 rounded-lg bg-primary-500/20 text-white border border-primary-500/40 inline-flex items-center gap-1.5"><CheckSquare className="h-3.5 w-3.5 text-primary-400" aria-hidden />{effectiveSelectedIds.size} {effectiveSelectedIds.size===1?'Parcel':'Parcels'} Selected</span>
+              <span className="text-surface-300 text-[11px] font-mono hidden md:inline">Combined valuation: R {selectedFiltered.reduce((acc,c)=>acc+c.valuationZar,0).toLocaleString()} · Combined extent: {(selectedFiltered.reduce((acc,c)=>acc+c.extentM2,0)/10000).toFixed(2)} Ha · Rates R {selectedFiltered.reduce((acc,c)=>acc+(c.monthlyRatesZar||0),0).toLocaleString()}/mo</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={handleExportSelectedCsv} className="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Download className="h-3.5 w-3.5" aria-hidden /> Export Filtered/Selected ({exportTargets.length})</button>
+              {selectedFiltered.length >= 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedFiltered.length === 1) {
+                      setSelectedParcelForDeal(selectedFiltered[0]);
+                    } else {
+                      setSelectedParcelForDeal(null);
+                    }
+                    setIsDealModalOpen(true);
+                  }}
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                  <Building2 className="h-3.5 w-3.5" aria-hidden />
+                  {selectedFiltered.length > 1 ? `+ Create Deal (${selectedFiltered.length} Parcels)` : '+ Create Deal'}
+                </button>
+              )}
+              <button type="button" onClick={()=> setEffectiveSelected(()=> new Set())} className="min-h-[44px] px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-white text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">Clear</button>
+            </div>
           </div>
-          <div className="font-mono text-[11px] text-surface-500">
-            Showing {sortedData.length} of {rawData.length} active records • EPSG:4326 Datum
+        )}
+
+        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-950 scrollbar-thin" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
+          <div className="min-w-[1200px] p-2">
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="sticky top-0 z-20 bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
+                  <tr>
+                    <th className="py-3 px-2 w-8 text-center sticky left-0 z-30 bg-surface-900 border-r border-surface-800">
+                      <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
+                        {sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id)) ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
+                      </button>
+                    </th>
+                    <th className="py-3 px-2 w-8 text-center sticky left-[44px] z-30 bg-surface-900 border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</th>
+                    <SortableContext items={orderedVisibleColumns} strategy={horizontalListSortingStrategy}>
+                      {orderedVisibleColumns.map(colKey => {
+                        const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
+                        const sortable = def.sortable;
+                        const isSorted = sortable && sortField===sortable;
+                        const isFrozen = colKey === 'erfNumber';
+                        return (
+                          <SortableHeadTh
+                            key={colKey}
+                            id={colKey}
+                            widthClass={def.width}
+                            sortable={!!sortable}
+                            onSort={sortable ? () => handleSort(sortable) : undefined}
+                            isSorted={!!isSorted}
+                            sortOrderLabel={isSorted ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                            isFrozen={isFrozen}
+                          >
+                            <span className="flex items-center gap-1">
+                              {def.label}
+                              {sortable && sortIndicator(sortable)}
+                            </span>
+                          </SortableHeadTh>
+                        );
+                      })}
+                    </SortableContext>
+                  </tr>
+                </thead>
+              <tbody className="divide-y divide-surface-800">
+                {isLoading ? (
+                  <tr><td colSpan={11} className="py-16 text-center"><Loader2 className="h-8 w-8 mx-auto mb-2 animate-spin text-primary-400" aria-hidden /><p className="font-semibold text-surface-300">Loading parcels…</p><p className="text-xs text-surface-500 mt-1">Fetching WCG cadastre & GV2025 valuation roll.</p></td></tr>
+                ) : error ? (
+                  <tr><td colSpan={11} className="py-16 text-center"><AlertTriangle className="h-8 w-8 mx-auto mb-2 text-amber-400" aria-hidden /><p className="font-semibold text-surface-300">Failed to load parcels</p><p className="text-xs text-surface-500 mt-1 max-w-md mx-auto">{error}</p><button type="button" onClick={()=>window.location.reload()} className="mt-3 rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Retry</button></td></tr>
+                ) : sortedData.length===0 ? (
+                  <tr><td colSpan={11} className="py-16 text-center text-surface-400"><Building2 className="h-8 w-8 mx-auto mb-2 text-surface-600 opacity-50" aria-hidden /><p className="font-semibold text-surface-300">No cadastral parcels matched your filter criteria.</p><p className="text-xs text-surface-500 mt-1">Try clearing search, toggling selected-only, or changing zoning/category filters. Global search debounced 250ms.</p><div className="mt-3 flex justify-center gap-2"><button type="button" onClick={()=>{setSearchInput(''); setDebouncedSearch(''); clearPerColumnFilters(); setSelectedZoningCategory('ALL'); setShowSelectedOnly(false);}} className="rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Clear all filters</button></div></td></tr>
+                ) : (
+                  sortedData.map((parcel, index) => {
+                    const isSelected = selectedRowId===parcel.id;
+                    const isChecked = effectiveSelectedIds.has(parcel.id) || effectiveSelectedIds.has(parcel.erfNumber);
+                    const isRes = parcel.zoningCode.startsWith('SR') || parcel.zoningCode.startsWith('GR');
+                    const isBus = parcel.zoningCode.startsWith('GB') || parcel.zoningCode.startsWith('MU');
+                    const isOS = parcel.zoningCode.startsWith('OS') || parcel.zoningCode.startsWith('POS');
+                    const { lng, lat } = getLngLat(parcel.center);
+                    const isFocused = focusedRowIdx===index;
+                    return (
+                      <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-surface-900 border-l-2 border-surface-600' : 'bg-surface-950 hover:bg-surface-900/80')}>
+                        <td className="py-2.5 px-2 text-center sticky left-0 z-10 bg-inherit border-r border-surface-800" onClick={e=> handleToggleSelectRow(parcel.id, index, e as unknown as React.MouseEvent)}>
+                          <button type="button" aria-label={`Select ERF ${parcel.erfNumber}`} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded min-h-[44px] min-w-[44px]">{isChecked ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}</button>
+                        </td>
+                        <td className="py-2.5 px-2 text-center font-mono text-surface-500 text-[11px] sticky left-[44px] z-10 bg-inherit border-r border-surface-800">{index+1}</td>
+                        {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-white sticky left-[88px] z-10 bg-inherit border-r border-surface-700 shadow-[2px_0_4px_rgba(0,0,0,0.15)]"><span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">{parcel.erfNumber}</span></td>}
+                        {orderedVisibleColumns.includes('address') && <td className="py-2.5 px-3"><div className="font-medium text-surface-100 truncate max-w-[220px]">{parcel.address}</div><div className="text-[11px] text-surface-400 font-mono truncate max-w-[220px]">{parcel.suburb}, {parcel.municipality}</div></td>}
+                        {orderedVisibleColumns.includes('allotmentArea') && <td className="py-2.5 px-3 font-mono text-xs text-surface-300">{parcel.allotmentArea}</td>}
+                        {orderedVisibleColumns.includes('zoning') && <td className="py-2.5 px-3 font-mono"><span className={cn('px-2 py-0.5 rounded text-[11px] font-bold border', isRes && 'bg-amber-500/10 text-amber-400 border-amber-500/30', isBus && 'bg-sky-500/10 text-sky-400 border-sky-500/30', isOS && 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30', !isRes && !isBus && !isOS && 'bg-surface-800 text-surface-300 border-surface-700')}>{parcel.zoningCode}</span><span className="text-[11px] text-surface-400 font-sans ml-2 truncate max-w-[140px] inline-block align-middle">{parcel.zoningDescription}</span></td>}
+                        {orderedVisibleColumns.includes('extent') && <td className="py-2.5 px-3 text-right font-mono text-surface-200">{parcel.extentM2.toLocaleString()} m² <span className="text-surface-500">· {(parcel.extentM2/4046.86).toFixed(2)} ac</span></td>}
+                        {orderedVisibleColumns.includes('valuation') && <td className="py-2.5 px-3 text-right font-mono font-bold text-white">R {parcel.valuationZar.toLocaleString()}</td>}
+                        {orderedVisibleColumns.includes('rates') && <td className="py-2.5 px-3 text-right font-mono text-primary-400 font-semibold">R {(parcel.monthlyRatesZar||0).toLocaleString()} / mo</td>}
+                        {orderedVisibleColumns.includes('coords') && <td className="py-2.5 px-3 text-center font-mono text-[11px] text-surface-400">[{lng.toFixed(4)}, {lat.toFixed(4)}]</td>}
+                        {orderedVisibleColumns.includes('actions') && <td className="py-2.5 px-3 text-center"><div className="flex items-center justify-center gap-1.5"><button type="button" onClick={e=>{e.stopPropagation(); if(onSelectParcel){onSelectParcel(parcel);} window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel})); onClose();}} aria-label={`View ${parcel.address} on map`} title="Locate on Map — also opens DETAIL drawer" className="min-h-[44px] px-2 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-all border border-surface-700 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><MapPin className="h-3 w-3" aria-hidden /> Locate</button><button type="button" onClick={e=>{e.stopPropagation(); setSelectedParcelForDeal(parcel); setIsDealModalOpen(true);}} aria-label={`Create acquisition deal for ${parcel.erfNumber}`} title="Add to CRM Deal Pipeline" className="min-h-[44px] px-2 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600 text-primary-300 hover:text-white font-medium text-[11px] transition-all border border-primary-500/30 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Building2 className="h-3 w-3" aria-hidden /> + Deal</button></div></td>}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+            </DndContext>
+          </div>
+        </div>
+
+        <div className="px-6 py-3 border-t border-surface-800 bg-surface-900/80 flex flex-col gap-2 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-surface-400"><ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden /><span className="leading-snug">Statutory Verification: City of Cape Town General Valuation (GV2025) & WCG Cadastre Database · MAP → TABLE (selectedIds highlight) → DETAIL drawer → DEAL pipeline → EXPORT · Column reorder via @dnd-kit drag</span></div>
+            <button
+              type="button"
+              onClick={() => setIsExportDialogOpen(true)}
+              aria-label="Open export choice: full, filtered or selected — CSV GeoJSON PDF"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-primary-600/20 hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 sm:self-auto"
+            >
+              <Download className="h-4 w-4" aria-hidden /> Export — Choose scope & format
+              <span className="hidden font-mono text-[11px] font-normal text-primary-100 sm:inline">· {selectedFull.length > 0 ? `${selectedFull.length} selected` : `${sortedData.length} filtered`}</span>
+            </button>
+          </div>
+          <div className="font-mono text-[11px] text-surface-500 leading-snug">
+            Showing {sortedData.length} of {rawData.length} · Selected {selectedFull.length} ({selectedFiltered.length} in filtered view) · Filtered total R {totalValuation.toLocaleString()} · {(totalExtent/10000).toFixed(2)} Ha · EPSG:4326 · {debouncedSearch ? `search “${debouncedSearch}” ` : ''}{showSelectedOnly ? '· selected only ' : ''}· Col order: {columnOrder.join('→')}
           </div>
         </div>
       </div>
+
+      <AddDealDialog
+        isOpen={isDealModalOpen}
+        onClose={() => {
+          setIsDealModalOpen(false);
+          setSelectedParcelForDeal(null);
+        }}
+        initialData={dealInitialData}
+      />
+      <ExportChoiceDialog
+        isOpen={isExportDialogOpen}
+        onClose={() => setIsExportDialogOpen(false)}
+        onConfirm={handleExportChoiceConfirm}
+        datasetLabel="Cadastre Parcels — GV2025"
+        fullCount={rawData.length}
+        filteredCount={sortedData.length}
+        selectedCount={selectedFull.length}
+        totalValuationZar={totalValuation}
+        columnsPreview={[...CADASTRE_CSV_HEADERS]}
+        tenantId={tenantId}
+        isBusy={isExportBusy}
+      />
     </div>
   );
 };

@@ -1,0 +1,81 @@
+{
+  "consoleErrors": [],
+  "consoleWarnings": [],
+  "pageErrors": [],
+  "unhandledRejections": [],
+  "networkFails": [],
+  "consoleAll": [
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "warning",
+      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
+    },
+    {
+      "type": "warning",
+      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
+    },
+    {
+      "type": "log",
+      "text": "MapPage location.state updated: null"
+    },
+    {
+      "type": "log",
+      "text": "MapPage location.state updated: null"
+    },
+    {
+      "type": "warning",
+      "text": "Unable to perform style diff: Style is not done loading..  Rebuilding the style from scratch."
+    },
+    {
+      "type": "warning",
+      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
+    },
+    {
+      "type": "warning",
+      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
+    }
+  ]
+}

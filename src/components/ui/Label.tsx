@@ -26,9 +26,11 @@
  *
  * CHANGE NOTES:
  *   - Works with peer-disabled styling on sibling controls
+ *   - Added focus-visible:ring-2 focus-ring for label focus delegation (2026-09)
  *
  * AI AGENT NOTES:
  *   - Pair with Input/Textarea/Checkbox at call sites for a11y
+ *   - Focus ring uses --focus-ring
  * ============================================================
  */
 import * as React from "react";
@@ -42,7 +44,7 @@ const Label = React.forwardRef<
   <LabelPrimitive.Root
     ref={ref}
     className={cn(
-      "text-sm font-medium leading-none text-surface-700 dark:text-surface-200 peer-disabled:cursor-not-allowed peer-disabled:opacity-70",
+      "text-sm font-medium leading-none text-surface-700 dark:text-surface-200 peer-disabled:cursor-not-allowed peer-disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0",
       className
     )}
     {...props}

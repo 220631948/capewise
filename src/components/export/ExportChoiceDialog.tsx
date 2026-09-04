@@ -1,0 +1,478 @@
+/**
+ * ============================================================
+ * FILE: src/components/export/ExportChoiceDialog.tsx
+ * PURPOSE:
+ *   Tenant-scoped export choice dialog — lets the user explicitly pick
+ *   Full dataset vs Filtered vs Selected scope and CSV / GeoJSON / PDF / JSON
+ *   format, previewing column names, row counts and EPSG/CoCT provenance before
+ *   any file is generated. Reuses cadastreExportService for predictable naming.
+ *
+ * RESPONSIBILITIES:
+ *   - Radio scope picker (full / filtered / selected) with live counts and disabled guard
+ *   - Column preview chips (clear names, ZAR + EPSG:4326 disclosure)
+ *   - Format action grid (CSV, GeoJSON, PDF, JSON) requiring explicit confirm click
+ *   - A11y: focus trap, keyboard roving, aria-checked/radio, 44px targets, ESC close
+ *   - Tenant scoping note and CoCT / EPSG invariants disclosure
+ *
+ * ARCHITECTURE ROLE:
+ *   Dialog mounted by CadastreDataTableModal footer Export button and DealsPage
+ *   toolbar; onConfirm delegates to cadastreExportService deal/cadastre handlers.
+ *   Pure presentational — no direct Firestore reads.
+ *
+ * KEY ELEMENTS:
+ *   - ExportMode, ExportFormat re-exports
+ *   - ExportChoiceDialog React.FC
+ *   - ExportChoiceDialogProps interface
+ *
+ * DEPENDENCIES:
+ *   - React, lucide-react, @radix-ui/react-dialog (via ui/Dialog)
+ *   - @/lib/utils (cn), @/services/cadastreExportService (preview constants, filename)
+ *   - @/components/ui/Dialog, Button
+ *
+ * DATA FLOW:
+ *   Input:
+ *     isOpen, fullCount/filteredCount/selectedCount, columnsPreview, tenantId, datasetLabel
+ *   Output:
+ *     onConfirm(mode, format) on explicit button click; onClose on cancel/ESC
+ *
+ * CHANGE NOTES:
+ *   - Selected radio auto-disables when selectedCount === 0 with helper copy
+ *   - Confirm buttons disable until a scope is chosen (selected requires count>0)
+ *   - Preview truncates beyond 14 chips but signals ellipsis count
+ *
+ * AI AGENT NOTES:
+ *   - Keep FILE header in sync when editing props or adding formats
+ *   - Tokens surface, primary, state only — shades 50-950; no slate/zinc/indigo raw
+ *   - Never auto-export on radio change — explicit format click is the confirm
+ *   - EPSG:4326 [lng, lat] must remain WGS84; EPSG:3857 reserved for viewport raster
+ * ============================================================
+ */
+
+import * as React from 'react';
+import {
+  Download,
+  FileSpreadsheet,
+  FileJson,
+  FileText,
+  MapPin,
+  ShieldCheck,
+  AlertTriangle,
+  Info,
+  Check,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/Dialog';
+import { Button } from '@/components/ui/Button';
+import {
+  CADASTRE_COLUMN_PREVIEW,
+  CADASTRE_GEOJSON_COLUMN_PREVIEW,
+  getExportFilename,
+  formatZar,
+} from '@/services/cadastreExportService';
+import type { ExportMode, ExportFormat } from '@/services/cadastreExportService';
+
+export type { ExportMode, ExportFormat } from '@/services/cadastreExportService';
+
+export interface ExportChoiceDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: (mode: ExportMode, format: ExportFormat) => void | Promise<void>;
+  datasetLabel?: string;
+  fullCount: number;
+  filteredCount: number;
+  selectedCount: number;
+  totalValuationZar?: number;
+  columnsPreview?: string[];
+  geoJsonColumnsPreview?: string[];
+  tenantId?: string | null;
+  defaultMode?: ExportMode;
+  isBusy?: boolean;
+}
+
+type ScopeOption = {
+  mode: ExportMode;
+  label: string;
+  hint: string;
+  count: number;
+  disabled: boolean;
+};
+
+function ScopeRadio({
+  option,
+  checked,
+  onSelect,
+}: {
+  option: ScopeOption;
+  checked: boolean;
+  onSelect: () => void;
+}): React.ReactElement {
+  return (
+    <label
+      className={cn(
+        'relative flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition-all',
+        'min-h-[68px] focus-within:ring-2 focus-within:ring-primary-500',
+        option.disabled
+          ? 'cursor-not-allowed opacity-50 border-surface-800 bg-surface-950'
+          : checked
+            ? 'border-primary-500/60 bg-primary-500/10 shadow-sm'
+            : 'border-surface-700 bg-surface-900 hover:border-surface-600 hover:bg-surface-800',
+      )}
+    >
+      <input
+        type="radio"
+        name="export-scope"
+        value={option.mode}
+        checked={checked}
+        disabled={option.disabled}
+        onChange={onSelect}
+        className="sr-only"
+        aria-label={`${option.label} — ${option.count} records`}
+      />
+      <span
+        className={cn(
+          'mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+          checked ? 'border-primary-500 bg-primary-500 text-white' : 'border-surface-600 bg-surface-800',
+          option.disabled && 'border-surface-700 bg-surface-900',
+        )}
+        aria-hidden
+      >
+        {checked && <Check className="h-3 w-3" />}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className={cn('text-sm font-bold', checked ? 'text-white' : 'text-surface-100')}>{option.label}</span>
+          <span
+            className={cn(
+              'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold',
+              checked ? 'border-primary-500/40 bg-primary-500/20 text-primary-200' : 'border-surface-700 bg-surface-800 text-surface-300',
+            )}
+          >
+            {option.count.toLocaleString('en-ZA')} records
+          </span>
+          {option.mode === 'selected' && option.count === 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300 border border-amber-500/30">
+              <AlertTriangle className="h-3 w-3" aria-hidden /> Select rows first
+            </span>
+          )}
+        </span>
+        <span className="mt-1 text-xs leading-snug text-surface-400">{option.hint}</span>
+      </span>
+    </label>
+  );
+}
+
+export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
+  isOpen,
+  onClose,
+  onConfirm,
+  datasetLabel = 'Cadastre Parcels',
+  fullCount,
+  filteredCount,
+  selectedCount,
+  totalValuationZar,
+  columnsPreview,
+  geoJsonColumnsPreview,
+  tenantId,
+  defaultMode,
+  isBusy = false,
+}) => {
+  const fallbackMode: ExportMode = React.useMemo(() => {
+    if (selectedCount > 0) return 'selected';
+    if (filteredCount !== fullCount) return 'filtered';
+    return 'full';
+  }, [selectedCount, filteredCount, fullCount]);
+
+  const initialMode: ExportMode = defaultMode ?? fallbackMode;
+  const [mode, setMode] = React.useState<ExportMode>(initialMode);
+
+  React.useEffect(() => {
+    if (isOpen) setMode(initialMode);
+  }, [isOpen, initialMode]);
+
+  const canConfirmSelected = selectedCount > 0;
+  const activeCount = mode === 'full' ? fullCount : mode === 'filtered' ? filteredCount : selectedCount;
+  const hasRows = activeCount > 0 && (mode !== 'selected' || canConfirmSelected);
+
+  const csvPreview = columnsPreview ?? [...CADASTRE_COLUMN_PREVIEW];
+  const geoPreview = geoJsonColumnsPreview ?? [...CADASTRE_GEOJSON_COLUMN_PREVIEW];
+  const previewChips = csvPreview.slice(0, 14);
+  const previewOverflow = csvPreview.length - previewChips.length;
+
+  const scopeOptions: ScopeOption[] = React.useMemo(
+    () => [
+      {
+        mode: 'full',
+        label: 'Full dataset',
+        hint: 'All parcels in the current workspace (ignores table search / filters / map selection). Predictable total — best for archival reloads.',
+        count: fullCount,
+        disabled: fullCount === 0,
+      },
+      {
+        mode: 'filtered',
+        label: 'Filtered view',
+        hint: 'Exactly the rows matching the table search, zoning pills and per-column filters — reflects current filtered+sorted view.',
+        count: filteredCount,
+        disabled: filteredCount === 0,
+      },
+      {
+        mode: 'selected',
+        label: 'Selected only',
+        hint: 'Only the checked parcels (map selection + table checkboxes). Use for targeted deal sheets or planner subsets.',
+        count: selectedCount,
+        disabled: selectedCount === 0,
+      },
+    ],
+    [fullCount, filteredCount, selectedCount],
+  );
+
+  const exampleFilename = (fmt: ExportFormat): string => {
+    try {
+      const date = new Date().toISOString().slice(0, 10);
+      return getExportFilename(fmt, mode, date);
+    } catch {
+      return `capewise_export_${mode}.${fmt === 'geojson' ? 'geojson' : fmt}`;
+    }
+  };
+
+  const handleFormatClick = (fmt: ExportFormat): void => {
+    if (!hasRows || isBusy) return;
+    onConfirm(mode, fmt);
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        className={cn(
+          'max-h-[calc(100vh-2rem)] max-w-[640px] overflow-hidden border-surface-700 bg-surface-900 p-0 text-white shadow-2xl',
+          'gap-0 sm:max-w-[680px]',
+        )}
+        aria-describedby="export-choice-desc"
+      >
+        <DialogHeader className="border-b border-surface-800 bg-surface-950/60 px-5 py-4 text-left sm:px-6">
+          <div className="flex items-start gap-3">
+            <span className="hidden shrink-0 rounded-xl border border-primary-500/30 bg-primary-500/10 p-2.5 text-primary-400 sm:inline-flex">
+              <Download className="h-5 w-5" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="text-left text-base font-bold text-white font-display">
+                Export — {datasetLabel}
+              </DialogTitle>
+              <DialogDescription id="export-choice-desc" className="mt-1 text-left text-xs leading-snug text-surface-400">
+                Choose the <span className="font-semibold text-surface-200">scope</span> first, then an explicit export format. Names are predictable
+                (<span className="font-mono text-surface-300">capewise_export_{'{YYYY-MM-DD}'}</span>) and coordinates are{' '}
+                <span className="font-mono font-bold text-surface-200">EPSG:4326 [lng, lat]</span>.
+              </DialogDescription>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-700 bg-surface-900 px-2.5 py-1 font-mono text-surface-300">
+              <span className="h-2 w-2 rounded-full bg-primary-500" aria-hidden /> Full {fullCount.toLocaleString('en-ZA')}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-700 bg-surface-900 px-2.5 py-1 font-mono text-surface-300">
+              Filtered {filteredCount.toLocaleString('en-ZA')}
+            </span>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono',
+                selectedCount > 0 ? 'border-primary-500/30 bg-primary-500/15 text-primary-200' : 'border-surface-800 bg-surface-950 text-surface-500',
+              )}
+            >
+              Selected {selectedCount.toLocaleString('en-ZA')}
+            </span>
+            {typeof totalValuationZar === 'number' && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-emerald-300 border border-emerald-500/20">
+                Roll {formatZar(totalValuationZar)}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-800 px-2.5 py-1 font-mono text-surface-400 border border-surface-700">
+              <ShieldCheck className="h-3 w-3 text-emerald-400" aria-hidden />
+              {tenantId ? `Scope: ${String(tenantId).slice(0, 24)}` : 'Tenant-scoped'}
+            </span>
+          </div>
+        </DialogHeader>
+
+        <div className="max-h-[min(62vh,520px)] space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+          {/* Scope picker */}
+          <section aria-labelledby="export-scope-label">
+            <h3 id="export-scope-label" className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-300">
+              1 — Choose scope <span className="font-normal normal-case tracking-normal text-surface-500">(required, explicit confirm after)</span>
+            </h3>
+            <div className="grid gap-2.5" role="radiogroup" aria-label="Export scope">
+              {scopeOptions.map((opt) => (
+                <ScopeRadio
+                  key={opt.mode}
+                  option={opt}
+                  checked={mode === opt.mode}
+                  onSelect={() => {
+                    if (!opt.disabled) setMode(opt.mode);
+                  }}
+                />
+              ))}
+            </div>
+            {!hasRows && (
+              <p className="mt-2 flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200">
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+                The chosen scope has no rows — pick a different scope or clear filters before exporting.
+              </p>
+            )}
+          </section>
+
+          {/* Column preview */}
+          <section aria-labelledby="export-preview-label" className="rounded-2xl border border-surface-800 bg-surface-950 p-3.5">
+            <h4 id="export-preview-label" className="flex items-center gap-1.5 text-xs font-bold text-surface-200">
+              <Info className="h-3.5 w-3.5 text-primary-400" aria-hidden />
+              Column preview — predictable, CoCT-intelligent
+            </h4>
+            <p className="mt-1 text-[11px] leading-snug text-surface-500">
+              CSV headers (ZAR, m²/ha, EPSG:4326) are the column names your spreadsheet will receive — no surprises. GeoJSON properties mirror these
+              plus <span className="font-mono font-semibold text-surface-300">isSelected</span>.
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="CSV column preview">
+              {previewChips.map((col) => (
+                <span
+                  key={col}
+                  className="inline-flex items-center rounded-full border border-surface-700 bg-surface-900 px-2 py-1 font-mono text-[11px] font-medium text-surface-300"
+                >
+                  {col}
+                </span>
+              ))}
+              {previewOverflow > 0 && (
+                <span className="inline-flex items-center rounded-full bg-surface-800 px-2 py-1 text-[11px] font-semibold text-surface-400">
+                  +{previewOverflow} more
+                </span>
+              )}
+            </div>
+            <details className="mt-2.5 rounded-xl border border-surface-800 bg-surface-900 p-2.5">
+              <summary className="cursor-pointer list-none text-xs font-semibold text-surface-200 flex items-center justify-between">
+                <span>GeoJSON properties preview</span>
+                <span className="text-[11px] font-mono text-surface-500">{geoPreview.length} fields</span>
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {geoPreview.map((k) => (
+                  <span key={k} className="rounded-full bg-surface-950 border border-surface-800 px-2 py-1 font-mono text-[11px] text-surface-400">
+                    {k}
+                  </span>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] text-surface-500">
+                EPSG:4326 [lng, lat] per feature. <span className="font-semibold">Datum: WGS84</span> · CRS: EPSG:4326 (QGIS/ArcGIS default). CoCT rate math per AGENTS.md §5 in
+                PDF.
+              </p>
+            </details>
+            <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-500 list-disc pl-4">
+              <li>
+                <span className="font-semibold text-surface-300">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326, rate = (taxable×0.0063|0.0126)/12.
+              </li>
+              <li>
+                <span className="font-semibold text-surface-300">GeoJSON</span>: FeatureCollection, WGS84, properties include erf/address/zoning/extent/valuation + isSelected.
+              </li>
+              <li>
+                <span className="font-semibold text-surface-300">PDF</span>: A4 landscape planner dossier — map placeholder, parcel table (cap 180), valuation rollup, legend, DEMO disclaimer.
+              </li>
+            </ul>
+          </section>
+
+          {/* Provenance note */}
+          <div className="flex gap-2 rounded-xl border border-surface-800 bg-surface-900 px-3 py-2.5 text-[11px] leading-snug text-surface-400">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden />
+            <span>
+              Exports are <span className="font-semibold text-surface-200">tenant-scoped</span> — only rows already visible in this workspace are emitted; no cross-tenant leakage.
+              Source: City of Cape Town General Valuation (GV2025) & WCG Surveyor-General. This dialog reuses <span className="font-mono text-surface-300">cadastreExportService</span> so filenames,
+              escaping and CoCT math stay consistent across map, table and deals pipeline.
+            </span>
+          </div>
+        </div>
+
+        {/* Action footer — explicit confirm per format */}
+        <div className="border-t border-surface-800 bg-surface-950/80 px-5 py-4 sm:px-6">
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-300">
+            2 — Pick format to export <span className="font-normal normal-case tracking-normal text-surface-500">(active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})</span>
+          </h3>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Button
+              type="button"
+              onClick={() => handleFormatClick('csv')}
+              disabled={!hasRows || isBusy}
+              aria-label={`Export ${activeCount} records as CSV to ${exampleFilename('csv')}`}
+              className={cn(
+                'min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5',
+                !hasRows && 'opacity-50 cursor-not-allowed',
+              )}
+            >
+              <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="flex flex-col items-center leading-none sm:items-start">
+                <span className="text-xs font-bold">CSV</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-80 sm:inline">{exampleFilename('csv')}</span>
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => handleFormatClick('geojson')}
+              disabled={!hasRows || isBusy}
+              aria-label={`Export ${activeCount} records as GeoJSON to ${exampleFilename('geojson')}`}
+              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+            >
+              <MapPin className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="flex flex-col items-center leading-none sm:items-start">
+                <span className="text-xs font-bold">GeoJSON</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">{exampleFilename('geojson')}</span>
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => handleFormatClick('pdf')}
+              disabled={!hasRows || isBusy}
+              aria-label={`Export ${activeCount} records as PDF GIS dossier`}
+              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+            >
+              <FileText className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="flex flex-col items-center leading-none sm:items-start">
+                <span className="text-xs font-bold">PDF</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">{exampleFilename('pdf')}</span>
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleFormatClick('json')}
+              disabled={!hasRows || isBusy}
+              aria-label={`Export ${activeCount} records as JSON dataset`}
+              className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+            >
+              <FileJson className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="flex flex-col items-center leading-none sm:items-start">
+                <span className="text-xs font-bold">JSON</span>
+                <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">{exampleFilename('json')}</span>
+              </span>
+            </Button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-surface-500">
+              Files download as <span className="font-mono font-semibold text-surface-300">capewise_export_{'{YYYY-MM-DD}'}{mode !== 'full' ? `_${mode}` : ''}.{`{csv|geojson|pdf|json}`}</span> — predictable across sessions.
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] rounded-lg border border-surface-700 bg-surface-800 px-4 py-2 text-xs font-semibold text-surface-200 hover:bg-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            >
+              Cancel
+            </button>
+          </div>
+          {isBusy && (
+            <p className="mt-2 text-xs font-medium text-primary-300" role="status" aria-live="polite">
+              Preparing export…
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};

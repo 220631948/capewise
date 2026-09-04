@@ -2,10 +2,11 @@
  * ============================================================
  * FILE: src/components/map/analysis/BufferAnalysisTool.tsx
  * PURPOSE:
- *   Floating panel that lets the analyst generate a spatial buffer
- *   polygon around the current map center. Converts walk/drive time
- *   or a custom radius into a geodesic buffer using Turf.js and
- *   emits the resulting GeoJSON back to the map.
+ *   DEPRECATED (hidden from all user-visible menus; kept, not deleted).
+ *   Legacy floating panel that generated a spatial buffer polygon around
+ *   the map center. Canonical buffer entry is ParametricBufferPanel
+ *   (src/components/map/buffer/ParametricBufferPanel.tsx) backed by
+ *   useParametricBuffer. This file remains only for audit history.
  *
  * RESPONSIBILITIES:
  *   - Provide walk / drive / custom radius buffer modes with inputs
@@ -34,8 +35,16 @@
  *     onBufferGenerated(geojson) callback with the buffer polygon
  *
  * CHANGE NOTES:
+ *   - DEPRECATED: hidden from menus/drawers; use ParametricBufferPanel.
+ *     Kept (not deleted) per preserve + add-only ownership.
+ *   - Walk/drive time inputs are DEMO estimates, not routing: coarse
+ *     approximations (walk ~80 m/min, drive ~500 m/min), no network graph.
  *   - Uses coarse approximations (walk ~80 m/min, drive ~500 m/min)
  *   - Buffer radius capped by inputs only; no zone constraints applied
+ *
+ * AI AGENT NOTES:
+ *   - Do NOT mount this in any menu/drawer; route entry through
+ *     ParametricBufferPanel. Render logs a deprecation warning.
  * ============================================================
  */
 import React, { useState } from 'react';
@@ -56,6 +65,10 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
   onBufferGenerated,
   onClose 
 }) => {
+  // DEPRECATED hide-not-delete: hidden from menus; warns when rendered.
+  React.useEffect(() => {
+    console.warn('[DEPRECATED] BufferAnalysisTool is hidden; use ParametricBufferPanel. Walk/drive values are DEMO estimates, not routing.');
+  }, []);
   const [mode, setMode] = useState<'walk' | 'drive' | 'custom'>('walk');
   const [minutes, setMinutes] = useState(15);
   const [customMeters, setCustomMeters] = useState(500);
@@ -113,9 +126,13 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
          >
            <Settings className="w-3.5 h-3.5" /> Custom
          </button>
-      </div>
+       </div>
 
-      <div className="mb-4">
+       <p className="mb-4 rounded-md border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800 px-2 py-1.5 text-[10px] leading-snug text-surface-500 dark:text-surface-400">
+         Walk / drive values are labeled DEMO estimates, not routing (no road-network graph).
+       </p>
+
+       <div className="mb-4">
         {mode === 'custom' ? (
            <div>
              <label className="text-[10px] font-bold text-surface-500 uppercase tracking-widest mb-1.5 block">Radius (Meters)</label>

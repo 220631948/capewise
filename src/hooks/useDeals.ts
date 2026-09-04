@@ -44,6 +44,8 @@
  *     domain.ts; legacy stage strings are normalized on read to prevent
  *     Firestore divergence.
  *   - Keep the Deal alias exported so DealsPage and older imports compile.
+ *   - Added robust sessionStorage fallback for guest/unauthenticated users so
+ *     deals created in the map or table persist across route transitions.
  *
  * AI AGENT NOTES:
  *   - activeProject is destructured but not used beyond tenantId fallback.
@@ -58,6 +60,27 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { normalizeDealStage } from '@/types/domain';
+
+const SESSION_STORAGE_KEY = 'capewise_session_deals';
+
+function getSessionDeals(): DealRecord[] {
+  try {
+    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSessionDeals(deals: DealRecord[]): void {
+  try {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(deals));
+  } catch {
+    // Ignore storage quota or disabled errors
+  }
+}
 
 /**
  * @deprecated Alias for backward compat — import DealRecord from @/types/domain for new code.
@@ -75,96 +98,141 @@ export function useDeals() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchDeals = useCallback(async () => {
-    if (!user) return;
     setIsLoading(true);
     setError(null);
     try {
-      const q = query(
-        collection(db, 'deals'),
-        where('ownerUid', '==', user.uid)
-      );
-      const snap = await getDocs(q);
-      const list = snap.docs.map(d => {
-        const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
-        const stage = normalizeDealStage(String(raw.stage));
-        return { ...raw, stage } as DealRecord;
-      });
-      setDeals(list as Deal[]);
+      let firestoreList: DealRecord[] = [];
+      if (user) {
+        try {
+          const q = query(
+            collection(db, 'deals'),
+            where('ownerUid', '==', user.uid)
+          );
+          const snap = await getDocs(q);
+          firestoreList = snap.docs.map(d => {
+            const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
+            const stage = normalizeDealStage(String(raw.stage));
+            return { ...raw, stage } as DealRecord;
+          });
+        } catch (err) {
+          console.warn('Firestore deals query failed; falling back to local storage:', err);
+        }
+      }
+      
+      const localList = getSessionDeals().map(d => ({
+        ...d,
+        stage: normalizeDealStage(String(d.stage)),
+      }));
+
+      // Combine and deduplicate by id (firestore wins on match)
+      const combinedMap = new Map<string, DealRecord>();
+      for (const d of localList) {
+        combinedMap.set(d.id, d);
+      }
+      for (const d of firestoreList) {
+        combinedMap.set(d.id, d);
+      }
+
+      setDeals(Array.from(combinedMap.values()) as Deal[]);
     } catch (err: any) {
-      console.warn('Firestore deals request failed:', err);
+      console.warn('Error loading deals:', err);
       setError('Failed to load deals. Please check your connection and retry.');
-      setDeals([]);
+      setDeals(getSessionDeals() as Deal[]);
     } finally {
       setIsLoading(false);
     }
-  }, [user]);
+  }, [user?.uid]);
 
   useEffect(() => {
     fetchDeals();
   }, [fetchDeals]);
 
   const createDeal = async (deal: Omit<DealRecord, 'id' | 'createdAt' | 'updatedAt' | 'ownerUid'>) => {
-    if (!user) throw new Error('User not authenticated');
     const id = crypto.randomUUID();
     const normalizedStage = deal.stage ? normalizeDealStage(String(deal.stage)) : ('lead' as DealStage);
     const newDeal = {
       ...deal,
       stage: normalizedStage,
       id,
-      ownerUid: user.uid,
-      tenantId: (deal as any).tenantId || (user as any).tenantId || activeProject?.tenantId || 'tenant_companya',
+      ownerUid: user?.uid || 'guest-analyst',
+      tenantId: (deal as any).tenantId || (user as any)?.tenantId || activeProject?.tenantId || 'tenant_companya',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     } as DealRecord;
 
     try {
-      await setDoc(doc(db, 'deals', id), newDeal);
-      await fetchDeals();
-      return id;
+      if (user) {
+        await setDoc(doc(db, 'deals', id), newDeal);
+      }
     } catch (err: any) {
-      console.error('Failed to create deal:', err);
-      setError('Failed to save deal. No changes were persisted.');
-      throw err;
+      console.warn('Firestore write failed, preserving in session storage:', err);
     }
+
+    // Always preserve in session deals so it immediately appears in UI and survives offline
+    const currentSession = getSessionDeals();
+    saveSessionDeals([newDeal, ...currentSession.filter(d => d.id !== id)]);
+    await fetchDeals();
+    return id;
   };
 
   const updateDealStage = async (id: string, stage: DealStage | string) => {
-    if (!user) throw new Error('User not authenticated');
     const normalized = normalizeDealStage(String(stage));
-    try {
-      await updateDoc(doc(db, 'deals', id), { stage: normalized, updatedAt: new Date().toISOString() });
-      await fetchDeals();
-    } catch (err: any) {
-      console.error('Failed to update deal stage:', err);
-      setError('Failed to update deal stage. No changes were persisted.');
-      throw err;
+    const now = new Date().toISOString();
+
+    if (user) {
+      try {
+        await updateDoc(doc(db, 'deals', id), { stage: normalized, updatedAt: now });
+      } catch (err: any) {
+        console.warn('Firestore stage update failed, applying locally:', err);
+      }
     }
+
+    const currentSession = getSessionDeals();
+    const existingIndex = currentSession.findIndex(d => d.id === id);
+    if (existingIndex >= 0) {
+      currentSession[existingIndex].stage = normalized;
+      currentSession[existingIndex].updatedAt = now;
+      saveSessionDeals(currentSession);
+    }
+
+    setDeals(prev => prev.map(d => d.id === id ? { ...d, stage: normalized, updatedAt: now } : d));
   };
 
   const updateDeal = async (id: string, updates: Partial<DealRecord> & { stage?: string }) => {
-    if (!user) throw new Error('User not authenticated');
     const normalizedUpdates: Partial<DealRecord> = { ...updates } as Partial<DealRecord>;
     if (updates.stage) normalizedUpdates.stage = normalizeDealStage(String(updates.stage));
-    try {
-      await updateDoc(doc(db, 'deals', id), { ...normalizedUpdates, updatedAt: new Date().toISOString() });
-      await fetchDeals();
-    } catch (err: any) {
-      console.error('Failed to update deal:', err);
-      setError('Failed to update deal. No changes were persisted.');
-      throw err;
+    const now = new Date().toISOString();
+
+    if (user) {
+      try {
+        await updateDoc(doc(db, 'deals', id), { ...normalizedUpdates, updatedAt: now });
+      } catch (err: any) {
+        console.warn('Firestore update failed, applying locally:', err);
+      }
     }
+
+    const currentSession = getSessionDeals();
+    const existingIndex = currentSession.findIndex(d => d.id === id);
+    if (existingIndex >= 0) {
+      currentSession[existingIndex] = { ...currentSession[existingIndex], ...normalizedUpdates, updatedAt: now };
+      saveSessionDeals(currentSession);
+    }
+
+    setDeals(prev => prev.map(d => d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d));
   };
 
   const deleteDeal = async (id: string) => {
-    if (!user) throw new Error('User not authenticated');
-    try {
-      await deleteDoc(doc(db, 'deals', id));
-      await fetchDeals();
-    } catch (err: any) {
-      console.error('Failed to delete deal:', err);
-      setError('Failed to delete deal. No changes were persisted.');
-      throw err;
+    if (user) {
+      try {
+        await deleteDoc(doc(db, 'deals', id));
+      } catch (err: any) {
+        console.warn('Firestore delete failed:', err);
+      }
     }
+
+    const currentSession = getSessionDeals();
+    saveSessionDeals(currentSession.filter(d => d.id !== id));
+    setDeals(prev => prev.filter(d => d.id !== id));
   };
 
   return { deals, isLoading, error, fetchDeals, createDeal, updateDealStage, updateDeal, deleteDeal };

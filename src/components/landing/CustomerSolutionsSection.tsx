@@ -16,25 +16,33 @@
  *
  * KEY ELEMENTS:
  *   - CustomerSolutionsSection (exported React.FC)
- *   - PERSONAS array with verified industry use cases
+ *   - PERSONAS array with verified industry use cases (now includes center/erf/zoning for mini-map)
+ *   - Per-persona LandingMiniMap (180px, 500m buffer, erf polygon)
  *
  * DEPENDENCIES:
  *   - React (useState)
  *   - motion/react (motion, AnimatePresence)
  *   - lucide-react icons; react-router Link
+ *   - ./LandingMiniMap (MapLibre mini-map)
  *
  * DATA FLOW:
  *   Input:
- *     User selected persona tab
+ *     User selected persona tab + fixture center
  *   Output:
- *     Rendered industry capability breakdown with relevant feature highlights
+ *     Rendered industry capability breakdown with live mini-map and highlights
  *
  * CHANGE NOTES:
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
- *   - Follows Section 10 documentation rules and WCAG 2.2 AA standards
+ *   - Added per-persona LandingMiniMap (180px) to showcase real GIS, not generic SaaS
+ *   - Extended PERSONAS with center/erfNumber/zoningCode for map overlay
+ *   - P0 LCP: LandingMiniMap lazy-loaded with SkeletonBlock fallback (MapLibre+Turf out of initial chunk)
+ *   - P1 a11y: persona selector uses role=tablist/tab + aria-selected, >=44px targets, focus-visible ring
+ *   - P2 keyless: preview basemap CARTO dark_all (keyless, (c) OSM contributors (c) CARTO); satellite path Esri World_Imagery
  *
  * AI AGENT NOTES:
- *   - Uses surface-* and primary-* tokens exclusively
+ *   - Uses surface-*, primary-*, state-* tokens exclusively; no white/slate
+ *   - Mini-map validates EPSG:4326 and Null-Island guard per AGENTS.md Sec.2
+ *   - Mini-map is static preview (interactive:false + role=img); full GIS via Open link
  * ============================================================
  */
 
@@ -50,6 +58,10 @@ import {
   ArrowRight, 
   ShieldCheck
 } from 'lucide-react';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+
+// P0 LCP: lazy mini-map so CustomerSolutions initial HTML drops MapLibre GL + Turf.js (vendor-gis).
+const LandingMiniMap = React.lazy(() => import('./LandingMiniMap'));
 
 interface PersonaSolution {
   id: string;
@@ -64,6 +76,9 @@ interface PersonaSolution {
   statLabel: string;
   ctaText: string;
   ctaLink: string;
+  center: [number, number];
+  erfNumber: string;
+  zoningCode: string;
 }
 
 const PERSONAS: PersonaSolution[] = [
@@ -84,7 +99,10 @@ const PERSONAS: PersonaSolution[] = [
     statMetric: '4.2x',
     statLabel: 'Faster Feasibility Scoping',
     ctaText: 'Explore Developer Tools',
-    ctaLink: '/app/map'
+    ctaLink: '/app/map',
+    center: [18.4721, -34.0531],
+    erfNumber: 'Erf 1029',
+    zoningCode: 'SR1',
   },
   {
     id: 'valuers',
@@ -103,7 +121,10 @@ const PERSONAS: PersonaSolution[] = [
     statMetric: '99.8%',
     statLabel: 'CoCT Parcel Match Rate',
     ctaText: 'Test Valuation Engine',
-    ctaLink: '/app/analytics'
+    ctaLink: '/app/analytics',
+    center: [18.4112, -33.931],
+    erfNumber: 'Erf 4410',
+    zoningCode: 'MU2',
   },
   {
     id: 'legal',
@@ -122,7 +143,10 @@ const PERSONAS: PersonaSolution[] = [
     statMetric: '100%',
     statLabel: 'Provenance Audit Trail',
     ctaText: 'View Evidence Workbench',
-    ctaLink: '/app/dashboard'
+    ctaLink: '/app/dashboard',
+    center: [18.3792, -33.9515],
+    erfNumber: 'Erf 1928',
+    zoningCode: 'GR4',
   },
   {
     id: 'planners',
@@ -141,7 +165,10 @@ const PERSONAS: PersonaSolution[] = [
     statMetric: '< 10ms',
     statLabel: 'Local Spatial Query Latency',
     ctaText: 'Launch Spatial Map',
-    ctaLink: '/app/map'
+    ctaLink: '/app/map',
+    center: [18.4241, -33.9249],
+    erfNumber: 'Erf 2045',
+    zoningCode: 'GB5',
   }
 ];
 
@@ -167,22 +194,24 @@ export const CustomerSolutionsSection: React.FC = () => {
         </div>
 
         {/* Persona Selector Tabs */}
-        <div className="flex items-center justify-center gap-2 sm:gap-4 flex-wrap mb-12">
+        <div className="flex items-center justify-center gap-2 sm:gap-4 flex-wrap mb-12" role="tablist" aria-label="Industry personas">
           {PERSONAS.map((p) => {
             const PIcon = p.icon;
             const isSelected = p.id === activePersona;
             return (
               <button
                 key={p.id}
+                role="tab"
+                aria-selected={isSelected}
                 onClick={() => setActivePersona(p.id)}
                 aria-label={`View solutions for ${p.role}`}
-                className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                className={`min-h-[44px] flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   isSelected
                     ? 'bg-primary-600 text-white shadow-xl shadow-primary-600/30 scale-105'
                     : 'bg-surface-900 text-surface-200 hover:bg-surface-800 hover:text-white border border-surface-800'
                 }`}
               >
-                <PIcon className="w-4 h-4 shrink-0" />
+                <PIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{p.role}</span>
               </button>
             );
@@ -221,7 +250,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">
                   {current.capabilities.map((cap, i) => (
                     <div key={i} className="flex items-start gap-2 text-xs sm:text-sm text-surface-200">
-                      <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <CheckCircle className="w-4 h-4 text-state-success shrink-0 mt-0.5" />
                       <span>{cap}</span>
                     </div>
                   ))}
@@ -231,42 +260,63 @@ export const CustomerSolutionsSection: React.FC = () => {
               <div className="flex items-center gap-4 pt-4 border-t border-surface-800">
                 <Link
                   to={current.ctaLink}
-                  className="px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs sm:text-sm transition-all flex items-center gap-2 shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95"
+                  className="min-h-[44px] px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs sm:text-sm transition-all inline-flex items-center gap-2 shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
-                  {current.ctaText} <ArrowRight className="w-4 h-4" />
+                  {current.ctaText} <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/register-tenant"
-                  className="px-6 py-3 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-100 hover:text-white font-semibold text-xs sm:text-sm transition-all border border-surface-700"
+                  className="min-h-[44px] px-6 py-3 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-100 hover:text-white font-semibold text-xs sm:text-sm transition-all border border-surface-700 inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Start Organization Trial
                 </Link>
               </div>
             </div>
 
-            {/* Right Metric Highlight Box */}
-            <div className="lg:col-span-5 bg-surface-950/80 rounded-2xl border border-surface-800 p-8 flex flex-col justify-center items-center text-center">
-              <div className="text-5xl sm:text-6xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-primary-400 via-teal-300 to-emerald-400 font-mono mb-2">
-                {current.statMetric}
-              </div>
-              <div className="text-sm font-bold text-white uppercase tracking-wider font-mono mb-6">
-                {current.statLabel}
-              </div>
-
-              <div className="w-full pt-6 border-t border-surface-800/80 text-left space-y-3 text-xs text-surface-300">
-                <div className="flex justify-between items-center">
-                  <span>Data Jurisdiction:</span>
-                  <span className="font-mono text-surface-100 font-semibold">City of Cape Town</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span>Spatial Standard:</span>
-                  <span className="font-mono text-surface-100 font-semibold">EPSG:4326 / EPSG:3857</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span>Audit Assurance:</span>
-                  <span className="font-mono text-emerald-400 font-semibold flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5" /> Cryptographically Sealed
+            {/* Right Metric + Mini Map */}
+            <div className="lg:col-span-5 flex flex-col gap-4">
+              <div className="bg-surface-950/80 rounded-2xl border border-surface-800 p-4">
+                <React.Suspense
+                  fallback={
+                    <div aria-hidden="true">
+                      <SkeletonBlock height={180} rounded="lg" />
+                      <span className="sr-only">Loading mini map preview…</span>
+                    </div>
+                  }
+                >
+                  <LandingMiniMap center={current.center} erfNumber={current.erfNumber} zoningCode={current.zoningCode} height={180} />
+                </React.Suspense>
+                <div className="mt-2 flex items-center justify-between text-[10px] font-mono text-surface-400">
+                  <span>
+                    {current.erfNumber} - {current.zoningCode} - 500m buffer
                   </span>
+                  <Link to={`${current.ctaLink}?erf=${encodeURIComponent(current.erfNumber)}`} className="min-h-[44px] inline-flex items-center text-primary-400 hover:text-primary-300 font-semibold rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+                    Open {">"}
+                  </Link>
+                </div>
+              </div>
+              <div className="bg-surface-950/80 rounded-2xl border border-surface-800 p-6 flex flex-col justify-center items-center text-center">
+                <div className="text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-primary-400 via-state-info to-state-success font-mono mb-2">
+                  {current.statMetric}
+                </div>
+                <div className="text-sm font-bold text-white uppercase tracking-wider font-mono mb-4">
+                  {current.statLabel}
+                </div>
+                <div className="w-full pt-4 border-t border-surface-800/80 text-left space-y-2 text-xs text-surface-300">
+                  <div className="flex justify-between items-center">
+                    <span>Data Jurisdiction:</span>
+                    <span className="font-mono text-surface-100 font-semibold">City of Cape Town</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span>Spatial Standard:</span>
+                    <span className="font-mono text-surface-100 font-semibold">EPSG:4326 / EPSG:3857</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span>Audit Assurance:</span>
+                    <span className="font-mono text-state-success font-semibold flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5" /> Cryptographically Sealed
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

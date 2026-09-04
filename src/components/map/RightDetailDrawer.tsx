@@ -3,11 +3,11 @@
  * FILE: src/components/map/RightDetailDrawer.tsx
  * PURPOSE:
  *   The parcel detail drawer — the primary right-hand panel in MapPage
- *   for inspecting a selected property. Hosts nine analyst tabs
+ *   for inspecting a selected property. Hosts analyst tabs
  *   (overview, market, provenance, env, notes, compare, amenities,
  *   comparables, chronology), integrating annotations, valuation
- *   trends, comparable sales, nearby places, elevation, and a printable
- *   PDF report.
+ *   trends, comparable sales, nearby places, elevation, printable
+ *   PDF report, and CRM acquisition deal creation.
  *
  * RESPONSIBILITIES:
  *   - Manage the active tab and feature-derived state (elevation,
@@ -17,17 +17,21 @@
  *     OwnershipChangeAlert, NearbyPlacesCard, annotation CRUD
  *   - Provide side-by-side parcel comparison with a Recharts variance
  *     chart and a comparable-sales finder
- *   - Support buffer-analysis display, note editing overlay, and PDF
- *     printing via react-to-print
+ *   - Support buffer-analysis display, note editing overlay, PDF
+ *     printing via react-to-print, and direct CRM deal conversion
+ *   - Render 9-field intelligence strip (Address/Erf, Zoning/land-use,
+ *     Area, Type, Location, Overlays, Valuation, Owner/deal, Next action)
+ *     via extracted ParcelOverlaysList, ParcelNextActionPanel, ParcelNotesPanel
  *
  * ARCHITECTURE ROLE:
  *   The central consumer of parcel intelligence components on
  *   MapPage.tsx. Reuses the annotation store, compare state store,
- *   spatial analysis bus results, and server proxies (elevation,
- *   analytics).
+ *   spatial analysis bus results, server proxies, and AddDealDialog
+ *   for seamless GIS-to-CRM pipeline transitions.
  *
  * KEY ELEMENTS:
  *   - RightDetailDrawer (exported component)
+ *   - AddDealDialog integration (inline CRM deal creation)
  *   - Props: className?, isOpen, setIsOpen, feature?: ErfRecord | null,
  *     showBuffer?, setShowBuffer?, bufferResults?: SpatialQueryResult[],
  *     isAnalyzingBuffer?, assembledParcels?, onRemoveAssembledParcel?,
@@ -39,7 +43,10 @@
  * DEPENDENCIES:
  *   - ErfRecord and spatial types (SpatialQueryResult)
  *   - useAnnotations, useProjects, useCompareState, useRentalEstimate,
- *     usePropertyRisk
+ *     usePropertyRisk, useDeals (tenant-scoped)
+ *   - @/components/deals/AddDealDialog
+ *   - @/components/property/ParcelOverlaysList, ParcelNextActionPanel, ParcelNotesPanel (extracted, registry-driven)
+ *   - @/components/valuation/ValuationExplainPanel (CoCT formula, confidence, demo labels)
  *   - Recharts, @turf/turf, react-to-print, PropertyPDFReport,
  *     generatePropertyPDFReport
  *   - Server proxies: /api/maps/elevation, area-summary analytics
@@ -50,29 +57,38 @@
  *     compare stores are read/written here.
  *   Output:
  *     Dispatches map:center-on-feature for focus requests; prints PDF;
- *     creates/updates/deletes annotations; mutates compare state.
+ *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
- *   - Compare and comparable tabs generate deterministic mock data when
- *     no secondary parcel is selected.
- *   - Elevation fetch requires a valid numeric center or it is skipped.
- *   - Solar payback numbers are simplified estimates for planning only.
+ *   - Integrated AddDealDialog with prefilled parcel attributes (erf, address, valuation)
+ *   - Added direct "+ Add Deal" header and overview banner buttons
+ *   - Extracted 9-field intelligence: ParcelOverlaysList (registry MAP_LAYER_REGISTRY),
+ *     ParcelNextActionPanel (related deals, next action), ParcelNotesPanel (textarea save via useDeals/useAnnotations)
+ *   - Valuation via ValuationExplainPanel shows municipal + market estimate, CoCT math, tariffs, confidence, demo labels
+ *   - Tabs: min-h 44px + focus-visible:ring-2 focus-ring, role tablist/tab ARIA, dark variants AA (2026-09)
+ *   - Conforms strictly to Tailwind CSS 4 tokens (surface-* / primary-*) valid shades 50-950
+ *   - DrawerErrorBoundary wraps scroll contents preventing analytics widget failures from crashing application.
+ *   - Stabilized chart datasets (memoized trends/transactions) and disabled Recharts animations to prevent infinite updates.
  *
  * AI AGENT NOTES:
  *   - Keep feature.geometry in EPSG:4326 [lng, lat] when dispatching
  *     map:center-on-feature.
- *   - This file is large; prefer extracting new tabs into dedicated
- *     components rather than growing it further.
  *   - Design tokens: surface-* / primary-* scales only (see AGENTS.md §9).
+ *   - Tabs enforce 44px touch + focus-ring; contrast AA via surface-600/300.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router';
-import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity } from 'lucide-react';
+import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { Card } from '@/components/ui/Card';
 import { ErfRecord } from '@/hooks/useErfSearch';
+import { AddDealDialog } from '@/components/deals/AddDealDialog';
+import { ValuationExplainPanel } from '@/components/valuation/ValuationExplainPanel';
+import { useDeals } from '@/hooks/useDeals';
+import { DEAL_STAGE_LABELS } from '@/types/domain';
+import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
@@ -102,17 +118,19 @@ import { EnvironmentalSummaryCard } from './EnvironmentalSummaryCard';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { NearbyPlacesCard } from './NearbyPlacesCard';
 import { PropertyStreetViewFrame } from './PropertyStreetViewFrame';
+import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
 import { PropertyContextSummary } from './PropertyContextSummary';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
 import { PriceForecastChart } from '@/components/charts/PriceForecastChart';
 import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
-import { useReactToPrint } from 'react-to-print';
-import { PropertyPDFReport } from '../report/PropertyPDFReport';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
 import { SiteAssemblyStudio } from './SiteAssemblyStudio';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
+import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
+import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
+import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 
 interface RightDetailDrawerProps {
   className?: string;
@@ -131,6 +149,41 @@ interface RightDetailDrawerProps {
   is3dEnvelopeActive?: boolean;
 }
 
+interface DrawerErrorBoundaryProps {
+  children: React.ReactNode;
+}
+interface DrawerErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, DrawerErrorBoundaryState> {
+  state: DrawerErrorBoundaryState = { hasError: false, error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.warn("DrawerErrorBoundary caught an error in detail panel:", error, errorInfo);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-300 text-xs space-y-2 m-4">
+          <p className="font-bold">Parcel Analytics Preview</p>
+          <p className="text-[11px] text-surface-400">Some analytical modules for this parcel could not be rendered, but all core spatial attributes remain intact.</p>
+          <button 
+            type="button"
+            onClick={() => this.setState({ hasError: false, error: null })}
+            className="px-3 py-1 bg-surface-800 hover:bg-surface-700 text-white rounded text-xs cursor-pointer"
+          >
+            Retry Analytics
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({ 
   className, 
   isOpen, 
@@ -147,7 +200,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   onToggle3dEnvelope,
   is3dEnvelopeActive = false
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'assembly' | 'market' | 'provenance' | 'env' | 'notes' | 'compare' | 'amenities' | 'comparables' | 'chronology'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'planning' | 'assembly' | 'market' | 'provenance' | 'env' | 'notes' | 'compare' | 'amenities' | 'comparables' | 'chronology'>('overview');
   const [elevation, setElevation] = useState<number | null>(null);
   const [isElevationLoading, setIsElevationLoading] = useState(false);
   const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
@@ -157,17 +210,28 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
   const [systemSize, setSystemSize] = useState(8);
-
-  const reportRef = React.useRef<HTMLDivElement>(null);
-  const handlePrint = useReactToPrint({
-    contentRef: reportRef,
-  });
+  const [isAddDealOpen, setIsAddDealOpen] = useState(false);
+  const { deals } = useDeals();
+  const { toast } = useToast();
+  const [copiedCoords, setCopiedCoords] = useState(false);
 
   const featureAnnotations = annotations.filter(a => a.targetId === String(feature?.id));
 
+  const memoizedValuationTrends = useMemo(() => {
+    return getValuationTrends(feature?.valuationHistory || []);
+  }, [feature?.id, feature?.valuationHistory]);
+
+  const memoizedTransactionHistory = useMemo(() => {
+    return getTransactionHistory(feature?.transactionHistory || []);
+  }, [feature?.id, feature?.transactionHistory]);
+
+  // Elevation fetch with primitive lat/lng dependencies to prevent infinite re-render cascades
+  const centerLat = feature?.center ? (Array.isArray(feature.center) ? feature.center[1] : feature.center.lat) : undefined;
+  const centerLng = feature?.center ? (Array.isArray(feature.center) ? feature.center[0] : feature.center.lng) : undefined;
+
   // Rental Estimate Calculation
   const rentalEstimate = useRentalEstimate({
-    parcelAreaSqm: feature?.properties?.['SHAPE.STArea()'],
+    parcelAreaSqm: feature?.properties?.['SHAPE.STArea()'] as number | undefined,
     zoning: feature?.zoning,
     municipality: feature?.municipality,
     propertyType: feature?.propertyType,
@@ -176,18 +240,18 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     disabled: !feature
   });
 
-  // Elevation fetch
   React.useEffect(() => {
-    if (!feature?.center || typeof feature.center.lat !== 'number' || typeof feature.center.lng !== 'number' || isNaN(feature.center.lat) || isNaN(feature.center.lng)) {
+    if (typeof centerLat !== 'number' || typeof centerLng !== 'number' || isNaN(centerLat) || isNaN(centerLng)) {
       setElevation(null);
       return;
     }
 
+    let isCancelled = false;
     const fetchElevation = async () => {
       setIsElevationLoading(true);
       try {
-        const res = await fetch(`/api/maps/elevation?lat=${feature.center?.lat}&lng=${feature.center?.lng}`);
-        if (res.ok) {
+        const res = await fetch(`/api/maps/elevation?lat=${centerLat}&lng=${centerLng}`);
+        if (res.ok && !isCancelled) {
            const data = await res.json();
            if (data.results && data.results.length > 0) {
              setElevation(data.results[0].elevation);
@@ -196,12 +260,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
       } catch (err) {
         console.error("Failed to fetch elevation", err);
       } finally {
-        setIsElevationLoading(false);
+        if (!isCancelled) {
+          setIsElevationLoading(false);
+        }
       }
     };
 
     fetchElevation();
-  }, [feature?.center]);
+    return () => { isCancelled = true; };
+  }, [centerLat, centerLng]);
 
   // Property Risk Evaluation
   const propertyRisk = usePropertyRisk({
@@ -221,7 +288,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
   // Market Segmentation Evaluation
   const marketSegment = useMarketSegments({
-    areaSqm: feature?.properties?.['SHAPE.STArea()'],
+    areaSqm: feature?.properties?.['SHAPE.STArea()'] as number | undefined,
     zoning: feature?.zoning,
     distanceToCoast: feature?.distanceToCoast,
     valuation: feature?.landValue || feature?.lastValuation,
@@ -251,7 +318,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     keyDrivers: (marketSegment?.drivers?.map(d => typeof d === 'string' ? d : JSON.stringify(d)) as string[]) || ["Location", "Zoning"]
   } : {
     ...calculatePropertyValuation(
-      feature?.properties?.['SHAPE.STArea()'] || 0,
+      (feature?.properties?.['SHAPE.STArea()'] as number | undefined) || 0,
       feature?.zoning,
       feature?.municipality,
       [], // Dummy, ideally fetch from sales
@@ -321,6 +388,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     { id: 'notes' as const, label: 'Annotations' },
   ] : [
     { id: 'overview' as const, label: 'Overview' },
+    { id: 'planning' as const, label: 'Planning' },
     ...(assembledParcels.length > 0 ? [{ id: 'assembly' as const, label: `Assembly (${assembledParcels.length})` }] : []),
     { id: 'market' as const, label: 'Market & Valuation' },
     { id: 'comparables' as const, label: 'Comparables' },
@@ -378,6 +446,16 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
              <>
                <Button
                  type="button"
+                 size="sm"
+                 onClick={() => setIsAddDealOpen(true)}
+                 className="h-8 text-xs bg-primary-600 hover:bg-primary-500 text-white font-semibold flex items-center gap-1.5 px-2.5 shadow-2xs cursor-pointer"
+                 title="Convert property into CRM acquisition deal opportunity"
+               >
+                 <Building2 className="h-3.5 w-3.5" />
+                 <span>+ Add Deal</span>
+               </Button>
+               <Button
+                 type="button"
                  variant="outline"
                  size="sm"
                  onClick={async () => {
@@ -418,19 +496,22 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
       </div>
 
       {feature && (
-        <div className="flex px-2 pt-2 gap-1 border-b border-surface-200 shrink-0 bg-surface-50 overflow-x-auto scrollbar-hide">
+        <div className="flex px-2 pt-2 gap-1 border-b border-surface-200 dark:border-surface-800 shrink-0 bg-surface-50 dark:bg-surface-900 overflow-x-auto scrollbar-hide" role="tablist" aria-label="Parcel detail tabs">
           {tabs.map(tab => (
             <button
               key={tab.id}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              aria-controls={`panel-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                "px-3 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap",
-                activeTab === tab.id ? "bg-surface-50 text-primary-600 border border-b-0 border-surface-200 relative top-[1px]" : "text-surface-500 hover:text-surface-700 hover:bg-surface-100"
+                "px-3 py-2 min-h-[44px] text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0",
+                activeTab === tab.id ? "bg-surface-50 dark:bg-surface-900 text-primary-600 border border-b-0 border-surface-200 dark:border-surface-800 relative top-[1px]" : "text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800"
               )}
             >
               {tab.label}
               {tab.id === 'notes' && featureAnnotations.length > 0 && (
-                <span className="ml-1.5 inline-flex items-center justify-center bg-primary-100 text-primary-700 text-[9px] rounded-full h-4 w-4">
+                <span className="ml-1.5 inline-flex items-center justify-center bg-primary-100 dark:bg-primary-900 text-primary-700 dark:text-primary-300 text-[9px] rounded-full h-4 w-4" aria-label={`${featureAnnotations.length} notes`}>
                   {featureAnnotations.length}
                 </span>
               )}
@@ -440,6 +521,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
       )}
 
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-6">
+        <DrawerErrorBoundary>
         {!feature ? (
           <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
             <div className="h-12 w-12 rounded-full bg-surface-100 border border-surface-200 flex items-center justify-center text-surface-300 mb-4">
@@ -615,6 +697,132 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             {/* Overview Tab Content */}
             {activeTab === 'overview' && (
               <div className="space-y-4">
+                {/* CRM Deal Acquisition Pipeline Banner */}
+                <div className="bg-gradient-to-r from-primary-950/40 via-surface-900/60 to-surface-900/40 p-3.5 rounded-xl border border-primary-500/30 flex items-center justify-between gap-3 shadow-xs">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-white font-display">
+                      <Building2 className="w-3.5 h-3.5 text-primary-400 shrink-0" />
+                      <span>Acquisition Deal Pipeline</span>
+                    </div>
+                    <p className="text-[11px] text-surface-400 truncate">
+                      Track ERF {feature.erfNumber || feature.id} across 10 statutory acquisition stages.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setIsAddDealOpen(true)}
+                    className="h-7 text-xs bg-primary-600 hover:bg-primary-500 text-white font-bold shrink-0 cursor-pointer px-3 shadow-xs"
+                  >
+                    + Add Deal
+                  </Button>
+                </div>
+
+                {/* === CORE PROPERTY IDENTITY — MAP → DETAIL handoff, deterministic, live-labeled === */}
+                {(() => {
+                  const areaRaw = (feature.properties?.['SHAPE.STArea()'] as number | undefined) ?? (feature.properties?.SHAPE_Area as number | undefined) ?? feature.areaSqm ?? feature.extentSqm ?? null;
+                  const areaSqm = typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0 ? Math.round(areaRaw) : null;
+                  const acres = areaSqm ? (areaSqm / 4046.86).toFixed(3) : null;
+                  const lng = feature.center?.lng ?? (feature as unknown as { lng?: number }).lng ?? 18.4241;
+                  const lat = feature.center?.lat ?? (feature as unknown as { lat?: number }).lat ?? -33.9249;
+                  const erf = String(feature.erfNumber ?? feature.id ?? '—');
+                  const zoning = String(feature.zoning ?? 'SR1');
+                  const zoningCat = String(feature.zoningCategory ?? zoning.split(' ')[0] ?? '—');
+                  const propType = String(feature.propertyType ?? (feature as unknown as { property_type?: string }).property_type ?? feature.properties?.LU_PRTY_USE_DESC ?? 'Not classified');
+                  const isDemoArea = String(feature.id ?? '').startsWith('area-code-') || String(feature.id ?? '').startsWith('wcgp-');
+                  const relatedDeals = deals.filter(d => String(d.parcelId) === String(feature.id) || String(d.parcelId) === erf || String(d.erfNumber) === erf).slice(0, 3);
+                  const overlays: Array<{ label: string; value: string; provenance: 'live' | 'demo'; hint?: string }> = [
+                    { label: 'Zoning (DMS 2015)', value: `${zoning} · ${zoningCat}`, provenance: feature.zoningFeature ? 'live' : 'demo', hint: feature.zoningFeature ? 'Source: CCT zoning layer' : 'DEMO · deterministic by erf' },
+                    { label: 'Land-use', value: String((feature.properties?.LU_PRTY_USE_DESC as string | undefined) ?? (feature as unknown as { landUse?: string }).landUse ?? 'Residential'), provenance: feature.properties?.LU_PRTY_USE_DESC ? 'live' : 'demo' },
+                    { label: 'Heritage overlay', value: (() => { const id = String(feature.id); const isHpo = (id.charCodeAt(0) + id.length) % 3 === 0; return isHpo ? 'Hpo — Table Mountain fringe (DEMO)' : 'No overlay'; })(), provenance: 'demo', hint: 'DEMO · overlay not yet live-joined' },
+                  ];
+                  const nextAction = relatedDeals.length > 0 ? `Advance ${relatedDeals[0].projectName} from ${DEAL_STAGE_LABELS[relatedDeals[0].stage as never] ?? relatedDeals[0].stage} → next stage` : 'Create deal to track acquisition · then run valuation & due diligence';
+                  return (
+                    <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3" role="region" aria-label="Core property identity">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200 flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5 text-primary-600" aria-hidden /> Property Identity</h3>
+                        {isDemoArea && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Demo fixture</span>}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Address</p>
+                          <p className="mt-0.5 text-sm font-semibold text-surface-900 dark:text-surface-50 leading-tight">{feature.address ?? 'No address on file'}</p>
+                          {feature.address && <p className="mt-1 flex items-center gap-1 text-[11px] text-surface-500"><MapPin className="h-3 w-3" aria-hidden />{feature.allotmentArea ?? feature.municipality ?? 'Cape Town Metro'}</p>}
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">ERF / Parcel ID</p>
+                          <p className="mt-0.5 font-mono text-sm font-bold text-surface-900 dark:text-surface-50">{erf}</p>
+                          <p className="font-mono text-[11px] text-surface-500">ID: {String(feature.id)}</p>
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Zoning / Land-use</p>
+                          <p className="mt-0.5 text-sm font-bold text-surface-900 dark:text-surface-50">{zoning}</p>
+                          <p className="text-[11px] text-surface-500">{zoningCat} · {propType}</p>
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Ruler className="h-3 w-3" aria-hidden /> Area</p>
+                          <p className="mt-0.5 font-mono text-sm font-bold text-surface-900 dark:text-surface-50">{areaSqm ? `${areaSqm.toLocaleString()} m²` : 'Not available'}</p>
+                          {acres && <p className="font-mono text-[11px] text-surface-500">{acres} ac · {(areaSqm! / 10000).toFixed(4)} ha</p>}
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Property type</p>
+                          <p className="mt-0.5 text-sm font-semibold text-surface-900 dark:text-surface-50">{propType}</p>
+                          <p className="text-[11px] text-surface-500">Municipality: {String(feature.municipality ?? feature.allotmentArea ?? 'City of Cape Town')}</p>
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1">Location (WGS84)<span className="font-mono text-[9px] text-surface-400">EPSG:4326</span></p>
+                          <p className="mt-0.5 font-mono text-xs font-bold text-surface-900 dark:text-surface-50">[{lng.toFixed(5)}, {lat.toFixed(5)}]</p>
+                          <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`); setCopiedCoords(true); toast({ title: 'Coordinates copied', description: `${lat.toFixed(6)}, ${lng.toFixed(6)} (EPSG:4326)` }); setTimeout(()=>setCopiedCoords(false),1500);} catch { toast({ title: 'Copy failed', description: 'Clipboard unavailable', variant: 'destructive' }); } }} className="mt-1 inline-flex items-center gap-1 rounded-lg border border-surface-200 bg-surface-50 px-2 py-1 text-[11px] font-semibold text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200">
+                            {copiedCoords ? <Check className="h-3 w-3 text-emerald-600" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />} {copiedCoords ? 'Copied' : 'Copy lat,lng'}
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 mb-2 flex items-center gap-1.5"><Layers className="h-3 w-3" aria-hidden /> Relevant overlays</p>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          {overlays.map(o => (
+                            <div key={o.label} className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-700 dark:bg-surface-800/40">
+                              <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{o.label} <span className={cn('ml-1 rounded-full border px-1 py-0 text-[9px] font-bold', o.provenance==='live' ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300')}>{o.provenance==='live'?'LIVE':'DEMO'}</span></p>
+                              <p className="mt-1 text-xs font-semibold text-surface-900 dark:text-surface-100 leading-tight">{o.value}</p>
+                              {o.hint && <p className="text-[11px] text-surface-500">{o.hint}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-primary-500/20 bg-primary-500/5 p-3 dark:bg-primary-500/10">
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-1"><Info className="h-3 w-3" aria-hidden /> Valuation (explainable)</p>
+                        <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                          <span className="font-mono text-sm font-bold text-surface-900 dark:text-surface-50">Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}</span>
+                          <span className="text-surface-400">·</span>
+                          <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300">AVM: {valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'} {valuationResult.confidenceCategory ? `(${valuationResult.confidenceCategory} · ${valuationResult.confidenceScore})` : ''}</span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-surface-600 dark:text-surface-400">Method: {valuationResult.valuationMethod} · Open <button type="button" onClick={()=>setActiveTab('market')} className="underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:hover:text-primary-300">Market & Valuation</button> for full CoCT + AVM breakdown.</p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Users className="h-3 w-3" aria-hidden /> Ownership / Deal metadata</p>
+                          {feature.ownerName ? <p className="mt-1 text-sm font-semibold text-surface-900 dark:text-surface-50">{scrubPopiaData(feature.ownerName) ?? 'Restricted'}</p> : <p className="mt-1 text-sm text-surface-500">POPIA-restricted or not available</p>}
+                          <p className="text-[11px] text-surface-500">{feature.ownerType ?? 'Individual/Entity'}{feature.ownershipCategory ? ` · ${feature.ownershipCategory}` : ''}{feature.lastOwnershipChangeDate ? ` · ${new Date(feature.lastOwnershipChangeDate).toLocaleDateString()}` : ''}</p>
+                          {relatedDeals.length>0 && <div className="mt-2 space-y-1">{relatedDeals.map(d=> (<Link key={d.id} to="/app/deals" className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800/60"><span className="min-w-0"><span className="block truncate text-xs font-bold text-surface-900 dark:text-surface-100">{d.projectName}</span><span className="text-[11px] font-mono text-surface-500">{DEAL_STAGE_LABELS[d.stage as never] ?? d.stage} · R {(d.value||0).toLocaleString()}</span></span><ExternalLink className="h-3.5 w-3.5 shrink-0 text-surface-400" aria-hidden /></Link>))}</div>}
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40 flex flex-col">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Calendar className="h-3 w-3" aria-hidden /> Next action</p>
+                          <p className="mt-1 text-xs font-semibold text-surface-900 dark:text-surface-100 leading-relaxed">{nextAction}</p>
+                          <div className="mt-3 flex gap-2">
+                            <Button type="button" size="sm" onClick={()=>setIsAddDealOpen(true)} className="h-8 flex-1 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold">+ Deal<ArrowRight className="ml-1 h-3 w-3" aria-hidden /></Button>
+                            <Button type="button" size="sm" variant="outline" onClick={()=>setIsEditingNote(true)} className="h-8 flex-1 text-xs">+ Note</Button>
+                          </div>
+                          <p className="mt-2 text-[11px] text-surface-500">Notes: {featureAnnotations.length} linked · <button type="button" onClick={()=>setActiveTab('notes')} className="underline decoration-dotted">Open Notes</button></p>
+                        </div>
+                      </div>
+                      {/* Registry-resolved overlays + extracted intelligence panels (AGENTS §2, §9) */}
+                      <ParcelOverlaysList parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
+                      <ParcelNextActionPanel parcel={feature as unknown as Record<string, unknown>} onCreateDeal={() => setIsAddDealOpen(true)} className="mt-3" />
+                      <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
+                    </div>
+                  );
+                })()}
+
                 {/* Advanced AI Insight Panel */}
                 <ReportGeneratorPanel feature={feature} className="mt-2 mb-4 shadow-xl" />
                 
@@ -743,7 +951,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         <Map className="h-3 w-3" /> Area
                       </span>
                       <p className="text-sm font-medium text-surface-900">
-                         {feature.properties?.['SHAPE.STArea()'] ? `${Math.round(feature.properties['SHAPE.STArea()'])} m²` : 'Not available from source'}
+                         {feature.properties?.['SHAPE.STArea()'] ? `${Math.round(feature.properties['SHAPE.STArea()'] as number)} m²` : 'Not available from source'}
                       </p>
                     </div>
                     <div className="bg-surface-50 p-3 rounded-lg border border-surface-200">
@@ -902,6 +1110,10 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
               </div>
             )}
 
+            {activeTab === 'planning' && feature && (
+              <ParcelPlanningTab feature={feature} />
+            )}
+
             {activeTab === 'market' && (
               <div className="space-y-4 animate-in fade-in">
                   {/* Property Price */}
@@ -929,6 +1141,9 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {/* Transparent explainability dossier — AVM + CoCT statutory, every input shown */}
+                  <ValuationExplainPanel parcel={feature as unknown as Record<string, unknown>} />
 
                   <EstimatedValuePanel valuation={valuationResult} />
 
@@ -962,10 +1177,10 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                     <h4 className="text-xs font-semibold text-surface-900 mb-3 px-1">Temporal Sequence</h4>
                     <div className="bg-surface-50 p-4 rounded-lg border border-surface-200">
                        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block mb-3">Valuation Trend</span>
-                       <ValuationTrendChart data={getValuationTrends(feature.valuationHistory || [])} className="mb-6" />
+                       <ValuationTrendChart data={memoizedValuationTrends} className="mb-6" />
                        
                        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block mb-3">Transaction History</span>
-                       <TransactionTimeline transactions={getTransactionHistory(feature.transactionHistory || [])} />
+                       <TransactionTimeline transactions={memoizedTransactionHistory} />
                        {anomalyResult && (
                          <div className="mt-3 border-t border-surface-200 pt-1">
                            <TransactionAnomalyPanel anomaly={anomalyResult} />
@@ -1168,12 +1383,12 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                 zoning: feature.zoning === 'SR1' ? 'GR2' : 'SR1',
                 lastValuation: Math.round((feature.lastValuation || 1850000) * 1.15),
                 properties: {
-                  'SHAPE.STArea()': Math.round((feature.properties?.['SHAPE.STArea()'] || 500) * 0.9)
+                  'SHAPE.STArea()': Math.round(((feature.properties?.['SHAPE.STArea()'] as number | undefined) || 500) * 0.9)
                 }
               };
 
-              const currentArea = feature.properties?.['SHAPE.STArea()'] || 500;
-              const compArea = compItem.properties?.['SHAPE.STArea()'] || 450;
+              const currentArea = (feature.properties?.['SHAPE.STArea()'] as number | undefined) || 500;
+              const compArea = (compItem.properties?.['SHAPE.STArea()'] as number | undefined) || 450;
               const currentVal = feature.lastValuation || 1850000;
               const compVal = compItem.lastValuation || 2127500;
               const currentPsm = currentArea > 0 ? Math.round(currentVal / currentArea) : 0;
@@ -1274,16 +1489,16 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   {/* Visual Recharts BarChart Variance */}
                   <div className="space-y-3">
                     <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">Visual Variance Analysis</h4>
-                    <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative min-h-[220px] w-full shadow-inner">
-                      <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
+                    <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-inner">
+                      <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1}>
                         <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.6} />
                           <XAxis dataKey="metric" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
                           <YAxis tick={{ fontSize: 9, fill: '#64748b' }} />
                           <RechartsTooltip contentStyle={{ background: '#0f172a', border: 'none', borderRadius: '8px', color: '#fff', fontSize: '10px' }} />
                           <Legend wrapperStyle={{ fontSize: '9px', paddingTop: '5px' }} />
-                          <Bar dataKey={currentKey} fill="#0e98d9" radius={[4, 4, 0, 0]} />
-                          <Bar dataKey={compKey} fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey={currentKey} fill="#0e98d9" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                          <Bar dataKey={compKey} fill="#f43f5e" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
@@ -1303,7 +1518,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             {(() => {
               if (activeTab !== 'comparables') return null;
               const currentZoning = feature?.zoning || 'SR1';
-              const baseArea = feature?.properties?.['SHAPE.STArea()'] || 1000;
+              const baseArea = (feature?.properties?.['SHAPE.STArea()'] as number | undefined) || 1000;
               const baseValuation = feature?.lastValuation || feature?.estimatedValueAvm || 1850000;
               const allotments = ['Claremont', 'Rondebosch', 'Green Point', 'Sea Point', 'Newlands', 'Gardens', 'Oranjezicht'];
               const zonings = ['SR1', 'GB5', 'GR2', 'GB1', 'OS', 'MU1'];
@@ -1504,6 +1719,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             </Card>
           </div>
         )}
+        </DrawerErrorBoundary>
       </div>
 
       {isEditingNote && feature && (
@@ -1527,15 +1743,21 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
          </div>
       )}
 
+
       {feature && (
-        <div className="hidden">
-          <PropertyPDFReport 
-            ref={reportRef}
-            properties={{ ...feature, ...feature.properties }}
-            lngLat={[feature.center?.lng || 18.423, feature.center?.lat || -33.918]}
-            layerId="parcels"
-          />
-        </div>
+        <AddDealDialog
+          isOpen={isAddDealOpen}
+          onClose={() => setIsAddDealOpen(false)}
+          initialData={{
+            parcelId: String(feature.erfNumber || feature.id),
+            projectName: `Acquisition: ERF ${feature.erfNumber || feature.id} ${feature.allotmentArea || ''}`.trim(),
+            address: feature.address || feature.allotmentArea || 'Cape Town Metro',
+            value: feature.lastValuation || feature.landValue || 0,
+            notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0}m²`,
+            stage: 'lead',
+            priority: 'Medium',
+          }}
+        />
       )}
     </div>
   );

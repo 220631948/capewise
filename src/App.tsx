@@ -42,10 +42,14 @@
  *   - Licensed under Apache-2.0 (see @license / SPDX header above)
  *   - Pages are lazy-loaded to keep the initial bundle small
  *   - Uses stable weekly version for Google Maps APIProvider to avoid alpha deprecation errors.
+ *   - TRACK R1: /app/feature-verification redirects to /app/verification (hide-not-delete dedup, both paths resolve)
+ *   - TRACK R4: /app/library added (unified Library); 5 Studio routes kept as deep-links
+ *   - Added root aliases (/admin-dashboard, /admin-tenants, /admin-users, /admin-roles, /admin-impersonation-logs) redirecting to /app/admin-* routes
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
  *   - Design tokens live in src/index.css; don't create parallel theme files
+ *   - Never delete routes for dedup; use Navigate redirects + sidebar hide/gate only
  * ============================================================
  */
 import React, { useEffect, lazy, Suspense } from 'react';
@@ -94,6 +98,8 @@ const TasksPage = lazy(() => import('@/pages/app/TasksPage').then(m => ({ defaul
 const AnalyticsPage = lazy(() => import('@/pages/app/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
 const FeatureVerificationPage = lazy(() => import('@/pages/app/FeatureVerificationPage').then(m => ({ default: m.FeatureVerificationPage })));
 const DealsPage = lazy(() => import('@/pages/app/DealsPage'));
+const PlanningPage = lazy(() => import('@/pages/app/PlanningPage').then(m => ({ default: m.PlanningPage })));
+const LibraryPage = lazy(() => import('@/pages/app/LibraryPage').then(m => ({ default: m.LibraryPage })));
 
 const SuperAdminDashboard = lazy(() => import('@/pages/app/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
 const TenantsPage = lazy(() => import('@/pages/app/TenantsPage').then(m => ({ default: m.TenantsPage })));
@@ -196,6 +202,7 @@ export default function App() {
                       <Route index element={<IndexRedirect />} />
                       <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
                       <Route path="map" element={<MapPage />} />
+                      <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
                       
                       {/* SuperAdmin Specific Suites */}
                       <Route path="admin-dashboard" element={<RequireAuth><SuperAdminDashboard /></RequireAuth>} />
@@ -243,8 +250,21 @@ export default function App() {
                       <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
                       <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
                       <Route path="data-status" element={<RequireAuth><DataStatusDashboard /></RequireAuth>} />
-                      <Route path="feature-verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
+                      {/* TRACK Coherence R1 (hide-not-delete dedup): feature-verification is an exact duplicate of verification.
+                          Keep the path mounted as a redirect so bookmarks/deep-links resolve to the single Diagnostics Lab.
+                          Never delete either route; canonical lab lives at /app/verification. */}
+                      <Route path="feature-verification" element={<Navigate to="../verification" replace />} />
+                      {/* TRACK Coherence R4 (add-only): unified Library reuses the 5 Studio hooks.
+                          The 5 thin routes below are preserved as deep-links; Library cross-links to them. */}
+                      <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
                     </Route>
+
+                    {/* Direct root aliases for admin routes */}
+                    <Route path="/admin-dashboard" element={<Navigate to="/app/admin-dashboard" replace />} />
+                    <Route path="/admin-tenants" element={<Navigate to="/app/admin-tenants" replace />} />
+                    <Route path="/admin-users" element={<Navigate to="/app/admin-users" replace />} />
+                    <Route path="/admin-roles" element={<Navigate to="/app/admin-roles" replace />} />
+                    <Route path="/admin-impersonation-logs" element={<Navigate to="/app/admin-impersonation-logs" replace />} />
 
                     {/* Catch all - Redirect to app landing */}
                     <Route path="*" element={<Navigate to="/" replace />} />

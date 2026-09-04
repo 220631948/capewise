@@ -31,6 +31,7 @@
  *   - Stats computed via useMemo over valid numeric values.
  *   - isMounted guard provides a pulse skeleton before hydration.
  *   - Explicit height container prevents Recharts negative dimension errors.
+ *   - Stabilized chartData memoization (serialized dependency) and disabled Area animation to eliminate Recharts update-depth loop (#185).
  *
  * AI AGENT NOTES:
  *   - Placeholder data points are labeled GV/Est and are local-only defaults.
@@ -47,16 +48,22 @@ export interface ValuationTrendChartProps {
   className?: string;
 }
 
+const DEFAULT_VALUATION_TRENDS: ValuationTrend[] = [
+  { year: '2015', value: 1200000, source: 'GV' },
+  { year: '2018', value: 1650000, source: 'GV' },
+  { year: '2022', value: 2100000, source: 'GV' },
+  { year: '2024', value: 2450000, source: 'Est' },
+];
+
 export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, className }) => {
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
 
-  const chartData = (!data || data.length < 2) ? [
-    { year: '2015', value: 1200000, source: 'GV' },
-    { year: '2018', value: 1650000, source: 'GV' },
-    { year: '2022', value: 2100000, source: 'GV' },
-    { year: '2024', value: 2450000, source: 'Est' },
-  ] : data;
+  const serializedData = useMemo(() => JSON.stringify(data || []), [data]);
+
+  const chartData = useMemo(() => {
+    return (!data || data.length < 2) ? DEFAULT_VALUATION_TRENDS : data;
+  }, [serializedData]);
 
   // Calculate stats
   const stats = useMemo(() => {
@@ -118,6 +125,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
               strokeWidth={2}
               fillOpacity={1} 
               fill="url(#colorValue)" 
+              isAnimationActive={false}
             />
           </AreaChart>
         </ResponsiveContainer>

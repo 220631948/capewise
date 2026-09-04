@@ -37,6 +37,7 @@
  *
  * CHANGE NOTES:
  *   - Fallback logs are hardcoded sample diagnostics
+ *   - TRACK R10: headline stats carry explicit DEMO badges; diagnostics log table is live Firestore
  *
  * AI AGENT NOTES:
  *   - stats values are partially hardcoded defaults
@@ -127,7 +128,7 @@ export const SuperAdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Stats Grid */}
+      {/* Stats Grid — TRACK R10: headline stats are DEMO placeholders; diagnostics log table below is live Firestore. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: 'Registered Tenants', value: stats.totalTenants, icon: Building2, desc: 'Enterprise organizations', color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20' },
@@ -143,8 +144,9 @@ export const SuperAdminDashboard: React.FC = () => {
             className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-sm flex items-center justify-between gap-4 transition-all duration-200"
           >
             <div className="space-y-1.5 min-w-0">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-surface-500 block font-medium">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
                 {item.label}
+                <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
               </span>
               <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
                 {item.value}

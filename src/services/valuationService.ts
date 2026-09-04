@@ -53,6 +53,9 @@
  *     value.
  *   - If sales dates/coordinates become available, replace the constant
  *     sub-scores with real recency/distance computations.
+ *   - P0 TRUST (2026-09-03): CoCT statutory math lives ONLY in
+ *     SpatialComputationService.coctFY2025 (FY2025); never hardcode
+ *     0.0063/0.0126 or tariff constants here.
  * ============================================================
  */
 
