@@ -32,12 +32,13 @@
  *   - Uses currentYear as the reference line position.
  *   - Filters out entries where both series are null.
  *   - Stabilized uniqueData memoization and disabled Line animations to eliminate Recharts update-depth loop (#185).
+ *   - Added isMounted hydration guard and initialDimension on ResponsiveContainer.
  *
  * AI AGENT NOTES:
  *   - Distinct from src/components/charts/PriceForecastChart (different props/series).
  * ============================================================
  */
-import React, { useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { PriceForecastResult } from '../../types/forecast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 
@@ -47,6 +48,9 @@ interface Props {
 }
 
 export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }) => {
+  const [isMounted, setIsMounted] = useState(false);
+  useEffect(() => setIsMounted(true), []);
+
   const currentYear = new Date().getFullYear();
 
   const serializedData = useMemo(() => JSON.stringify({
@@ -75,9 +79,11 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
     return `R${val}`;
   };
 
+  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
+
   return (
     <div className={`${className} h-full w-full min-h-[192px] min-w-0 relative select-none`} style={{ width: '100%', height: '100%', minHeight: '192px' }}>
-      <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
+      <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 128 }}>
         <LineChart data={uniqueData} margin={{ top: 10, right: 10, left: 10, bottom: 5 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
           <XAxis 

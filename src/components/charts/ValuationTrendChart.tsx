@@ -32,6 +32,7 @@
  *   - isMounted guard provides a pulse skeleton before hydration.
  *   - Explicit height container prevents Recharts negative dimension errors.
  *   - Stabilized chartData memoization (serialized dependency) and disabled Area animation to eliminate Recharts update-depth loop (#185).
+ *   - Added initialDimension on ResponsiveContainer, explicit ticks on XAxis, renamed gradient ID, and removed hidden YAxis to prevent RenderedTicksReporter loop.
  *
  * AI AGENT NOTES:
  *   - Placeholder data points are labeled GV/Est and are local-only defaults.
@@ -39,7 +40,7 @@
  */
 import { useState, useEffect } from 'react';
 import React, { useMemo } from 'react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { cn } from '../../lib/utils';
 import { ValuationTrend } from '../../types/history';
 
@@ -93,24 +94,21 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
   return (
     <div className={cn("w-full flex flex-col", className)}>
       <div className="h-[220px] min-h-[220px] w-full">
-        <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1}>
+        <ResponsiveContainer width="100%" height="100%" minHeight={1} minWidth={1} initialDimension={{ width: 320, height: 220 }}>
           <AreaChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
             <defs>
-              <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id="valuationTrendGradient" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#0e98d9" stopOpacity={0.3}/>
                 <stop offset="95%" stopColor="#0e98d9" stopOpacity={0}/>
               </linearGradient>
             </defs>
             <XAxis 
               dataKey="year" 
+              ticks={chartData.map(d => d.year)}
               axisLine={false} 
               tickLine={false} 
               tick={{ fontSize: 10, fill: '#94a3b8' }} 
               dy={5}
-            />
-            <YAxis 
-              hide 
-              domain={['dataMin - 100000', 'dataMax + 100000']} 
             />
             <Tooltip
               contentStyle={{ backgroundColor: 'var(--surface-900)', border: '1px solid var(--surface-800)', borderRadius: '8px', color: 'var(--surface-50)', fontSize: '12px' }}
@@ -124,7 +122,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
               stroke="#0e98d9" 
               strokeWidth={2}
               fillOpacity={1} 
-              fill="url(#colorValue)" 
+              fill="url(#valuationTrendGradient)" 
               isAnimationActive={false}
             />
           </AreaChart>

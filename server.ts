@@ -30,6 +30,7 @@
  *   - Refactored for readability and performance
  *   - Added TypeScript types where applicable
  *   - Graceful 200 fallback on /api/gemini when GEMINI_API_KEY is not configured to allow client deterministic fallback without 500 network errors
+ *   - Graceful 200 fallback on /api/spatial-analyze when GEMINI_API_KEY is not configured to avoid 500 network errors
  *
  * AI AGENT NOTES:
  *   - File processed by automated header addition script
@@ -930,7 +931,11 @@ async function startServer() {
     const apiKey = process.env.GEMINI_API_KEY;
     
     if (!apiKey) {
-      return res.status(500).json({ error: "Gemini API key not configured on server" });
+      return res.status(200).json({ 
+        analysis: "Gemini API key not configured on server. Spatial analysis running in local deterministic fallback mode.",
+        fallback: true,
+        warning: "Gemini API key not configured on server. Client fallback active." 
+      });
     }
 
     if (!userPrompt || typeof userPrompt !== 'string' || userPrompt.trim() === '') {
