@@ -86,11 +86,13 @@ One self-caught incident: a truncated class replacement broke a drawer button st
 - `npm run build`: pass.
 - Planning regression suite 26/26 (untouched by this pass; rerun in final gate).
 - Browser QA: attempted via chrome-devtools MCP; profile-lock contention from prior sessions blocked live verification (see qa-report). Static + build verification substituted; no visual claims beyond code-level diffs.
+- 2026-09-04 follow-up: deferred batch implemented (micro-labels 11px,
+  keyboard drawer resize, capped GIS panel, labeled error dismissals);
+  committed as cd971c9 alongside planning-domain + ODP work (no push).
 
 ## Known limitations / remaining recommendations
 
-- Hotspot card badges (`text-[9px]`) and Kanban density untouched — acceptable, lower value.
-- Drawer resize handle still pointer-only.
-- Magic-number dock offsets (`right: desktopWidth+16px`, attribution 180px) still fragile on 390px.
-- Mobile GIS Tools rail collapse (audit finding 8) not implemented — needs live-device verification first.
-- Error-banner position coherence (finding 15) deferred as low value.
+- Kanban density untouched — acceptable, lower value.
+- Magic-number dock offsets (`right: desktopWidth+16px`, attribution 180px) still fragile on 390px — needs live-device verification.
+- GIS panel capped to viewport on small screens; full icon-rail collapse deferred pending device testing.
+- Error banners keep distinct positions by urgency; dismiss controls now uniformly 44px labeled.
