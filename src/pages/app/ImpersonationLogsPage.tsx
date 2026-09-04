@@ -33,6 +33,7 @@
  * CHANGE NOTES:
  *   - Access restricted by isSuperAdmin check
  *   - Fallback logs are hardcoded sample data
+ *   - 2026-09-04 UI/UX: audit table gains sr-only caption, scope=col, tabular-nums.
  *
  * AI AGENT NOTES:
  *   - Keep log field names consistent with whatever writes impersonation_logs
@@ -126,14 +127,15 @@ export const ImpersonationLogsPage: React.FC = () => {
       {/* Audit List */}
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+          <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+            <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th className="py-3 px-4">Log Reference ID</th>
-                <th className="py-3 px-4">Authorized Admin</th>
-                <th className="py-3 px-4">Target User</th>
-                <th className="py-3 px-4">Log Action Mode</th>
-                <th className="py-3 px-4 text-right">Time Registered</th>
+                <th scope="col" className="py-3 px-4">Log Reference ID</th>
+                <th scope="col" className="py-3 px-4">Authorized Admin</th>
+                <th scope="col" className="py-3 px-4">Target User</th>
+                <th scope="col" className="py-3 px-4">Log Action Mode</th>
+                <th scope="col" className="py-3 px-4 text-right">Time Registered</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">

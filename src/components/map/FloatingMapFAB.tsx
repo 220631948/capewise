@@ -38,6 +38,7 @@
  *   - Enforces min 44x44px touch targets and aria-describedby tooltips.
  *   - 2026-09-04: tooltips show on keyboard focus (group-focus-within), submenu
  *     close buttons are 44px labeled targets, main toggle exposes aria-expanded.
+ *   - 2026-09-04 review: all 9 action buttons + trigger carry focus-visible rings.
  *
  * AI AGENT NOTES:
  *   - Keep the FAB above map overlays in z-order.
@@ -307,7 +308,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title={is3D ? "Switch to 2D Plan View" : "Animate to 3D Perspective View"}
                 aria-label={is3D ? "Switch to 2D Plan View" : "Animate to 3D Perspective View"}
                 aria-describedby="tooltip-fab-3d"
-                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all duration-300 flex items-center justify-center cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all duration-300 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                   is3D 
                     ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(225,29,72,0.5)]' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -327,7 +328,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title="Base Map Styles"
                 aria-label="Base Map Styles"
                 aria-describedby="tooltip-fab-basemap"
-                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                   activeSubMenu === 'layers' 
                     ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(14,152,217,0.5)] ring-2 ring-primary-300' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -347,7 +348,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title="Property Heatmaps"
                 aria-label="Property Heatmaps"
                 aria-describedby="tooltip-fab-heatmaps"
-                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                   activeHeatmap !== 'none' || activeSubMenu === 'heatmaps'
                     ? 'bg-amber-500 text-surface-950 shadow-[0_0_15px_rgba(245,158,11,0.5)]' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -367,7 +368,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title={isMeasuring ? "Disable Measuring Tool" : "Enable Distance & Area Measurement"}
                 aria-label={isMeasuring ? "Disable Measuring Tool" : "Enable Distance & Area Measurement"}
                 aria-describedby="tooltip-fab-measure"
-                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                   isMeasuring 
                     ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(14,152,217,0.5)] ring-2 ring-primary-300' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -388,7 +389,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                   title={isTimeSeriesActive ? "Close Time-Series Slider Overlay" : "Open Spatial Time-Series Slider Overlay"}
                   aria-label={isTimeSeriesActive ? "Close Time-Series Slider Overlay" : "Open Spatial Time-Series Slider Overlay"}
                   aria-describedby="tooltip-fab-timeseries"
-                  className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                  className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                     isTimeSeriesActive 
                       ? 'bg-cyan-400 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
                       : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -410,7 +411,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                   title={isTrafficActive ? "Disable Google Maps Live Traffic Overlay" : "Enable Google Maps Live Traffic Overlay"}
                   aria-label={isTrafficActive ? "Disable Google Maps Live Traffic Overlay" : "Enable Google Maps Live Traffic Overlay"}
                   aria-describedby="tooltip-fab-traffic"
-                  className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                  className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                     isTrafficActive 
                       ? 'bg-emerald-500 text-surface-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
                       : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -431,7 +432,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title={isHoverInspectActive ? "Disable Parcel Hover Tooltips" : "Enable Parcel Hover Tooltips"}
                 aria-label={isHoverInspectActive ? "Disable Parcel Hover Tooltips" : "Enable Parcel Hover Tooltips"}
                 aria-describedby="tooltip-fab-hover"
-                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                   isHoverInspectActive 
                     ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.5)]' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -451,7 +452,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title="Cape Town Core Precinct Hotspots"
                 aria-label="Cape Town Core Precinct Hotspots"
                 aria-describedby="tooltip-fab-hotspots"
-                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                   activeSubMenu === 'hotspots'
                     ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(244,63,94,0.5)]'
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
@@ -471,7 +472,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 title="Reset View to North"
                 aria-label="Reset View to North"
                 aria-describedby="tooltip-fab-north"
-                className="min-h-[44px] min-w-[44px] p-3 rounded-full bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white transition-all flex items-center justify-center cursor-pointer"
+                className="min-h-[44px] min-w-[44px] p-3 rounded-full bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white transition-all flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
               >
                 <Compass className="w-5 h-5" />
               </button>
@@ -488,7 +489,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={toggleMenu}
-        className={`w-14 h-14 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 border cursor-pointer ${
+        className={`w-14 h-14 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
           isOpen
             ? 'bg-rose-600 border-rose-400 text-white shadow-[0_0_25px_rgba(225,29,72,0.6)]'
             : 'bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-600 border-cyan-400/50 text-white shadow-[0_0_25px_rgba(2,132,199,0.6)]'

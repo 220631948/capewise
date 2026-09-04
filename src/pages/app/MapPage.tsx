@@ -100,6 +100,8 @@
  *   - 2026-09-04 UI/UX batch 2: micro-labels minimum 11px, keyboard-operable
  *     drawer resize (separator role + arrows), viewport-capped GIS panel,
  *     labeled 44px error dismissals.
+ *   - 2026-09-04 review: draw-mode buttons 44px, custom-source filter fix
+ *     disclosed (mounts only renderable active sources; crash guard).
  *   - 2026-09-04: planning overlays hardened — bounded per-parcel/suburb
  *     loading with error toast + retry (no silent console-only failures,
  *     no city-scale raw GeoJSON in browser).
@@ -3194,7 +3196,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                               drawMode === 'line'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -3210,7 +3212,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                               drawMode === 'polygon'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -3225,7 +3227,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                               drawMode === 'radius'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -3240,7 +3242,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                               drawMode === 'point'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -3391,7 +3393,7 @@ export const MapPage = () => {
               {!isToolsOpen ? (
                 <button
                   onClick={() => setIsToolsOpen(true)}
-                  className="bg-surface-50/95 dark:bg-surface-950/95 border border-surface-200 dark:border-surface-800 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-bold text-xs shadow-md p-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer select-none transition-transform hover:scale-105"
+                  className="bg-surface-50/95 dark:bg-surface-950/95 border border-surface-200 dark:border-surface-800 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-bold text-xs shadow-md min-h-[44px] min-w-[44px] px-3 rounded-xl flex items-center gap-1.5 cursor-pointer select-none transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   aria-label="GIS Tools — Draw and Measure"
                   title="Open GIS Drawing & Measure Tools"
                 >
@@ -3410,7 +3412,7 @@ export const MapPage = () => {
                     </div>
                     <button
                       onClick={() => setIsToolsOpen(false)}
-                      className="p-1 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                       aria-label="Close GIS Tools"
                       title="Close GIS Tools"
                     >

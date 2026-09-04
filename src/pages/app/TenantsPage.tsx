@@ -38,6 +38,7 @@
  * CHANGE NOTES:
  *   - Access restricted to super_admin
  *   - Fallback structured tenant data when Firestore unavailable
+ *   - 2026-09-04 UI/UX: tenants table gains sr-only caption, scope=col, tabular-nums.
  *
  * AI AGENT NOTES:
  *   - Uses safeFirestore wrappers for Firestore writes
@@ -260,15 +261,16 @@ export const TenantsPage: React.FC = () => {
       {/* Tenants Table Grid */}
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+          <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+            <caption className="sr-only">Registered tenant organizations with workspace, admin contact, license tier and creation date.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th className="py-3 px-4">Organization Name</th>
-                <th className="py-3 px-4">Workspace ID</th>
-                <th className="py-3 px-4">Contact Admin</th>
-                <th className="py-3 px-4">Tier License</th>
-                <th className="py-3 px-4 text-right">Created</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th scope="col" className="py-3 px-4">Organization Name</th>
+                <th scope="col" className="py-3 px-4">Workspace ID</th>
+                <th scope="col" className="py-3 px-4">Contact Admin</th>
+                <th scope="col" className="py-3 px-4">Tier License</th>
+                <th scope="col" className="py-3 px-4 text-right">Created</th>
+                <th scope="col" className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">

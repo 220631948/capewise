@@ -38,6 +38,7 @@
  *   - Admin endpoints require Authorization Bearer token from auth.currentUser
  *   - fetchUsersAndDiagnostics is gated on isAuthReady to prevent permission-denied
  *     errors caused by calling Firestore/admin APIs before auth.currentUser resolves
+ *   - 2026-09-04 UI/UX: users table gains sr-only caption, scope=col, tabular-nums.
  *
  * AI AGENT NOTES:
  *   - Role-sync error feedback via useToast (no native alert()).
@@ -273,13 +274,14 @@ export const SuperAdminUsersPage: React.FC = () => {
       {/* Users table */}
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+          <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+            <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th className="py-3 px-4">User Details</th>
-                <th className="py-3 px-4">Organization / Tenant</th>
-                <th className="py-3 px-4">Role & Identity Integrity</th>
-                <th className="py-3 px-4 text-right">Administrative Actions</th>
+                <th scope="col" className="py-3 px-4">User Details</th>
+                <th scope="col" className="py-3 px-4">Organization / Tenant</th>
+                <th scope="col" className="py-3 px-4">Role & Identity Integrity</th>
+                <th scope="col" className="py-3 px-4 text-right">Administrative Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">

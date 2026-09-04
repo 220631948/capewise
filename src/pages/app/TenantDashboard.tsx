@@ -38,6 +38,7 @@
  *   - Some stat values are hardcoded fallbacks
  *   - Error feedback via useToast (no native alert()).
  *   - TRACK R10: non-live stats carry explicit DEMO badges; memberCount is live from Firestore
+ *   - 2026-09-04 UI/UX: team table gains sr-only caption, scope=col, tabular-nums.
  *
  * AI AGENT NOTES:
  *   - memberCount derives from Firestore query results
@@ -238,13 +239,14 @@ export const TenantDashboard: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+          <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+            <caption className="sr-only">Tenant team members with email, role and workspace session audit.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
               <tr>
-                <th className="py-2.5 px-3">Team Member Details</th>
-                <th className="py-2.5 px-3">Primary Email</th>
-                <th className="py-2.5 px-3">Organizational Role</th>
-                <th className="py-2.5 px-3 text-right">Audit Workspace Session</th>
+                <th scope="col" className="py-2.5 px-3">Team Member Details</th>
+                <th scope="col" className="py-2.5 px-3">Primary Email</th>
+                <th scope="col" className="py-2.5 px-3">Organizational Role</th>
+                <th scope="col" className="py-2.5 px-3 text-right">Audit Workspace Session</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
