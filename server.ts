@@ -47,6 +47,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-04 planning-auth: Bearer-strict tenant resolution in production
  *     (401 without verified token; dev header fallback only when Admin
  *     unconfigured), Express 5 string[] param normalisation.
+  *   - 2026-09-04 trust: /api/analytics/area-summary no longer emits
+  *     simulated terrain values (was hardcoded 124m/12%); returns explicit
+  *     earth-engine-not-implemented unavailability with provenance.
   *   - 2026-09-04 hardening: /api/proxy allowlist now enforces 403 on
   *     non-allowlisted hosts (was warn-only SSRF gap) with exact-or-
   *     subdomain matching; /api/cct-cadastre repointed from dead
@@ -2780,13 +2783,23 @@ Your answers MUST adhere to the following rules:
 
       // 1. Earth Engine Integration (using REST API for spatial processing if EE library not loaded)
       // Since this is a server environment without the earth-engine python client, we use the REST API
+      // TRUST: no real EE computation exists yet — never emit invented
+      // measurements. Consumers (RadiusResultsPanel AI summary prompt)
+      // must see explicit unavailability with provenance.
       const eeApiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-      let terrainStats = { avgElevation: "Unknown", maxSlope: "Unknown" };
+      let terrainStats = {
+        avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
+        maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
+        provenance: "earth-engine-not-implemented"
+      };
       if (eeApiKey) {
-          // Placeholder for actual Earth Engine REST call: 
-          // Earth Engine REST API requires computePixels or similar endpoint
-          // For now, we simulate an Earth Engine extraction over the bbox
-          terrainStats = { avgElevation: "124m", maxSlope: "12%" };
+          // Key present but no EE computePixels flow wired yet; keep honest
+          // unavailability rather than simulating an extraction.
+          terrainStats = {
+            avgElevation: "Unavailable — Earth Engine terrain computation not implemented",
+            maxSlope: "Unavailable — Earth Engine terrain computation not implemented",
+            provenance: "earth-engine-not-implemented"
+          };
       }
 
       // 2. BigQuery dataset querying
