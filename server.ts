@@ -41,20 +41,23 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  * CHANGE NOTES:
  *   - Configured Express 5 root SPA fallback route array ['/', '/*splat']
  *   - Strict upstream live proxying for CCT Open Data MapServer
-  *   - 2026-09-04 ODP live-swap: /api/proxy allowlist extended with
-  *     services6.arcgis.com + esapqa.capetown.gov.za for live CoCT
-  *     Open Data Portal FeatureServers (EPSG:4326, no token)
+ *   - 2026-09-04 ODP live-swap: /api/proxy allowlist extended with
+ *     services6.arcgis.com + esapqa.capetown.gov.za for live CoCT
+ *     Open Data Portal FeatureServers (EPSG:4326, no token)
  *   - 2026-09-04 planning-auth: Bearer-strict tenant resolution in production
  *     (401 without verified token; dev header fallback only when Admin
  *     unconfigured), Express 5 string[] param normalisation.
-  *   - 2026-09-04 trust: /api/analytics/area-summary no longer emits
-  *     simulated terrain values (was hardcoded 124m/12%); returns explicit
-  *     earth-engine-not-implemented unavailability with provenance.
-  *   - 2026-09-04 hardening: /api/proxy allowlist now enforces 403 on
-  *     non-allowlisted hosts (was warn-only SSRF gap) with exact-or-
-  *     subdomain matching; /api/cct-cadastre repointed from dead
-  *     citymaps MapServer 57/59 to live services6 parcels/zoning via
-  *     ?upstream=parcels|zoning; removed stale auto-generated header dup
+ *   - 2026-09-04 trust: /api/analytics/area-summary no longer emits
+ *     simulated terrain values (was hardcoded 124m/12%); returns explicit
+ *     earth-engine-not-implemented unavailability with provenance.
+ *   - 2026-09-04 hardening: /api/proxy allowlist now enforces 403 on
+ *     non-allowlisted hosts (was warn-only SSRF gap) with exact-or-
+ *     subdomain matching; /api/cct-cadastre repointed from dead
+ *     citymaps MapServer 57/59 to live services6 parcels/zoning via
+ *     ?upstream=parcels|zoning; removed stale auto-generated header dup
+ *   - 2026-09-04 GEE boundary: Added /api/earth-engine/status and
+ *     /api/earth-engine/catalog endpoints; hardened tile proxy for
+ *     unconfigured status with 503 response and clear setup guides.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -2754,23 +2757,101 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/earth-engine/tiles/:year/:z/:x/:y', async (req, res) => {
-     const { year, z, x, y } = req.params;
-     const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-     if (!apiKey) return res.status(500).json({ error: "GOOGLE_EARTH_ENGINE_API not configured" });
+  // Earth Engine Health & Credential status
+  app.get('/api/earth-engine/status', (_req, res) => {
+    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
+    const saKey = process.env.EE_SERVICE_ACCOUNT;
+    const isConfigured = Boolean(apiKey || saKey);
 
-     try {
-       const eeUrl = `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/landsat-annual-${year}/tiles/${z}/${x}/${y}?key=${apiKey}`;
-       const imgRes = await fetch(eeUrl);
-       if (!imgRes.ok) throw new Error(`EE API returned ${imgRes.status}`);
-       
-       const arrayBuffer = await imgRes.arrayBuffer();
-       res.setHeader('Content-Type', 'image/png');
-       res.send(Buffer.from(arrayBuffer));
-     } catch (err: any) {
-       console.error("Earth Engine error:", err);
-       res.status(500).json({ error: err.message });
-     }
+    res.json({
+      configured: isConfigured,
+      status: isConfigured ? 'configured' : 'unconfigured',
+      message: isConfigured
+        ? 'Google Earth Engine active on server'
+        : 'Server-side GEE Service Account unconfigured. Real-time satellite tiles and zonal stats require GOOGLE_EARTH_ENGINE_API or EE_SERVICE_ACCOUNT in backend .env.',
+      supportedLayers: [
+        'sentinel2-ndvi',
+        'dynamic-world-landcover',
+        'srtm-elevation',
+        'landsat-annual'
+      ],
+      setupGuide: 'https://developers.google.com/earth-engine/guides/service_account'
+    });
+  });
+
+  // Earth Engine Dataset Catalog
+  app.get('/api/earth-engine/catalog', (_req, res) => {
+    res.json({
+      catalog: [
+        {
+          id: 'sentinel2-ndvi',
+          title: 'Copernicus Sentinel-2 NDVI (Vegetation Index)',
+          resolutionMeters: 10,
+          revisitDays: 5,
+          bands: ['B4_Red', 'B8_NIR'],
+          formula: '(NIR - Red) / (NIR + Red)',
+          provider: 'European Space Agency (Copernicus) / Google Earth Engine'
+        },
+        {
+          id: 'dynamic-world-landcover',
+          title: 'Dynamic World 10m Near Real-Time Land Use',
+          resolutionMeters: 10,
+          classes: ['water', 'trees', 'grass', 'flooded_vegetation', 'crops', 'shrub_and_scrub', 'built', 'bare', 'snow_and_ice'],
+          provider: 'Google / World Resources Institute'
+        },
+        {
+          id: 'srtm-elevation',
+          title: 'NASA SRTM 30m Digital Elevation & Slope Model',
+          resolutionMeters: 30,
+          metrics: ['elevation_m', 'slope_deg', 'aspect_deg'],
+          provider: 'NASA / USGS'
+        },
+        {
+          id: 'landsat-annual',
+          title: 'USGS Landsat Annual Surface Reflectance (2020-2025)',
+          resolutionMeters: 30,
+          metrics: ['annual_composite_timeseries'],
+          provider: 'USGS / NASA'
+        }
+      ]
+    });
+  });
+
+  // Earth Engine Tile Proxy (Landsat annual or specific raster layer)
+  app.get(['/api/earth-engine/tiles/:layerOrYear/:z/:x/:y', '/api/earth-engine/tiles/:layerId/:z/:x/:y'], async (req, res) => {
+    const layerOrYear = req.params.layerOrYear || req.params.layerId;
+    const { z, x, y } = req.params;
+    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
+
+    if (!apiKey) {
+      return res.status(503).json({
+        error: 'Google Earth Engine unconfigured on server',
+        configured: false,
+        message: 'Server-side GEE credentials not configured. Please supply GOOGLE_EARTH_ENGINE_API in .env.'
+      });
+    }
+
+    try {
+      // Determine upstream map id / path based on layer
+      const layerKey = Array.isArray(layerOrYear) ? layerOrYear[0] : String(layerOrYear || '');
+      const mapId = /^\d{4}$/.test(layerKey)
+        ? `landsat-annual-${layerKey}`
+        : layerKey === 'landsat-annual'
+        ? 'landsat-annual-2024'
+        : layerKey;
+
+      const eeUrl = `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/${mapId}/tiles/${z}/${x}/${y}?key=${apiKey}`;
+      const imgRes = await fetch(eeUrl);
+      if (!imgRes.ok) throw new Error(`EE API returned HTTP ${imgRes.status}`);
+
+      const arrayBuffer = await imgRes.arrayBuffer();
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(Buffer.from(arrayBuffer));
+    } catch (err: any) {
+      console.error('Earth Engine tile proxy error:', err);
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // Geospatial Analytics PIPELINE (Earth Engine, BigQuery, GenAI)
