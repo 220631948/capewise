@@ -108,6 +108,8 @@
  *   - 2026-09-04 Provider & Attribution: Added LayerAttributionBar mounting,
  *     provenance tracking, dynamic opacity adjustments, and layer removal triggers
  *     for external Open Data & Earth Engine layers.
+ *   - 2026-09-04 Suitability & Cryptographic Dossier: Mounted SpatialSuitabilityStudioDrawer
+ *     with event-driven open triggers from ContextualSpatialActionBar and RightDetailDrawer.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -158,6 +160,7 @@ import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 import * as d3 from "d3";
+
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
@@ -193,6 +196,7 @@ const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").th
 const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
 const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
 const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
+const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
 
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -326,6 +330,24 @@ export const MapPage = () => {
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
   const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
   const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
+  const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
+  const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
+  const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
+
+  useEffect(() => {
+    const handler = (e: any) => {
+      if (e.detail?.selectedParcel) {
+        setSuitabilityStudioParcel(e.detail.selectedParcel);
+      }
+      if (e.detail?.coordinates) {
+        setSuitabilityStudioCoords(e.detail.coordinates);
+      }
+      setIsSuitabilityStudioOpen(true);
+    };
+    window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
+    return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
+  }, []);
+
   const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<ActiveInjectedLayer & { data: GeoJSON.FeatureCollection; geometryType: string }>>([]);
 
   // Handler for adding dynamic Open Data / Provider layers into MapLibre
@@ -5620,6 +5642,23 @@ export const MapPage = () => {
                 onClose={() => setIsOpenDataModalOpen(false)}
                 onAddDatasetToMap={handleAddDatasetToMap}
                 onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
+              />
+            </Suspense>
+
+            <Suspense fallback={null}>
+              <SpatialSuitabilityStudioDrawer
+                isOpen={isSuitabilityStudioOpen}
+                onClose={() => setIsSuitabilityStudioOpen(false)}
+                selectedParcel={suitabilityStudioParcel || (selectedErf ? {
+                  erfNumber: selectedErf.erfNumber || selectedErf.id,
+                  suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
+                  zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
+                  extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 1250),
+                  valuationZar: Number(selectedErf.valuation || 4200000),
+                  address: selectedErf.address,
+                } : null)}
+                coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
+                tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
               />
             </Suspense>
 
