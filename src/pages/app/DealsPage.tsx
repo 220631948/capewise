@@ -68,6 +68,8 @@
  *   - P0 TRUST (2026-09-03): FALLBACK_FIXTURE_DEALS are DEMO-labeled (banner + DEMO suffix on totals);
  *     production totals exclude fixtures; CoCT monthly rates via SpatialComputationService.computeValuationMatrix FY2025 only.
  *   - Priority filter dropdown added to Kanban search controls (All / High / Medium / Low)
+ *   - 2026-09-04 UI/UX: table gains sr-only caption, scope=col, tabular-nums,
+ *     sticky header in 70vh scroll region.
  *   - handleLocateOnMap resolves full CADASTRE_PARCELS_STORE coordinates, geometry, and zoning for robust MapPage transition.
  *
  * AI AGENT NOTES:
@@ -196,7 +198,7 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
                 <div className={cn('w-full transition-all', stg.bg, stg.border, 'border-t')} style={{ height: `${Math.max(8, (value / maxVal) * 44)}px` }} />
               </div>
             </div>
-            <span className={cn('text-[9px] font-bold uppercase tracking-widest text-center leading-tight', stg.color)}>{stg.badge}</span>
+            <span className={cn('text-[11px] font-bold uppercase tracking-widest text-center leading-tight', stg.color)}>{stg.badge}</span>
             <span className="font-mono text-[10px] text-surface-500">{pct.toFixed(0)}% · {value ? formatZar(value) : '—'}</span>
           </div>
         ))}
@@ -556,21 +558,22 @@ export default function DealsPage() {
 
         {viewMode === 'table' && (
           <div className="bg-surface-900/60 border border-surface-800 rounded-2xl overflow-hidden backdrop-blur-xl shadow-xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-surface-950/80 border-b border-surface-800 text-surface-400 font-mono text-[11px] uppercase tracking-wider">
+            <div className="overflow-auto max-h-[70vh]">
+              <table className="w-full text-left text-xs tabular-nums">
+                <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
+                <thead className="bg-surface-950/80 border-b border-surface-800 text-surface-400 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
                   <tr>
-                    <th className="py-3 px-3 w-10">#</th>
-                    <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('projectName'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Project / Opportunity</th>
-                    <th className="py-3 px-4">Address & Erf</th>
-                    <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('stage'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Stage</th>
-                    <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('priority'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Priority</th>
-                    <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('value'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Valuation (ZAR)</th>
-                    <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('rates'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Rates / mo</th>
-                    <th className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('yield'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Net Yield</th>
-                    <th className="py-3 px-4">Assignee / Owner</th>
-                    <th className="py-3 px-4">Target Date</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    <th scope="col" className="py-3 px-3 w-10">#</th>
+                    <th scope="col" className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('projectName'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Project / Opportunity</th>
+                    <th scope="col" className="py-3 px-4">Address & Erf</th>
+                    <th scope="col" className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('stage'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Stage</th>
+                    <th scope="col" className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('priority'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Priority</th>
+                    <th scope="col" className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('value'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Valuation (ZAR)</th>
+                    <th scope="col" className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('rates'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Rates / mo</th>
+                    <th scope="col" className="py-3 px-4 cursor-pointer hover:text-white" onClick={()=>{setSortField('yield'); setSortOrder(v=>v==='asc'?'desc':'asc');}}>Net Yield</th>
+                    <th scope="col" className="py-3 px-4">Assignee / Owner</th>
+                    <th scope="col" className="py-3 px-4">Target Date</th>
+                    <th scope="col" className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-800/60">

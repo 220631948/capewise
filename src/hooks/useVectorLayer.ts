@@ -38,6 +38,16 @@
  *   - Starts with an eslint-disable directive (preserved by tooling)
  *   - Aborts in-flight requests on new loads and unmount
  *   - Verified point overrides add 'line-<id>' and 'ghost-<id>' extra features
+ *   - 2026-09-04: Minzoom gate dispatches vector-layer-status loaded 0 instead of
+ *     silent return so LayerPanel never sticks on stale spinner.
+ *   - 2026-09-04 ODP live-swap: FALLBACK_VECTOR_LAYERS erf/zoning urls
+ *     repointed from dead citymaps EGISViewer MapServer 57/59 to live
+ *     CoCT Open Data Portal FeatureServers (services6.arcgis.com).
+ *   - 2026-09-04 phase-2 amenity overlays: FALLBACK_VECTOR_LAYERS
+ *     extended with split_zoning, odp_libraries, odp_health,
+ *     odp_myciti_stops, odp_parks (verified-live esapqa
+ *     FeatureServers, outSR=4326) for offline parity with the
+ *     canonical registry; canonical registry stays authoritative.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -77,7 +87,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'erf_boundaries',
     name: 'Land Parcels (Erven)',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/57',
+    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
     color: 'transparent',
     outlineColor: '#f43f5e',
     outlineWidth: 1.5,
@@ -90,7 +100,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'zoning_dms',
     name: 'Zoning (DMS)',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59',
+    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     color: '#3b82f6',
     icon: 'layers',
     fields: '*',
@@ -159,6 +169,54 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
     icon: 'droplets',
     fields: '*',
   },
+  // Phase-2 ODP amenity overlays (2026-09-04): offline parity mirrors of the
+  // canonical registry entries; each URL verified live with curl
+  // (resultRecordCount=1, outSR=4326, EPSG:4326 [lng,lat]) before wiring.
+  {
+    id: 'split_zoning',
+    name: 'Split Zoning Fragments (ODP)',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer/1',
+    color: '#8b5cf6',
+    icon: 'layers',
+    fields: '*',
+    minzoom: 10,
+  },
+  {
+    id: 'odp_libraries',
+    name: 'Libraries (ODP Live)',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    color: '#3b82f6',
+    icon: 'library',
+    fields: '*',
+    minzoom: 11,
+  },
+  {
+    id: 'odp_health',
+    name: 'Health Care Facilities (ODP Live)',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    color: '#0e98d9',
+    icon: 'activity',
+    fields: '*',
+    minzoom: 11,
+  },
+  {
+    id: 'odp_myciti_stops',
+    name: 'MyCiTi Stops (ODP Live)',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10',
+    color: '#0e98d9',
+    icon: 'bus',
+    fields: '*',
+    minzoom: 11,
+  },
+  {
+    id: 'odp_parks',
+    name: 'Parks (ODP Live)',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    color: '#22c55e',
+    icon: 'leaf',
+    fields: '*',
+    minzoom: 10,
+  },
 ];
 
 let _cachedVectors: VectorLayerConfig[] | null = null;
@@ -207,7 +265,11 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   const loadData = useCallback(async () => {
     if (!isActive || !layerConfig || !map) return;
     const maplibreMap = map.getMap();
-    if ((layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom)) return;
+    if ((layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom)) {
+      // Surface zoom gate instead of silent empty so LayerPanel 0/0 reads as zoom hint.
+      window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerConfig.id, loading: false, error: null, loaded: 0, total: null } }));
+      return;
+    }
 
     const bbox = getViewportBBox(map as MapRef);
     if (!bbox) return;

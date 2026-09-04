@@ -39,6 +39,12 @@
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Strict POPIA anonymization: authors labeled 'Resident #XXX'.
+ *   - 2026-09-04 BACKEND/SECURITY: input validation (category/geometry/
+ *     length/coordinate/attachment caps), PII stripping, per-tenant rate
+ *     throttle, new submissions default to pending_review.
+ *   - 2026-09-04 contract-alignment: category allowlist reconciled to the
+ *     CivicFeedbackCategory union (8 members); geometry accepts LineString
+ *     (legacy Route alias retained).
  *
  * AI AGENT NOTES:
  *   - AI summaries must NEVER alter, overwrite, or delete original raw citizen submissions.
@@ -46,6 +52,68 @@
  */
 
 import { ParticipatorySubmission, ModerationState } from '@/types/planning';
+
+const ALLOWED_CATEGORIES = new Set([
+  'dangerous_pedestrian_crossing',
+  'missing_sidewalk_cycleway',
+  'desired_park_recreation',
+  'public_lighting_concern',
+  'flooding_drainage_issue',
+  'illegal_dumping_spot',
+  'community_facility_need',
+  'informal_public_pathway',
+]);
+const ALLOWED_GEOMETRY = new Set(['Point', 'LineString', 'Route', 'Polygon']);
+const MAX_TITLE_LEN = 140;
+const MAX_DESC_LEN = 2000;
+const MAX_COORDS = 500;
+// Per-tenant+author submission throttle (in-memory; Firestore rules + server limiter back it).
+const submitThrottle = new Map<string, number[]>();
+const SUBMIT_WINDOW_MS = 60_000;
+const SUBMIT_MAX_PER_WINDOW = 5;
+
+function checkSubmitRate(key: string): void {
+  const now = Date.now();
+  const hits = (submitThrottle.get(key) || []).filter(t => now - t < SUBMIT_WINDOW_MS);
+  if (hits.length >= SUBMIT_MAX_PER_WINDOW) {
+    throw new Error('Rate limited: too many submissions, try again later.');
+  }
+  hits.push(now);
+  submitThrottle.set(key, hits);
+}
+
+function stripPii(s: string): string {
+  return String(s || '')
+    // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted submission text
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .replace(/(\+?27|0)\s?\d{2}[\s-]?\d{3}[\s-]?\d{4}/g, '[redacted-phone]');
+}
+
+function validateSubmissionData(data: any): void {
+  if (!data || typeof data !== 'object') throw new Error('Invalid submission payload.');
+  if (!data.tenantId || typeof data.tenantId !== 'string') throw new Error('tenantId required.');
+  if (data.category && !ALLOWED_CATEGORIES.has(String(data.category))) throw new Error('Invalid category.');
+  if (data.geometryType && !ALLOWED_GEOMETRY.has(String(data.geometryType))) throw new Error('Invalid geometryType.');
+  if (data.title && String(data.title).length > MAX_TITLE_LEN) throw new Error(`title too long (max ${MAX_TITLE_LEN}).`);
+  if (data.description && String(data.description).length > MAX_DESC_LEN) throw new Error(`description too long (max ${MAX_DESC_LEN}).`);
+  const coords = data.coordinates as any;
+  if (coords !== undefined) {
+    const flat: number[] = Array.isArray(coords[0]) ? coords.flat(2) : coords;
+    if (!Array.isArray(flat) || flat.length > MAX_COORDS * 2 || flat.some(n => typeof n !== 'number' || !Number.isFinite(n))) {
+      throw new Error('Invalid coordinates payload.');
+    }
+    for (let i = 0; i + 1 < flat.length; i += 2) {
+      const [lng, lat] = [flat[i], flat[i + 1]];
+      if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) throw new Error('Null Island coordinates rejected.');
+      if (lng < -180 || lng > 180 || lat < -90 || lat > 90) throw new Error('Coordinates out of EPSG:4326 range.');
+    }
+  }
+  if (data.attachmentUrl !== undefined && data.attachmentUrl !== null) {
+    const u = String(data.attachmentUrl);
+    if (u.length > 512 || !/^https:\/\//.test(u)) throw new Error('attachmentUrl must be https (max 512 chars).');
+  }
+}
 
 export class CommunityMappingService {
   private static submissionsStore: ParticipatorySubmission[] = [
@@ -111,8 +179,16 @@ export class CommunityMappingService {
   public static async createSubmission(
     data: Omit<ParticipatorySubmission, 'id' | 'createdAt' | 'upvotes' | 'anonymisedAuthorTag'>
   ): Promise<ParticipatorySubmission> {
+    validateSubmissionData(data);
+    checkSubmitRate(`${data.tenantId}:${(data as any).projectId || 'default'}`);
+    // POPIA: never persist raw author identity; store anonymised tag only.
+    const { authorName, authorEmail, authorPhone, ...safe } = data as any;
+    void authorName; void authorEmail; void authorPhone;
     const newSubmission: ParticipatorySubmission = {
-      ...data,
+      ...safe,
+      title: stripPii(String(safe.title || '').slice(0, MAX_TITLE_LEN)),
+      description: stripPii(String(safe.description || '').slice(0, MAX_DESC_LEN)),
+      moderationState: 'pending_review' as ModerationState,
       id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: new Date().toISOString(),
       upvotes: 1,

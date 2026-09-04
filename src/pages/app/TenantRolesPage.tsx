@@ -33,7 +33,7 @@
  *     Role list UI; delete writes; navigation to role editor
  *
  * CHANGE NOTES:
- *   - Uses confirm()/alert() for delete feedback (existing behavior)
+ *   - Delete feedback via ConfirmDialog + useToast (no native confirm()/alert()).
  *
  * AI AGENT NOTES:
  *   - canManage gate covers super_admin, tenant_admin, owner, and admin

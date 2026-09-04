@@ -61,6 +61,7 @@
  *
  * CHANGE NOTES:
  *   - Integrated AddDealDialog with prefilled parcel attributes (erf, address, valuation)
+ *   - Header/deal/note actions meet 44px targets (2026-09-04).
  *   - Added direct "+ Add Deal" header and overview banner buttons
  *   - Extracted 9-field intelligence: ParcelOverlaysList (registry MAP_LAYER_REGISTRY),
  *     ParcelNextActionPanel (related deals, next action), ParcelNotesPanel (textarea save via useDeals/useAnnotations)
@@ -472,7 +473,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                  type="button"
                  size="sm"
                  onClick={() => setIsAddDealOpen(true)}
-                 className="h-8 text-xs bg-primary-600 hover:bg-primary-500 text-white font-semibold flex items-center gap-1.5 px-2.5 shadow-2xs cursor-pointer"
+                 className="min-h-[44px] text-xs bg-primary-600 hover:bg-primary-500 text-white font-semibold flex items-center gap-1.5 px-2.5 shadow-2xs cursor-pointer"
                  title="Convert property into CRM acquisition deal opportunity"
                >
                  <Building2 className="h-3.5 w-3.5" />
@@ -833,8 +834,8 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                           <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Calendar className="h-3 w-3" aria-hidden /> Next action</p>
                           <p className="mt-1 text-xs font-semibold text-surface-900 dark:text-surface-100 leading-relaxed">{nextAction}</p>
                           <div className="mt-3 flex gap-2">
-                            <Button type="button" size="sm" onClick={()=>setIsAddDealOpen(true)} className="h-8 flex-1 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold">+ Deal<ArrowRight className="ml-1 h-3 w-3" aria-hidden /></Button>
-                            <Button type="button" size="sm" variant="outline" onClick={()=>setIsEditingNote(true)} className="h-8 flex-1 text-xs">+ Note</Button>
+                            <Button type="button" size="sm" onClick={()=>setIsAddDealOpen(true)} className="min-h-[44px] flex-1 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold">+ Deal<ArrowRight className="ml-1 h-3 w-3" aria-hidden /></Button>
+                            <Button type="button" size="sm" variant="outline" onClick={()=>setIsEditingNote(true)} className="min-h-[44px] flex-1 text-xs">+ Note</Button>
                           </div>
                           <p className="mt-2 text-[11px] text-surface-500">Notes: {featureAnnotations.length} linked · <button type="button" onClick={()=>setActiveTab('notes')} className="underline decoration-dotted">Open Notes</button></p>
                         </div>

@@ -9,7 +9,10 @@
  * RESPONSIBILITIES:
  *   - Tier 1: Fast in-memory LRU cache (<10ms) for hot bounding boxes and erf lookups.
  *   - Tier 2: Indexed parcel store (cadastre_parcels) keyed by suburb, erfNumber, zoningCode, and geohash.
- *   - Tier 3: Upstream municipal proxy (/api/cct-cadastre and /api/proxy) to CoCT MapServer 57/59.
+  *   - Tier 3: Upstream municipal proxy (/api/proxy to live CoCT ODP
+  *     FeatureServers on services6.arcgis.com, outSR=4326) with silent
+  *     fallback; legacy /api/cct-cadastre route now also maps to the
+  *     same live endpoints via ?upstream=parcels|zoning.
  *   - Reproject South African Lo19/Lo27 (EPSG:2048 / EPSG:2052) coordinates to standard WGS84 (EPSG:4326).
  *   - Enforce Null-Island [0,0] coordinate rejection across all geometries and query results.
  *   - Calibrate primary test fixture: 5 Retreat Road, Cafda Village, Cape Town (SR1 / DMS 2015, R1,450,000).
@@ -44,6 +47,12 @@
  *   - P0 TRUST (2026-09-03): Tier-2 CADASTRE_PARCELS_STORE + getDynamicFallbackRecord
  *     relabeled synthetic-fixture/demo-unverified, status demo (IDs preserved);
  *     live upstream EGIS MapServer 57/59 records keep verified-source-record.
+ *   - 2026-09-04 ODP live-swap: CCT_OPEN_DATA_CONFIG parcels/zoning
+ *     endpoints repointed from dead citymaps EGISViewer MapServer 57/59
+ *     (499 Token Required / 500 Service not started) to live CoCT Open
+ *     Data Portal FeatureServers (services6.arcgis.com, outSR=4326);
+ *     '/query' suffix construction unchanged, absolute URLs route via
+ *     /api/proxy (see server.ts allowlist).
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
@@ -404,8 +413,8 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
 export const CCT_OPEN_DATA_CONFIG = {
-  parcelsEndpoint: '/api/cct-cadastre/agsext/rest/services/Theme_Based/EGISViewer/MapServer/57',
-  zoningEndpoint: '/api/cct-cadastre/agsext/rest/services/Theme_Based/EGISViewer/MapServer/59', 
+  parcelsEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
+  zoningEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
   openDataPortalQueryUrl: 'https://opendata.arcgis.com/api/v3/datasets',
 };
 

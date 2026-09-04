@@ -36,7 +36,7 @@
  *
  * CHANGE NOTES:
  *   - Some stat values are hardcoded fallbacks
- *   - Uses alert() for error feedback in places (existing behavior)
+ *   - Error feedback via useToast (no native alert()).
  *   - TRACK R10: non-live stats carry explicit DEMO badges; memberCount is live from Firestore
  *
  * AI AGENT NOTES:

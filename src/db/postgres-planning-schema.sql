@@ -79,9 +79,18 @@
  *     commercialRateFactor for zoning codes matching commercial
  *     ('GB1','SR2-Commercial','MU','IND') else residentialRateFactor
  *     per AGENTS.md §5 calculation logic.
- *   - 2026-08-27: risk_score() uses nearest flood/fire dataset
- *     proximity via PostGIS ST_DWithin; falls back to 'low' if
- *     no nearby risk polygons found.
+  *   - 2026-09-04: Fixed compute_buffer metres/1000 divisor (geography
+  *     ST_Buffer takes metres directly; old code shrank buffers 1000x),
+  *     added EPSG:4326 + Null-Island guards and ST_SetSRID(4326) pin.
+  *   - 2026-09-04: Fixed compute_valuation_rates returning zero rows
+  *     (RETURNS TABLE requires RETURN QUERY), added COM mapping and
+  *     GREATEST(valuation-300000, 0) floor against negative rates.
+  *   - 2026-09-04: risk_score marked STABLE (was IMMUTABLE while
+  *     reading tables) and degrades to 'low' when risk tables are
+  *     absent instead of raising on missing relations.
+  *   - 2026-09-04: Added tenant/version indexes (evidence version,
+  *     tenant+result, properties user/erf) and owner-safe RLS
+  *     tenant_isolation policies via app.tenant_id (no superuser).
  *
  * AI AGENT NOTES:
  *   - Never create ad-hoc tables or functions in service files; all
@@ -201,23 +210,72 @@ CREATE INDEX IF NOT EXISTS idx_evidence_property_id
 CREATE INDEX IF NOT EXISTS idx_evidence_tenant_id
   ON evidence (tenant_id);
 
+CREATE INDEX IF NOT EXISTS idx_evidence_version
+  ON evidence (version);
+
+CREATE INDEX IF NOT EXISTS idx_evidence_tenant_result
+  ON evidence (tenant_id, result_type);
+
+CREATE INDEX IF NOT EXISTS idx_properties_user_id
+  ON properties (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_properties_erf_number
+  ON properties (erf_number);
+
+-- ==================================----------------------
+-- 4b. Row-level security migration path (no superuser needed)
+-- Table owners can ENABLE ROW LEVEL SECURITY and create policies
+-- without sudo. Policies are defense-in-depth: the application must
+-- still scope every query by tenant. Restricted roles set
+-- app.tenant_id per session (SET app.tenant_id = '<tenantId>');
+-- the table owner bypasses RLS, so existing service code keeps
+-- working while least-privilege roles are onboarded.
+-- ==================================----------------------
+ALTER TABLE properties ENABLE ROW LEVEL SECURITY;
+ALTER TABLE property_observations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE evidence ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation' AND tablename = 'properties') THEN
+    CREATE POLICY tenant_isolation ON properties
+      USING (user_id = current_setting('app.tenant_id', true));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation' AND tablename = 'property_observations') THEN
+    CREATE POLICY tenant_isolation ON property_observations
+      USING (user_id = current_setting('app.tenant_id', true));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'tenant_isolation' AND tablename = 'evidence') THEN
+    CREATE POLICY tenant_isolation ON evidence
+      USING (tenant_id = current_setting('app.tenant_id', true));
+  END IF;
+END
+$$;
+
 -- ==================================----------------------
 -- 5. Spatial functions
 -- ==================================----------------------
 
 -- 5.1 compute_buffer: geodesic buffer around a point (metres)
+-- ST_Buffer on geography takes metres directly; SRID is pinned to 4326.
 CREATE OR REPLACE FUNCTION compute_buffer(
   lng float8,
   lat float8,
   metres float8
 ) RETURNS geometry AS $$
 BEGIN
-  -- ST_MakePoint(lng, lat)::geography creates a geography for
-  -- geodesic buffer; divide metres by 1000 because ST_Buffer on
-  -- geography accepts metres but we want a geometry (EPSG:4326) output.
+  IF metres IS NULL OR metres <= 0 OR metres >= 50000 THEN
+    RAISE EXCEPTION 'compute_buffer: metres must be > 0 and < 50000, got %', metres;
+  END IF;
+  IF lng < -180 OR lng > 180 OR lat < -90 OR lat > 90 THEN
+    RAISE EXCEPTION 'compute_buffer: EPSG:4326 range violation [%, %]', lng, lat;
+  END IF;
+  IF ABS(lng) < 0.0001 AND ABS(lat) < 0.0001 THEN
+    RAISE EXCEPTION 'compute_buffer: Null Island [0,0] rejected per AGENTS.md S2';
+  END IF;
   RETURN ST_Buffer(
-    ST_MakePoint(lng, lat)::geography,
-    metres / 1000.0
+    ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography,
+    metres
   )::geometry;
 END;
 $$ LANGUAGE plpgsql IMMUTABLE STRICT;
@@ -229,10 +287,11 @@ CREATE OR REPLACE FUNCTION compute_valuation_rates(
 ) RETURNS TABLE (monthly_rate_zar NUMERIC(12,2), annual_rate_zar NUMERIC(12,2)) AS $$
 DECLARE
   rate_factor NUMERIC(6,4);
-  taxable_valoration_zar BIGINT := valuation_zar - 300000; -- statutory residential deduction R300k (if applicable)
+  taxable_valuation_zar BIGINT;
 BEGIN
   -- Determine rate factor: commercial zoning codes get commercial factor, else residential
   CASE zoning
+    WHEN 'COM' THEN rate_factor := 0.0126; -- commercialRateFactor
     WHEN 'GB1' THEN rate_factor := 0.0126; -- commercialRateFactor
     WHEN 'SR2-Commercial' THEN rate_factor := 0.0126;
     WHEN 'MU' THEN rate_factor := 0.0126;
@@ -240,10 +299,16 @@ BEGIN
     ELSE rate_factor := 0.0063; -- residentialRateFactor
   END CASE;
 
-  -- Apply rebate: statutory first R300,000 deduction for residential (coarse; bands handle exact logic)
-  -- monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12
-  monthly_rate_zar := (taxable_valoration_zar * rate_factor) / 12;
-  annual_rate_zar := monthly_rate_zar * 12;
+  -- Statutory first-R300k residential deduction, floored at zero so low
+  -- valuations cannot produce negative rates. monthlyPropertyRatesZar =
+  -- (taxableValuation * rateFactor) / 12 per AGENTS.md S5 step 3.
+  taxable_valuation_zar := GREATEST(valuation_zar - 300000, 0);
+
+  -- RETURNS TABLE requires RETURN QUERY in plpgsql; without it the
+  -- function silently returns zero rows.
+  RETURN QUERY SELECT
+    ((taxable_valuation_zar * rate_factor) / 12)::NUMERIC(12,2),
+    (taxable_valuation_zar * rate_factor)::NUMERIC(12,2);
 
   -- Add fixed service overheads (from the band row — joined in application code;
   -- here we just return the rate portion; overheads aggregated per AGENTS.md §5 step 4)
@@ -270,29 +335,25 @@ END;
 $$ LANGUAGE sql IMMUTABLE;
 
 -- 5.4 risk_score: determine risk rating based on proximity to known risk polygons
+-- STABLE (reads tables; IMMUTABLE would allow the planner to cache across
+-- rows). Missing risk tables degrade to 'low' instead of raising, so the
+-- function is callable on fresh databases before risk layers are loaded.
 CREATE OR REPLACE FUNCTION risk_score(lat float8, lng float8)
 RETURNS risk_rating AS $$
 DECLARE
-  nearby_flood INTEGER;
-  nearby_fire INTEGER;
+  nearby_flood INTEGER := 0;
+  nearby_fire INTEGER := 0;
+  pt geography := ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography;
 BEGIN
-  -- Check flood risk: exists if any flood zone polygon is within 500 metres
-  SELECT COUNT(*) INTO nearby_flood
-  FROM flood_zones -- assume this table exists in the wider DB; here we reference via qualified name
-  WHERE ST_DWithin(
-    geom,
-    ST_MakePoint(lng, lat)::geography,
-    500
-  );
+  IF to_regclass('public.flood_zones') IS NOT NULL THEN
+    EXECUTE 'SELECT COUNT(*) FROM public.flood_zones WHERE ST_DWithin(geom::geography, $1, 500)'
+      INTO nearby_flood USING pt;
+  END IF;
 
-  -- Check fire risk: exists if any fire risk polygon is within 1000 metres
-  SELECT COUNT(*) INTO nearby_fire
-  FROM fire_risk_polygons -- assume table; same pattern
-  WHERE ST_DWithin(
-    geom,
-    ST_MakePoint(lng, lat)::geography,
-    1000
-  );
+  IF to_regclass('public.fire_risk_polygons') IS NOT NULL THEN
+    EXECUTE 'SELECT COUNT(*) FROM public.fire_risk_polygons WHERE ST_DWithin(geom::geography, $1, 1000)'
+      INTO nearby_fire USING pt;
+  END IF;
 
   IF nearby_fire > 0 THEN
     RETURN 'high'::risk_rating;
@@ -302,4 +363,4 @@ BEGIN
     RETURN 'low'::risk_rating;
   END IF;
 END;
-$$ LANGUAGE plpgsql IMMUTABLE STRICT;
+$$ LANGUAGE plpgsql STABLE STRICT;

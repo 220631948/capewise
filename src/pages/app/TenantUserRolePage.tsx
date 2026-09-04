@@ -35,7 +35,7 @@
  *     updateMemberRole write; navigation to /app/team
  *
  * CHANGE NOTES:
- *   - Uses confirm() for self-demotion warning (existing behavior)
+ *   - Self-demotion warning via ConfirmDialog (no native confirm()).
  *
  * AI AGENT NOTES:
  *   - selectedRole matches either role id or role name

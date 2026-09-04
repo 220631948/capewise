@@ -26,6 +26,7 @@ implementation. It is written to be consumed by engineers, product stakeholders,
 9. [User Stories](#9-user-stories)
 10. [Software Engineering Concepts Applied](#10-software-engineering-concepts-applied)
 11. [Appendix: Spatial Invariants & CoCT Rates](#11-appendix-spatial-invariants--coc t-rates)
+12. [Urban Planning Intelligence Domain](#12-urban-planning-intelligence-domain)
 
 ---
 
@@ -884,3 +885,41 @@ Properties stored under `userPreferences/{uid}`:
 > - `@typescript-eslint/no-explicit-any` warnings in SpatialComputationService /
 >   SpatialAnalysisBus documented for Phase 1 resolution
 > - Legacy Zustand barrel name collision documented for future cleanup
+---
+
+## 12. Urban Planning Intelligence Domain
+
+Urban Planning Intelligence extends the parcel journey (Search → Select → Inspect → Value → Buffer → Comps → Rates → **Planning profile → Analyses → Evidence → Save scenario**) with city/district-scale studios at the authenticated **`/app/planning`** route. `/app/map` remains the primary workspace; both directions deep-link (`focusErf`, `activateLayers`, `targetCoordinates`).
+
+### 12.1 Shared foundation (one of everything)
+
+| Concern | Implementation |
+|---|---|
+| Types | `src/types/planning.ts` (proposals, observations, isochrones, MCDA, infra scenarios, climate, hotspots, potential API, submissions, observatory, jobs, agent activity) over `src/types/spatial.ts` + `evidence-model.ts` + `dataset-registry.ts` |
+| Datasets | `DatasetAdapterService` (metadata, health, schema, bounded/bbox queries, versioning, EPSG:4326 normalisation, provenance); registry allows ArcGIS FS, WFS, WMS-meta, GeoJSON, GeoPackage, vector tiles, raster refs, Firestore, PostGIS, uploads. Agent may query registered sources only. |
+| Evidence | Every result cites source, custodian, authority class, URL/ID, version, retrieval time, transform, rule version, confidence, warnings, licence. Classes: authoritative / derived / community / user-provided; community/derived never municipal determinations. |
+| Jobs | `src/jobs/job-system.ts`: queued → running → validating → completed / completed-with-warnings / failed / cancelled; tenant-scoped, idempotent, retryable, cooperative cancel. |
+| Agent | `PlanningAgentRuntime`: 12-tool allowlist + deny patterns (shell/SQL/arbitrary URL/unrestricted writes/roles/approvals/enforcement/private data); 20KB/5km/100-row/50-item caps; explanation order retrieve→validate→calculate→rules→evidence→explain→validate→present with `[fact]/[calculation]/[estimate]/[assumption]/[missing]/[action]` labels. |
+| Storage | `src/db/postgres-planning-schema.sql` (SRID 4326, GiST, tenant/version indexes, owner-safe RLS); Firestore tenant-scoped `jobs`, `gis_reports`, `participatory_submissions`. |
+| API | `/api/planning/parcel/:id/pre-screen`, `/potential`, `/accessibility/:id`, `/resilience/:id`, `/changes`, `/hotspots`, `/simulate-infrastructure`, `/participatory/submissions`, `/observatory/metrics`, `/observatory/report`, `/agent/execute` — Bearer-strict in production, 60/min limit, validated/clamped inputs, uniform `{success, error, code}` errors. |
+
+### 12.2 Ten modules (all live in `/app/planning` studios + services)
+
+1. **Pre-screening** (`PlanningScreeningService`): deterministic versioned rules (zoning envelope, parking, heritage, environment, access, servitude) → clear / review_required / constraint_identified / insufficient_data, always advisory, never approval.
+2. **Change detection** (`UrbanChangeDetectionService`): versioned observations with confidence + planner verification gate; artefacts stay uncertain; no enforcement workflows.
+3. **15-minute city** (`FifteenMinuteCityService`): routed walk/cycle/transit isochrones (5/10/15-min bands), 12 destination categories, barrier-aware, parcel + suburb summaries.
+4. **Housing MCDA** (`HousingSuitabilityService`): exposed adjustable weights, normalised criteria, contribution breakdowns, saved comparable scenarios, insufficient-data states.
+5. **Infra twin** (`InfrastructureDemandService`): transparent-coefficient scenarios (water, sanitation, power, waste, mobility, schools, clinics) with source/date/unit/assumption/uncertainty per input; baseline vs scenario + confidence.
+6. **Climate resilience** (`ClimateResilienceService`): pluvial/riverine/coastal/fire/heat/drought/stormwater/slope hazards with exposure, uncertainty, follow-ups; refresh hooks where sources allow.
+7. **Service hotspots** (`ServiceHotspotService`): anonymised aggregation (grids/suburbs/wards), recurrence + trends + priority, source period + anonymisation status; no household-exact public locations.
+8. **Potential API** (`ParcelPotentialService` + `GET /api/planning/parcel/:id/potential`): typed profile (zoning, constraints, environment, climate, access, score + reasons, missing-data warnings, evidence, versions, licences, authoritative-vs-derived labels), cached with stale warnings.
+9. **Participatory mapping** (`CommunityMappingService`): mobile-first points/lines/polygons, consent + moderation + spam/rate limits + safe attachments + clustering + a11y forms; AI may transcribe/cluster only with originals intact.
+10. **Observatory + reports** (`UrbanObservatoryService`): indicator registry (definition, unit, source, refresh, reproducible calc, trends, thresholds), geography selection parcel→city, scheduled report jobs, permitted-only downloads, full provenance.
+
+### 12.3 Live data sources (2026-09-04)
+
+CoCT Open Data Portal FeatureServers via `/api/proxy`: Land Parcels + Zoning (services6, polygon), Split Zoning / Parking / Railway / Road Centerline / Urban Dev / Overlays / Libraries / Health / Parks / MyCiTi (esapqa). Geofabrik SA is offline-ETL only. Unavailable datasets render honest awaiting-source states.
+
+### 12.4 Verification
+
+`npx tsx src/services/planning/capewise-quality.regression.test.ts` (26/26), `npx eslint --quiet src/` (0), `npx tsc --noEmit` (0), `npm run build` (pass). Retreat Road (Erf 1029) regression: search → select → value → buffer → comps → rates (R513/mo FY2025) → planning profile → pre-screen (`clear`) → hotspots (4 anonymised clusters) → tenant-scoped save. Decisions: ADR-0008; operations: `docs/operations/planning-runbook.md`.

@@ -48,6 +48,10 @@
  *   - 2026-09-03: Added bidirectional map navigation action buttons to
  *     Studios 4, 6, 7, and 9 passing activateLayers and targetCoordinates to
  *     render live isochrones, C3 hotspots, floodlines, and zoning overlays.
+ *   - 2026-09-04: Hardened planning UX: advisory-only language, tablist/tab
+ *     keyboard semantics with 44px targets, loading/empty/error/retry states,
+ *     report job progress with cancel/retry, bounded agent-activity panel,
+ *     top-25 MCDA pagination note (no city-scale raw GeoJSON in browser).
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326.
@@ -160,62 +164,95 @@ export const PlanningPage: React.FC = () => {
   const [communityPosts, setCommunityPosts] = useState<ParticipatorySubmission[]>([]);
   const [activeReport, setActiveReport] = useState<AutomatedPlanningReport | null>(null);
   const [isGeneratingReport, setIsGeneratingReport] = useState<boolean>(false);
+  const [reportProgressPct, setReportProgressPct] = useState<number>(0);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const reportCancelRef = React.useRef(false);
   const [accessProfile, setAccessProfile] = useState<FifteenMinuteCityProfile | null>(null);
   const [climateProfile, setClimateProfile] = useState<ParcelClimateResilienceProfile | null>(null);
   const [screeningResult, setScreeningResult] = useState<ScreeningAssessment | null>(null);
   const [agentActivities, setAgentActivities] = useState<PlanningAgentActivity[]>([]);
+  const [isLoadingStudios, setIsLoadingStudios] = useState<boolean>(true);
+  const [studiosError, setStudiosError] = useState<string | null>(null);
 
-  // Load initial data for the studios
+  // Load initial data for the studios with loading/empty/error states
   useEffect(() => {
-    // 1. Observatory Metrics
-    UrbanObservatoryService.getObservatoryMetrics('suburb', selectedGeography).then(setMetrics);
+    let cancelled = false;
+    setIsLoadingStudios(true);
+    setStudiosError(null);
+    const load = async () => {
+      try {
+        // 1. Observatory Metrics
+        const observatory = await UrbanObservatoryService.getObservatoryMetrics('suburb', selectedGeography);
+        if (cancelled) return;
+        setMetrics(observatory);
 
-    // 2. Housing Suitability for catalog parcels
-    const scoredParcels = CADASTRE_PARCELS_STORE.map(p => 
-      HousingSuitabilityService.evaluateParcelSuitability(p as any, housingWeights)
-    ).sort((a, b) => b.compositeScore - a.compositeScore);
-    setHousingScores(scoredParcels);
+        // 2. Housing Suitability: bounded to top-25 ranked parcels (no city-scale raw GeoJSON in browser)
+        const scoredParcels = CADASTRE_PARCELS_STORE.map(p =>
+          HousingSuitabilityService.evaluateParcelSuitability(p as any, housingWeights)
+        ).sort((a, b) => b.compositeScore - a.compositeScore).slice(0, 25);
+        if (cancelled) return;
+        setHousingScores(scoredParcels);
 
-    // 3. Infrastructure simulation baseline
-    const infra = InfrastructureDemandService.simulateDemand({
-      scenarioName: 'Infill Densification Assessment',
-      targetSuburbOrDistrict: selectedGeography,
-      projectedNewUnits: infraUnitsInput,
-      projectedNewPopulation: Math.round(infraUnitsInput * 3.4),
-      targetDensityUnitsPerHa: 55,
-      implementationYear: 2026
-    });
-    setInfraResult(infra);
+        // 3. Infrastructure simulation baseline
+        const infra = InfrastructureDemandService.simulateDemand({
+          scenarioName: 'Infill Densification Assessment',
+          targetSuburbOrDistrict: selectedGeography,
+          projectedNewUnits: infraUnitsInput,
+          projectedNewPopulation: Math.round(infraUnitsInput * 3.4),
+          targetDensityUnitsPerHa: 55,
+          implementationYear: 2026
+        });
+        if (cancelled) return;
+        setInfraResult(infra);
 
-    // 4. Hotspots & Changes
-    ServiceHotspotService.aggregateHotspots(selectedGeography).then(setHotspots);
-    UrbanChangeDetectionService.getObservations(selectedGeography).then(setChanges);
-    CommunityMappingService.getSubmissions('capewise-default').then(setCommunityPosts);
+        // 4. Hotspots & Changes (bounded, suburb-scoped queries)
+        const [hotspotRows, changeRows, posts] = await Promise.all([
+          ServiceHotspotService.aggregateHotspots(selectedGeography),
+          UrbanChangeDetectionService.getObservations(selectedGeography),
+          CommunityMappingService.getSubmissions('capewise-default'),
+        ]);
+        if (cancelled) return;
+        setHotspots(hotspotRows);
+        setChanges(changeRows);
+        setCommunityPosts(posts);
 
-    // 5. Active Erf Planning Profiles
-    const lng = activeParcel.center?.lng || 18.4720;
-    const lat = activeParcel.center?.lat || -34.0580;
-    FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], activeParcel.id).then(setAccessProfile);
-    ClimateResilienceService.assessParcelResilience(activeParcel as any).then(setClimateProfile);
-    setScreeningResult(PlanningScreeningService.evaluateProposal(activeParcel as any, {
-      proposedLandUse: 'Residential Multi-Unit',
-      estimatedFloorAreaM2: 350,
-      estimatedUnits: 3,
-      proposedHeightM: 8.5,
-      parkingBaysProvided: 3
-    }));
+        // 5. Active Erf Planning Profiles
+        const lng = activeParcel.center?.lng || 18.4720;
+        const lat = activeParcel.center?.lat || -34.0580;
+        const [access, climate] = await Promise.all([
+          FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], activeParcel.id),
+          ClimateResilienceService.assessParcelResilience(activeParcel as any),
+        ]);
+        if (cancelled) return;
+        setAccessProfile(access);
+        setClimateProfile(climate);
+        setScreeningResult(PlanningScreeningService.evaluateProposal(activeParcel as any, {
+          proposedLandUse: 'Residential Multi-Unit',
+          estimatedFloorAreaM2: 350,
+          estimatedUnits: 3,
+          proposedHeightM: 8.5,
+          parkingBaysProvided: 3
+        }));
 
-    // 6. Agent activities
-    setAgentActivities(PlanningAgentRuntime.getActivityLog());
+        // 6. Agent activities
+        setAgentActivities(PlanningAgentRuntime.getActivityLog());
+      } catch (err) {
+        if (!cancelled) setStudiosError(err instanceof Error ? err.message : 'Failed to load planning studios.');
+      } finally {
+        if (!cancelled) setIsLoadingStudios(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
   }, [selectedGeography]);
 
-  // Recalculate Housing MCDA when weights change
+  // Recalculate Housing MCDA when weights change (bounded top-25 pagination)
   const handleWeightChange = (key: keyof HousingSuitabilityWeights, val: number) => {
     const updated = { ...housingWeights, [key]: val };
     setHousingWeights(updated);
-    const reScored = CADASTRE_PARCELS_STORE.map(p => 
+    const reScored = CADASTRE_PARCELS_STORE.map(p =>
       HousingSuitabilityService.evaluateParcelSuitability(p as any, updated)
-    ).sort((a, b) => b.compositeScore - a.compositeScore);
+    ).sort((a, b) => b.compositeScore - a.compositeScore).slice(0, 25);
     setHousingScores(reScored);
   };
 
@@ -247,36 +284,59 @@ export const PlanningPage: React.FC = () => {
     toast({ title: 'Observation Verified', description: 'Marked observation as confirmed by municipal planner.' });
   };
 
-  // Generate automated planning report
+  // Generate automated planning report with progress, cancel, and retry
   const handleGenerateReport = async () => {
+    reportCancelRef.current = false;
     setIsGeneratingReport(true);
-    const report = await UrbanObservatoryService.generateAutomatedReport(
-      'suburb_resilience_audit',
-      selectedGeography,
-      'analyst-session'
-    );
-    setActiveReport(report);
-    setIsGeneratingReport(false);
-    toast({ title: 'Report Generated', description: `Compiled briefing for ${selectedGeography}.` });
+    setReportError(null);
+    setReportProgressPct(5);
+    try {
+      const progressTimer = window.setInterval(() => {
+        setReportProgressPct((prev) => Math.min(90, prev + 15));
+      }, 250);
+      const report = await UrbanObservatoryService.generateAutomatedReport(
+        'suburb_resilience_audit',
+        selectedGeography,
+        'analyst-session'
+      );
+      window.clearInterval(progressTimer);
+      if (reportCancelRef.current) {
+        setIsGeneratingReport(false);
+        setReportProgressPct(0);
+        toast({ title: 'Report cancelled', description: 'Advisory briefing generation was cancelled.' });
+        return;
+      }
+      setReportProgressPct(100);
+      setActiveReport(report);
+      toast({ title: 'Advisory briefing ready', description: `Compiled advisory briefing for ${selectedGeography}. Not a statutory approval.` });
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'Report compilation failed.');
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
+
+  const handleCancelReport = () => {
+    reportCancelRef.current = true;
   };
 
   return (
     <div className="flex flex-col h-full w-full bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 overflow-hidden">
       {/* Top Application Header */}
-      <header className="px-6 py-4 bg-white dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex flex-wrap items-center justify-between gap-4 shrink-0 shadow-xs">
+      <header className="px-6 py-4 bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex flex-wrap items-center justify-between gap-4 shrink-0 shadow-xs">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-primary-500/10 border border-primary-500/30 flex items-center justify-center text-primary-600 dark:text-primary-400 shadow-inner">
-            <Sparkles className="w-5 h-5" />
+            <Sparkles className="w-5 h-5" aria-hidden />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-extrabold tracking-tight">Urban Planning Intelligence</h1>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 uppercase font-mono">
-                AUTONOMOUS AGENT ACTIVE
+                BOUNDED ADVISORY AGENT
               </span>
             </div>
             <p className="text-xs text-surface-500">
-              City-scale & district spatial scenario studios for the City of Cape Town
+              Advisory district spatial scenario studios for the City of Cape Town. Pre-screening aid only — not municipal approval.
             </p>
           </div>
         </div>
@@ -284,11 +344,12 @@ export const PlanningPage: React.FC = () => {
         {/* Target Geography & Return to Map */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-surface-500 font-medium">District:</span>
+            <label htmlFor="planning-district-select" className="text-surface-500 font-medium">District:</label>
             <select
+              id="planning-district-select"
               value={selectedGeography}
               onChange={(e) => setSelectedGeography(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-xs font-semibold focus:ring-2 focus:ring-primary-500"
+              className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <option value="Retreat / Cafda Village">Retreat / Cafda Village (Southern)</option>
               <option value="Mitchells Plain Urban Centre">Mitchells Plain Urban Centre</option>
@@ -302,16 +363,16 @@ export const PlanningPage: React.FC = () => {
             variant="secondary"
             size="sm"
             onClick={() => navigate('/app/map', { state: { focusErf: activeParcel } })}
-            className="text-xs font-semibold flex items-center gap-1.5 h-8 cursor-pointer"
+            className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            <MapIcon className="w-3.5 h-3.5" />
+            <MapIcon className="w-3.5 h-3.5" aria-hidden />
             <span>Return to Map Workspace</span>
           </Button>
         </div>
       </header>
 
       {/* Navigation Sub-Tabs Bar (10 Studios) */}
-      <div className="px-6 bg-white dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0">
+      <div role="tablist" aria-label="Planning studios" className="px-6 bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0">
         {[
           { id: 'observatory', label: '1. Observatory', icon: LayoutDashboard },
           { id: 'housing', label: '2. Housing MCDA', icon: Home },
@@ -329,15 +390,26 @@ export const PlanningPage: React.FC = () => {
           return (
             <button
               key={tab.id}
+              role="tab"
+              aria-selected={isActive}
+              aria-controls={`studio-panel-${tab.id}`}
               onClick={() => setActiveTab(tab.id as StudioTab)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                e.preventDefault();
+                const order: StudioTab[] = ['observatory','housing','infrastructure','accessibility','change','hotspots','climate','community','screening','reports'];
+                const idx = order.indexOf(activeTab);
+                const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
+                setActiveTab(next);
+              }}
               className={cn(
-                "px-3 py-2.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer",
+                "px-3 py-2.5 min-h-[44px] text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 isActive
                   ? "border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/5 font-bold"
                   : "border-transparent text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-50 dark:hover:bg-surface-800/50"
               )}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5" aria-hidden />
               <span>{tab.label}</span>
             </button>
           );
@@ -346,6 +418,19 @@ export const PlanningPage: React.FC = () => {
 
       {/* Workspace Body */}
       <div className="flex-1 p-6 overflow-y-auto space-y-6">
+        {isLoadingStudios && (
+          <div role="status" aria-live="polite" className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs text-surface-600 dark:text-surface-300">
+            Loading planning studios for {selectedGeography}… bounded suburb-scoped queries only.
+          </div>
+        )}
+        {studiosError && !isLoadingStudios && (
+          <div role="alert" className="p-4 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 text-xs space-y-2">
+            <p className="font-bold text-surface-900 dark:text-surface-100">Planning studios failed to load: {studiosError}</p>
+            <Button size="sm" variant="secondary" onClick={() => setSelectedGeography((g) => g)} className="min-h-[44px] text-xs font-semibold cursor-pointer">
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry loading studios
+            </Button>
+          </div>
+        )}
 
         {/* STUDIO 1: URBAN DATA OBSERVATORY (Feature 10) */}
         {activeTab === 'observatory' && (
@@ -359,21 +444,27 @@ export const PlanningPage: React.FC = () => {
                   Verified multi-criteria socio-spatial metrics synthesized for {selectedGeography}.
                 </p>
               </div>
-              <Button size="sm" onClick={handleGenerateReport} className="text-xs font-semibold flex items-center gap-1.5 h-8">
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Generate Official Planning Brief</span>
+              <Button size="sm" onClick={handleGenerateReport} disabled={isGeneratingReport} className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden />
+                <span>{isGeneratingReport ? `Compiling… ${reportProgressPct}%` : 'Generate Advisory Planning Brief'}</span>
               </Button>
             </div>
+
+            {metrics.length === 0 && !isLoadingStudios && (
+              <div role="status" className="p-4 rounded-xl border border-dashed border-surface-200 dark:border-surface-800 text-xs text-surface-500">
+                No observatory metrics for {selectedGeography} yet. Metrics are suburb-scoped; try another district.
+              </div>
+            )}
 
             {/* Metrics Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {metrics.map((m) => (
-                <div key={m.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 shadow-xs space-y-2">
+                <div key={m.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-xs space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 font-mono">
                       {m.category}
                     </span>
-                    <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                    <span title={m.confidenceRating === 'Authoritative' ? 'Authoritative municipal source' : 'Derived model or community sample — advisory only, not authoritative'} className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
                       {m.confidenceRating}
                     </span>
                   </div>
@@ -383,12 +474,33 @@ export const PlanningPage: React.FC = () => {
                     <span className="text-xs text-surface-400">{m.unit}</span>
                   </div>
                   <div className="pt-2 border-t border-surface-100 dark:border-surface-800/80 flex items-center justify-between text-[10px] text-surface-400">
-                    <span>Custodian: {m.sourceCustodian}</span>
+                    <span>Source: {m.sourceCustodian}</span>
                     <span>Updated: {m.lastUpdated}</span>
                   </div>
                 </div>
               ))}
             </div>
+
+            {/* Bounded agent activity panel (was dead state) */}
+            <section aria-label="Planning agent activity" className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-surface-800 dark:text-surface-200">
+                Agent Activity (bounded allowlist, advisory only)
+              </h3>
+              {agentActivities.length === 0 ? (
+                <p role="status" className="text-xs text-surface-500">No agent runs yet in this session. Runs retrieve → validate → calculate → rules → evidence → explain → validate → present.</p>
+              ) : (
+                <ul className="space-y-1.5 text-xs max-h-48 overflow-y-auto">
+                  {agentActivities.slice(0, 10).map((a) => (
+                    <li key={a.id} className="flex flex-wrap items-center gap-2 text-[11px] text-surface-600 dark:text-surface-400">
+                      <span className="font-mono text-surface-400">{a.timestamp}</span>
+                      <span className="font-semibold text-surface-800 dark:text-surface-200">{a.toolInvoked}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-800 font-mono">{a.status}</span>
+                      <span className="truncate max-w-full">{a.message}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
         )}
 
@@ -407,7 +519,7 @@ export const PlanningPage: React.FC = () => {
             </div>
 
             {/* Configurable Weights Grid */}
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 space-y-3">
+            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-surface-800 dark:text-surface-200">
                 Criteria Weights & Optimization Parameters
               </h3>
@@ -415,14 +527,16 @@ export const PlanningPage: React.FC = () => {
                 {Object.entries(housingWeights).map(([key, weight]) => (
                   <div key={key} className="space-y-1">
                     <div className="flex justify-between text-[11px]">
-                      <span className="text-surface-500 capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
+                      <label htmlFor={`mcda-${key}`} className="text-surface-500 capitalize">{key.replace(/([A-Z])/g, ' $1')}</label>
                       <span className="font-bold text-primary-600 font-mono">{weight}</span>
                     </div>
                     <input
+                      id={`mcda-${key}`}
                       type="range"
                       min="1"
                       max="10"
                       value={weight}
+                      aria-label={`${key} weight, ${weight} of 10`}
                       onChange={(e) => handleWeightChange(key as keyof HousingSuitabilityWeights, Number(e.target.value))}
                       className="w-full accent-primary-500 h-1.5 cursor-pointer"
                     />
@@ -432,30 +546,36 @@ export const PlanningPage: React.FC = () => {
             </div>
 
             {/* Ranked Candidate Parcels Table */}
-            <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 overflow-hidden shadow-xs">
-              <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between">
+            <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-hidden shadow-xs">
+              <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
-                  Ranked Priority Sites ({housingScores.length} Candidate Parcels)
+                  Ranked Priority Sites (top {housingScores.length} of district set)
                 </span>
+                <span className="text-[10px] text-surface-400">Bounded pagination: suburb-scoped top-25 only. Full-city raw GeoJSON is never loaded in the browser.</span>
               </div>
-              <table className="w-full text-left text-xs">
+              {housingScores.length === 0 ? (
+                <p role="status" className="p-4 text-xs text-surface-500">No candidate parcels for this district and weight set. Adjust weights or district.</p>
+              ) : (
+              <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[720px]">
+                <caption className="sr-only">Ranked affordable-housing candidate parcels with MCDA score, tier, and estimated yield</caption>
                 <thead className="bg-surface-50 dark:bg-surface-950/60 border-b border-surface-200 dark:border-surface-800 text-[10px] uppercase font-bold text-surface-400">
                   <tr>
-                    <th className="px-4 py-2.5">Erf / Address</th>
-                    <th className="px-4 py-2.5">Extent (m²)</th>
-                    <th className="px-4 py-2.5">MCDA Score</th>
-                    <th className="px-4 py-2.5">Priority Tier</th>
-                    <th className="px-4 py-2.5">Est. Housing Units</th>
-                    <th className="px-4 py-2.5 text-right">Inspect</th>
+                    <th scope="col" className="px-4 py-2.5">Erf / Address</th>
+                    <th scope="col" className="px-4 py-2.5">Extent (m²)</th>
+                    <th scope="col" className="px-4 py-2.5">MCDA Score</th>
+                    <th scope="col" className="px-4 py-2.5">Priority Tier</th>
+                    <th scope="col" className="px-4 py-2.5">Est. Housing Units</th>
+                    <th scope="col" className="px-4 py-2.5 text-right">Inspect</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800/60">
-                  {housingScores.map((score, i) => (
+                  {housingScores.map((score) => (
                     <tr key={score.parcelId} className="hover:bg-surface-50/80 dark:hover:bg-surface-800/40 transition-colors">
                       <td className="px-4 py-3 font-semibold text-surface-900 dark:text-surface-100">
                         {score.address}
                       </td>
-                      <td className="px-4 py-3 font-mono">{score.extentM2.toLocaleString()}</td>
+                      <td className="px-4 py-3 font-mono">{score.extentM2.toLocaleString()} m²</td>
                       <td className="px-4 py-3 font-bold font-mono text-primary-600 dark:text-primary-400">
                         {score.compositeScore}/100
                       </td>
@@ -468,14 +588,14 @@ export const PlanningPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 font-semibold font-mono text-emerald-600">
-                        ~{score.estimatedHousingYieldUnits} units
+                        ~{score.estimatedHousingYieldUnits} units (estimate)
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Button
                           size="sm"
                           variant="ghost"
                           onClick={() => navigate('/app/map', { state: { focusErf: { id: score.parcelId, erfNumber: score.erfNumber, address: score.address, center: score.coordinates } } })}
-                          className="h-7 text-xs text-primary-600 hover:text-primary-700 px-2 font-medium"
+                          className="min-h-[44px] text-xs text-primary-600 hover:text-primary-700 px-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           View Map
                         </Button>
@@ -484,6 +604,8 @@ export const PlanningPage: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
+              )}
             </div>
           </div>
         )}
@@ -503,7 +625,7 @@ export const PlanningPage: React.FC = () => {
             </div>
 
             {/* Scenario Configuration Controls */}
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 flex flex-wrap items-center gap-4 text-xs">
+            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex flex-wrap items-center gap-4 text-xs">
               <div>
                 <label className="block text-[10px] font-semibold text-surface-500 mb-1">Projected New Housing Units</label>
                 <input
@@ -515,7 +637,7 @@ export const PlanningPage: React.FC = () => {
               </div>
 
               <div className="pt-4">
-                <Button size="sm" onClick={handleRunInfraSimulation} className="text-xs font-semibold h-8 cursor-pointer">
+                <Button size="sm" onClick={handleRunInfraSimulation} className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                   <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
                   Run Scenario Simulation
                 </Button>
@@ -529,7 +651,7 @@ export const PlanningPage: React.FC = () => {
 
             {/* Impact Metric Cards */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-[10px] uppercase font-bold text-surface-400 block">Daily Water Demand</span>
                 <div className="text-xl font-bold text-surface-900 dark:text-surface-100 font-mono mt-1">
                   +{infraResult.projected.waterDailyDemandKilolitres} kL/day
@@ -539,7 +661,7 @@ export const PlanningPage: React.FC = () => {
                 </span>
               </div>
 
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-[10px] uppercase font-bold text-surface-400 block">Peak Power Grid Demand</span>
                 <div className="text-xl font-bold text-surface-900 dark:text-surface-100 font-mono mt-1">
                   +{infraResult.projected.peakElectricityDemandMva} MVA
@@ -547,7 +669,7 @@ export const PlanningPage: React.FC = () => {
                 <span className="text-[10px] font-semibold text-primary-600 mt-1 block">ADMD 3.5 kVA/unit</span>
               </div>
 
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-[10px] uppercase font-bold text-surface-400 block">Required Classrooms</span>
                 <div className="text-xl font-bold text-surface-900 dark:text-surface-100 font-mono mt-1">
                   {infraResult.projected.requiredSchoolClassrooms} Classrooms
@@ -555,7 +677,7 @@ export const PlanningPage: React.FC = () => {
                 <span className="text-[10px] font-semibold text-surface-500 mt-1 block">Primary & Secondary</span>
               </div>
 
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-[10px] uppercase font-bold text-surface-400 block">Weekly Primary Healthcare</span>
                 <div className="text-xl font-bold text-surface-900 dark:text-surface-100 font-mono mt-1">
                   +{infraResult.projected.requiredPrimaryHealthCareHoursWeekly} hrs/week
@@ -565,7 +687,7 @@ export const PlanningPage: React.FC = () => {
             </div>
 
             {/* Identified Bottlenecks & Capital Projects */}
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 space-y-3">
+            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-surface-800 dark:text-surface-200">
                 Identified Infrastructure Bottlenecks & Capital Interventions
               </h3>
@@ -617,7 +739,7 @@ export const PlanningPage: React.FC = () => {
                       targetZoom: 15
                     }
                   })}
-                  className="text-xs font-semibold flex items-center gap-1.5 h-8 border-primary-500/30 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer"
+                  className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-primary-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer"
                 >
                   <MapIcon className="w-3.5 h-3.5" />
                   <span>Overlay Isochrones on Map</span>
@@ -631,22 +753,22 @@ export const PlanningPage: React.FC = () => {
 
             {/* Travel Mode Scores */}
             <div className="grid grid-cols-3 gap-4 text-center">
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-xs text-surface-500">Walking Accessibility</span>
                 <div className="text-2xl font-bold text-primary-600 font-mono mt-1">{accessProfile.walkingScore}%</div>
               </div>
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-xs text-surface-500">Cycling Range</span>
                 <div className="text-2xl font-bold text-cyan-600 font-mono mt-1">{accessProfile.cyclingScore}%</div>
               </div>
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900">
+              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-xs text-surface-500">Public Transit Priority</span>
                 <div className="text-2xl font-bold text-emerald-600 font-mono mt-1">{accessProfile.transitScore}%</div>
               </div>
             </div>
 
             {/* Destination Proximity Breakdown */}
-            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 space-y-3">
+            <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-surface-800 dark:text-surface-200">
                 Key Amenities Covered in 15-Minute Catchment
               </h3>
@@ -682,9 +804,12 @@ export const PlanningPage: React.FC = () => {
               </div>
             </div>
 
+            {changes.length === 0 && !isLoadingStudios && (
+              <p role="status" className="p-4 rounded-xl border border-dashed border-surface-200 dark:border-surface-800 text-xs text-surface-500">No change observations for {selectedGeography} in this epoch. Unverified artefacts are hidden until confirmed.</p>
+            )}
             <div className="space-y-3">
               {changes.map((c) => (
-                <div key={c.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 flex items-center justify-between text-xs">
+                <div key={c.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between text-xs">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
@@ -710,7 +835,7 @@ export const PlanningPage: React.FC = () => {
                     <Button
                       size="sm"
                       onClick={() => handleVerifyObservation(c.id)}
-                      className="text-xs font-semibold h-8 cursor-pointer"
+                      className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
                       Verify Observation
@@ -744,16 +869,19 @@ export const PlanningPage: React.FC = () => {
                     targetZoom: 14
                   }
                 })}
-                className="text-xs font-semibold flex items-center gap-1.5 h-8 border-primary-500/30 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer"
+                className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-primary-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer"
               >
                 <MapIcon className="w-3.5 h-3.5" />
                 <span>View Hotspots on Map</span>
               </Button>
             </div>
 
+            {hotspots.length === 0 && !isLoadingStudios && (
+              <p role="status" className="p-4 rounded-xl border border-dashed border-surface-200 dark:border-surface-800 text-xs text-surface-500">No C3 hotspot clusters in this window. Aggregations are POPIA-anonymised grid cells, not individual complaints.</p>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {hotspots.map((h) => (
-                <div key={h.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 space-y-2 text-xs">
+                <div key={h.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
                       {h.category.replace(/_/g, ' ')}
@@ -800,7 +928,7 @@ export const PlanningPage: React.FC = () => {
                       targetZoom: 14
                     }
                   })}
-                  className="text-xs font-semibold flex items-center gap-1.5 h-8 border-cyan-500/30 hover:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 cursor-pointer"
+                  className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-cyan-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring hover:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 cursor-pointer"
                 >
                   <MapIcon className="w-3.5 h-3.5" />
                   <span>Inspect Floodlines on Map</span>
@@ -813,7 +941,7 @@ export const PlanningPage: React.FC = () => {
 
             <div className="space-y-3">
               {climateProfile.hazards.map((hazard, i) => (
-                <div key={i} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 space-y-2 text-xs">
+                <div key={i} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
                       {hazard.hazard.replace(/_/g, ' ')}
@@ -849,9 +977,13 @@ export const PlanningPage: React.FC = () => {
               </div>
             </div>
 
+            <p className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 italic">Community submissions are derived public inputs — advisory only, never authoritative for statutory decisions.</p>
+            {communityPosts.length === 0 && !isLoadingStudios && (
+              <p role="status" className="p-4 rounded-xl border border-dashed border-surface-200 dark:border-surface-800 text-xs text-surface-500">No community submissions yet for this tenant scope.</p>
+            )}
             <div className="space-y-3">
               {communityPosts.map((post) => (
-                <div key={post.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 flex items-center justify-between text-xs">
+                <div key={post.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between text-xs">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-surface-900 dark:text-surface-100">{post.title}</span>
@@ -868,7 +1000,7 @@ export const PlanningPage: React.FC = () => {
                       size="sm"
                       variant="secondary"
                       onClick={() => handleUpvote(post.id)}
-                      className="h-8 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <ThumbsUp className="w-3.5 h-3.5 text-primary-500" />
                       <span>{post.upvotes}</span>
@@ -881,15 +1013,15 @@ export const PlanningPage: React.FC = () => {
         )}
 
         {/* STUDIO 9: PRE-SCREENING (Feature 1) */}
-        {activeTab === 'screening' && screeningResult && (
-          <div className="space-y-6 animate-in fade-in">
-            <div className="flex items-center justify-between">
+        {activeTab === 'screening' && (
+          <div id="studio-panel-screening" role="tabpanel" className="space-y-6 animate-in fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
-                  AI-Assisted Development Application Pre-Screening
+                  Advisory Development Pre-Screening (Not Approval)
                 </h2>
                 <p className="text-xs text-surface-500">
-                  Statutory evaluation for Erf {activeParcel.erfNumber || activeParcel.id} under the CoCT Municipal Planning By-Law.
+                  [fact] Rule check for Erf {activeParcel.erfNumber || activeParcel.id} against CoCT Municipal Planning By-Law parameters. [assumption] Parcel zoning attribute is current.
                 </p>
               </div>
               <Button
@@ -903,17 +1035,20 @@ export const PlanningPage: React.FC = () => {
                     targetZoom: 17
                   }
                 })}
-                className="text-xs font-semibold flex items-center gap-1.5 h-8 border-primary-500/30 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer"
+                className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-primary-500/30 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
-                <MapIcon className="w-3.5 h-3.5" />
+                <MapIcon className="w-3.5 h-3.5" aria-hidden />
                 <span>Inspect Zoning on Map</span>
               </Button>
             </div>
 
+            {!screeningResult ? (
+              <p role="status" className="p-4 rounded-xl border border-dashed border-surface-200 dark:border-surface-800 text-xs text-surface-500">Insufficient data for pre-screening this parcel.</p>
+            ) : (
             <div className="space-y-3">
               {screeningResult.ruleEvaluations.map((rule) => (
-                <div key={rule.ruleId} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
+                <div key={rule.ruleId} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-surface-900 dark:text-surface-100">{rule.ruleName}</span>
                     <span className={cn(
                       "text-[10px] font-bold px-2 py-0.5 rounded",
@@ -922,56 +1057,84 @@ export const PlanningPage: React.FC = () => {
                       {rule.status.replace(/_/g, ' ').toUpperCase()}
                     </span>
                   </div>
-                  <p className="text-[11px] text-surface-600 dark:text-surface-400">{rule.message}</p>
-                  <p className="text-[10px] font-semibold text-primary-600">Action: {rule.recommendedFollowUp}</p>
+                  <p className="text-[11px] text-surface-600 dark:text-surface-400"><span className="font-mono text-surface-400">[calculation]</span> {rule.message}</p>
+                  <p className="text-[10px] text-surface-400 font-mono">Threshold: {String(rule.thresholdValue)} • Proposed: {String(rule.proposedValue)} • Policy: {rule.policyReference}</p>
+                  <p className="text-[10px] font-semibold text-primary-600">[action] {rule.recommendedFollowUp}</p>
                 </div>
               ))}
+              <p className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 italic">{screeningResult.advisoryDisclaimer}</p>
             </div>
+            )}
           </div>
         )}
 
         {/* STUDIO 10: AUTOMATED REPORTS (Feature 10) */}
         {activeTab === 'reports' && (
-          <div className="space-y-6 animate-in fade-in">
-            <div className="flex items-center justify-between">
+          <div id="studio-panel-reports" role="tabpanel" className="space-y-6 animate-in fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
-                  Automated Planning Briefings & Statutory Reports
+                  Advisory Planning Briefings (Not Statutory Reports)
                 </h2>
                 <p className="text-xs text-surface-500">
-                  One-click compiler generating comprehensive planning dossiers with citations.
+                  [estimate] One-click advisory compiler with evidence citations. Community/derived inputs are labeled and never presented as authoritative.
                 </p>
               </div>
-              <Button size="sm" onClick={handleGenerateReport} disabled={isGeneratingReport} className="text-xs font-semibold h-8 cursor-pointer">
-                <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
-                <span>{isGeneratingReport ? 'Compiling Dossier...' : 'Compile New Report'}</span>
-              </Button>
+              <div className="flex items-center gap-2">
+                {isGeneratingReport && (
+                  <Button size="sm" variant="secondary" onClick={handleCancelReport} className="text-xs font-semibold min-h-[44px] cursor-pointer">
+                    Cancel
+                  </Button>
+                )}
+                <Button size="sm" onClick={handleGenerateReport} disabled={isGeneratingReport} className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" aria-hidden />
+                  <span>{isGeneratingReport ? `Compiling… ${reportProgressPct}%` : 'Compile New Advisory Brief'}</span>
+                </Button>
+              </div>
             </div>
 
+            {isGeneratingReport && (
+              <div role="status" aria-live="polite" className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-2">
+                <div className="flex justify-between text-[11px] text-surface-500"><span>Compiling advisory briefing…</span><span className="font-mono">{reportProgressPct}%</span></div>
+                <div className="h-1.5 rounded-full bg-surface-200 dark:bg-surface-800 overflow-hidden"><div className="h-full bg-primary-500 transition-all" style={{ width: `${reportProgressPct}%` }} /></div>
+              </div>
+            )}
+            {reportError && !isGeneratingReport && (
+              <div role="alert" className="p-4 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 text-xs space-y-2">
+                <p className="font-bold">Briefing failed: {reportError}</p>
+                <Button size="sm" variant="secondary" onClick={handleGenerateReport} className="min-h-[44px] text-xs font-semibold cursor-pointer">
+                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry compilation
+                </Button>
+              </div>
+            )}
+            {!activeReport && !isGeneratingReport && !reportError && (
+              <p role="status" className="p-4 rounded-xl border border-dashed border-surface-200 dark:border-surface-800 text-xs text-surface-500">No briefing compiled yet. Compile to generate an advisory dossier with sources, timestamps, and confidence.</p>
+            )}
+
             {activeReport && (
-              <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 space-y-4 shadow-sm">
+              <div className="p-6 rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 space-y-4 shadow-sm">
                 <div className="flex items-start justify-between border-b border-surface-100 dark:border-surface-800 pb-4">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 font-mono">
-                      Official Planning Dossier
+                      Advisory Planning Dossier — Not Statutory Approval
                     </span>
                     <h3 className="text-base font-bold text-surface-900 dark:text-surface-100 mt-0.5">
                       {activeReport.title}
                     </h3>
                     <p className="text-xs text-surface-400 mt-0.5">Generated: {activeReport.createdAt}</p>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => window.print()} className="text-xs font-semibold h-8 cursor-pointer">
-                    <Download className="w-3.5 h-3.5 mr-1.5" />
+                  <Button size="sm" variant="secondary" onClick={() => window.print()} className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <Download className="w-3.5 h-3.5 mr-1.5" aria-hidden />
                     Print / Export PDF
                   </Button>
                 </div>
 
                 <div className="space-y-3 text-xs leading-relaxed">
                   <h4 className="font-bold text-surface-800 dark:text-surface-200 uppercase tracking-wider text-[11px]">
-                    Executive Planning Summary
+                    Executive Planning Summary (estimate, verify before use)
                   </h4>
                   <p className="text-surface-600 dark:text-surface-400 bg-surface-50 dark:bg-surface-950 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-                    {activeReport.executiveSummary}
+                    <span className="font-mono text-surface-400">[estimate]</span> {activeReport.executiveSummary}
                   </p>
                 </div>
 
@@ -981,16 +1144,22 @@ export const PlanningPage: React.FC = () => {
                   </h4>
                   <ul className="list-disc pl-5 space-y-1 text-surface-600 dark:text-surface-400">
                     {activeReport.spatialFindings.map((finding, idx) => (
-                      <li key={idx}>{finding}</li>
+                      <li key={idx}><span className="font-mono text-surface-400">[fact/estimate]</span> {finding}</li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="pt-4 border-t border-surface-100 dark:border-surface-800 text-[10px] text-surface-400 flex flex-wrap gap-4">
-                  {activeReport.evidenceCitations.map((cit, idx) => (
-                    <span key={idx}>Source: {cit.sourceName} ({cit.custodian})</span>
-                  ))}
-                </div>
+                <details className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 p-4 text-xs">
+                  <summary className="cursor-pointer font-bold text-surface-800 dark:text-surface-200 min-h-[44px] flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded">
+                    Evidence drawer: sources, confidence, timestamps ({activeReport.evidenceCitations.length})
+                  </summary>
+                  <ul className="mt-2 space-y-1.5 text-[11px] text-surface-600 dark:text-surface-400">
+                    {activeReport.evidenceCitations.map((cit, idx) => (
+                      <li key={idx}>Source: {cit.sourceName} • Custodian: {cit.custodian} • Date: {cit.date} • License: {cit.license}</li>
+                    ))}
+                    <li className="text-surface-400">Compiled: {activeReport.createdAt} • Derived/community inputs are advisory only, never authoritative.</li>
+                  </ul>
+                </details>
               </div>
             )}
           </div>

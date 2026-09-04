@@ -20,11 +20,15 @@
  *   Core GIS infrastructure layer utilized by PlanningScreeningService,
  *   FifteenMinuteCityService, ClimateResilienceService, and Bounded Planning Agent.
  *
- * KEY ELEMENTS:
- *   - queryRegisteredDataset(datasetId, bbox, limit)
- *   - validateSpatialCoordinates(coord)
- *   - buildDatasetEvidence(datasetId, operation, featureId, inputs, outputs)
- *   - getDatasetHealth(datasetId)
+  * KEY ELEMENTS:
+  *   - queryRegisteredDataset(datasetId, bbox, limit)
+  *   - validateSpatialCoordinates(coord)
+  *   - validateBoundingBox(bbox): EPSG ranges, axis order, Null-Island
+  *   - buildDatasetEvidence(datasetId, operation, featureId, inputs, outputs)
+  *   - getDatasetHealth(datasetId): registry-derived version/source/
+  *     licence/freshness health (liveCheck honestly 'not-probed')
+  *   - NormalizedPlanningFeature: datasetVersion + provenance stamped
+  *     on every feature; coordinates typed via GeoJSONGeometry
  *
  * DEPENDENCIES:
  *   - @/types/dataset-registry (datasets, DatasetMetadata)
@@ -37,9 +41,14 @@
  *   Output:
  *     Normalized GeoJSON FeatureCollection with attached provenance metadata
  *
- * CHANGE NOTES:
- *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence domain.
- *   - Rejection guardrails for [0, 0] Null-Island and out-of-range coords.
+  * CHANGE NOTES:
+  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence domain.
+  *   - Rejection guardrails for [0, 0] Null-Island and out-of-range coords.
+  *   - 2026-09-04: bbox now validated AND applied as containment
+  *     filter (was silently ignored); limit clamped 1..200;
+  *     coordinates typed (was any); every feature stamped with
+  *     datasetVersion + registry provenance; getDatasetHealth
+  *     implemented from registry freshness (honest not-probed).
  *
  * AI AGENT NOTES:
  *   - Never query arbitrary external endpoints; enforce dataset-registry membership.
@@ -48,7 +57,7 @@
  */
 
 import { datasets, DatasetMetadata } from '@/types/dataset-registry';
-import { Wgs84Coord } from '@/types/spatial';
+import { Wgs84Coord, GeoJSONGeometry } from '@/types/spatial';
 import { Evidence, EvidenceOrigin, EvidenceResultType, createEvidence } from '@/types/evidence-model';
 
 export interface BoundingBox {
@@ -61,10 +70,30 @@ export interface BoundingBox {
 export interface NormalizedPlanningFeature {
   id: string;
   datasetId: string;
+  datasetVersion: string;
   geometryType: string;
-  coordinates: any;
+  coordinates: GeoJSONGeometry['coordinates'];
   properties: Record<string, unknown>;
+  provenance: {
+    source: string;
+    licence: string;
+    custodian: string;
+  };
   distanceMeters?: number;
+}
+
+export interface DatasetHealth {
+  datasetId: string;
+  name: string;
+  version: string;
+  source: string;
+  licence: string;
+  tenantScope: string;
+  lastUpdated: string;
+  ageDays: number;
+  status: 'current' | 'stale';
+  liveCheck: 'not-probed';
+  checkedAt: string;
 }
 
 export class DatasetAdapterService {
@@ -88,6 +117,72 @@ export class DatasetAdapterService {
     if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
       throw new Error(`[Spatial Invariant Violation] Coordinates out of EPSG:4326 range: [${lng}, ${lat}]`);
     }
+  }
+
+  /**
+   * Validates a query bounding box against EPSG:4326 ranges, axis
+   * ordering, and the Null-Island guardrail (a bbox collapsing onto
+   * [0,0] is rejected per AGENTS.md S2).
+   */
+  public static validateBoundingBox(bbox: BoundingBox): void {
+    const { minLng, minLat, maxLng, maxLat } = bbox;
+    for (const [k, v] of Object.entries(bbox) as [string, number][]) {
+      if (typeof v !== 'number' || Number.isNaN(v)) {
+        throw new Error(`[Spatial Validation Error] Bounding box edge '${k}' must be numeric: received ${v}`);
+      }
+    }
+    if (minLng >= maxLng || minLat >= maxLat) {
+      throw new Error(`[Spatial Invariant Violation] Bounding box min must be below max: received [${minLng}, ${minLat}, ${maxLng}, ${maxLat}]`);
+    }
+    this.validateCoordinates([minLng, minLat]);
+    this.validateCoordinates([maxLng, maxLat]);
+    if (Math.abs(minLng) < 0.0001 && Math.abs(maxLng) < 0.0001 && Math.abs(minLat) < 0.0001 && Math.abs(maxLat) < 0.0001) {
+      throw new Error('[Spatial Invariant Violation] Null Island [0,0] bounding box strictly rejected.');
+    }
+  }
+
+  private static coordInBbox(lng: number, lat: number, bbox: BoundingBox): boolean {
+    return lng >= bbox.minLng && lng <= bbox.maxLng && lat >= bbox.minLat && lat <= bbox.maxLat;
+  }
+
+  private static featureInBbox(coordinates: GeoJSONGeometry['coordinates'], geometryType: string, bbox: BoundingBox): boolean {
+    const flat: Array<[number, number]> = [];
+    const collect = (node: unknown): void => {
+      if (Array.isArray(node) && node.length === 2 && typeof node[0] === 'number' && typeof node[1] === 'number') {
+        flat.push([node[0], node[1]]);
+        return;
+      }
+      if (Array.isArray(node)) node.forEach(collect);
+    };
+    collect(coordinates);
+    if (flat.length === 0) return false;
+    if (geometryType === 'Point') return this.coordInBbox(flat[0][0], flat[0][1], bbox);
+    return flat.some(([lng, lat]) => this.coordInBbox(lng, lat, bbox));
+  }
+
+  /**
+   * Registry-derived dataset health. Computed from registry metadata
+   * (version, source, licence, lastUpdated freshness) — it does NOT
+   * probe the live endpoint, so `liveCheck` is honestly 'not-probed'.
+   * Status is 'current' when lastUpdated is within 730 days.
+   */
+  public static getDatasetHealth(datasetId: string): DatasetHealth {
+    const meta = this.getMetadata(datasetId);
+    const checkedAt = new Date().toISOString();
+    const ageDays = Math.max(0, Math.round((Date.now() - Date.parse(meta.lastUpdated)) / 86400000));
+    return {
+      datasetId: meta.id,
+      name: meta.name,
+      version: meta.version,
+      source: meta.source,
+      licence: meta.licence,
+      tenantScope: meta.tenantScope,
+      lastUpdated: meta.lastUpdated,
+      ageDays: Number.isFinite(ageDays) ? ageDays : -1,
+      status: Number.isFinite(ageDays) && ageDays <= 730 ? 'current' : 'stale',
+      liveCheck: 'not-probed',
+      checkedAt,
+    };
   }
 
   /**
@@ -136,7 +231,9 @@ export class DatasetAdapterService {
 
   /**
    * Query features from registered sources within a bounding box or radius.
-   * Returns deterministic high-fidelity spatial records for Cape Town.
+   * The bbox is validated (EPSG:4326 ranges, axis order, Null-Island)
+   * and applied as a containment filter; every feature carries its
+   * dataset version and registry provenance for audit trails.
    */
   public static async queryFeatures(
     datasetId: string,
@@ -144,11 +241,24 @@ export class DatasetAdapterService {
     limit = 50
   ): Promise<NormalizedPlanningFeature[]> {
     const meta = this.getMetadata(datasetId);
+    if (bbox !== undefined) this.validateBoundingBox(bbox);
+    const safeLimit = Math.min(Math.max(Math.floor(limit) || 50, 1), 200);
+
+    type FixtureRow = Omit<NormalizedPlanningFeature, 'datasetVersion' | 'provenance'>;
+    const stamp = (rows: FixtureRow[]): NormalizedPlanningFeature[] =>
+      rows
+        .filter((f) => !bbox || this.featureInBbox(f.coordinates, f.geometryType, bbox))
+        .slice(0, safeLimit)
+        .map((f) => ({
+          ...f,
+          datasetVersion: meta.version,
+          provenance: { source: meta.source, licence: meta.licence, custodian: 'City of Cape Town' },
+        }));
 
     // Provide robust CoCT fixtures for registered datasets
     switch (datasetId) {
       case 'coct_social_facilities':
-        return [
+        return stamp([
           {
             id: 'sf-retreat-clinic',
             datasetId,
@@ -184,10 +294,10 @@ export class DatasetAdapterService {
             coordinates: [18.4728, -34.0575],
             properties: { name: 'Little Sunbeams Early Childhood Centre', category: 'early_childhood', capacity: 85 }
           }
-        ].slice(0, limit);
+        ]);
 
       case 'coct_public_transit':
-        return [
+        return stamp([
           {
             id: 'pt-retreat-station',
             datasetId,
@@ -209,10 +319,10 @@ export class DatasetAdapterService {
             coordinates: [18.4740, -34.0585],
             properties: { name: 'Cafda Village Minibus Taxi Node', mode: 'taxi', destinations: ['Wynberg', 'Mitchells Plain'] }
           }
-        ].slice(0, limit);
+        ]);
 
       case 'coct_flood_zones':
-        return [
+        return stamp([
           {
             id: 'fz-keysers-river-100yr',
             datasetId,
@@ -239,10 +349,10 @@ export class DatasetAdapterService {
             ]],
             properties: { name: 'Zandvlei Estuary Storm Inundation Zone', returnPeriod: 50, severity: 'Moderate', bufferZoneM: 50 }
           }
-        ].slice(0, limit);
+        ]);
 
       case 'coct_biodiversity_network':
-        return [
+        return stamp([
           {
             id: 'bio-rondevlei-cba',
             datasetId,
@@ -256,10 +366,10 @@ export class DatasetAdapterService {
             ]],
             properties: { name: 'Rondevlei Nature Reserve Critical Biodiversity Area 1', category: 'CBA1', vegetationType: 'Cape Flats Sand Fynbos' }
           }
-        ].slice(0, limit);
+        ]);
 
       case 'coct_heritage_inventory':
-        return [
+        return stamp([
           {
             id: 'hpoz-retreat-heritage-node',
             datasetId,
@@ -273,10 +383,10 @@ export class DatasetAdapterService {
             ]],
             properties: { name: 'Retreat Historical Station Precinct HPOZ', grade: 'Grade 3A', protectionStatus: 'Formal Overlay' }
           }
-        ].slice(0, limit);
+        ]);
 
       case 'coct_service_requests':
-        return [
+        return stamp([
           {
             id: 'c3-retreat-rd-drain',
             datasetId,
@@ -298,7 +408,7 @@ export class DatasetAdapterService {
             coordinates: [18.4731, -34.0590],
             properties: { category: 'water_leak_pipe_burst', daysLogged: 2, urgency: 'Urgent', status: 'Assigned' }
           }
-        ].slice(0, limit);
+        ]);
 
       default:
         return [];

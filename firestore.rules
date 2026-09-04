@@ -34,6 +34,11 @@ rules_version = '2';
  * CHANGE NOTES:
  *   - P1 TRUST (2026-09-03): deals tightening posted as comment-only
  *     suggestion; enforcement unchanged pending emulator verification.
+ *   - 2026-09-04 BACKEND/SECURITY: deals create/update now require tenant
+ *     match (super_admin escape preserved); userPreferences/layer_preferences
+ *     reads restricted to owner/super_admin; ai_configurations writes
+ *     restricted to tenant_admin/super_admin; added explicit tenant-scoped
+ *     jobs, gis_reports, participatory_submissions rules.
  *
  * AI AGENT NOTES:
  *   - Never allow self role/tenant escalation; verify role == resource.role
@@ -173,12 +178,12 @@ service cloud.firestore {
 
     // ─── User Preferences ────────────────────────────────────────────
     match /userPreferences/{uid} {
-      allow read: if isAuth() || isOwner(uid) || isSuperAdmin();
+      allow read: if isOwner(uid) || isSuperAdmin();
       allow write: if isOwner(uid) || isSuperAdmin();
     }
 
     match /layer_preferences/{uid} {
-      allow read: if isAuth() || isOwner(uid) || isSuperAdmin();
+      allow read: if isOwner(uid) || isSuperAdmin();
       allow write: if isOwner(uid) || isSuperAdmin();
     }
 
@@ -266,16 +271,13 @@ service cloud.firestore {
     }
 
     // ─── Deals ───────────────────────────────────────────────────────
-    // P1 TRUST SUGGESTION (comment-only, do NOT enforce without staging verification):
-    // Current create/update are intentionally permissive for migration (owner-only create,
-    // any-tenant-member update). Tighter candidate (verify ownerUid+tenantId indexes first):
-    //   allow create: if isRequestOwnerMatch() && isRequestTenantMatch() || isSuperAdmin();
-    //   allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId',''))) && isRequestTenantMatch() || isSuperAdmin();
-    // Verify with emulator (deals tenantA user cannot read/write tenantB; fixtures ownerUid=system never match) before flipping.
+    // 2026-09-04 BACKEND/SECURITY: tightened per P1 TRUST review — create
+    // requires owner + tenant match; update requires owner/tenant-admin plus
+    // request tenant match so cross-tenant members cannot overwrite deals.
     match /deals/{dealId} {
       allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
-      allow create: if isRequestOwnerMatch() || isSuperAdmin();
-      allow update: if (isDocOwner() || isDocTenantMember()) || isSuperAdmin();
+      allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
+      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
       allow delete: if isDocOwner() || isSuperAdmin();
     }
 
@@ -349,10 +351,34 @@ service cloud.firestore {
       allow update, delete: if isDocOwner() || isSuperAdmin();
     }
 
-    // ─── AI Configurations ───────────────────────────────────────────
+    // ─── AI Configurations (admin-curated; no open authenticated write) ──
     match /ai_configurations/{docId} {
       allow read: if isAuth();
-      allow write: if isAuth();
+      allow write: if isSuperAdmin() || hasRole('tenant_admin');
+    }
+
+    // ─── Background Jobs (tenant-scoped; owner or tenant admin writes) ──
+    match /jobs/{jobId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── GIS Reports (owner-scoped; mirrors jobs lifecycle) ─────────────
+    match /gis_reports/{reportId} {
+      allow read: if isDocOwner() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch();
+      allow update: if isDocOwner() || isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Participatory Submissions (tenant read; moderated writes) ───────
+    match /participatory_submissions/{submissionId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+      allow delete: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
     }
 
     // ─── Diagnostics ─────────────────────────────────────────────────

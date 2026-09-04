@@ -13,7 +13,7 @@
  *   - Mount one react-map-gl <Source> per source that has a
  *     mapLibreSource definition, sorted so raster mounts before vector
  *     (AGENTS.md §2: basemap underneath, overlays above, draw on top)
- *   - Render only renderable layers whose source id is active
+ *   - Render only renderable layers whose source or canonical layer id is active
  *   - Map layer type -> paint opacity key (raster/fill/line/circle/symbol)
  *     with overlap-safe caps so stacked fills remain readable
  *   - Animate opacity changes with a 300ms paint transition
@@ -30,10 +30,12 @@
  *   - SourceManagerProps { sources, activeLayerIds, layerOpacities?,
  *     themeConfig? }
  *   - layerHierarchyScore helper (raster-first ordering)
+ *   - isSourceActive helper (canonical-id and alias aware)
  *
  * DEPENDENCIES:
  *   - react-map-gl/maplibre (Source, Layer)
  *   - ../../contracts/MapSourceContract (MapSourceContract)
+ *   - ../../registry/mapLayerRegistry (resolveCanonicalId)
  *   - ./ThematicStyles (ZONING_OPACITY caps)
  *
  * DATA FLOW:
@@ -54,12 +56,14 @@
  *   - Cadastre overrides trigger only when source.category === 'cadastre'
  *     and match on layer.id containing 'fill' or 'line'.
  *   - A source with no mapLibreSource is skipped entirely (returns null).
- *   - Inactive sources and layers are omitted to prevent MapLibre source storms and recursive styledata loops.
+ *   - Inactive sources and layers are omitted to prevent MapLibre source storms
+ *     and recursive styledata loops, using canonical ID resolution so aliases
+ *     (e.g. wcgp-cadastre-vector <-> erf_boundaries) match reliably.
  *   - Thematic fill opacity is capped at ZONING_OPACITY caps so
  *     overlapping zoning + land-use fills never exceed readability threshold.
  *
  * AI AGENT NOTES:
- *   - Opacities are keyed by source.id (not layer.id) - match the caller.
+ *   - Opacities are checked by canonical id with source.id fallback.
  *   - Do not add beforeId to any <Layer> — source-array order is the only
  *     ordering mechanism (AGENTS.md §2).
  *   - Keep this component source-agnostic; add no hardcoded layer ids.
@@ -68,6 +72,7 @@
 import React, { useMemo } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { MapSourceContract } from '../../contracts/MapSourceContract';
+import { resolveCanonicalId } from '../../registry/mapLayerRegistry';
 import { ZONING_OPACITY } from './ThematicStyles';
 
 interface SourceManagerProps {
@@ -89,6 +94,36 @@ function layerHierarchyScore(source: MapSourceContract): number {
   return 1;
 }
 
+function isSourceActive(source: MapSourceContract, activeLayerIds: string[]): boolean {
+  if (!source.mapLibreSource) return false;
+  const canonicalSourceId = resolveCanonicalId(source.id);
+  
+  if (activeLayerIds.includes(source.id) || activeLayerIds.includes(canonicalSourceId)) {
+    return true;
+  }
+  
+  for (const activeId of activeLayerIds) {
+    if (resolveCanonicalId(activeId) === canonicalSourceId) {
+      return true;
+    }
+  }
+
+  if (source.mapLibreLayers && source.mapLibreLayers.length > 0) {
+    for (const layer of source.mapLibreLayers) {
+      const canonicalLayerId = resolveCanonicalId(layer.id);
+      if (
+        activeLayerIds.includes(layer.id) ||
+        activeLayerIds.includes(canonicalLayerId) ||
+        activeLayerIds.some(id => resolveCanonicalId(id) === canonicalLayerId)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 export const SourceManager: React.FC<SourceManagerProps> = ({
   sources,
   activeLayerIds,
@@ -105,12 +140,14 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
     <>
       {orderedSources.map(source => {
         // Only render if active and we have a valid MapLibre source definition
-        if (!source.mapLibreSource || !activeLayerIds.includes(source.id)) return null;
+        if (!isSourceActive(source, activeLayerIds)) return null;
+
+        const canonicalSourceId = resolveCanonicalId(source.id);
+        const opacity = layerOpacities[canonicalSourceId] ?? layerOpacities[source.id] ?? 1;
 
         return (
           <Source key={source.id} id={source.id} {...source.mapLibreSource}>
             {source.isRenderable && source.mapLibreLayers.map(layer => {
-                 const opacity = layerOpacities[source.id] ?? 1;
                  const typeOpacityKey = 
                     layer.type === 'raster' ? 'raster-opacity' :
                     layer.type === 'fill' ? 'fill-opacity' :

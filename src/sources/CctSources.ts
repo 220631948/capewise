@@ -40,15 +40,35 @@
  * CHANGE NOTES:
  *   - Both sources deliberately ship mapLibreSource null and
  *     mapLibreLayers [] because CoCT data is fetched on demand
- *   - Coverage is 'Cape Town Metro'; attribution is 'City of Cape Town'
+ *   - Coverage is 'Cape Town Metro'; attribution is
+ *     'City of Cape Town — Open Data Portal (live)'
+ *   - 2026-09-04 ODP live-swap: dead citymaps EGISViewer MapServer
+ *     57/59 (499 Token Required / 500 Service not started) replaced
+ *     with live CoCT Open Data Portal FeatureServers; endpoint URLs
+ *     live in CctErfFeatureServerUrl / CctZoningFeatureServerUrl below
+ *     (kept outside the MapSourceContract shape, which has no url
+ *     field) so queries stay EPSG:4326 with outSR=4326
  *
  * AI AGENT NOTES:
  *   - Do not add tile URLs here; if CoCT rendering is needed, prefer
  *     the ArcGIS query client (cctOpenDataClient) or a real tile
  *     endpoint in a renderable source
+ *   - Endpoint constants must stay in sync with
+ *     CCT_OPEN_DATA_CONFIG (src/source_connectors/cctOpenDataClient.ts),
+ *     mapLayerRegistry erf_boundaries/zoning_dms urls, and
+ *     FALLBACK_VECTOR_LAYERS in src/hooks/useVectorLayer.ts
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
+
+// Live CoCT Open Data Portal FeatureServer layer roots (EPSG:4326,
+// queried with outSR=4326; [lng,lat] ordering; Null-Island guards live
+// in the query client, not here). Replaces dead citymaps EGISViewer
+// MapServer 57 (parcels) and 59 (zoning).
+export const CctErfFeatureServerUrl =
+  'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0';
+export const CctZoningFeatureServerUrl =
+  'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0';
 
 export const CctErfBoundariesSource: MapSourceContract = {
   id: 'erf_boundaries',
@@ -56,17 +76,17 @@ export const CctErfBoundariesSource: MapSourceContract = {
   category: 'cadastre',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: null,
   mapLibreLayers: [],
-  
+
   license: 'Authoritative',
-  attribution: 'City of Cape Town',
+  attribution: 'City of Cape Town — Open Data Portal (live)',
   coverage: 'Cape Town Metro',
-  
+
   isRenderable: false,
   isQueryable: true,
-  
+
   userMessages: []
 };
 
@@ -79,13 +99,13 @@ export const CctZoningSource: MapSourceContract = {
 
   mapLibreSource: null,
   mapLibreLayers: [],
-  
+
   license: 'Authoritative',
-  attribution: 'City of Cape Town',
+  attribution: 'City of Cape Town — Open Data Portal (live)',
   coverage: 'Cape Town Metro',
-  
+
   isRenderable: false,
   isQueryable: true,
-  
+
   userMessages: []
 };

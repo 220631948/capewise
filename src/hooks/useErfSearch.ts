@@ -40,12 +40,13 @@
  *     results: ParcelRecord[] (aliased as ErfRecord[] for compat), isSearching, error
  *
  * CHANGE NOTES:
- *   - Record ids are prefixed: 'cct-', 'geocode-', 'erf-direct-', 'area-code-'
+ *   - Record ids are prefixed: 'cct-', 'geocode-', 'erf-direct-', 'area-code-', 'wcgp-'
  *   - Caches property details under the 'properties' cache namespace
  *   - ErfRecord inline interface deprecated in favor of ParcelRecord from
  *     domain.ts; kept as type alias so existing call sites compile.
  *   - Enhanced searchSuggestions with CADASTRE_PARCELS_STORE lookup and robust
  *     TAG_VALUE/Town_name/address fallback mapping without undefined strings.
+ *   - Added CADASTRE_PARCELS_STORE fixture resolution in fetchErfDetails for wcgp- IDs.
  *
  * AI AGENT NOTES:
  *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
@@ -114,6 +115,37 @@ export function useErfSearch() {
       if (erfId.startsWith('cct-')) {
         const objectId = erfId.replace('cct-', '');
         result = await getLiveErfRecordById(objectId);
+      } else if (erfId.startsWith('wcgp-') || erfId.startsWith('cadastre-')) {
+        const p = CADASTRE_PARCELS_STORE.find(x => x.id === erfId);
+        if (p) {
+          const valid = toValidGeoPoint(p.center.lng, p.center.lat);
+          if (valid) {
+            result = {
+              id: p.id,
+              erfNumber: p.erfNumber,
+              allotmentArea: p.suburb,
+              address: p.address,
+              center: valid,
+              status: 'demo' as const,
+              zoning: p.zoningDescription,
+              geometry: { type: 'Polygon', coordinates: p.coordinates },
+              parcelFeature: {
+                type: 'Feature',
+                id: p.objectId,
+                geometry: { type: 'Polygon', coordinates: p.coordinates },
+                properties: {
+                  OBJECTID: p.objectId,
+                  TAG_VALUE: p.erfNumber,
+                  Town_name: p.suburb,
+                  MUNICNAME: p.municipality,
+                  ZONING: p.zoningDescription,
+                  ADRS_STRT_NAME: p.address,
+                  MARKET_VALUATION: p.valuationZar
+                }
+              }
+            };
+          }
+        }
       } else if (erfId.startsWith('MOCK-')) {
         const cachedInSearchResults = results.find(r => r.id === erfId);
         if (cachedInSearchResults) return cachedInSearchResults;
@@ -273,16 +305,15 @@ export function useErfSearch() {
         parsed = [...parsed, ...areaRecords];
       }
 
-      // 2.5 Query local Tier-2 Cadastre store for instant fixtures (e.g. 5 Retreat Road / Erf 1029)
+      // 2.5 Query local Tier-2 Cadastre store for instant fixtures
       const cleanTerm = searchTerm.trim().toLowerCase();
       const matchedTier2 = CADASTRE_PARCELS_STORE.filter(p => 
         p.erfNumber === cleanTerm ||
+        (erfQueryMatch && p.erfNumber === erfQueryMatch.erfNum) ||
         p.address.toLowerCase().includes(cleanTerm) ||
         cleanTerm.includes(p.address.toLowerCase()) ||
         p.suburb.toLowerCase().includes(cleanTerm) ||
-        (cleanTerm.includes('retreat') && p.erfNumber === '1029') ||
-        (cleanTerm.includes('cafda') && p.erfNumber === '1029') ||
-        (cleanTerm.includes('1029') && p.erfNumber === '1029')
+        (cleanTerm.includes('retreat') && p.address.toLowerCase().includes('retreat'))
       );
       if (matchedTier2.length > 0) {
         const tier2Records = (matchedTier2.map(p => {
@@ -356,9 +387,12 @@ export function useErfSearch() {
               formattedAddress = `${num}${props.STR_NAME}${type}${suburb}`.trim();
             }
 
+            const fallbackErf = erfQueryMatch?.erfNum || (props.OBJECTID ? String(props.OBJECTID) : 'Unknown');
+            const erfNumber = props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || fallbackErf;
+
             return {
               id: `cct-${props.OBJECTID}`,
-              erfNumber: props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || (cleanTerm.includes('1029') ? '1029' : 'Unknown'),
+              erfNumber,
               allotmentArea: props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town',
               address: formattedAddress,
               center: valid,
