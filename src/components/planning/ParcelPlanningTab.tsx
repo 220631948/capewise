@@ -46,6 +46,8 @@
  *     explicit fact/estimate/assumption/missing/action labels, units,
  *     timestamps, confidence, and sources. Fixed nested interactive
  *     Link-greater-Button and added labeled inputs with 44px targets.
+ *   - 2026-09-04: Added Suitability & Cryptographic Dossier trigger button
+ *     linking to SpatialSuitabilityStudioDrawer.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -69,7 +71,8 @@ import {
   ArrowRight,
   HelpCircle,
   FileCheck,
-  RefreshCw
+  RefreshCw,
+  ShieldCheck
 } from 'lucide-react';
 
 export interface ParcelPlanningTabProps {
@@ -284,15 +287,41 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
             [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
           </p>
         )}
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => navigate('/app/planning', { state: { selectedErf: feature } })}
-          className="w-full mt-4 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        >
-          <span>Open Full District Planning Studio</span>
-          <ArrowRight className="w-3.5 h-3.5" aria-hidden />
-        </Button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('capewise:open-suitability-studio', {
+                detail: {
+                  selectedParcel: {
+                    erfNumber: feature.erfNumber || feature.id,
+                    suburb: feature.suburb || feature.allotmentArea || 'Cape Town Metro',
+                    zoningCode: feature.zoning || 'GB1',
+                    extentM2: Number(feature.areaSqm || 1250),
+                    valuationZar: Number(feature.lastValuation || (feature.properties as any)?.currentValuationZar || 4200000),
+                    address: feature.address
+                  },
+                  coordinates: feature.center ? [feature.center.lng, feature.center.lat] : null
+                }
+              }));
+            }}
+            className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] bg-primary-500/10 hover:bg-primary-500/20 text-primary-600 dark:text-primary-400 border-primary-500/30"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
+            <span>Suitability & Dossier</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => navigate('/app/planning', { state: { selectedErf: feature } })}
+            className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <span>District Studio</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+          </Button>
+        </div>
         {potentialProfile && (
           <p className="mt-2 text-[10px] text-surface-400 font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
         )}

@@ -39,6 +39,7 @@
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
  *   - Added Deal Creation and parametric buffer shortcuts
  *   - Integrated useDeals to persist deals directly to CRM pipeline with canonical 'lead' stage
+ *   - 2026-09-04: Added 1-click trigger for Spatial Suitability Studio & Cryptographic Dossier Center
  *
  * AI AGENT NOTES:
  *   - Strict EPSG:4326 coordinate checks before executing Turf calculations
@@ -54,7 +55,8 @@ import {
   MapPin, 
   X,
   Briefcase,
-  Sliders
+  Sliders,
+  ShieldCheck
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -76,6 +78,7 @@ interface ContextualSpatialActionBarProps {
   projectId?: string;
   onClose?: () => void;
   onEvidenceCreated?: (item: VerifiedEvidenceItem) => void;
+  onOpenSuitability?: () => void;
 }
 
 export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProps> = ({
@@ -83,7 +86,8 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
   coordinates,
   projectId = 'proj-active',
   onClose,
-  onEvidenceCreated
+  onEvidenceCreated,
+  onOpenSuitability
 }) => {
   const [activeCalculation, setActiveCalculation] = useState<string | null>(null);
   const { user } = useAuth();
@@ -277,6 +281,21 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         >
           <Sliders className="w-3.5 h-3.5" />
           ArcGIS Geoprocess
+        </Button>
+
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (onOpenSuitability) onOpenSuitability();
+            window.dispatchEvent(new CustomEvent('capewise:open-suitability-studio', { 
+              detail: { selectedParcel, coordinates } 
+            }));
+          }}
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-primary-600/20 text-primary-300 border-primary-500/40 cursor-pointer font-semibold shadow-sm"
+        >
+          <ShieldCheck className="w-3.5 h-3.5 text-primary-400" />
+          Suitability & Dossier
         </Button>
 
         <Button

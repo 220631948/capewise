@@ -1,0 +1,27 @@
+# TODO — CapeWise Suitability Studio & Cryptographic Dossier Wave
+
+- [x] 1. Type Contracts & Data Schema
+  - [x] Define `src/types/dossier.ts` with `DossierMetadata`, `CryptographicVerificationCertificate`, and `DossierEvaluationPayload`.
+  - [x] Verify `src/types/planning.ts` MCDA contracts (`HousingSuitabilityWeights`, `HousingSuitabilityScore`, `CriteriaBreakdown`).
+- [x] 2. Backend Geoprocessing & Cryptographic Dossier Endpoints (`server.ts`)
+  - [x] Implement `POST /api/planning/suitability/evaluate` with server-side MCDA scoring, tenant isolation, and honest data guardrails.
+  - [x] Implement `POST /api/planning/dossier/generate` with SHA-256 cryptographic hashing, statutory CoCT tax calculation breakdown, and PDF binary synthesis using `pdf-lib`.
+  - [x] Implement `GET /api/planning/dossier/verify/:sha256` for instant public/investor verification of issued certificates.
+- [x] 3. Client Service Integration
+  - [x] Implement `src/services/suitabilityDossierService.ts` to coordinate API communication, local calculation fallbacks, and PDF downloads.
+- [x] 4. Interactive UI Components (`src/components/map/`)
+  - [x] Build `src/components/map/SpatialSuitabilityStudioDrawer.tsx`:
+    - Floating docked or expandable drawer on `/app/map`.
+    - Real-time 0-100 gauge, 8 MCDA slider controls, projected yield calculations.
+    - 1-Click Cryptographic Due Diligence generation modal with SHA-256 seal and PDF download.
+    - Integrated hash verification tool.
+  - [x] Wire 1-click trigger into `ContextualSpatialActionBar.tsx` (`Sliders` / `ShieldCheck` button).
+  - [x] Mount studio drawer into `MapPage.tsx`.
+  - [x] Update `RightDetailDrawer.tsx` / `ParcelPlanningTab.tsx` planning action to open studio for currently selected parcel.
+- [x] 5. Quality & Verification Gates
+  - [x] Maintain 45+ line `FILE:` documentation headers on all touched/created files.
+  - [x] Run `npx tsc --noEmit` (zero errors).
+  - [x] Run `npx eslint --quiet "src/"` (zero unused imports or lint errors).
+  - [x] Run `npm run build` (successful production build).
+  - [x] Conduct live browser verification via Playwright MCP (test studio drawer, sliders, dossier generation, download, and hash verification).
+  - [x] Git commit and final release report.
