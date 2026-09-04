@@ -73,6 +73,7 @@
  *   - SuperAdmin browse mode & impersonation support: allows super admin to browse general map or impersonate tenant users cleanly.
  *   - Spatial Selection: single/multi (Ctrl/Cmd+Shift), lasso/polygon, box/rectangle, clear, count badge, primary-500 highlight distinct from hover amber
  *   - Parametric Buffer: unit-aware (m/km/ft/mi), steps 64, EPSG:4326 Null-Island/range guards, radius <50000m, clear/replace, buffer under selection
+ *   - Memoized sourceManagerSources and sourceManagerActiveLayers to stabilize SourceManager inputs and prevent render loops.
  *   - Spatial Intersection: true booleanIntersects / booleanPointInPolygon / pointsWithinPolygon with centroid fallback, handles point/line/polygon, table reflection, empty/error states
  *   - Vector ingestion seam: GeoJSON, API features, imported layers, drawings flow through collectAllVectorFeatures; mock fixtures isolated in src/fixtures/
  *   - P0-1 save wiring: SaveMapDialog receives live activeLayers plus an
@@ -123,6 +124,7 @@ import { MapCompass } from "@/components/map/MapCompass";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SourceManager } from "@/components/map/SourceManager";
+import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { ProjectPulseLayer } from "@/components/map/ProjectPulseLayer";
 import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
 import { ALL_SOURCES } from "@/sources";
@@ -1086,6 +1088,17 @@ export const MapPage = () => {
       return unique;
     });
   }, []);
+
+  const sourceManagerSources: MapSourceContract[] = useMemo(() => {
+    const map = new globalThis.Map<string, MapSourceContract>();
+    for (const s of ALL_SOURCES) map.set(s.id, s);
+    for (const s of customSources) map.set(s.id, s);
+    return Array.from(map.values());
+  }, [customSources]);
+
+  const sourceManagerActiveLayers = useMemo(() => {
+    return Array.from(new Set([...activeLayers, ...eeActiveLayers]));
+  }, [activeLayers, eeActiveLayers]);
 
   // Auto-save map session state (center, zoom, enabled layers, base map) to local storage
   useMapSessionPersistence({
@@ -3972,8 +3985,8 @@ export const MapPage = () => {
         ))}
 
         <SourceManager 
-           sources={Array.from(new globalThis.Map([...ALL_SOURCES, ...customSources].map(s => [s.id, s])).values())} 
-           activeLayerIds={Array.from(new Set([...activeLayers, ...eeActiveLayers]))} 
+           sources={sourceManagerSources} 
+           activeLayerIds={sourceManagerActiveLayers} 
            layerOpacities={layerOpacities}
            themeConfig={themeConfig}
         />

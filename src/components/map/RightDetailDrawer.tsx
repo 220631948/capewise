@@ -69,6 +69,7 @@
  *   - Conforms strictly to Tailwind CSS 4 tokens (surface-* / primary-*) valid shades 50-950
  *   - DrawerErrorBoundary wraps scroll contents preventing analytics widget failures from crashing application.
  *   - Stabilized chart datasets (memoized trends/transactions) and disabled Recharts animations to prevent infinite updates.
+ *   - Memoized valuationResult, stabilized planningRestrictions/transactions with EMPTY_ARRAY, and removed redundant duplicate PriceForecastChart to eliminate Recharts RenderedTicksReporter loop.
  *
  * AI AGENT NOTES:
  *   - Keep feature.geometry in EPSG:4326 [lng, lat] when dispatching
@@ -121,7 +122,6 @@ import { PropertyStreetViewFrame } from './PropertyStreetViewFrame';
 import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
 import { PropertyContextSummary } from './PropertyContextSummary';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
-import { PriceForecastChart } from '@/components/charts/PriceForecastChart';
 import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
@@ -131,6 +131,8 @@ import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
+
+const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
 
 interface RightDetailDrawerProps {
   className?: string;
@@ -275,13 +277,17 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     floodHazardArea: feature?.floodHazardArea || false, // Derived from intersections
     distanceToCoast: feature?.distanceToCoast || null,
     zoningCompliance: typeof feature?.zoningCompliance !== 'undefined' ? feature?.zoningCompliance : null,
-    planningRestrictions: feature?.planningRestrictions || [],
+    planningRestrictions: feature?.planningRestrictions || (EMPTY_ARRAY as unknown as string[]),
     disabled: !feature
   });
 
+  const memoizedTransactions = useMemo(() => {
+    return feature?.transactionHistory || (EMPTY_ARRAY as unknown as { date: string; price: number; type: string }[]);
+  }, [feature?.id, feature?.transactionHistory]);
+
   // Transaction Anomalies Evaluation
   const anomalyResult = useTransactionAnomalies({
-    transactionHistory: feature?.transactionHistory,
+    transactionHistory: memoizedTransactions,
     localComparableMedianPrice: feature?.lastValuation, // Proxy for local comp median here
     disabled: !feature || !feature.transactionHistory || feature.transactionHistory.length === 0
   });
@@ -298,7 +304,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
   // Price Forecasting Evaluation
   const priceForecast = usePriceForecast({
-    transactions: feature?.transactionHistory,
+    transactions: memoizedTransactions,
     currentValuation: feature?.landValue || feature?.lastValuation,
     marketSegment: marketSegment?.segment,
     municipality: feature?.municipality,
@@ -307,28 +313,46 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   });
 
   // Valuation Evaluation
-  const valuationResult = typeof feature?.estimatedValueAvm !== 'undefined' ? {
-    estimatedValue: feature.estimatedValueAvm,
-    confidenceScore: typeof feature.avmConfidenceScore === 'number' ? feature.avmConfidenceScore : feature.avmConfidenceScore === 'High' ? 90 : feature.avmConfidenceScore === 'Medium' ? 60 : 30,
-    confidenceCategory: (typeof feature.avmConfidenceScore === 'string' ? feature.avmConfidenceScore : feature.avmConfidenceScore && feature.avmConfidenceScore >= 80 ? 'High' : feature.avmConfidenceScore && feature.avmConfidenceScore >= 50 ? 'Moderate' : 'Low') as 'High' | 'Moderate' | 'Low',
-    valuationMethod: 'Automated Valuation Model',
-    valuationTimestamp: (typeof feature.updatedAt === 'string' ? feature.updatedAt : new Date().toISOString()),
-    rentalEstimate: feature.estimatedValueAvm ? Math.round(feature.estimatedValueAvm * 0.006) : undefined, // ~0.6% rule
-    marketSegment: marketSegment?.segment || "General",
-    keyDrivers: (marketSegment?.drivers?.map(d => typeof d === 'string' ? d : JSON.stringify(d)) as string[]) || ["Location", "Zoning"]
-  } : {
-    ...calculatePropertyValuation(
-      (feature?.properties?.['SHAPE.STArea()'] as number | undefined) || 0,
-      feature?.zoning,
-      feature?.municipality,
-      [], // Dummy, ideally fetch from sales
-      feature?.landValue || feature?.lastValuation || 0,
-      feature?.improvementValue || 0
-    ),
-    rentalEstimate: (feature?.landValue || feature?.lastValuation || 0) > 0 ? Math.round((feature?.landValue || feature?.lastValuation || 0) * 0.007) : undefined,
-    marketSegment: marketSegment?.segment || "General",
-    keyDrivers: (marketSegment?.drivers?.map(d => typeof d === 'string' ? d : JSON.stringify(d)) as string[]) || ["Size", "Zoning constraints"]
-  };
+  const valuationResult = useMemo(() => {
+    if (typeof feature?.estimatedValueAvm !== 'undefined') {
+      return {
+        estimatedValue: feature.estimatedValueAvm,
+        confidenceScore: typeof feature.avmConfidenceScore === 'number' ? feature.avmConfidenceScore : feature.avmConfidenceScore === 'High' ? 90 : feature.avmConfidenceScore === 'Medium' ? 60 : 30,
+        confidenceCategory: (typeof feature.avmConfidenceScore === 'string' ? feature.avmConfidenceScore : feature.avmConfidenceScore && feature.avmConfidenceScore >= 80 ? 'High' : feature.avmConfidenceScore && feature.avmConfidenceScore >= 50 ? 'Moderate' : 'Low') as 'High' | 'Moderate' | 'Low',
+        valuationMethod: 'Automated Valuation Model',
+        valuationTimestamp: (typeof feature.updatedAt === 'string' ? feature.updatedAt : '2026-09-04T00:00:00.000Z'),
+        rentalEstimate: feature.estimatedValueAvm ? Math.round(feature.estimatedValueAvm * 0.006) : undefined, // ~0.6% rule
+        marketSegment: marketSegment?.segment || "General",
+        keyDrivers: (marketSegment?.drivers?.map(d => typeof d === 'string' ? d : JSON.stringify(d)) as string[]) || ["Location", "Zoning"]
+      };
+    }
+    return {
+      ...calculatePropertyValuation(
+        (feature?.properties?.['SHAPE.STArea()'] as number | undefined) || 0,
+        feature?.zoning,
+        feature?.municipality,
+        EMPTY_ARRAY as unknown as any[], // Dummy, ideally fetch from sales
+        feature?.landValue || feature?.lastValuation || 0,
+        feature?.improvementValue || 0
+      ),
+      rentalEstimate: (feature?.landValue || feature?.lastValuation || 0) > 0 ? Math.round((feature?.landValue || feature?.lastValuation || 0) * 0.007) : undefined,
+      marketSegment: marketSegment?.segment || "General",
+      keyDrivers: (marketSegment?.drivers?.map(d => typeof d === 'string' ? d : JSON.stringify(d)) as string[]) || ["Size", "Zoning constraints"]
+    };
+  }, [
+    feature?.id,
+    feature?.estimatedValueAvm,
+    feature?.avmConfidenceScore,
+    feature?.updatedAt,
+    feature?.properties,
+    feature?.zoning,
+    feature?.municipality,
+    feature?.landValue,
+    feature?.lastValuation,
+    feature?.improvementValue,
+    marketSegment?.segment,
+    marketSegment?.drivers
+  ]);
 
   const handleCompareClick = () => {
     if (!feature) return;
@@ -1158,17 +1182,6 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   {priceForecast && (
                     <div className="space-y-4">
                       <ForecastPanel forecast={priceForecast} />
-                      <div className="bg-surface-50 p-4 rounded-lg border border-surface-200">
-                        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block mb-2">Value Trajectory (High-Confidence Model)</span>
-                        <PriceForecastChart 
-                          currentValue={valuationResult.estimatedValue || 0} 
-                          growthRate={priceForecast.growthRate} 
-                          className="h-48"
-                        />
-                        <p className="text-[9px] text-surface-400 mt-2 leading-tight">
-                          Monte Carlo simulations based on micro-market comps, historical valuation shifts, and infrastructural investments.
-                        </p>
-                      </div>
                     </div>
                   )}
 

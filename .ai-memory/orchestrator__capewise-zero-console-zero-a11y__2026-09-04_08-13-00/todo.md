@@ -1,0 +1,12 @@
+# Todo List
+- [x] Create session memory folder
+- [x] Browser audit
+- [x] Workstream A — Alert/Confirm migration
+- [x] Workstream B — Bundle splitting
+- [x] Workstream C — surface-950 token
+- [x] Workstream D — Auth routes
+- [x] Workstream E — Accessibility
+- [x] Workstream F — SourceManager & Recharts render loop elimination
+- [x] npm run lint pass (0 errors, 0 unused imports)
+- [x] npm run build pass
+- [x] Final browser audit (0 errors across all routes)

@@ -54,7 +54,7 @@
  *   - Cadastre overrides trigger only when source.category === 'cadastre'
  *     and match on layer.id containing 'fill' or 'line'.
  *   - A source with no mapLibreSource is skipped entirely (returns null).
- *   - Inactive layers are omitted but their <Source> still mounts.
+ *   - Inactive sources and layers are omitted to prevent MapLibre source storms and recursive styledata loops.
  *   - Thematic fill opacity is capped at ZONING_OPACITY caps so
  *     overlapping zoning + land-use fills never exceed readability threshold.
  *
@@ -104,13 +104,12 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
   return (
     <>
       {orderedSources.map(source => {
-        // Only render if we have a valid MapLibre source definition
-        if (!source.mapLibreSource) return null;
+        // Only render if active and we have a valid MapLibre source definition
+        if (!source.mapLibreSource || !activeLayerIds.includes(source.id)) return null;
 
         return (
           <Source key={source.id} id={source.id} {...source.mapLibreSource}>
             {source.isRenderable && source.mapLibreLayers.map(layer => {
-              if (activeLayerIds.includes(source.id)) {
                  const opacity = layerOpacities[source.id] ?? 1;
                  const typeOpacityKey = 
                     layer.type === 'raster' ? 'raster-opacity' :
@@ -154,8 +153,6 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
                  }
 
                  return <Layer key={layer.id} {...layer} paint={updatedPaint} />;
-              }
-              return null;
             })}
           </Source>
         );

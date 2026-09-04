@@ -36,6 +36,7 @@
  *   - Mirrors legacy layer_preferences collection when present.
  *   - Sync queue drains are single-flight and merge-batched (one updateDoc
  *     per drain, last-write-wins) to prevent write amplification loops.
+ *   - Stabilized updatePreferences with useCallback and functional setPreferences updater to prevent React effect cascade loops.
  *
  * AI AGENT NOTES:
  *   - Writes go to Firestore path userPreferences/{uid}.
@@ -44,7 +45,7 @@
  *     into a full queue drain and starve the main thread (P1 loop defect).
  * ============================================================
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';
 import { db, getDocWithRetry } from '@/lib/firebase';
@@ -257,17 +258,23 @@ export function useLayerPreferences() {
     };
   }, [user]);
 
-  const updatePreferences = async (updates: Partial<LayerPreferences>) => {
+  const updatePreferences = useCallback(async (updates: Partial<LayerPreferences>) => {
     if (!user) throw new Error("Must be logged in to update layer preferences");
     
-    const updated = preferences 
-      ? { ...preferences, ...updates } 
-      : { uid: user.uid, defaultViews: [], opacities: {}, ...updates };
-    
-    // Save locally to IndexedDB & localStorage first
-    localStorage.setItem('capewise_layer_prefs_' + user.uid, JSON.stringify(updated));
-    await saveLocalPreferences(user.uid, updated);
-    setPreferences(updated as LayerPreferences);
+    setPreferences(prev => {
+      const updated = prev 
+        ? { ...prev, ...updates } 
+        : { uid: user.uid, defaultViews: [], opacities: {}, ...updates };
+      
+      // Save locally to IndexedDB & localStorage first
+      try {
+        localStorage.setItem('capewise_layer_prefs_' + user.uid, JSON.stringify(updated));
+        saveLocalPreferences(user.uid, updated);
+      } catch (storageErr) {
+        console.warn("Failed caching local preferences:", storageErr);
+      }
+      return updated as LayerPreferences;
+    });
 
     try {
       if (!navigator.onLine) {
@@ -286,7 +293,7 @@ export function useLayerPreferences() {
       console.warn("[Firestore Offline Fallback] Failed to update preferences in Firestore, adding to sync queue:", dbErr);
       await addToSyncQueue(user.uid, updates);
     }
-  };
+  }, [user]);
 
   return { preferences, loading, error, updatePreferences };
 }
