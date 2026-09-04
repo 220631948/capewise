@@ -25,12 +25,14 @@
  *   - IndexRedirect
  *   - Lazy page imports (PublicLayout, MapPage, AdminLayout, ...)
  *   - LoadingFallback
+ *   - MotionConfig (reducedMotion="user" wrapper)
  *
  * DEPENDENCIES:
  *   - react, react-router
  *   - @vis.gl/react-google-maps (APIProvider)
  *   - Context providers: Auth, Workspace, Theme, Compare, ConnectionHealth, Impersonation
  *   - env: VITE_GOOGLE_MAPS_API_KEY
+ *   - motion/react (MotionConfig)
  *
  * DATA FLOW:
  *   Input:
@@ -45,6 +47,7 @@
  *   - TRACK R1: /app/feature-verification redirects to /app/verification (hide-not-delete dedup, both paths resolve)
  *   - TRACK R4: /app/library added (unified Library); 5 Studio routes kept as deep-links
  *   - Added root aliases (/admin-dashboard, /admin-tenants, /admin-users, /admin-roles, /admin-impersonation-logs) redirecting to /app/admin-* routes
+ *   - Wrapped provider tree in MotionConfig reducedMotion="user" for WCAG 2.3.3 prefers-reduced-motion compliance (Workstream E, 2026-09-04)
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -53,6 +56,7 @@
  * ============================================================
  */
 import React, { useEffect, lazy, Suspense } from 'react';
+import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
 import { AppLayout } from './layouts/AppLayout';
@@ -172,7 +176,8 @@ export default function App() {
   }, []);
   
   return (
-    <AuthProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
       <WorkspaceProvider>
         <ConnectionHealthProvider>
         <CompareProvider>
@@ -279,5 +284,6 @@ export default function App() {
         </ConnectionHealthProvider>
         </WorkspaceProvider>
       </AuthProvider>
+    </MotionConfig>
   );
 }

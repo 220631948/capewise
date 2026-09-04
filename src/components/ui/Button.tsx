@@ -32,6 +32,7 @@
  * CHANGE NOTES:
  *   - Default variant is "primary"; all variants live in one map
  *   - Touch-friendly min-height of 44px on default/sm sizes on mobile viewports
+ *   - Added aria-busy attribute on loading state for screen reader accessibility (Workstream E, 2026-09-04)
  *
  * AI AGENT NOTES:
  *   - Keep variant/size style maps centralized; avoid inline overrides
@@ -77,6 +78,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         className={cn(baseStyles, variants[variant], sizes[size], loading && "opacity-70 cursor-wait pointer-events-none", className)}
         ref={ref}
         disabled={disabled || loading}
+        aria-busy={loading || undefined}
         {...props}
       >
         {asChild ? children : (

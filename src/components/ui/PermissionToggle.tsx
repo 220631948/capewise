@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - Requires an authenticated user; fetches a fresh ID token per toggle
+ *   - Added role=switch + aria-checked + aria-label for WCAG 2.1 4.1.2 compliance (Workstream E, 2026-09-04)
  *
  * AI AGENT NOTES:
  *   - Endpoint lives behind the app's backend; keep Bearer token flow intact
@@ -127,6 +128,9 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
     <div className="relative inline-flex items-center">
       <button
         type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={`${permissionType} permission`}
         disabled={loading}
         onClick={handleToggle}
         className={`
