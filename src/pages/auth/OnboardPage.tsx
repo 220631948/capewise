@@ -35,6 +35,8 @@
  *
  * CHANGE NOTES:
  *   - Claims issuance is gated behind invite-token validation
+ *   - 2026-09-04 UI/UX: micro-labels/batches minimum 11px; dialog + error
+ *     actions meet 44px with focus-visible rings.
  *
  * AI AGENT NOTES:
  *   - Keep step order aligned with OnboardStepper internal state
@@ -112,7 +114,7 @@ const Tooltip: React.FC<{ content: string; children: React.ReactNode }> = ({ con
             initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 5 }}
-            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-52 bg-surface-950 border border-emerald-500/30 text-surface-300 text-[9px] p-2 rounded-lg shadow-2xl z-50 text-center leading-normal pointer-events-none"
+            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-52 bg-surface-950 border border-emerald-500/30 text-surface-300 text-[11px] p-2 rounded-lg shadow-2xl z-50 text-center leading-normal pointer-events-none"
           >
             <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-1 border-4 border-transparent border-t-surface-950" />
             {content}
@@ -618,7 +620,7 @@ export const OnboardPage: React.FC = () => {
                       <HelpCircle className="w-3 h-3 text-cyan-400/70 hover:text-cyan-300 cursor-help" />
                     </Tooltip>
                   </h3>
-                  <p className="text-[9px] text-surface-400 leading-relaxed mt-0.5">
+                  <p className="text-[11px] text-surface-400 leading-relaxed mt-0.5">
                     Your global administrator privileges allow bypassing tenant mapping or jumping straight into root platform logs.
                   </p>
                 </div>
@@ -627,7 +629,7 @@ export const OnboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/app/admin-dashboard')}
-                  className="flex-1 bg-cyan-950/60 hover:bg-cyan-900 border border-cyan-500/30 text-cyan-300 py-2 px-3 rounded-lg text-[9px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  className="flex-1 bg-cyan-950/60 hover:bg-cyan-900 border border-cyan-500/30 text-cyan-300 py-2 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
                   Jump to SuperAdmin
                   <ArrowRight className="w-3 h-3 animate-pulse" />
@@ -635,12 +637,12 @@ export const OnboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/app/map')}
-                  className="flex-1 bg-surface-950/60 hover:bg-surface-900 border border-surface-800 text-surface-300 py-2 px-3 rounded-lg text-[9px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  className="flex-1 bg-surface-950/60 hover:bg-surface-900 border border-surface-800 text-surface-300 py-2 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
                   Skip Onboarding
                 </button>
               </div>
-              <div className="flex items-center justify-between border-t border-cyan-500/10 pt-3 mt-1 text-[9px]">
+              <div className="flex items-center justify-between border-t border-cyan-500/10 pt-3 mt-1 text-[11px]">
                 <span className="text-cyan-400 font-mono uppercase tracking-wider flex items-center gap-1.5">
                   <Shield className="w-3 h-3 text-cyan-400" />
                   Bypass Status:
@@ -652,7 +654,7 @@ export const OnboardPage: React.FC = () => {
                   type="button"
                   id="btn-developer-bypass"
                   onClick={handleToggleBypass}
-                  className={`py-1 px-2.5 rounded text-[8px] font-bold uppercase tracking-wider transition-all border cursor-pointer ${
+                  className={`py-1 px-2.5 rounded text-[11px] font-bold uppercase tracking-wider transition-all border cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
                     bypassEnabled 
                       ? 'bg-rose-950/60 hover:bg-rose-900 border-rose-500/40 text-rose-300' 
                       : 'bg-cyan-950/60 hover:bg-cyan-900 border-cyan-500/30 text-cyan-300'
@@ -673,17 +675,17 @@ export const OnboardPage: React.FC = () => {
               
               {/* Dynamic Status Badges */}
               {selectedHasError || error?.toLowerCase().includes('permission') || error?.toLowerCase().includes('denied') || error?.toLowerCase().includes('unauthorized') ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[9px] font-extrabold uppercase bg-rose-500/10 border border-rose-500/30 text-rose-400 shadow-[0_0_12px_rgba(239,68,68,0.1)]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase bg-rose-500/10 border border-rose-500/30 text-rose-400 shadow-[0_0_12px_rgba(239,68,68,0.1)]">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
                   Access Denied (403)
                 </span>
               ) : (claims?.tenantId || (user as any)?.tenantId) ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[9px] font-extrabold uppercase bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.1)]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.1)]">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   Verified Analyst
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[9px] font-extrabold uppercase bg-amber-500/10 border border-amber-500/30 text-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.1)]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase bg-amber-500/10 border border-amber-500/30 text-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.1)]">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
                   Pending Assignment
                 </span>
@@ -692,13 +694,13 @@ export const OnboardPage: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3 bg-surface-900/40 p-3 rounded-xl border border-white/5">
               <div className="space-y-1">
-                <span className="text-[8px] font-bold text-surface-500 uppercase tracking-wide block">Authenticated User</span>
+                <span className="text-[11px] font-bold text-surface-500 uppercase tracking-wide block">Authenticated User</span>
                 <span className="text-xs text-white font-medium block truncate" title={user.email || ''}>
                   {user.email || 'Anonymous Guest'}
                 </span>
               </div>
               <div className="space-y-1">
-                <span className="text-[8px] font-bold text-surface-500 uppercase tracking-wide block">Assigned Role</span>
+                <span className="text-[11px] font-bold text-surface-500 uppercase tracking-wide block">Assigned Role</span>
                 <span className="text-xs text-emerald-400 font-bold block truncate capitalize">
                   {claims?.role || (user as any)?.role || 'Awaiting Selection (Guest)'}
                 </span>
@@ -707,15 +709,15 @@ export const OnboardPage: React.FC = () => {
 
             {/* Explanatory Message Block */}
             {selectedHasError || error?.toLowerCase().includes('permission') || error?.toLowerCase().includes('denied') || error?.toLowerCase().includes('unauthorized') ? (
-              <p className="text-[9.5px] text-rose-300/90 leading-relaxed font-sans">
+              <p className="text-[11px] text-rose-300/90 leading-relaxed font-sans">
                 <strong>Access Blocked:</strong> You do not have verified membership or clearances to operate within this secure municipal workspace. Enter an <strong>Invite Code</strong> below or contact the tenant owner to request role clearance.
               </p>
             ) : (claims?.tenantId || (user as any)?.tenantId) ? (
-              <p className="text-[9.5px] text-emerald-300/90 leading-relaxed font-sans">
+              <p className="text-[11px] text-emerald-300/90 leading-relaxed font-sans">
                 <strong>Access Granted:</strong> Your credentials are aligned. You are mapped to <strong>{claims?.tenantId || (user as any)?.tenantId}</strong> and can immediately skip onboarding or enter your active GIS panel.
               </p>
             ) : (
-              <p className="text-[9.5px] text-surface-400 leading-relaxed font-sans font-light">
+              <p className="text-[11px] text-surface-400 leading-relaxed font-sans font-light">
                 <strong>Awaiting Assignment:</strong> Your account is registered. Select one of the available statutory partitions below to map your workspace, or register a verification claim code.
               </p>
             )}
@@ -804,8 +806,8 @@ export const OnboardPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="bg-surface-900/60 p-2.5 rounded-xl border border-white/5 space-y-1">
-                        <span className="text-[9px] font-bold text-amber-400 uppercase tracking-widest block">Actionable Resolution:</span>
-                        <p className="text-[9.5px] text-surface-300 leading-normal font-sans">
+                        <span className="text-[11px] font-bold text-amber-400 uppercase tracking-widest block">Actionable Resolution:</span>
+                        <p className="text-[11px] text-surface-300 leading-normal font-sans">
                           Ensure your connection to CoCT services is active, check your network routing, and click 'Retry Connection' below to reconnect.
                         </p>
                       </div>
@@ -816,14 +818,14 @@ export const OnboardPage: React.FC = () => {
                             setSimulatedError(null);
                             loadWorkspaces(true);
                           }}
-                          className="flex-1 bg-surface-900 hover:bg-surface-800 border border-white/10 text-white py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer"
+                          className="flex-1 bg-surface-900 hover:bg-surface-800 border border-white/10 text-white py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                         >
                           Retry Connection
                         </button>
                         <button
                           type="button"
                           onClick={() => setSimulatedError(null)}
-                          className="px-3 bg-white/5 hover:bg-white/10 text-surface-400 hover:text-white rounded-lg text-[9px] uppercase transition-all"
+                          className="px-3 bg-white/5 hover:bg-white/10 text-surface-400 hover:text-white rounded-lg text-[11px] uppercase transition-all min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                         >
                           Dismiss
                         </button>
@@ -847,15 +849,15 @@ export const OnboardPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="bg-surface-900/60 p-2.5 rounded-xl border border-rose-500/10 space-y-1">
-                        <span className="text-[9px] font-bold text-rose-400 uppercase tracking-widest block">Actionable Resolution:</span>
-                        <p className="text-[9.5px] text-surface-300 leading-normal font-sans">
+                        <span className="text-[11px] font-bold text-rose-400 uppercase tracking-widest block">Actionable Resolution:</span>
+                        <p className="text-[11px] text-surface-300 leading-normal font-sans">
                           Please contact your workspace manager to request an official member role assignment, or use a registered Invite Code below.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSimulatedError(null)}
-                        className="w-full bg-surface-900 hover:bg-surface-800 border border-white/10 text-white py-1.5 px-3 rounded-lg text-[9px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer"
+                        className="w-full bg-surface-900 hover:bg-surface-800 border border-white/10 text-white py-1.5 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                       >
                         Acknowledge & Dismiss
                       </button>
@@ -878,15 +880,15 @@ export const OnboardPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="bg-surface-900/60 p-2.5 rounded-xl border border-rose-500/10 space-y-1">
-                        <span className="text-[9px] font-bold text-rose-400 uppercase tracking-widest block">Actionable Resolution:</span>
-                        <p className="text-[9.5px] text-surface-300 leading-normal font-sans">
+                        <span className="text-[11px] font-bold text-rose-400 uppercase tracking-widest block">Actionable Resolution:</span>
+                        <p className="text-[11px] text-surface-300 leading-normal font-sans">
                           Please verify you have been added to this tenant or enter an official Invite Code below to gain standard analyst access. Contact your workspace administrator for assistance.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSimulatedError(null)}
-                        className="w-full bg-surface-900 hover:bg-surface-800 border border-white/10 text-white py-1.5 px-3 rounded-lg text-[9px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer"
+                        className="w-full bg-surface-900 hover:bg-surface-800 border border-white/10 text-white py-1.5 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider text-center transition-all cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                       >
                         Dismiss
                       </button>
@@ -897,7 +899,7 @@ export const OnboardPage: React.FC = () => {
                 <div className="bg-surface-950/40 border border-white/5 rounded-xl py-6 px-4 text-center flex flex-col items-center justify-center" id="empty-state-no-workspaces">
                   <Building className="w-8 h-8 text-surface-600 mb-2 opacity-40 animate-pulse" />
                   <p className="text-[11.5px] text-surface-300 dark:text-surface-300 font-semibold leading-snug">No workspaces found</p>
-                  <p className="text-[9px] text-surface-500 max-w-xs mt-1 leading-relaxed">
+                  <p className="text-[11px] text-surface-500 max-w-xs mt-1 leading-relaxed">
                     There are no workspaces matching your query. Start clean by carving out your own custom division.
                   </p>
                   <button
@@ -910,7 +912,7 @@ export const OnboardPage: React.FC = () => {
                       setCustomTenantSuffix('');
                       setIsModalOpen(true);
                     }}
-                    className="mt-3 text-[9.5px] bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25 py-1.5 px-3 rounded-lg flex items-center gap-1.5 transition-all font-bold cursor-pointer"
+                    className="mt-3 text-[11px] bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25 py-1.5 px-3 rounded-lg flex items-center gap-1.5 transition-all font-bold cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   >
                     <Plus className="w-3 h-3" />
                     Create New Workspace
@@ -919,7 +921,7 @@ export const OnboardPage: React.FC = () => {
                   {/* Diagnostics Panel for verifying permissions-based blockers */}
                   <div className="mt-4 w-full border-t border-white/5 pt-4 text-left">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-[9px] text-surface-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                      <span className="text-[11px] text-surface-400 font-bold uppercase tracking-wider flex items-center gap-1">
                         <Terminal className="w-3 h-3 text-emerald-400" />
                         Permissions Diagnostic Audit
                       </span>
@@ -927,7 +929,7 @@ export const OnboardPage: React.FC = () => {
                         type="button"
                         onClick={handleRunDiagnostics}
                         disabled={runningDiagnostics}
-                        className="text-[8px] bg-surface-950 hover:bg-surface-900 border border-white/10 text-surface-300 py-1 px-2.5 rounded transition-all flex items-center gap-1 cursor-pointer font-bold uppercase disabled:opacity-50"
+                        className="text-[11px] bg-surface-950 hover:bg-surface-900 border border-white/10 text-surface-300 py-1 px-2.5 rounded transition-all flex items-center gap-1 cursor-pointer font-bold uppercase disabled:opacity-50 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                       >
                         {runningDiagnostics ? (
                           <>
@@ -1037,7 +1039,7 @@ export const OnboardPage: React.FC = () => {
                         </div>
 
                         {/* Resolution assessment */}
-                        <div className="bg-surface-900 p-2 rounded border border-white/5 text-[8px] leading-relaxed">
+                        <div className="bg-surface-900 p-2 rounded border border-white/5 text-[11px] leading-relaxed">
                           {!(diagnosticResult.checks?.userProfile?.allowedByUserRule || diagnosticResult.checks?.savedProjectsScan?.allowedByRule) ? (
                             <p className="text-amber-400 flex items-start gap-1">
                               <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0 mt-0.5" />
@@ -1056,7 +1058,7 @@ export const OnboardPage: React.FC = () => {
                         </div>
                       </motion.div>
                     ) : (
-                      <p className="text-[8px] text-surface-500 font-light leading-relaxed">
+                      <p className="text-[11px] text-surface-500 font-light leading-relaxed">
                         Execute a permissions verification audit to inspect security claims, verify your workspace mappings, and check for active Firestore rule blockages.
                       </p>
                     )}
@@ -1108,7 +1110,7 @@ export const OnboardPage: React.FC = () => {
                               {t.name}
                             </h4>
                           </div>
-                          <span className="text-[9px] font-mono text-surface-500 block mt-1">
+                          <span className="text-[11px] font-mono text-surface-500 block mt-1">
                             Tenant ID: {t.id}
                           </span>
                         </div>
@@ -1141,7 +1143,7 @@ export const OnboardPage: React.FC = () => {
                           className="border-t border-white/5 pt-3 mt-1.5 space-y-2.5"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="bg-rose-500/5 border border-rose-500/10 p-2.5 rounded-lg text-[9px] font-mono font-medium leading-relaxed text-rose-300 flex items-start gap-2">
+                          <div className="bg-rose-500/5 border border-rose-500/10 p-2.5 rounded-lg text-[11px] font-mono font-medium leading-relaxed text-rose-300 flex items-start gap-2">
                             <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
                             <div className="space-y-0.5">
                               <span className="font-bold uppercase tracking-wider block">Access Blocked</span>
@@ -1220,7 +1222,7 @@ export const OnboardPage: React.FC = () => {
 
             {/* Error messaging bar */}
             {error && (
-              <div className="text-[9px] font-bold text-rose-400 flex items-center gap-2 bg-rose-500/5 border border-rose-500/10 p-3 rounded-lg uppercase tracking-wider">
+              <div className="text-[11px] font-bold text-rose-400 flex items-center gap-2 bg-rose-500/5 border border-rose-500/10 p-3 rounded-lg uppercase tracking-wider">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -1255,13 +1257,13 @@ export const OnboardPage: React.FC = () => {
 
           {/* Footer controls & sign out */}
           <div className="pt-4 border-t border-white/5 flex items-center justify-between">
-            <span className="text-[9px] text-surface-500 uppercase tracking-widest font-mono">
+            <span className="text-[11px] text-surface-500 uppercase tracking-widest font-mono">
               Identity ID: {user.uid.substring(0, 10)}...
             </span>
             <button
               type="button"
               onClick={() => logout()}
-              className="text-[9px] text-surface-400 hover:text-white underline uppercase tracking-widest font-bold cursor-pointer transition-all"
+              className="text-[11px] text-surface-400 hover:text-white underline uppercase tracking-widest font-bold cursor-pointer transition-all"
             >
               Sign Out Session
             </button>
@@ -1319,7 +1321,7 @@ export const OnboardPage: React.FC = () => {
                         <HelpCircle className="w-3.5 h-3.5 text-surface-500 hover:text-emerald-400 cursor-help" />
                       </Tooltip>
                     </h3>
-                    <p className="text-[9px] text-surface-500 font-medium">Configure clean geospatial environment</p>
+                    <p className="text-[11px] text-surface-500 font-medium">Configure clean geospatial environment</p>
                   </div>
                 </div>
                 <button
@@ -1337,7 +1339,7 @@ export const OnboardPage: React.FC = () => {
                 {/* 1. Name Designation */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label htmlFor="new-workspace-name-input" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                    <label htmlFor="new-workspace-name-input" className="block text-[11px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                       Workspace Division Name
                       <Tooltip content="Provide a unique descriptive name for your workspace, for example 'Somerset West Planning' or 'Durbanville Valuations'.">
                         <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
@@ -1363,8 +1365,8 @@ export const OnboardPage: React.FC = () => {
                 {/* Optional Custom Tenant Suffix Suffix fields */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label htmlFor="custom-tenant-suffix-input" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
-                      Tenant Suffix / Label <span className="text-[8px] text-surface-500 lowercase font-medium">(optional)</span>
+                    <label htmlFor="custom-tenant-suffix-input" className="block text-[11px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                      Tenant Suffix / Label <span className="text-[11px] text-surface-500 lowercase font-medium">(optional)</span>
                       <Tooltip content="By default, a safe tenant database key is auto-aligned with your workspace name. Enter a key suffix to specialize it uniquely (e.g. 'helderberg').">
                         <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
                       </Tooltip>
@@ -1388,14 +1390,14 @@ export const OnboardPage: React.FC = () => {
                       tenant_
                     </div>
                   </div>
-                  <span className="text-[8px] text-surface-500 block font-mono">
+                  <span className="text-[11px] text-surface-500 block font-mono">
                     Computed database division ID: <span className="text-emerald-500/90 font-bold">{generateTenantIdInput(newWorkspaceName, customTenantSuffix)}</span>
                   </span>
                 </div>
 
                 {/* 2. Default Basemap setting */}
                 <div className="space-y-1.5">
-                  <label htmlFor="new-basemap-select" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                  <label htmlFor="new-basemap-select" className="block text-[11px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                     Default Map Basemap 
                     <Tooltip content="Choose which satellite, vector, or hybrid map surface layer is loaded by default as the backdrop for property appraisal polygons.">
                       <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
@@ -1418,7 +1420,7 @@ export const OnboardPage: React.FC = () => {
                 {/* 3. Default Zoom level setting */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <label htmlFor="default-zoom-range" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                    <label htmlFor="default-zoom-range" className="block text-[11px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                       Default Launch Zoom
                       <Tooltip content="Baseline focus magnification when opening GIS projects. Higher zoom levels load micro cadastral boundaries instantly.">
                         <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
@@ -1438,7 +1440,7 @@ export const OnboardPage: React.FC = () => {
                     onChange={(e) => setNewDefaultZoom(Number(e.target.value))}
                     className="w-full accent-emerald-500 bg-surface-950 h-1.5 rounded-lg cursor-pointer"
                   />
-                  <div className="flex justify-between text-[8px] text-surface-500 font-mono">
+                  <div className="flex justify-between text-[11px] text-surface-500 font-mono">
                     <span>10x (Wide city)</span>
                     <span>16x (Close Erfs/Parcels)</span>
                   </div>
@@ -1446,7 +1448,7 @@ export const OnboardPage: React.FC = () => {
 
                 {/* 4. Municipal rates formula setting */}
                 <div className="space-y-1.5">
-                  <label htmlFor="new-rates-framework-select" className="block text-[9px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
+                  <label htmlFor="new-rates-framework-select" className="block text-[11px] uppercase font-bold tracking-widest text-surface-400 flex items-center gap-1">
                     Tariff Rate Framework Model
                     <Tooltip content="Specifies how tax rates and monthly municipal service charges are computed in the spatial bento sheets.">
                       <HelpCircle className="w-3 h-3 text-surface-500 hover:text-emerald-400 cursor-help" />
@@ -1471,7 +1473,7 @@ export const OnboardPage: React.FC = () => {
                   <motion.div 
                     initial={{ opacity: 0, y: -5 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="text-[9px] font-bold text-rose-400 flex items-center gap-2 bg-rose-500/5 border border-rose-500/10 p-2.5 rounded-lg uppercase tracking-wider"
+                    className="text-[11px] font-bold text-rose-400 flex items-center gap-2 bg-rose-500/5 border border-rose-500/10 p-2.5 rounded-lg uppercase tracking-wider"
                   >
                     <ShieldAlert className="h-4 w-4 shrink-0" />
                     <span>{modalValidationError}</span>

@@ -35,6 +35,7 @@
  *
  * CHANGE NOTES:
  *   - Uses ConfirmDialog instead of window.confirm for delete
+ *   - 2026-09-04 UI/UX: Compare/Delete/Open actions meet 44px, text-xs.
  *
  * AI AGENT NOTES:
  *   - Each saved map card references map.viewport (zoom etc.)
@@ -165,7 +166,7 @@ export const SavedMapsPage = () => {
                         <Button 
                           variant={isComparing(map.id) ? "secondary" : "ghost"} 
                           size="sm" 
-                          className="h-6 text-[10px] px-2"
+                          className="min-h-[44px] text-xs px-2"
                           onClick={() => handleCompareClick(map)}
                         >
                            <Layers className="h-3 w-3 mr-1" />
@@ -174,7 +175,7 @@ export const SavedMapsPage = () => {
                         <Button 
                            variant="ghost" 
                            size="sm" 
-                           className="h-6 text-[10px] px-2 text-red-500 hover:text-red-700 hover:bg-red-50"
+                           className="min-h-[44px] text-xs px-2 text-red-500 hover:text-red-700 hover:bg-red-50"
                            onClick={() => {
                               setConfirmDialog({
                                 open: true,
@@ -187,7 +188,7 @@ export const SavedMapsPage = () => {
                            Delete
                         </Button>
                         <Link to={`/app/map`} state={{ savedMapId: map.id }}>
-                           <Button size="sm" className="h-6 text-[10px] px-4 bg-primary-600 hover:bg-primary-700 text-white">Open Map</Button>
+                           <Button size="sm" className="min-h-[44px] text-xs px-4 bg-primary-600 hover:bg-primary-700 text-white">Open Map</Button>
                         </Link>
                      </div>
                   </div>
