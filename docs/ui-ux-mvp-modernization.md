@@ -118,3 +118,22 @@ Genuine catches fixed:
 - Magic-number dock offsets (`right: desktopWidth+16px`, attribution 180px) still fragile on 390px — needs live-device verification.
 - GIS panel capped to viewport on small screens; full icon-rail collapse deferred pending device testing.
 - Error banners keep distinct positions by urgency; dismiss controls now uniformly 44px labeled.
+
+## Phase A2/A3/B completion (2026-09-04)
+
+- A2: OnboardPage 11px floor file-wide + 44px dialog actions; CompareTray
+  mobile offset + labeled 44px remove/clear; GisAgentPanel 44px steppers and
+  CTA + 11px badges; SavedMaps 44px actions.
+- A3: TenantSettings toggles migrated to Switch primitive, selects 44px +
+  focus-ring token; ComparePage empty state uses shared EmptyState with
+  scroll-contained columns.
+- B1/B2: auth microcopy (Email/Password), state-error offline strip,
+  ParcelDetail surface scrim, ProjectDetail 44px actions, modal scrims,
+  explicit label association, loading role=status, ops-table semantics,
+  admin meta 11px floor.
+- B3: team-search placeholder wording; qualified-stage indigo-* replaced
+  with primary-* alias (visually identical scale).
+- Concurrent-agent note: a parallel session committed overlapping a11y work
+  (c6c3133/cb2980b) plus an enhanced deals grid and ODP explorer modal;
+  all content verified present, gates green; concurrent table work reviewed
+  for safety (no network/secrets/eval) and disclosed, not reverted.
