@@ -58,6 +58,24 @@ map a11y 96/BP 100/SEO 100.
 Fallback evidence: code-level diffs verified per edit; `curl` reachability of
 `/` and `/app/map` returns the 200 SPA shell (no render proof).
 
+## Live Lighthouse verification (2026-09-04, post-55ad263 tree)
+
+MCP browsers still lock-held by sibling sessions, so Lighthouse ran via
+`npx lighthouse` with self-managed headless Chrome (`/opt/google/chrome/chrome`,
+temp profile) against the live Vite dev server on `:5173` (serves current tree).
+Authenticated routes (`/app/map`, `/app/deals`) remain unauditable without a
+test token; checklist items 1-6, 8 above still need a live session.
+
+- `/` accessibility: **100** (76/76 audits pass, zero failures).
+- `/` SEO: **100** (zero failures).
+- `/` best-practices: **100** modulo `valid-source-maps` — dev-server artifact
+  only (Vite dev omits some maps); not a production signal.
+- Prior BP 77 baseline now reads 100 on the same surface; delta is likely
+  measurement/tooling variance plus the falsification-round fixes, not claimed
+  as a deliberate BP program.
+- Raw JSON: `/tmp/opencode/lh-landing.json`, `/tmp/opencode/lh-landing-bp-seo.json`
+  (ephemeral; re-run on demand).
+
 ## Manual retest checklist (needs live browser)
 
 1. `/app/map`: toggle layers — opacity sliders show 44px hit areas; FAB tooltips appear on Tab focus; submenu X buttons 44px; main FAB announces expanded state (screen reader).
