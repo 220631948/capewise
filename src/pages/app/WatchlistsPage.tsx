@@ -33,6 +33,7 @@
  *
  * CHANGE NOTES:
  *   - Map navigation passes queryErfNumber in router state
+ *   - 2026-09-04 UI/UX: loading state exposes role=status for assistive tech.
  *
  * AI AGENT NOTES:
  *   - Watchlist criteria fields are optional; undefined fields are omitted
@@ -77,7 +78,7 @@ export const WatchlistsPage = () => {
 
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
+      <div className="flex-1 flex items-center justify-center" role="status" aria-label="Loading watchlists">
          <div className="flex items-center gap-2 text-surface-500">
             <Activity className="h-5 w-5 animate-pulse" /> Loading Watchlists...
          </div>

@@ -40,6 +40,7 @@
  *   - 'use client' directive preserved at line 1 (header inserted after it)
  *   - Integrated OmniSearchPalette in header with full Cmd/Ctrl+K support
  *   - Removed duplicate floating sign-out button from header per R4
+ *   - 2026-09-04 UI/UX: offline strip uses state-error token; status text 11px.
  *   - Header responsive 390/768/1024: 44px touch targets, connectivity badge hides text on sm, maplibre control margins responsive, focus-visible rings via focus-ring (2026-09)
  *
  * AI AGENT NOTES:
@@ -193,7 +194,7 @@ export const AppLayout = () => {
         
         {/* Connection status strip bar */}
         {!isOnline && (
-          <div className="bg-red-500 text-white px-4 py-1.5 text-[10px] font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-red-600">
+          <div className="bg-state-error text-white px-4 py-1.5 text-[11px] font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error">
             <WifiOff className="w-3.5 h-3.5 mr-2" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
           </div>
@@ -259,7 +260,7 @@ export const AppLayout = () => {
             <button
               type="button"
               onClick={checkAllServices}
-              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-[10px] font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-[11px] font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Click to re-ping gateways"
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
@@ -272,7 +273,7 @@ export const AppLayout = () => {
             <button
               type="button"
               className={cn(
-              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               (isAnyOffline || !isOnline) 
                 ? "bg-rose-50 text-rose-700 border-rose-200 animate-pulse shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
                 : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"

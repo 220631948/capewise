@@ -32,6 +32,7 @@
  * CHANGE NOTES:
  *   - Status values are static sample data, not real monitoring output
  *   - TRACK R7: header clarified as Diagnostics Lab curated manifest with DEMO banner (copy-only)
+ *   - 2026-09-04 UI/UX: validation log table gains caption/scope/tabular-nums.
  *
  * AI AGENT NOTES:
  *   - Wire to a real diagnostics endpoint if live source health is required
@@ -300,14 +301,15 @@ export const DataStatusDashboard: React.FC = () => {
                 <h3 className="font-semibold text-surface-900">Recent Validation Logs</h3>
              </div>
              <div className="p-0">
-               <table className="w-full text-sm text-left">
+               <table className="w-full text-sm text-left tabular-nums">
+                  <caption className="sr-only">Data source validation log with timestamp, source, validation type, result and message.</caption>
                   <thead className="bg-surface-50 text-surface-500 text-xs uppercase font-semibold">
                     <tr>
-                      <th className="px-5 py-3">Timestamp</th>
-                      <th className="px-5 py-3">Source</th>
-                      <th className="px-5 py-3">Validation Type</th>
-                      <th className="px-5 py-3">Result</th>
-                      <th className="px-5 py-3">Message</th>
+                      <th scope="col" className="px-5 py-3">Timestamp</th>
+                      <th scope="col" className="px-5 py-3">Source</th>
+                      <th scope="col" className="px-5 py-3">Validation Type</th>
+                      <th scope="col" className="px-5 py-3">Result</th>
+                      <th scope="col" className="px-5 py-3">Message</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100">

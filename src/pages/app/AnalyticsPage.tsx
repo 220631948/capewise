@@ -37,6 +37,7 @@
  *   - Market figures are static seed data, not live municipal records
  *   - Accessibility: added aria-labels, id, and name attributes to all select/input elements.
  *   - TRACK R7: header badge relabeled SEED DATA — DEMO; seed banner + live parcel-comps CTA added (copy-only)
+ *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -1672,14 +1673,15 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   </div>
                 ) : (
                   <div className="overflow-x-auto border border-surface-100 rounded-lg">
-                    <table className="w-full text-left text-xs border-collapse font-sans">
+                    <table className="w-full text-left text-xs border-collapse font-sans tabular-nums">
+                      <caption className="sr-only">BigQuery spatial results with OSM identifier, name, feature class, geometry preview and actions.</caption>
                       <thead>
                         <tr className="bg-surface-50 border-b border-surface-100 font-bold text-surface-700">
-                          <th className="p-3">OSM ID</th>
-                          <th className="p-3">Name</th>
-                          <th className="p-3">Feature Class</th>
-                          <th className="p-3">WKT Geometry Preview</th>
-                          <th className="p-3 text-right">Actions</th>
+                          <th scope="col" className="p-3">OSM ID</th>
+                          <th scope="col" className="p-3">Name</th>
+                          <th scope="col" className="p-3">Feature Class</th>
+                          <th scope="col" className="p-3">WKT Geometry Preview</th>
+                          <th scope="col" className="p-3 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-surface-100 text-surface-700">

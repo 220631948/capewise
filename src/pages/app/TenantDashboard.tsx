@@ -38,7 +38,9 @@
  *   - Some stat values are hardcoded fallbacks
  *   - Error feedback via useToast (no native alert()).
  *   - TRACK R10: non-live stats carry explicit DEMO badges; memberCount is live from Firestore
- *   - 2026-09-04 UI/UX: team table gains sr-only caption, scope=col, tabular-nums.
+ *   - 2026-09-04 UI/UX: team table gains sr-only caption, scope=col, tabular-nums;
+ *     role pill minimum 11px; DEMO badge minimum 11px.
+ *   - 2026-09-04 UI/UX: team search placeholder names name-or-email pattern.
  *
  * AI AGENT NOTES:
  *   - memberCount derives from Firestore query results
@@ -195,7 +197,7 @@ export const TenantDashboard: React.FC = () => {
               <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                 {item.label}
                 {item.demo && (
-                  <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
+                  <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[11px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
                 )}
               </span>
               <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
@@ -229,7 +231,7 @@ export const TenantDashboard: React.FC = () => {
               id="tenant-team-search-input"
               name="tenantTeamSearch"
               type="text"
-              placeholder="Search team..."
+              placeholder="Search team by name or email..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               aria-label="Search team members"
@@ -274,7 +276,7 @@ export const TenantDashboard: React.FC = () => {
                         {user.email}
                       </td>
                       <td className="py-3 px-3">
-                        <span className={`px-2 py-0.5 rounded text-[8px] font-bold font-mono tracking-wide border ${
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold font-mono tracking-wide border ${
                           user.role === 'tenant_admin'
                             ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20"
                             : "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20"

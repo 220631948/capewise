@@ -35,6 +35,8 @@
  *
  * CHANGE NOTES:
  *   - Compare list capped at four items (add column hidden beyond that)
+ *   - 2026-09-04 UI/UX: empty state uses shared EmptyState; columns scroll
+ *     horizontally instead of overflowing the page.
  *
  * AI AGENT NOTES:
  *   - CompareItemType union drives both icons and LiveCompareColumn behavior
@@ -44,7 +46,7 @@ import React from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info } from 'lucide-react';
 import { useCompareState, CompareItemType } from '@/contexts/CompareContext';
-import { Button, DataStatusBanner } from '@/components/ui';
+import { Button, DataStatusBanner, EmptyState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
@@ -111,21 +113,19 @@ export const ComparePage = () => {
            </div>
 
            {compareItems.length === 0 ? (
-             <div className="border-2 border-dashed border-surface-300 rounded-xl p-12 flex flex-col items-center justify-center text-center bg-surface-50 min-h-[400px]">
-               <LayoutDashboard className="w-16 h-16 text-surface-300 mb-6" />
-               <h2 className="text-xl font-semibold text-surface-900 mb-2">Nothing to compare yet</h2>
-               <p className="text-surface-500 max-w-md">
-                  Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to 4 items side-by-side.
-               </p>
-               <Button onClick={() => navigate('/app/map')} className="mt-6">
-                 Explore Map
-               </Button>
-             </div>
+             <EmptyState
+               icon={LayoutDashboard}
+               title="Nothing to compare yet"
+               description="Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to 4 items side-by-side."
+               actionLabel="Explore Map"
+               onAction={() => navigate('/app/map')}
+               className="min-h-[400px]"
+             />
            ) : (
               <div className="space-y-6">
                  <AIComparisonSummary items={compareItems} />
                  
-                 <div className="flex gap-6 pb-8">
+                 <div className="flex gap-6 pb-8 overflow-x-auto">
                     {/* Left labels column */}
                     <div className="w-48 shrink-0 flex flex-col gap-6 pt-[72px]">
                     <SectionLabel icon={<Info />} label="Summary" />

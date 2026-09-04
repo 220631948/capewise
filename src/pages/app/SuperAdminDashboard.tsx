@@ -38,7 +38,8 @@
  * CHANGE NOTES:
  *   - Fallback logs are hardcoded sample diagnostics
  *   - TRACK R10: headline stats carry explicit DEMO badges; diagnostics log table is live Firestore
- *   - 2026-09-04 UI/UX: diagnostics table gains sr-only caption, scope=col, tabular-nums.
+ *   - 2026-09-04 UI/UX: diagnostics table gains sr-only caption, scope=col, tabular-nums;
+ *     status pill minimum 11px.
  *
  * AI AGENT NOTES:
  *   - stats values are partially hardcoded defaults
@@ -200,8 +201,8 @@ export const SuperAdminDashboard: React.FC = () => {
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {loading ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-surface-400">
-                        Querying diagnostics data...
+                      <td colSpan={4} className="py-4 text-center text-surface-400" role="status">
+                        Querying diagnostics data…
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
@@ -216,7 +217,7 @@ export const SuperAdminDashboard: React.FC = () => {
                       return (
                         <tr key={log.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
                           <td className="py-3 px-3">
-                            <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold ${
+                            <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
                               isErr 
                                 ? "bg-red-500/10 text-red-500 dark:text-red-400 border border-red-500/20" 
                                 : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"

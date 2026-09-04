@@ -34,6 +34,7 @@
  *
  * CHANGE NOTES:
  *   - No leading directive; header inserted at top of file
+ *   - 2026-09-04 UI/UX: Verified Endpoints trust line minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Tenant context is required before provisioning user documents
@@ -251,7 +252,7 @@ export const SignUpPage = () => {
               <Button variant="ghost" className="text-surface-500 hover:text-primary-400 min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/sign-in">Existing Account</Link>
               </Button>
-              <div className="flex items-center gap-2 text-[9px] text-surface-600 uppercase tracking-[0.3em] font-mono font-bold">
+              <div className="flex items-center gap-2 text-[11px] text-surface-600 uppercase tracking-[0.3em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
                 <span>Verified Endpoints</span>
               </div>
