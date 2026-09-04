@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - No leading directive; header inserted at top of file
+ *   - 2026-09-04 UI/UX: loading state exposes role=status for assistive tech.
  *
  * AI AGENT NOTES:
  *   - Handles the not-found case with a graceful empty state
@@ -49,7 +50,7 @@ export const SourceDetailPage = () => {
 
    const source = sourceId ? getSourceById(sourceId) : null;
 
-   if (isLoading) return <div className="p-12 text-center text-surface-500 font-mono">Loading source metadata...</div>;
+   if (isLoading) return <div className="p-12 text-center text-surface-500 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>;
 
    if (!source) {
       return (

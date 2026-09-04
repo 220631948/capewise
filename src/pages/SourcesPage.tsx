@@ -41,13 +41,14 @@
 import React, { useState, useEffect } from "react";
 import { useSourceCatalog } from "@/hooks/useSourceCatalog";
 import { ProvenanceCard } from "@/components/ui/ProvenanceCard";
-import { Search, Database, ShieldCheck, Server, Layers, HelpCircle } from "lucide-react";
+import { Search, Database, ShieldCheck, Server, Layers, HelpCircle, Globe, Sparkles } from "lucide-react";
 import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
 import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { WebGLBackground } from "@/components/ui/WebGLBackground";
+import { OpenDataPortalExplorerModal } from "@/components/map/OpenDataPortalExplorerModal";
 
 const EmptyState = () => (
   <motion.div 
@@ -68,6 +69,7 @@ export const SourcesPage = () => {
   const { sources, isLoading, fetchSources } = useSourceCatalog();
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -177,6 +179,41 @@ export const SourcesPage = () => {
 
       {/* Main Content Area */}
       <div className="max-w-7xl mx-auto px-8 py-16 space-y-20">
+
+        {/* City of Cape Town & Western Cape Open Data Hub Spotlight */}
+        <section aria-labelledby="opendata-spotlight-title" className="bg-gradient-to-r from-primary-950/60 via-surface-900/80 to-surface-900/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl relative z-10">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-primary-500/10 border border-primary-500/20 text-primary-400 text-xs font-mono font-bold">
+              <Globe className="w-3.5 h-3.5" />
+              <span>Direct ArcGIS REST Hub Integration</span>
+            </div>
+            <h2 id="opendata-spotlight-title" className="text-xl sm:text-2xl font-bold text-white font-display">
+              City of Cape Town & Western Cape Open Data Hub
+            </h2>
+            <p className="text-sm text-surface-300 leading-relaxed font-light">
+              Explore 16+ verified statutory datasets directly connected to official ArcGIS REST FeatureServers.
+              Inspect cadastral parcels, DMS zoning, urban tree canopies, GV2022/GV2025 municipal valuations, and MyCiTi transit networks.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0 relative z-10">
+            <button
+              type="button"
+              onClick={() => setIsOpenDataModalOpen(true)}
+              className="min-h-[44px] px-5 py-2.5 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-sm rounded-xl flex items-center gap-2 transition-all cursor-pointer shadow-lg hover:shadow-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Launch Open Data Explorer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/app/map')}
+              className="min-h-[44px] px-4 py-2.5 bg-surface-800 hover:bg-surface-700 text-surface-200 font-semibold text-sm rounded-xl flex items-center gap-2 transition-all cursor-pointer border border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Layers className="w-4 h-4 text-emerald-400" />
+              <span>View Map</span>
+            </button>
+          </div>
+        </section>
         
         {/* Connection & Diagnostics Panel */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
@@ -390,6 +427,19 @@ export const SourcesPage = () => {
           )}
         </section>
       </div>
+
+      <OpenDataPortalExplorerModal
+        isOpen={isOpenDataModalOpen}
+        onClose={() => setIsOpenDataModalOpen(false)}
+        onAddDatasetToMap={() => {
+          setIsOpenDataModalOpen(false);
+          navigate('/app/map');
+        }}
+        onOpenInSpreadsheet={() => {
+          setIsOpenDataModalOpen(false);
+          navigate('/app/map');
+        }}
+      />
     </div>
   );
 };
