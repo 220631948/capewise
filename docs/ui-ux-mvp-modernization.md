@@ -90,6 +90,28 @@ One self-caught incident: a truncated class replacement broke a drawer button st
   keyboard drawer resize, capped GIS panel, labeled error dismissals);
   committed as cd971c9 alongside planning-domain + ODP work (no push).
 
+## Independent falsification round (2026-09-04)
+
+A `general` subagent adversarially re-audited completion claims against source.
+Genuine catches fixed:
+
+- Several committed fixes were missing from the tree (parallel same-file edit
+  calls race last-write-wins with silent success diffs). Repaired sequentially
+  with immediate `rg` verification: LayerPanel toggles, FAB focus rings,
+  MapPage GIS Tools open/close, RightDetailDrawer targets. New harness rule:
+  one edit-call per file per turn; atomic multi-edit single calls otherwise.
+- LayerPanel sortable rows were mouse-only: added role=button + Enter/Space.
+- Deals sortable headers were mouse-only: added tabIndex + Enter/Space +
+  dynamic aria-sort; row actions raised to 44px with focus rings.
+- RightDetailDrawer had 8 more sub-44px actions beyond the first pass: fixed.
+- MapPage draw-mode buttons + custom-source crash-guard disclosure documented.
+- Admin tables x5 (SuperAdminDashboard, TenantsPage, TenantDashboard,
+  ImpersonationLogsPage, SuperAdminUsersPage) gained caption/scope/tabular-nums.
+- `text-[10px]` retained deliberately for secondary metadata (narrowed claim
+  instead of churn); 8/9px eliminated from all audited surfaces.
+- Falsifier's wide-slice bearer-test concern was a false positive (neighboring
+  strict-401 routes share the `idToken` identifier); no change needed.
+
 ## Known limitations / remaining recommendations
 
 - Kanban density untouched — acceptable, lower value.

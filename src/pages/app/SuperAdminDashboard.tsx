@@ -38,6 +38,7 @@
  * CHANGE NOTES:
  *   - Fallback logs are hardcoded sample diagnostics
  *   - TRACK R10: headline stats carry explicit DEMO badges; diagnostics log table is live Firestore
+ *   - 2026-09-04 UI/UX: diagnostics table gains sr-only caption, scope=col, tabular-nums.
  *
  * AI AGENT NOTES:
  *   - stats values are partially hardcoded defaults
@@ -186,13 +187,14 @@ export const SuperAdminDashboard: React.FC = () => {
             </div>
 
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">
+              <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
+                <caption className="sr-only">Centralized API request interceptor diagnostics log with status, method, latency and registration time.</caption>
                 <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
                   <tr>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Method / Endpoint</th>
-                    <th className="py-2.5 px-3">Latency</th>
-                    <th className="py-2.5 px-3 text-right">Registered At</th>
+                    <th scope="col" className="py-2.5 px-3">Status</th>
+                    <th scope="col" className="py-2.5 px-3">Method / Endpoint</th>
+                    <th scope="col" className="py-2.5 px-3">Latency</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">Registered At</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">

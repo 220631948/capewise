@@ -497,14 +497,14 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                      });
                    }
                  }}
-                 className="h-8 text-xs border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 px-2.5 font-semibold flex items-center gap-1.5"
+                 className="min-h-[44px] text-xs border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 px-2.5 font-semibold flex items-center gap-1.5"
                  title="Download PDF Summary Report"
                >
                  <FileStack className="h-3.5 w-3.5" />
                  PDF Dossier
                </Button>
                <Link to={`/app/parcel/${feature.id}`}>
-                 <Button variant="ghost" size="sm" className="h-8 text-xs text-primary-600 hover:text-primary-700 px-2 font-medium">Full View</Button>
+                 <Button variant="ghost" size="sm" className="min-h-[44px] text-xs text-primary-600 hover:text-primary-700 px-2 font-medium">Full View</Button>
                </Link>
              </>
           )}
@@ -619,7 +619,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                            <Button 
                              size="sm" 
                              variant="ghost" 
-                             className="h-7 text-xs font-bold text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 px-2 transition-all cursor-pointer font-mono"
+                             className="min-h-[44px] text-xs font-bold text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 px-2 transition-all cursor-pointer font-mono"
                              onClick={() => setActiveTab('notes')}
                            >
                              Manage ({featureAnnotations.length})
@@ -663,7 +663,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-semibold text-surface-900">Linked Annotations</h4>
-                    <Button size="sm" variant="ghost" onClick={() => setIsEditingNote(true)} className="h-7 text-xs text-primary-600">
+                    <Button size="sm" variant="ghost" onClick={() => setIsEditingNote(true)} className="min-h-[44px] text-xs text-primary-600">
                         Add Note
                     </Button>
                   </div>
@@ -737,7 +737,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                     type="button"
                     size="sm"
                     onClick={() => setIsAddDealOpen(true)}
-                    className="h-7 text-xs bg-primary-600 hover:bg-primary-500 text-white font-bold shrink-0 cursor-pointer px-3 shadow-xs"
+                    className="min-h-[44px] text-xs bg-primary-600 hover:bg-primary-500 text-white font-bold shrink-0 cursor-pointer px-3 shadow-xs"
                   >
                     + Add Deal
                   </Button>
@@ -1071,7 +1071,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         <Button 
                           variant={showBuffer ? "secondary" : "primary"} 
                           size="sm" 
-                          className="w-full h-8 text-xs font-medium"
+                          className="w-full min-h-[44px] text-xs font-medium"
                           onClick={() => setShowBuffer && setShowBuffer(!showBuffer)}
                         >
                           {showBuffer ? 'Remove Buffer' : 'Draw 50m Buffer'}
@@ -1091,7 +1091,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                           <Button 
                             variant="outline" 
                             size="sm" 
-                            className="w-full h-8 text-xs font-medium border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 cursor-pointer"
+                            className="w-full min-h-[44px] text-xs font-medium border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 cursor-pointer"
                             onClick={() => {
                               onAddCurrentFeatureToAssembly();
                               setActiveTab('assembly');
@@ -1352,7 +1352,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                        <BookOpen className="w-4 h-4 text-primary-500" />
                        <h3 className="text-sm font-bold text-surface-900 uppercase tracking-widest">Analyst Notebook</h3>
                     </div>
-                    <Button size="sm" variant="outline" className="h-8 text-[10px] font-bold" onClick={() => setIsEditingNote(true)}>
+                    <Button size="sm" variant="outline" className="min-h-[44px] text-[10px] font-bold" onClick={() => setIsEditingNote(true)}>
                        <Plus className="h-3.5 w-3.5 mr-1" /> CREATE ENTRY
                     </Button>
                  </div>

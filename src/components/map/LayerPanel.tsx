@@ -41,6 +41,8 @@
  *   - Deduplicate activeLayers on sortable list render to guarantee unique React keys.
  *   - 2026-09-04: opacity sliders + drag/toggle/export/clear controls wrapped to 44px
  *     targets with focus-visible rings (WCAG 2.2 AA).
+ *   - 2026-09-04 review: sortable rows keyboard-operable (role=button +
+ *     Enter/Space); legend chips minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -125,8 +127,17 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
     <div
       ref={setNodeRef}
       style={style}
+      role="button"
+      tabIndex={0}
+      aria-label={`Select ${name} layer`}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(id);
+        }
+      }}
       className={cn(
-        "flex items-center gap-3 p-1.5 rounded-md transition-colors cursor-pointer",
+        "flex items-center gap-3 p-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
         "bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100",
         isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
       )}
@@ -139,7 +150,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         onClick={(e) => { e.stopPropagation(); onToggle(id); }}
         aria-label={`Toggle visibility for ${name}`}
         title="Hide layer"
-        className={cn("shrink-0 p-1 rounded-sm transition-colors", layerInfo?.color || "text-surface-700")}
+        className={cn("shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500", layerInfo?.color || "text-surface-700")}
       >
         <Eye className="h-4 w-4" />
       </button>
@@ -623,7 +634,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   onClick={(e) => { e.stopPropagation(); onToggleLayer(layer.id); }}
                   title={isActive ? "Hide layer" : "Show layer"}
                   className={cn(
-                    "shrink-0 p-1 rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110",
+                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                     isActive
                       ? layer.color
                       : "text-surface-300 hover:text-surface-500",
@@ -792,7 +803,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             <button 
               onClick={() => setSearchTerm("")}
               aria-label="Clear search query"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 hover:bg-surface-100 rounded-full transition-colors"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             >
               <X className="h-3 w-3 text-surface-400 hover:text-surface-600" />
             </button>
