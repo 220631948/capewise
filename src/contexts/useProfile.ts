@@ -33,12 +33,13 @@
  *
  * CHANGE NOTES:
  *   - Known admin emails may be auto-promoted to super_admin.
+ *   - Prevented infinite re-render loop on admin role promotion by keying on profile?.role and guarding execution with attemptedRolePromotionRef.
  *
  * AI AGENT NOTES:
  *   - Browse mode is persisted under localStorage 'capewise_browse_mode'.
  * ============================================================
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
@@ -136,13 +137,22 @@ export function useProfile() {
   const isTenantAdmin = profile?.role === 'tenant_admin';
   const isAdmin = isSuperAdmin || isTenantAdmin;
 
+  const attemptedRolePromotionRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (user && emailIsAdmin && profile && profile.role !== 'super_admin') {
+    if (
+      user &&
+      emailIsAdmin &&
+      profile &&
+      profile.role !== 'super_admin' &&
+      attemptedRolePromotionRef.current !== user.uid
+    ) {
+      attemptedRolePromotionRef.current = user.uid;
       updateProfile({ role: 'super_admin' }).catch(err => {
         console.warn("Could not automatically update role to super_admin in Firestore:", err);
       });
     }
-  }, [user, emailIsAdmin, profile]);
+  }, [user, emailIsAdmin, profile?.role]);
 
   const [browseMode, setBrowseModeState] = useState<'admin' | 'general'>(() => {
     if (typeof window !== 'undefined') {
