@@ -43,6 +43,8 @@
  *   - A local `X` SVG is defined at the file bottom because `X` is NOT
  *     imported from lucide-react; replacing it with the import is safe.
  *   - Polling interval resets whenever the reports list changes.
+ *   - 2026-09-04 UI/UX: phase steppers + overlay CTA meet 44px; status
+ *     badges/meta/action copy minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Guard on `actionType`/`coordinates` before dispatching events;
@@ -212,7 +214,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                 key={p}
                 onClick={() => setPhase(p)}
                 className={cn(
-                  "w-7 h-7 rounded flex items-center justify-center text-[10px] font-bold border transition-all",
+                  "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                   phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"
                 )}
               >
@@ -244,10 +246,10 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                 <Badge variant={
                   report.status === 'complete' ? 'success' : 
                   report.status === 'error' ? 'destructive' : 'secondary'
-                } className="text-[9px] h-4">
+                } className="text-[11px] h-4">
                   {report.status.toUpperCase()}
                 </Badge>
-                <span className="text-[9px] font-mono text-surface-400 font-medium">Phase {report.phase} • {report.id.slice(0, 8)}</span>
+                <span className="text-[11px] font-mono text-surface-400 font-medium">Phase {report.phase} • {report.id.slice(0, 8)}</span>
               </div>
               
               <p className="text-xs font-semibold text-surface-900 mb-2 line-clamp-2">{report.query}</p>
@@ -268,7 +270,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                         <Sparkles className="w-4 h-4 text-primary-600 mt-0.5 shrink-0" />
                         <div className="space-y-1">
                           <p className="text-[10px] font-bold text-primary-950">Inferred Spatial Action</p>
-                          <p className="text-[9px] text-primary-700 leading-snug">
+                          <p className="text-[11px] text-primary-700 leading-snug">
                             {report.actionType === 'buffer' && report.coordinates && (
                               <>Create circular <b>{report.radiusInMeters}m suitability buffer</b> around <b>{report.locationName}</b> [{-report.coordinates.lat.toFixed(4)}, {report.coordinates.lng.toFixed(4)}]</>
                             )}
@@ -283,7 +285,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                             id={`apply-action-btn-${report.id}`}
                             size="sm" 
                             onClick={() => executeMapAction(report)} 
-                            className="bg-primary-600 hover:bg-primary-700 text-white font-semibold text-[9px] tracking-wide uppercase px-2 py-1 h-6 rounded flex items-center gap-1 mt-1.5 font-sans"
+                            className="bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs tracking-wide uppercase px-2 py-1 min-h-[44px] rounded flex items-center gap-1 mt-1.5 font-sans"
                           >
                             <MapPin className="w-2.5 h-2.5" /> Overlay On Interactive Map
                           </Button>
