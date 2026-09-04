@@ -38,6 +38,7 @@
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
  *   - Added ARIA accessible labels to drag handles, toggle buttons, and inputs.
  *   - Fixed layer label truncation with flex-1 min-w-0 layout and full-name hover title (R3).
+ *   - Deduplicate activeLayers on sortable list render to guarantee unique React keys.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -64,7 +65,8 @@ import {
   Plus,
   GripVertical,
   Download,
-  Building2
+  Building2,
+  Sparkles
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
@@ -74,8 +76,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogC
 import { Input } from "@/components/ui/Input";
 import { MunicipalitySelector } from "./MunicipalitySelector";
 import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
-import { getLayer } from "@/registry/mapLayerRegistry";
+import { getLayer, getLayersByCategory } from "@/registry/mapLayerRegistry";
 import type { UnifiedBaseStyle } from "@/types/spatial";
+import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
 import { useProfile } from "@/contexts/useProfile";
 import { useTenantData } from "@/hooks/useTenantData";
@@ -164,7 +167,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         value={layerOpacities[id] ?? 1}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-surface-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
+        className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
         title="Adjust opacity"
         aria-label={`Adjust opacity for ${name}`}
       />
@@ -449,7 +452,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       if (canonical) {
         const colorByCategory: Record<string, string> = {
           cadastre: 'text-rose-500',
-          zoning: 'text-blue-500',
+          zoning: 'text-primary-500',
           landuse: 'text-emerald-500',
           infrastructure: 'text-purple-500',
           environment: 'text-emerald-600',
@@ -460,6 +463,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           id,
           name: canonical.name,
           color: colorByCategory[canonical.category] ?? 'text-surface-700',
+          category: canonical.category,
+          legend: canonical.legend,
+          style: canonical.style,
         };
       }
     } catch {
@@ -654,6 +660,22 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       {caps.geometryType && <span className="text-[9px] text-surface-400 px-1 border rounded">{caps.geometryType}</span>}
                     </div>
                   )}
+                  {isSelected && (() => {
+                    const lg = getLayer(layer.id)?.legend as any;
+                    if (!lg || typeof lg === 'string') return null;
+                    if (!lg.items || lg.items.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {lg.items.slice(0, 4).map((it: any, idx: number) => (
+                          <span key={idx} className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300">
+                            {it.color && <span className="w-2 h-2 rounded-sm shrink-0 border border-black/10" style={{ backgroundColor: it.color }} />}
+                            {it.label}
+                          </span>
+                        ))}
+                        {lg.items.length > 4 && <span className="text-[9px] text-surface-400">+{lg.items.length - 4}</span>}
+                      </div>
+                    );
+                  })()}
                 </div>
                 {/* Opacity slider */}
                 {isActive && (
@@ -668,7 +690,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       value={layerOpacities[layer.id] ?? 1}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => { e.stopPropagation(); onOpacityChange(layer.id, parseFloat(e.target.value));}}
-                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-surface-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
+                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 transition-all duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
                     />
@@ -793,7 +815,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                    Drag layers to reorder them on the map. Top layers render above bottom layers.
                  </p>
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                   <SortableContext items={activeLayers} strategy={verticalListSortingStrategy}>
+                   <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
                      <div className="space-y-1">
                         <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
                            <div className="flex items-center gap-2">
@@ -808,7 +830,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showProjectPulse ? "translate-x-4" : "translate-x-0")} />
                            </button>
                         </div>
-                       {activeLayers.map((id) => {
+                       {Array.from(new Set(activeLayers)).map((id) => {
                          const layerInfo = getLayerInfo(id);
                          return (
                            <SortableActiveLayerItem 
@@ -987,7 +1009,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     </div>
                     {historicalYear && (
                       <div className="mt-3 text-xs">
+                        <label htmlFor="historical-imagery-year" className="sr-only">Historical imagery year</label>
                         <input 
+                          id="historical-imagery-year"
                           type="range" 
                           aria-label="Historical imagery year"
                           min="1984" 
@@ -1010,208 +1034,43 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           </section>
         )}
 
-        {/* Removed Supplemental Imagery group */}
-
+        {/* Featured: CapeWise Planning Intelligence Suite Overlays */}
         {renderLayerGroup(
-          "Cadastral Boundaries",
-          <MapPin className="h-3.5 w-3.5 text-rose-500" />,
-          "Primary property boundary, Erf land parcel, and general plan datasets.",
+          "Planning Intelligence Overlays",
+          <Sparkles className="h-3.5 w-3.5 text-primary-500 animate-pulse" />,
+          "15-minute accessibility isochrones, statutory catchment floodlines, and municipal C3 maintenance hotspots.",
           [
-            {
-              id: "erf_boundaries",
-              name: "City of Cape Town (ERF Parcels)",
-              color: "text-rose-500",
-            },
-            {
-              id: "general_plans",
-              name: "Statutory General Plans",
-              color: "text-rose-500",
-            },
-            {
-              id: "wcgp-cadastre-vector",
-              name: "Western Cape Cadastre Vector",
-              color: "text-rose-600",
-            },
-          ],
-        )}
-
-        {renderLayerGroup(
-          "Zoning Schemes & Land Use",
-          <FileStack className="h-3.5 w-3.5 text-blue-500" />,
-          "Development Management Scheme (DMS), land use, and zoning overlays.",
-          [
-            {
-              id: "zoning_dms",
-              name: "City DMS Base Zoning",
-              color: "text-blue-500",
-            },
-            {
-              id: "zoning_overlay",
-              name: "Zoning Overlay Zones",
-              color: "text-blue-600",
-            },
-            {
-              id: "zonation_overlay",
-              name: "Zonation Scheme Audits",
-              color: "text-primary-500",
-            },
-            {
-              id: "land_use_overlay",
-              name: "Primary Land Use Scheme",
-              color: "text-emerald-500",
-            },
-            {
-              id: "heritage_protection",
-              name: "Heritage Protection Overlay (HPOZ)",
-              color: "text-amber-600",
-            },
-            {
-              id: "sdf",
-              name: "Spatial Development Framework (SDF)",
-              color: "text-amber-500",
-            },
-          ],
-        )}
-
-        {renderLayerGroup(
-          "Public Infrastructure & Utilities",
-          <Layers className="h-3.5 w-3.5 text-purple-500" />,
-          "Municipal utilities grid, bulk water, electrical substations, and transit corridors.",
-          [
-            {
-              id: "infrastructure_overlay",
-              name: "Municipal Utility & Infrastructure Grid",
-              color: "text-purple-500",
-            },
-            {
-              id: "electricity_substations",
-              name: "Electrical Substations & Power Lines",
-              color: "text-yellow-500",
-            },
-            {
-              id: "taxi_routes",
-              name: "Transit Corridors & Taxi Routes",
-              color: "text-orange-500",
-            },
-            {
-              id: "informal_trading",
-              name: "Informal Trading Zones",
-              color: "text-amber-500",
-            },
+            { id: "planning_isochrones", name: "15-Minute City Isochrones", color: "text-emerald-500" },
+            { id: "planning_floodlines", name: "Catchment Floodlines (1:100yr)", color: "text-cyan-500" },
+            { id: "planning_hotspots", name: "C3 Service Request Hotspots", color: "text-rose-500" },
           ]
         )}
 
-        {renderLayerGroup(
-          "Public Facilities & Amenities",
-          <Building2 className="h-3.5 w-3.5 text-primary-500" />,
-          "Civic institutions, schools, clinics, libraries, and parks.",
-          [
-            {
-              id: "schools",
-              name: "Educational Facilities & Schools",
-              color: "text-blue-500",
-            },
-            {
-              id: "health_care",
-              name: "Health Care Facilities & Clinics",
-              color: "text-red-500",
-            },
-            {
-              id: "libraries",
-              name: "Public Libraries",
-              color: "text-violet-500",
-            },
-            {
-              id: "parks",
-              name: "Public Parks & Green Spaces",
-              color: "text-emerald-500",
-            },
-            {
-              id: "sports_grounds",
-              name: "Sports Grounds & Recreation",
-              color: "text-cyan-500",
-            },
-          ]
-        )}
-
-        {renderLayerGroup(
-          "Spatial Intelligence & Risk",
-          <Globe className="h-3.5 w-3.5 text-primary-500" />,
-          "Live planning applications, risk heatmaps, and solar potential.",
-          [
-            {
-              id: "zoning_intensity",
-              name: "Zoning Intensity (D3 Heatmap)",
-              color: "text-primary-500 animate-pulse",
-            },
-            {
-              id: "development_applications",
-              name: "Development Applications Pipeline",
-              color: "text-amber-500",
-            },
-            {
-              id: "crime_heatmap",
-              name: "Crime Risk Heatmap",
-              color: "text-red-500",
-            },
-            {
-              id: "solar_potential",
-              name: "Solar Irradiance Potential",
-              color: "text-yellow-500",
-            },
-            {
-              id: "shared_annotations",
-              name: "Shared Annotation Layers",
-              color: "text-primary-500",
-            }
-          ]
-        )}
-
-        {renderLayerGroup(
-          "Environmental Context",
-          <MapIcon className="h-3.5 w-3.5 text-emerald-600" />,
-          "Topographic contours, flood risk, hydrology, and base topography.",
-          [
-            {
-              id: "contours",
-              name: "Topographic Contours",
-              color: "text-emerald-500",
-            },
-            {
-              id: "flood_zones",
-              name: "Flood Risk & Hydrology Zones",
-              color: "text-cyan-500",
-            },
-            {
-              id: "osm_geofabrik_sa",
-              name: "OSM South Africa Base Features",
-              color: "text-surface-500",
-            },
-          ],
-        )}
-
-        {renderLayerGroup(
-          "Western Cape Provincial",
-          <Layers className="h-3.5 w-3.5 text-blue-600" />,
-          "Province-wide statutory GIS layers.",
-          [
-            {
-              id: "wcgp-cadastre-vector",
-              name: "Western Cape Cadastre",
-              color: "text-rose-500",
-            },
-            {
-              id: "wcgp-zoning",
-              name: "Western Cape Zoning Scheme",
-              color: "text-blue-500",
-            },
-            {
-              id: "wcgp-topo",
-              name: "Western Cape Topographic Base",
-              color: "text-emerald-500",
-            },
-          ],
-        )}
+        {/* Registry-driven category groups — single source per mapLayerRegistry (AGENTS.md §6) */}
+        {([
+          { id: 'cadastre' as const, label: 'Cadastre & Parcels', icon: <MapPin className="h-3.5 w-3.5 text-rose-500" />, helper: 'Primary erf / land parcel and statutory general plan datasets (EPSG:4326). Includes land parcels (erf_boundaries).' },
+          { id: 'zoning' as const, label: 'Zoning Schemes', icon: <FileStack className="h-3.5 w-3.5 text-primary-500" />, helper: 'DMS base zoning (zoning_dms) and overlay controls with thematic fills.' },
+          { id: 'landuse' as const, label: 'Land Use Tiers (Spec §3F)', icon: <Layers className="h-3.5 w-3.5 text-emerald-500" />, helper: 'Single residential, general business, mixed use, POS, private business/property and land-use overlays.' },
+          { id: 'infrastructure' as const, label: 'Infrastructure & Amenities', icon: <Building2 className="h-3.5 w-3.5 text-purple-500" />, helper: 'Municipal utility reserves, schools, clinics, libraries, parks and bulk services.' },
+          { id: 'environment' as const, label: 'Environment & Topography', icon: <MapIcon className="h-3.5 w-3.5 text-emerald-600" />, helper: 'Contours, flood risk, NDVI, EE layers and base topography.' },
+          { id: 'risk' as const, label: 'Risk & Compliance', icon: <Globe className="h-3.5 w-3.5 text-amber-500" />, helper: 'Flood hazard, zoning compliance, crime heatmap and solar potential.' },
+          { id: 'transport' as const, label: 'Transport & Mobility', icon: <MapPin className="h-3.5 w-3.5 text-orange-500" />, helper: 'Taxi routes, MyCiTi, train stations and transit corridors.' },
+        ] as Array<{ id: RegistryLayerCategory; label: string; icon: React.ReactNode; helper: string }>).map(cat => {
+          const catLayers = getLayersByCategory(cat.id);
+          const layers = catLayers.map(l => {
+            const colorByCat: Record<string, string> = {
+              cadastre: 'text-rose-500',
+              zoning: 'text-primary-500',
+              landuse: 'text-emerald-500',
+              infrastructure: 'text-purple-500',
+              environment: 'text-emerald-600',
+              risk: 'text-amber-500',
+              transport: 'text-orange-500',
+            };
+            return { id: l.id, name: l.name, color: colorByCat[l.category] ?? 'text-surface-700' };
+          });
+          return <div key={cat.id}>{renderLayerGroup(cat.label, cat.icon, cat.helper, layers)}</div>;
+        })}
 
         {/* Private Data Import Section (Tenant Only) */}
         {profile?.tenantId && (
@@ -1296,47 +1155,6 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               )}
             </div>
           </section>
-        )}
-
-        {renderLayerGroup(
-          "Facilities & Transport",
-          <MapPin className="h-3.5 w-3.5" />,
-          "Schools, hospitals, clinics, and transit.",
-          [
-            {
-              id: "schools",
-              name: "Schools",
-              color: "text-blue-500",
-            },
-            {
-              id: "health_care",
-              name: "Health Care",
-              color: "text-red-500",
-            },
-            {
-              id: "train_stations",
-              name: "Train Stations",
-              color: "text-orange-500",
-            },
-            {
-              id: "libraries",
-              name: "Libraries",
-              color: "text-violet-500",
-            }
-          ],
-        )}
-
-        {renderLayerGroup(
-          "Saved Overlays",
-          <FolderOpen className="h-3.5 w-3.5" />,
-          "Your custom saved maps and drawings.",
-          [
-            {
-               id: "user_drawings",
-               name: "My Drawings",
-               color: "text-purple-500",
-            }
-          ]
         )}
       </div>
 

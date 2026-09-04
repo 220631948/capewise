@@ -242,9 +242,9 @@ export interface ParcelRecord {
   valuationZar?: number | null;
   marketValuation?: number | null;
 
-  // Geometry — union of strict ParcelData geometry and loose any for compat
-  geometry?: ParcelData['geometry'] | GeoJSON.Geometry | null;
-  parcelFeature?: ParcelData | GeoJSON.Feature | unknown;
+  // Geometry — nullable because open-data may omit it for synthetic/area-code results
+  geometry?: GeoJSON.Geometry | null;
+  parcelFeature?: GeoJSON.Feature | unknown;
   zoningFeature?: unknown;
   /** Raw open-data properties bag (ParcelProperties when available). */
   properties?: ParcelProperties & Record<string, unknown>;
@@ -540,7 +540,7 @@ export interface FeatureSelection {
   parcelId: ParcelId | null;
   erfId: ErfId | null;
   feature: ParcelRecord | null;
-  geometry?: GeoJSON.Geometry | ParcelData['geometry'] | null;
+  geometry?: GeoJSON.Geometry | null;
   source: SelectionSource;
   selectedAt: string;
   bounds?: [number, number, number, number] | null;

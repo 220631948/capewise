@@ -29,6 +29,7 @@
  *
  * CHANGE NOTES:
  *   - Pulse animation disabled when prefers-reduced-motion is set
+ *   - Fixed bg-surface-800→surface-200 with dark:bg-surface-800 for correct light/dark subtle placeholder
  *
  * AI AGENT NOTES:
  *   - lines > 0 renders stacked rows; last row is 2/3 width

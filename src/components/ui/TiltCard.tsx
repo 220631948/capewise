@@ -29,13 +29,15 @@
  *
  * CHANGE NOTES:
  *   - Tilt ranges are ±10deg; depth sets perspective (default 1000)
+ *   - P1 a11y: tilt + glare disabled under prefers-reduced-motion (mirrors DepthCard/ScrollScene)
  *
  * AI AGENT NOTES:
  *   - Keep tilt ranges consistent with DepthCard
+ *   - Never animate tilt for reduced-motion users; render static card instead
  * ============================================================
  */
 import React, { useRef } from "react";
-import { motion, useMotionValue, useSpring, useTransform, useMotionTemplate } from "motion/react";
+import { motion, useMotionValue, useSpring, useTransform, useMotionTemplate, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 interface TiltCardProps {
@@ -47,6 +49,8 @@ interface TiltCardProps {
 
 export const TiltCard = ({ children, className, depth = 1000, glare = true }: TiltCardProps) => {
   const ref = useRef<HTMLDivElement>(null);
+  // P1 reduced-motion guard (mirrors DepthCard): no tilt/glare when user prefers reduced motion.
+  const shouldReduceMotion = useReducedMotion();
 
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -64,6 +68,7 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!ref.current) return;
+    if (shouldReduceMotion) return;
     const rect = ref.current.getBoundingClientRect();
     const width = rect.width;
     const height = rect.height;
@@ -100,14 +105,14 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
     >
       <motion.div
         style={{
-          rotateX,
-          rotateY,
+          rotateX: shouldReduceMotion ? "0deg" : rotateX,
+          rotateY: shouldReduceMotion ? "0deg" : rotateY,
           transformStyle: "preserve-3d",
         }}
         className="w-full h-full relative rounded-[inherit]"
       >
         {children}
-        {glare && (
+        {glare && !shouldReduceMotion && (
           <motion.div
             className="pointer-events-none absolute inset-0 z-50 rounded-[inherit] opacity-0 group-hover:opacity-100 transition-opacity duration-500 mix-blend-overlay"
             style={{

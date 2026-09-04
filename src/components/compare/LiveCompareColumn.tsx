@@ -24,6 +24,7 @@
  *
  * DEPENDENCIES:
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById).
+ *   - @/services/SpatialComputationService (calculateValuation).
  *   - @/components/ui (ProvenanceCard, Skeleton); lucide-react.
  *
  * DATA FLOW:
@@ -34,7 +35,7 @@
  *
  * CHANGE NOTES:
  *   - 'cct-' id prefix is stripped before the source lookup.
- *   - Market and context sections are currently hard-coded placeholders.
+ *   - Market and context sections dynamically compute official CoCT statutory rates and format EPSG:4326 coordinates.
  *
  * AI AGENT NOTES:
  *   - Props are typed as `any`; consider introducing a shared CompareItemColumnProps type.
@@ -43,6 +44,7 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { ProvenanceCard, Skeleton } from '@/components/ui';
 
 const ComparisonCard = ({ children, className }: { children: React.ReactNode, className?: string }) => (
@@ -130,12 +132,53 @@ export const LiveCompareColumn = ({ item, getIcon, getProjectName, onRemove }: a
 
          {/* Market */}
          <ComparisonCard>
-            <DataRow label="Market Status" value="No market data connected yet." />
+            {isLoading ? <Skeleton className="h-20 w-full" /> : liveData ? (
+              <>
+                <DataRow 
+                  label="Official Valuation" 
+                  value={liveData.valuationZar ? `R ${Number(liveData.valuationZar).toLocaleString()}` : "Not available"} 
+                />
+                {(() => {
+                  if (!liveData.valuationZar) return null;
+                  const val = SpatialComputationService.calculateValuation({
+                    valuation: liveData.valuationZar,
+                    zoningCode: liveData.zoningCode
+                  });
+                  return (
+                    <>
+                      <DataRow 
+                        label="Monthly Municipal Rates" 
+                        value={`R ${Math.round(val.monthlyPropertyRatesZar).toLocaleString()} / mo`} 
+                      />
+                      <DataRow 
+                        label="Total Utility + Rates Est." 
+                        value={`R ${Math.round(val.totalMonthlyUtilityEstimateZar).toLocaleString()} / mo`} 
+                      />
+                    </>
+                  );
+                })()}
+              </>
+            ) : (
+              <DataRow label="Market Status" value="No market data connected yet." />
+            )}
          </ComparisonCard>
 
          {/* Context */}
          <ComparisonCard>
-            <DataRow label="Area Context" value="Context data not loaded." />
+            {isLoading ? <Skeleton className="h-20 w-full" /> : liveData ? (
+              <>
+                <DataRow label="Suburb / Allotment" value={valueOrDefault(liveData.suburb || liveData.allotmentArea)} />
+                <DataRow label="Municipality" value={valueOrDefault(liveData.municipality)} />
+                {liveData.center && (
+                  <DataRow 
+                    label="Coordinates (EPSG:4326)" 
+                    value={`[${Number(liveData.center.lng).toFixed(4)}, ${Number(liveData.center.lat).toFixed(4)}]`} 
+                  />
+                )}
+              </>
+            ) : (
+              <DataRow label="Area Context" value="Context data not loaded." />
+            )}
          </ComparisonCard>
 
          {/* Notes */}

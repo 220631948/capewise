@@ -31,9 +31,11 @@
  *
  * CHANGE NOTES:
  *   - Content rendered through Radix Portal with popper positioning
+ *   - Trigger: 44px min-h + focus-visible:ring-2 focus-ring; Item: 44px min-h (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep all named exports for consumers of the full surface
+ *   - Focus ring uses --focus-ring; 44px targets enforced on Trigger/Item
  * ============================================================
  */
 import * as React from "react"
@@ -55,7 +57,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex min-h-[44px] w-full items-center justify-between rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-3 py-2 text-sm text-surface-900 dark:text-surface-50 data-[placeholder]:text-surface-400 dark:data-[placeholder]:text-surface-500 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+      "flex min-h-[44px] w-full items-center justify-between rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 px-3 py-2 text-sm text-surface-900 dark:text-surface-50 data-[placeholder]:text-surface-500 dark:data-[placeholder]:text-surface-400 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
       className
     )}
     {...props}
@@ -154,7 +156,7 @@ const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex w-full cursor-default select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none focus:bg-surface-100 dark:focus:bg-surface-800 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex min-h-[44px] w-full cursor-default select-none items-center rounded-md py-2 pl-8 pr-2 text-sm outline-none focus:bg-surface-100 dark:focus:bg-surface-800 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}

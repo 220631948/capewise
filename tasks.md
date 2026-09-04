@@ -59,4 +59,19 @@
 | `/app/tasks` | **100** | **100** | **100** | **0** | PASSED |
 | `/app/compare` | **100** | **100** | **100** | **0** | PASSED |
 | `/app/deals` | **100** | **100** | **100** | **0** | PASSED |
+| `/admin-dashboard` | **100** | **100** | **100** | **0** | PASSED |
+
+## Workstream 9: Autonomous Multi-Viewport Audits & Seam Hardening (Orchestrator 7)
+- [x] **TASK-09**: Deduplicate active layers across storage and render tree (`useMapSessionPersistence.ts`, `MapPage.tsx`, `LayerPanel.tsx`)
+  - **Evidence**: Fixed `Encountered two children with the same key` warnings on `/app/map`.
+  - **Status**: FIXED & VERIFIED
+- [x] **TASK-10**: Root Admin Route Aliases in `src/App.tsx`
+  - **Evidence**: `/admin-dashboard` redirected directly to `/app/admin-dashboard`.
+  - **Status**: FIXED & VERIFIED
+- [x] **TASK-11**: Multi-Viewport Browser Audits across 5 Primary Routes
+  - **Evidence**: Captured 15 screenshots across desktop, tablet, and mobile 390px in `artifacts/screenshots/`.
+  - **Status**: VERIFIED & PASS
+- [x] **TASK-12**: Deep Property Comparison Dossier (`LiveCompareColumn.tsx`)
+  - **Evidence**: Computed statutory municipal valuation and rates dynamically via `SpatialComputationService`.
+  - **Status**: FIXED & VERIFIED
 

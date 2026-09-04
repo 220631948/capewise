@@ -41,10 +41,15 @@
  *   - Added Lo19/Lo27 coordinate reprojection & zero [0,0] Null Island rejection
  *   - Calibrated 5 Retreat Road, Cafda Village primary test fixture
  *   - Gated offline warning to avoid false positives on cached/synthetic resolution
+ *   - P0 TRUST (2026-09-03): Tier-2 CADASTRE_PARCELS_STORE + getDynamicFallbackRecord
+ *     relabeled synthetic-fixture/demo-unverified, status demo (IDs preserved);
+ *     live upstream EGIS MapServer 57/59 records keep verified-source-record.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
  *   - Zero widget/banner collisions; preserve right-hand-rule GeoJSON ring orientation
+ *   - Never present synthetic-fixture/demo-unverified records as production;
+ *     surface DEMO badge in UI (DealsPage, ComparableSalesPanel, ValuationExplainPanel).
  * ============================================================
  */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
@@ -172,6 +177,8 @@ export interface CadastreParcelRecord {
 }
 
 export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
+  // P0 TRUST: deterministic synthetic DEMO fixtures (IDs preserved).
+  // Never present as municipal production; consumers must badge DEMO.
   // Primary Test Fixture: 5 Retreat Road, Cafda Village, Cape Town
   {
     id: "wcgp-1029",
@@ -341,7 +348,7 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
     municipality: rec.municipality,
     address: rec.address,
     center: rec.center,
-    status: 'live',
+    status: 'demo',
     zoning: rec.zoningDescription,
     zoningCategory: rec.zoningCode,
     zoningScheme: rec.zoningScheme,
@@ -381,14 +388,14 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
       MARKET_VALUATION: rec.valuationZar
     },
     provenance: {
-      sourceId: 'wcgp-sg-cadastre-tier2',
-      sourceName: 'Cape Town Cadastre Store (DMS 2015 Indexed)',
+      sourceId: 'synthetic-fixture-tier2',
+      sourceName: 'CapeWise Demo Fixture Store (DMS 2015 Indexed) — DEMO, not municipal source',
       recordId: String(rec.objectId),
       geometryType: 'Polygon',
       fetchedAt: new Date().toISOString(),
-      verifiedAt: new Date().toISOString(),
-      verificationStatus: 'verified-source-record',
-      displayMode: 'source-geometry'
+      verifiedAt: null,
+      verificationStatus: 'demo-unverified',
+      displayMode: 'demo-geometry'
     }
   };
 }
@@ -632,7 +639,7 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
     municipality: "City of Cape Town",
     address: address,
     center: { lat: validLat, lng: validLng },
-    status: 'live',
+    status: 'demo',
     zoning: zoning,
     zoningCategory: zoning.split(' ')[0],
     zoningScheme: "DMS 2015",
@@ -670,14 +677,14 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
       MARKET_VALUATION: valuationZar
     },
     provenance: {
-      sourceId: 'wcgp-sg-cadastre-fallback',
-      sourceName: 'CapeWise Cadastre Intelligence Engine',
+      sourceId: 'synthetic-fixture-fallback',
+      sourceName: 'CapeWise Demo Fallback Engine — DEMO, not municipal source',
       recordId: generatedId,
       geometryType: parcelGeometry.type,
       fetchedAt: new Date().toISOString(),
-      verifiedAt: new Date().toISOString(),
-      verificationStatus: 'verified-source-record',
-      displayMode: 'source-geometry'
+      verifiedAt: null,
+      verificationStatus: 'demo-unverified',
+      displayMode: 'demo-geometry'
     }
   };
 }

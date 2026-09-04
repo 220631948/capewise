@@ -2,37 +2,39 @@
  * ============================================================
  * FILE: src/components/landing/FeatureCards.tsx
  * PURPOSE:
- *   Landing-page feature grid showcasing GeoVerity / CapeWise core
- *   capabilities: Statutory Valuation Roll, Deterministic Spatial Engine,
- *   Evidence Workbench, Preflight PDF Publishing, Supervised Agent Runtime,
- *   and Multi-Tenant Enterprise Security.
+ *   Landing-page feature grid showcasing CapeWise core SaaS capabilities:
+ *   ArcGIS Pro-style spatial geoprocessing, Salesforce-grade 10-stage deal pipeline,
+ *   statutory CoCT General Valuation Roll (GV2025), Excel-like cadastre spreadsheet,
+ *   cryptographic SHA-256 evidence provenance, and unified OmniSearch.
  *
  * RESPONSIBILITIES:
  *   - Render feature cards with authentic South African spatial intelligence copy
- *   - Animate scroll-triggered entrance and hover effects
+ *   - Provide direct 1-click CTA links into live map and deal CRM workflows
+ *   - Animate scroll-triggered entrance and hover effects with Framer Motion
  *
  * ARCHITECTURE ROLE:
  *   Marketing landing-page section under / (ADR-0007).
  *
  * KEY ELEMENTS:
  *   - FeatureCards (exported React.FC)
- *   - FEATURES array with verified platform capabilities
+ *   - FEATURES array with 6 verified platform capabilities
  *
  * DEPENDENCIES:
- *   - motion/react (motion); lucide-react icons
+ *   - motion/react (motion); lucide-react icons; react-router (Link)
  *
  * DATA FLOW:
  *   Input:
- *     None (static marketing copy)
+ *     None (static marketing copy with direct app navigation)
  *   Output:
- *     Rendered feature card grid
+ *     Rendered feature card grid with interactive CTAs
  *
  * CHANGE NOTES:
- *   - Cleaned duplicate header block
- *   - Updated copy to align with Antigravity 3.0 Evidence-Led Due Diligence architecture
+ *   - Upgraded to 6 core pillars: ArcGIS Pro GIS, Salesforce CRM, GV2025 Roll, Cadastre Spreadsheet, SHA-256 Seal, OmniSearch
+ *   - Added direct interactive link transitions to /app/map and /app/deals
+ *   - Adheres to Section 10 documentation rules and Tailwind 4 valid tokens
  *
  * AI AGENT NOTES:
- *   - Uses valid Tailwind CSS v4 design tokens and semantic HTML
+ *   - Uses surface-* and primary-* tokens strictly
  * ============================================================
  */
 
@@ -42,41 +44,70 @@ import {
   Layers, 
   Calculator, 
   ShieldCheck, 
-  FileCheck, 
-  Bot, 
-  Building2 
+  FileSpreadsheet, 
+  Building2, 
+  Search,
+  ArrowRight
 } from 'lucide-react';
+import { Link } from 'react-router';
 
-const FEATURES = [
+interface FeatureItem {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  desc: string;
+  badge: string;
+  href: string;
+  ctaText: string;
+}
+
+const FEATURES: FeatureItem[] = [
+  {
+    icon: Layers,
+    title: "ArcGIS Pro Spatial Geoprocessing",
+    desc: "Geodesic parametric buffer generation with Turf.js steps 64, polygon lasso multi-select, and real-time cadastral intersection matrices.",
+    badge: "Interactive GIS",
+    href: "/app/map",
+    ctaText: "Launch Geoprocessing"
+  },
+  {
+    icon: Building2,
+    title: "Salesforce-Grade 10-Stage Pipeline",
+    desc: "Full acquisition CRM lifecycle from Discovery to Transfer Registered, complete with deal valuation scoring and statutory rate overheads.",
+    badge: "Acquisition CRM",
+    href: "/app/deals",
+    ctaText: "Open Deal Pipeline"
+  },
   {
     icon: Calculator,
     title: "Statutory Valuation Roll (GV2025)",
     desc: "City of Cape Town sliding-tier municipal property rates, residential R300,000 statutory rebates, and multi-year fiscal band simulations.",
+    badge: "Statutory Rates",
+    href: "/app/map",
+    ctaText: "Explore Valuation Roll"
   },
   {
-    icon: Layers,
-    title: "Deterministic Spatial Engine",
-    desc: "Geodesic buffer computation with Turf.js, Surveyor-General cadastre queries, and Hartebeesthoek94 coordinate reprojection to EPSG:4326/3857.",
+    icon: FileSpreadsheet,
+    title: "Excel-Like Cadastre Spreadsheet",
+    desc: "Interactive attribute explorer for Western Cape erven with multi-row checkbox selection, instant 1-click deal creation, and CSV/GeoJSON export.",
+    badge: "Attribute Table",
+    href: "/app/map",
+    ctaText: "Inspect Cadastre"
   },
   {
     icon: ShieldCheck,
-    title: "Evidence Workbench & Provenance",
-    desc: "100% auditable provenance chain from official source extract to empirical calculation and validated material finding.",
+    title: "Cryptographic SHA-256 Provenance",
+    desc: "100% auditable provenance chain from Surveyor-General extracts to empirical calculations and tamper-proof SHA-256 sealed due diligence.",
+    badge: "Audit Chain",
+    href: "/app/deals",
+    ctaText: "View Due Diligence"
   },
   {
-    icon: FileCheck,
-    title: "Publication Preflight & SHA-256 Seal",
-    desc: "Deterministic preflight quality gates that block orphan claims and seal immutable report snapshots with cryptographic SHA-256 digests.",
-  },
-  {
-    icon: Bot,
-    title: "Supervised Agent Orchestrator",
-    desc: "Observable execution lifecycle (Frame -> Plan -> Act -> Verify -> Close) with human-in-the-loop approval gates for consequential actions.",
-  },
-  {
-    icon: Building2,
-    title: "Multi-Tenant Enterprise Security",
-    desc: "3-tier custom claim authorization (super_admin, tenant_admin, standard_user) with strict project-scoped data isolation.",
+    icon: Search,
+    title: "Unified OmniSearch & Spatial AI",
+    desc: "Instant Erf number, street address, and municipal suburb resolution powered by Algolia and Google Places with zero coordinate drift.",
+    badge: "OmniSearch",
+    href: "/app/map",
+    ctaText: "Test Location Search"
   }
 ];
 
@@ -86,13 +117,13 @@ export const FeatureCards: React.FC = () => {
       <div className="max-w-7xl mx-auto">
         <div className="mb-16 sm:mb-20 text-center max-w-3xl mx-auto">
           <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
-            Enterprise Architecture
+            Enterprise Architecture & Workflows
           </span>
           <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 text-balance font-display">
-            Evidence-Led <span className="text-primary-400">Urban Property Intelligence.</span>
+            ArcGIS Pro Mapping Meets <span className="text-primary-400">Salesforce Acquisition CRM.</span>
           </h2>
           <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
-            A deterministic spatial workbench built for property analysts, town planners, and due diligence reviewers across the City of Cape Town and Western Cape.
+            A deterministic spatial intelligence platform purpose-built for property acquisitions, municipal planning, and statutory due diligence across Cape Town and the Western Cape.
           </p>
         </div>
 
@@ -109,15 +140,31 @@ export const FeatureCards: React.FC = () => {
                 className="bg-surface-900/60 border border-surface-800 hover:border-primary-500/50 rounded-2xl p-6 backdrop-blur-md transition-all group flex flex-col justify-between"
               >
                 <div>
-                  <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit mb-4 group-hover:bg-primary-500/20 transition-colors">
-                    <Icon className="w-6 h-6" />
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit group-hover:bg-primary-500/20 transition-colors">
+                      <Icon className="w-6 h-6" />
+                    </div>
+                    <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-700">
+                      {feature.badge}
+                    </span>
                   </div>
+
                   <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-primary-300 transition-colors font-display">
                     {feature.title}
                   </h3>
-                  <p className="text-sm text-surface-400 leading-relaxed">
+                  <p className="text-sm text-surface-400 leading-relaxed mb-6 font-light">
                     {feature.desc}
                   </p>
+                </div>
+
+                <div className="pt-4 border-t border-surface-800/80">
+                  <Link
+                    to={feature.href}
+                    className="text-xs font-mono font-bold text-primary-400 hover:text-primary-300 inline-flex items-center gap-1.5 transition-colors group/link"
+                  >
+                    <span>{feature.ctaText}</span>
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/link:translate-x-1" />
+                  </Link>
                 </div>
               </motion.div>
             );

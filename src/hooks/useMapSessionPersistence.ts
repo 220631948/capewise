@@ -4,12 +4,14 @@
  * PURPOSE:
  *   Persists and restores map session state (center, zoom, pitch, bearing,
  *   active layers, base map) to localStorage with debounce and schema
- *   validation.
- *   Provides a helper to read saved state and a way to clear it.
+ *   validation. Canonical layer ids only (erf_boundaries, zoning_dms);
+ *   legacy aliases are migrated on read. Complements Firestore-based user
+ *   preference sync, which wins on conflict (see conflict note below).
  *
  * RESPONSIBILITIES:
  *   - Debounce-save current map state to localStorage
  *   - Read + validate persisted state with graceful fallback to defaults
+ *   - Migrate legacy layer aliases to canonical registry ids on read
  *   - Clear the persisted session
  *
  * ARCHITECTURE ROLE:
@@ -19,11 +21,13 @@
  * KEY ELEMENTS:
  *   - MapSessionState interface
  *   - getSavedMapSessionState()
+ *   - migrateLegacyLayerId(id)
  *   - useMapSessionPersistence(currentState) -> { clearSession }
  *
  * DEPENDENCIES:
  *   - react (useEffect, useCallback, useRef)
  *   - use-debounce (useDebounce)
+ *   - @/registry/mapLayerRegistry (resolveCanonicalId)
  *
  * DATA FLOW:
  *   Input:
@@ -35,13 +39,27 @@
  *   - Storage key: 'capewise_map_session_state'
  *   - Skips the first render so restored state is not immediately overwritten
  *   - Default viewport is a South African national view (lat -33.5, lng 19, zoom 6)
+ *   - Default layers are canonical ids erf_boundaries/zoning_dms (P2);
+ *     legacy wcgp-cadastre-vector/wcgp-zoning(-raster) ids migrate on read
+ *   - Conflict winner: Firestore userPreferences/{uid} (useLayerPreferences)
+ *     wins over this localStorage snapshot. MapPage seeds useState from
+ *     here, then overwrites with Firestore layerPrefs once profile/prefs
+ *     load — local edits debounce back to both stores (2000ms guards).
+ *   - Deduplicate activeLayers on read to eliminate React duplicate key errors
+ *   - Uses registry-backed resolveCanonicalId to canonicalize all layer aliases
+ *     (including zonation_overlay -> zoning_overlay).
  *
  * AI AGENT NOTES:
  *   - localStorage guards for SSR/undefined-window environments.
+ *   - Emit canonical ids only; map any new legacy alias in
+ *     migrateLegacyLayerId before returning persisted state.
+ *   - Do not change the conflict order here: Firestore userPreferences is
+ *     the cross-device source of truth, localStorage is the offline seed.
  * ============================================================
  */
 import { useEffect, useCallback, useRef } from 'react';
 import { useDebounce } from 'use-debounce';
+import { resolveCanonicalId } from '@/registry/mapLayerRegistry';
 
 export interface MapSessionState {
   center: { lat: number; lng: number };
@@ -54,14 +72,21 @@ export interface MapSessionState {
 
 const STORAGE_KEY = 'capewise_map_session_state';
 
+// Canonical layer ids per mapLayerRegistry (P2). Firestore
+// userPreferences/{uid} remains the conflict winner over this snapshot:
+// MapPage seeds from here, then useLayerPreferences overwrites on load.
 const DEFAULT_SESSION_STATE: MapSessionState = {
   center: { lat: -33.5, lng: 19.0 },
   zoom: 6,
   pitch: 0,
   bearing: 0,
-  activeLayers: ['wcgp-cadastre-vector', 'wcgp-zoning'],
+  activeLayers: ['erf_boundaries', 'zoning_dms'],
   baseMap: 'hybrid'
 };
+
+export function migrateLegacyLayerId(id: string): string {
+  return resolveCanonicalId(id);
+}
 
 /**
  * Reads persisted map session state from localStorage with graceful fallback.
@@ -86,7 +111,7 @@ export function getSavedMapSessionState(): MapSessionState {
         zoom: parsed.zoom,
         pitch: typeof parsed.pitch === 'number' ? parsed.pitch : 0,
         bearing: typeof parsed.bearing === 'number' ? parsed.bearing : 0,
-        activeLayers: parsed.activeLayers,
+        activeLayers: Array.from(new Set((parsed.activeLayers as string[]).map(migrateLegacyLayerId))),
         baseMap: parsed.baseMap || 'hybrid'
       };
     }
@@ -112,7 +137,11 @@ export function useMapSessionPersistence(currentState: MapSessionState) {
 
     if (typeof window !== 'undefined' && debouncedState) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(debouncedState));
+        const sanitizedState: MapSessionState = {
+          ...debouncedState,
+          activeLayers: Array.from(new Set((debouncedState.activeLayers || []).map(migrateLegacyLayerId)))
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizedState));
       } catch (err) {
         console.error('Failed to save map session state to localStorage:', err);
       }

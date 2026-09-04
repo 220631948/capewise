@@ -27,9 +27,11 @@
  *
  * CHANGE NOTES:
  *   - Active trigger styled with elevated background/shadow
+ *   - Trigger: min-h 44px + focus-visible:ring-2 focus-ring; List min-h 44px (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep all named exports; value/onValueChange controlled by consumers
+ *   - Touch target 44px enforced; contrast AA via surface-700/300
  * ============================================================
  */
 import * as React from "react"
@@ -45,7 +47,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex min-h-[44px] items-center justify-center rounded-xl bg-surface-100 dark:bg-surface-800/80 p-1 text-surface-500 dark:text-surface-400 border border-surface-200/60 dark:border-surface-700/40",
+      "inline-flex min-h-[44px] items-center justify-center rounded-xl bg-surface-100 dark:bg-surface-800/80 p-1 text-surface-600 dark:text-surface-300 border border-surface-200/60 dark:border-surface-700/40",
       className
     )}
     {...props}
@@ -60,7 +62,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-surface-50 dark:data-[state=active]:bg-surface-900 data-[state=active]:text-surface-900 dark:data-[state=active]:text-surface-50 data-[state=active]:shadow-sm text-surface-600 dark:text-surface-300",
+      "inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-surface-50 dark:data-[state=active]:bg-surface-900 data-[state=active]:text-surface-900 dark:data-[state=active]:text-surface-50 data-[state=active]:shadow-sm text-surface-700 dark:text-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0",
       className
     )}
     {...props}

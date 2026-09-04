@@ -2,10 +2,11 @@
  * ============================================================
  * FILE: src/components/map/analysis/SpatialAnalysisPanel.tsx
  * PURPOSE:
- *   Top-level geospatial analysis panel that tabs between Buffer,
- *   Measure, and Query modes. Currently hosts the BufferAnalysisTool
- *   and provides placeholder states for measurement and point-in-
- *   polygon queries.
+ *   DEPRECATED (hidden from all user-visible menus; kept, not deleted).
+ *   Legacy top-level geospatial analysis panel that tabbed between Buffer,
+ *   Measure, and Query modes. Canonical buffer entry is ParametricBufferPanel
+ *   (src/components/map/buffer/ParametricBufferPanel.tsx). Measure and Query
+ *   tabs were visual placeholders only. This file remains for audit history.
  *
  * RESPONSIBILITIES:
  *   - Provide a tabbed container for spatial analysis tools
@@ -31,7 +32,13 @@
  *     onAnalysisResult(result) with generated buffer GeoJSON
  *
  * CHANGE NOTES:
+ *   - DEPRECATED: hidden from menus/drawers; route entry through
+ *     ParametricBufferPanel. Kept (not deleted) per preserve + add-only.
  *   - Measure and Query tabs are visual placeholders only
+ *
+ * AI AGENT NOTES:
+ *   - Do NOT mount this in any menu/drawer; render logs a deprecation
+ *     warning. All buffer entry goes through ParametricBufferPanel.
  * ============================================================
  */
 import React, { useState } from 'react';
@@ -52,6 +59,11 @@ export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
   mapRef
 }) => {
   const [activeTab, setActiveTab] = useState<'buffer' | 'measure' | 'query'>('buffer');
+
+  // DEPRECATED hide-not-delete: hidden from menus; warns when rendered.
+  React.useEffect(() => {
+    console.warn('[DEPRECATED] SpatialAnalysisPanel is hidden; use ParametricBufferPanel.');
+  }, []);
 
   return (
     <Card className="p-4 shadow-xl w-80 pointer-events-auto border border-surface-200 bg-surface-50">

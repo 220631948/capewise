@@ -2,198 +2,81 @@
  * ============================================================
  * FILE: src/components/map/GooglePlacesAutocomplete.tsx
  * PURPOSE:
- *   Address/place autocomplete input backed by the Google Places proxy. Users
- *   type a query and pick a suggestion to recenter the map on that place.
+ *   DEPRECATED standalone Google Places autocomplete. Logic has been integrated
+ *   as mode:'places' inside OmniSearchPalette (debounce 300ms, sessionToken,
+ *   mapCenter bias, EPSG guards). This file remains as a deprecated wrapper
+ *   for import compat only.
  *
  * RESPONSIBILITIES:
- *   - Fetch place predictions as the user types
- *   - Render a suggestion dropdown with loading/empty states
- *   - Emit the selected place to map navigation
+ *   - Deprecated shim delegating to OmniSearchPalette mode='places'
+ *   - Preserves original props (onSelect, className, placeholder) via adapter
  *
  * ARCHITECTURE ROLE:
- *   Place-based search input feeding the shared map search flow.
+ *   Wrapper / alias for backwards compat. New code must use OmniSearchPalette.
+ *   Hybrid map stack preserved: MapLibre primary, Google only for search.
  *
  * KEY ELEMENTS:
- *   - GooglePlacesAutocomplete component
- *   - Predictions list state
- *   - onSelect callback
+ *   - GooglePlacesAutocomplete (deprecated wrapper around OmniSearchPalette)
  *
  * DEPENDENCIES:
- *   - React
- *   - Google Places proxy API client
- *   - UI primitives (Input)
+ *   - @/components/search/OmniSearchPalette (single facade, contains Google logic)
  *
  * DATA FLOW:
  *   Input:
- *     Free-text query.
+ *     query via OmniSearchPalette places mode
  *   Output:
- *     Selected place (coords + label) via onSelect.
+ *     onSelect callback with place details (EPSG:4326 validated)
  *
  * CHANGE NOTES:
- *   - Debounce keystrokes to limit proxy calls.
+ *   - Deprecated 2026-09: standalone widget removed, logic moved to
+ *     OmniSearchPalette with proper debounces (Algolia 250ms, Google 300ms),
+ *     sessionToken lifecycle, and tenant-agnostic EPSG guards
+ *   - No second search bar should be mounted; AppLayout hosts sole palette
  *
  * AI AGENT NOTES:
- *   - Keep dropdown keyboard-navigable (arrow keys + enter).
+ *   - Do not mount standalone alongside OmniSearchPalette — use AppLayout header only
+ *   - No API key exposure; Google proxy via /api/maps/autocomplete with locationBias
  * ============================================================
  */
-import React, { useState, useEffect, useRef } from 'react';
-import { Search, Loader2, MapPin } from 'lucide-react';
-import { cn } from '@/lib/utils';
+
+import React from 'react';
+import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
+
+let warned = false;
 
 interface GooglePlacesAutocompleteProps {
-    onSelect: (place: any) => void;
-    className?: string;
-    placeholder?: string;
+  onSelect: (place: any) => void;
+  className?: string;
+  placeholder?: string;
 }
 
-export const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({ 
-    onSelect, 
-    className,
-    placeholder = "Search addresses or places in Cape Town..." 
+/**
+ * @deprecated Use OmniSearchPalette with mode 'places'. Standalone GooglePlacesAutocomplete
+ * was consolidated to eliminate duplicate stacks and ensure single debounced Google flow.
+ */
+export const GooglePlacesAutocomplete: React.FC<GooglePlacesAutocompleteProps> = ({
+  onSelect,
+  className,
+  placeholder
 }) => {
-    const [input, setInput] = useState('');
-    const [suggestions, setSuggestions] = useState<any[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
-    const [isOpen, setIsOpen] = useState(false);
-    const [sessionToken, setSessionToken] = useState('');
-    const containerRef = useRef<HTMLDivElement>(null);
-    const [highlightedIndex, setHighlightedIndex] = useState(-1);
-
-    // Generate session token on mount
-    useEffect(() => {
-        setSessionToken(crypto.randomUUID());
-    }, []);
-
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
-
-    useEffect(() => {
-        const fetchSuggestions = async () => {
-            if (input.trim().length < 3) {
-                setSuggestions([]);
-                return;
-            }
-
-            setIsLoading(true);
-            try {
-                const response = await fetch('/api/maps/autocomplete', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ 
-                        input, 
-                        sessionToken,
-                        // Context: Optimized for Cape Town
-                        locationBias: {
-                            circle: {
-                                center: { latitude: -33.9249, longitude: 18.4241 },
-                                radius: 50000.0
-                            }
-                        }
-                    })
-                });
-                const data = await response.json();
-                setSuggestions(data.suggestions || []);
-            } catch (err) {
-                console.error("Autocomplete fetch error", err);
-            } finally {
-                setIsLoading(false);
-            }
-        };
-
-        const debounce = setTimeout(fetchSuggestions, 300);
-        return () => clearTimeout(debounce);
-    }, [input, sessionToken]);
-
-    const handleSelect = async (suggestion: any) => {
-        setInput(suggestion.placePrediction.text.text);
-        setIsOpen(false);
-        setSuggestions([]);
-        
-        // Fetch full details
-        try {
-            const res = await fetch(`/api/maps/places/${suggestion.placePrediction.placeId}`);
-            if (res.ok) {
-                const details = await res.json();
-                onSelect(details);
-                // Reset session token after a completed selection
-                setSessionToken(crypto.randomUUID());
-            }
-        } catch (err) {
-            console.error("Place details fetch error", err);
-        }
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent) => {
-        if (!isOpen) return;
-        if (e.key === 'ArrowDown') {
-            setHighlightedIndex(prev => Math.min(prev + 1, suggestions.length - 1));
-        } else if (e.key === 'ArrowUp') {
-            setHighlightedIndex(prev => Math.max(prev - 1, 0));
-        } else if (e.key === 'Enter' && highlightedIndex >= 0) {
-            handleSelect(suggestions[highlightedIndex]);
-        }
-    };
-
-    return (
-        <div className={cn("relative", className)} ref={containerRef}>
-            <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
-                <input
-                    type="text"
-                    value={input}
-                    onKeyDown={handleKeyDown}
-                    onChange={(e) => {
-                        setInput(e.target.value);
-                        setIsOpen(true);
-                    }}
-                    onFocus={() => setIsOpen(true)}
-                    placeholder={placeholder}
-                    className="w-full pl-9 pr-4 py-2.5 bg-surface-50 border border-surface-200 rounded-lg text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all font-medium"
-                />
-                {isLoading && (
-                    <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                        <Loader2 className="w-4 h-4 text-primary-500 animate-spin" />
-                    </div>
-                )}
-            </div>
-
-            {isOpen && suggestions.length > 0 && (
-                <div className="absolute top-full mt-2 w-full bg-surface-50 border border-surface-200 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                    <div className="p-2 border-b border-surface-100 bg-surface-50">
-                        <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest pl-2">Google Maps Autocomplete</span>
-                    </div>
-                    {suggestions.map((s, index) => (
-                        <button
-                            key={s.placePrediction.placeId}
-                            onClick={() => handleSelect(s)}
-                            onMouseEnter={() => setHighlightedIndex(index)}
-                            className={cn(
-                                "w-full text-left p-3 flex items-start gap-3 transition-colors border-b last:border-0 border-surface-50",
-                                index === highlightedIndex ? "bg-primary-50" : "hover:bg-surface-50"
-                            )}
-                        >
-                            <div className="bg-surface-50 p-1.5 rounded border border-surface-200 text-primary-500 mt-0.5">
-                                <MapPin className="w-3.5 h-3.5" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <div className="text-sm font-semibold text-surface-900 truncate">
-                                    {s.placePrediction.structuredFormat.mainText.text}
-                                </div>
-                                <div className="text-[11px] text-surface-500 truncate">
-                                    {s.placePrediction.structuredFormat.secondaryText?.text}
-                                </div>
-                            </div>
-                        </button>
-                    ))}
-                </div>
-            )}
-        </div>
-    );
+  if (!warned && typeof window !== 'undefined') {
+    warned = true;
+    console.warn('[DEPRECATED] GooglePlacesAutocomplete standalone is deprecated. Use OmniSearchPalette (mode:places) instead.');
+  }
+  // Delegate selection: OmniSearchPalette already handles Google Places with sessionToken + bias
+  const handleSelectResult = (hit: any) => {
+    // hit may already be normalized ParcelRecord-like or raw Google place detail
+    const detail = hit.properties || hit;
+    // Ensure we forward something GooglePlaces-shaped for legacy callers
+    onSelect(detail);
+  };
+  return (
+    <div className={className}>
+      {/* Delegates to single facade; placeholder preserved via aria, actual input is inside palette */}
+      <OmniSearchPalette onSelectResult={handleSelectResult} />
+      {placeholder ? <span className="sr-only">{placeholder}</span> : null}
+    </div>
+  );
 };
+
+export default GooglePlacesAutocomplete;

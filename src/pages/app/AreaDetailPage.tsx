@@ -36,6 +36,7 @@
  *
  * CHANGE NOTES:
  *   - Area identifier is used directly as display title (hyphens to spaces)
+ *   - TRACK R10: explicit DEMO shell banner with justification; compare/bookmark/map CTAs remain live (copy-only)
  *
  * AI AGENT NOTES:
  *   - Data shown is largely placeholder/static until live area sources are connected
@@ -139,8 +140,11 @@ export const AreaDetailPage = () => {
 
       <div role="region" aria-label="Area Detail Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-4xl mx-auto space-y-6">
-          <DataStatusBanner 
-            status="Dataset status: Live data is available from authoritative sources. Analytical layers provide environmental context."
+          {/* TRACK R10 copy-only: area shell is DEMO placeholder; compare/bookmark/map actions stay live. */}
+          <DataStatusBanner
+            variant="warning"
+            title="DEMO — area detail shell"
+            status="Placeholder analysis: overview, planning, market, infrastructure, and projects tabs show static shells until verified area datasets land. Compare, bookmark, and map actions on this page are live."
           />
 
           {activeTab === 'overview' && (

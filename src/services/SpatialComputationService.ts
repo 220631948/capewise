@@ -66,6 +66,8 @@
  *   - calculateBuffer hard-rejects the Null-Island [0,0] center.
  *   - rankComparables silently falls back to default Cape Town coordinates
  *     (18.4241, -33.9249) when anchor geometry cannot be resolved.
+ *   - P0 TRUST (2026-09-03): coctFY2025() is the single canonical FY2025 entry;
+ *     all UI/export wrappers must delegate here, never hardcode 0.0063/0.0126.
  *
  * AI AGENT NOTES:
  *   - All coordinates entering Turf calls must be [longitude, latitude]
@@ -275,6 +277,17 @@ export const COCT_VALUATION_BANDS: MunicipalValuationBand[] = COCT_TEMPORAL_VALU
 
 export class SpatialComputationService {
   /**
+   * P0 TRUST canonical: single FY2025 CoCT entry.
+   * Thin wrappers (DealsPage, cadastreExportService.coctRateFor, table enrichment)
+   * MUST delegate here — never hardcode 0.0063/0.0126 or 185/224 tariffs.
+   * Formula lives in computeValuationMatrix: monthly = (taxable*rateFactor)/12
+   * with R300k residential exemption + band rebate, FY2025 band tariffs.
+   */
+  static coctFY2025(valuationZar: number, zoning: string = 'Single Residential 1'): ValuationMatrixResult {
+    return this.computeValuationMatrix(valuationZar, zoning, '2025');
+  }
+
+  /**
    * Resolves municipal property valuation logic utilizing the City of Cape Town sliding-tier frameworks
    */
   static calculateValuation(propertyData: any, assessmentDate?: Date): ValuationMatrixResult {
@@ -483,12 +496,23 @@ export class SpatialComputationService {
   ): ValuationMatrixResult {
     const rawValuation = Number(valuation);
     const cleanValue = isNaN(rawValuation) ? 0 : Math.max(0, rawValuation);
+    // P0 TRUST: commercial when description keywords OR code prefixes match
+    // AGENTS.md §5 (GB1, MU, SR2-Commercial). Token-prefix avoids 'IN' substring
+    // false-positives in e.g. 'Single Residential'.
+    const zoningUpper = String(zoning || '').toUpperCase().trim();
+    const zoningLower = String(zoning || '').toLowerCase();
+    const codeToken = zoningUpper.split(/[\s-]+/)[0] || '';
     const isCommercial = zoning ? (
-                         zoning.toLowerCase().includes('business') || 
-                         zoning.toLowerCase().includes('mixed') || 
-                         zoning.toLowerCase().includes('commercial') ||
-                         zoning.toLowerCase().includes('industrial')
-                       ) : false;
+      zoningLower.includes('business') ||
+      zoningLower.includes('mixed') ||
+      zoningLower.includes('commercial') ||
+      zoningLower.includes('industrial') ||
+      codeToken.startsWith('GB') ||
+      codeToken.startsWith('MU') ||
+      codeToken.startsWith('GI') ||
+      codeToken.startsWith('CO') ||
+      codeToken.startsWith('IN')
+    ) : false;
 
     // Resolve fiscal year based on CoCT's July 1st fiscal shift cycle
     let fiscalYear = '2025'; // Standard fallback/default cycle

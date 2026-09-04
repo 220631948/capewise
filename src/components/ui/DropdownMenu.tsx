@@ -30,9 +30,11 @@
  *
  * CHANGE NOTES:
  *   - Content rendered through Radix Portal
+ *   - Items: min-h 44px + focus-visible:ring-2 focus-ring; SubTrigger 44px (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep all named exports; consumers rely on the full surface
+ *   - Focus ring uses --focus-ring; 44px targets enforced
  * ============================================================
  */
 import * as React from "react";
@@ -54,7 +56,7 @@ export const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      "flex cursor-default select-none items-center rounded-md px-2 py-1.5 text-sm outline-none focus:bg-surface-100 dark:focus:bg-surface-800 data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800",
+      "flex min-h-[44px] cursor-default select-none items-center rounded-md px-2 py-1.5 text-sm outline-none focus:bg-surface-100 dark:focus:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800",
       inset && "pl-8",
       className
     )}
@@ -106,7 +108,7 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center rounded-md px-2 py-1.5 text-sm outline-none transition-colors focus:bg-surface-100 dark:focus:bg-surface-800 focus:text-surface-900 dark:focus:text-surface-50 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex min-h-[44px] cursor-default select-none items-center rounded-md px-2 py-1.5 text-sm outline-none transition-colors focus:bg-surface-100 dark:focus:bg-surface-800 focus:text-surface-900 dark:focus:text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       inset && "pl-8",
       className
     )}
@@ -122,7 +124,7 @@ export const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-surface-100 dark:focus:bg-surface-800 focus:text-surface-900 dark:focus:text-surface-50 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex min-h-[44px] cursor-default select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-surface-100 dark:focus:bg-surface-800 focus:text-surface-900 dark:focus:text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     checked={checked}
@@ -145,7 +147,7 @@ export const DropdownMenuRadioItem = React.forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-surface-100 dark:focus:bg-surface-800 focus:text-surface-900 dark:focus:text-surface-50 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex min-h-[44px] cursor-default select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none transition-colors focus:bg-surface-100 dark:focus:bg-surface-800 focus:text-surface-900 dark:focus:text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}
@@ -166,7 +168,7 @@ export const DropdownMenuLabel = React.forwardRef<
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
-    className={cn("px-2 py-1.5 text-sm font-semibold text-surface-500 dark:text-surface-400", inset && "pl-8", className)}
+    className={cn("px-2 py-1.5 text-sm font-semibold text-surface-600 dark:text-surface-300", inset && "pl-8", className)}
     {...props}
   />
 ));

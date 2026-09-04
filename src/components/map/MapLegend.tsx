@@ -2,45 +2,98 @@
  * ============================================================
  * FILE: src/components/map/MapLegend.tsx
  * PURPOSE:
- *   Interactive legend that explains active map layer symbology and doubles as
- *   a visibility toggle for those layers. Includes traffic and cadastre
- *   symbology entries.
+ *   Interactive legend that explains active map layer symbology with
+ *   thematic zoning / land-use fills driven by ThematicStyles and every
+ *   other group read from the canonical mapLayerRegistry `legend` fields.
+ *   Mirrors the match-expression palette used in ActiveVectorLayer so legend
+ *   swatches and map fills are never out of sync, and guarantees
+ *   light/dark contrast via surface tokens.
  *
  * RESPONSIBILITIES:
- *   - Render symbol/color legends for active layers
- *   - Toggle layer visibility from the legend
- *   - Cover special layers (google-traffic, cadastre)
+ *   - Render symbol/color legends for active layers backed by
+ *     mapLayerRegistry + ThematicStyles (cadastre, zoning, land-use,
+ *     facilities, traffic, flood, heritage, solar, applications, crime,
+ *     Earth Engine indicators, overlays)
+ *   - Resolve legacy layer ids to canonical registry ids (solar_potential
+ *     keeps solar_utility_yield as a matching alias)
+ *   - Label demo layers with no live feed (ee_*, crime, solar) and note
+ *     active canvas layers that publish no legend symbology
+ *   - Toggle layer visibility from the legend (kept in sync with LayerPanel)
+ *   - Cover special layers (google-traffic, cadastre, erf boundaries,
+ *     municipal reserves, public open space)
+ *   - Enforce WCAG AA contrast in both light (surface-50) and dark
+ *     (surface-900) modes; no raw white/black surfaces
  *
  * ARCHITECTURE ROLE:
- *   Legend + quick-toggle surface over the map, backed by the layer registry.
+ *   Legend + quick-toggle surface over the map, backed by the layer
+ *   registry and ThematicStyles. The single source for zoning swatch
+ *   colors — the same palette consumed by ActiveVectorLayer fills.
  *
  * KEY ELEMENTS:
  *   - MapLegend component
- *   - Symbology registry (layer symbols/colors)
- *   - Visibility toggle callbacks
+ *   - legendItems derived from registrySwatches(getLayer(id).legend),
+ *     getZoningLegendItems() and getLandUseLegendItems()
+ *   - LegendGroup model (id/aliases/name/icon/colors/detail/demo)
+ *   - isLayerActive canonical resolver + unmatchedActiveLayers note
+ *   - active/reference tabs
  *
  * DEPENDENCIES:
- *   - React
- *   - lucide-react icons
- *   - Layer registry / visibility store
+ *   - React, lucide-react icons
+ *   - @/lib/utils cn
+ *   - ./ThematicStyles (zoning/land-use palettes, contrast helpers)
+ *   - @/registry/mapLayerRegistry (getLayer/resolveCanonicalId legends)
  *
  * DATA FLOW:
  *   Input:
- *     Active layers + their symbology metadata.
+ *     Active layers + their symbology metadata (activeLayers string[]).
  *   Output:
- *     Layer visibility toggle events.
+ *     Layer visibility toggle events (via exclusive-expand hud events);
+ *     legend swatch UI that mirrors ActiveVectorLayer match expressions.
  *
  * CHANGE NOTES:
+ *   - 2026-09: Zoning swatches now sourced from ThematicStyles so legend
+ *     and vector fills share one palette (no visually confusing mismatches);
+ *     land-use tier and erf boundary entries added per spec §3F; light/dark
+ *     surfaces use surface-50 / surface-900 tokens (not raw white/black)
+ *     and overlapping fill opacity is noted.
  *   - Legend entries must mirror the actual map layer styling.
  *   - Accessibility: use valid descending heading hierarchy (h3 title, h4 groups) for WCAG AA compliance
+ *   - P1 registry pass: all non-thematic groups now read registry legends;
+ *     solar_utility_yield corrected to canonical solar_potential (legacy id
+ *     kept as alias); ee layers, crime and solar carry a labeled-demo note;
+ *     active layers without legend symbology get a no-legend note.
  *
  * AI AGENT NOTES:
- *   - Keep toggle state in sync with the layer panel.
+ *   - To change a zoning color, edit ThematicStyles.ZONING_PALETTE only;
+ *     this file and ActiveVectorLayer both pick it up automatically.
+ *   - To change any other swatch, edit the registry `legend` field only;
+ *     this file reads it via registrySwatches — never hardcode colors here.
+ *   - Keep shade tokens to 50/100/200/300/400/500/600/700/800/900/950 only.
  * ============================================================
  */
 import React, { useState } from 'react';
-import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car } from 'lucide-react';
+import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
+import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
+
+interface LegendSwatch {
+  label: string;
+  color: string;
+  /** Outline-only swatch (transparent fill, colored border) for boundary layers. */
+  outline?: boolean;
+}
+
+interface LegendGroup {
+  id: string;
+  aliases: string[];
+  name: string;
+  icon: typeof Map;
+  colors: LegendSwatch[];
+  detail?: string;
+  /** Labeled-demo note for layers with no live feed (ee rasters, crime, solar). */
+  demo?: string;
+}
 
 interface MapLegendProps {
   activeLayers: string[];
@@ -76,157 +129,171 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     };
   }, []);
 
-  // Master definition of all symbology keys with aliases for maximum compatibility
-  const legendItems = [
+  // Registry-driven legend groups (P1): swatch labels/colors are read from
+  // mapLayerRegistry `legend` fields and ThematicStyles palettes — never
+  // hardcoded. Aggregate groups combine several registry entries.
+  const DEMO_NO_LIVE_FEED =
+    'Labeled demo — no live feed; illustrative symbology only, not operational data.';
+
+  const registrySwatches = (ids: string[]): LegendSwatch[] => {
+    const out: LegendSwatch[] = [];
+    for (const id of ids) {
+      const legend = getLayer(id)?.legend;
+      if (legend && typeof legend !== 'string') {
+        for (const item of legend.items) {
+          if (item.color && !out.some((o) => o.label === item.label)) {
+            out.push({ label: item.label, color: item.color });
+          }
+        }
+      }
+    }
+    return out;
+  };
+
+  const registryAliases = (id: string): string[] => getLayer(id)?.aliases ?? [];
+
+  // Canonical solar id is solar_potential; solar_utility_yield is kept as a
+  // legacy alias so old saved views and layer prefs still match this group.
+  const SOLAR_ALIASES = [...registryAliases('solar_potential'), 'solar_utility_yield', 'solar'];
+
+  // Thematic palette: shares the same colors as ActiveVectorLayer (ThematicStyles) so fills and legend never drift
+  const zoningFamilyItems = getZoningLegendItems();
+  const landUseTierItems = getLandUseLegendItems();
+  const erfEntry = getLayer('erf_boundaries');
+  const erfOutlineOnly = (erfEntry?.style.fillOpacity ?? 1) === 0;
+  const legendItems: LegendGroup[] = [
+    {
+      id: 'erf_boundaries',
+      aliases: registryAliases('erf_boundaries'),
+      name: erfEntry?.name ?? 'Land Parcels (Erven)',
+      icon: Map,
+      colors: registrySwatches(['erf_boundaries', 'general_plans']).map((c, i) => ({
+        ...c,
+        // Registry style has fillOpacity 0: first swatch renders outline-only.
+        outline: erfOutlineOnly && i === 0,
+      })),
+      detail: `${erfEntry?.legend && typeof erfEntry.legend !== 'string' ? erfEntry.legend.description ?? '' : ''} Cadastral boundaries render as outlines only (fill-opacity 0.06) so underlying zoning/land-use remains readable.`.trim()
+    },
+    {
+      id: 'zoning_dms',
+      aliases: registryAliases('zoning_dms'),
+      name: 'Property Zoning (DMS)',
+      icon: Landmark,
+      // Derived from ThematicStyles palette — one swatch per family for readability
+      colors: zoningFamilyItems.map(f => ({
+        label: f.label,
+        // Use inline style color so legend tracks palette exactly; class fallback approximates for Tailwind
+        color: f.color,
+        bg: f.color,
+      })) as unknown as { label: string; color: string }[],
+      detail: 'Thematic fills via INT_ZONE_C / CODE_DESC match. Overlap opacity capped at 0.52 so stacked fills stay legible on light and dark basemaps.'
+    },
+    {
+      id: 'zoning_overlay',
+      aliases: [...registryAliases('zoning_overlay'), 'zonation_overlay'],
+      name: getLayer('zoning_overlay')?.name ?? 'Zoning Overlays',
+      icon: Landmark,
+      colors: registrySwatches(['zoning_overlay']),
+    },
+    {
+      id: 'zoning_intensity',
+      aliases: [],
+      name: getLayer('zoning_intensity')?.name ?? 'Zoning Intensity',
+      icon: Landmark,
+      colors: registrySwatches(['zoning_intensity']),
+    },
+    {
+      id: 'sdf',
+      aliases: [],
+      name: getLayer('sdf')?.name ?? 'Spatial Development Framework (SDF)',
+      icon: Landmark,
+      colors: registrySwatches(['sdf']),
+    },
+    {
+      id: 'infrastructure_overlay',
+      aliases: [],
+      name: getLayer('infrastructure_overlay')?.name ?? 'Infrastructure Grid',
+      icon: Layers,
+      colors: registrySwatches(['infrastructure_overlay']),
+    },
+    {
+      id: 'land_use_overlay',
+      aliases: ['single_residential', 'general_business', 'mixed_land_use', 'public_open_space', 'municipal_utility_reserves', 'private_business_property', 'heritage_protection', 'infrastructure_overlay'],
+      name: 'Land-Use Tiers (Spec §3F)',
+      icon: Layers,
+      colors: landUseTierItems.map(f => ({ label: f.label, color: f.color })) as unknown as { label: string; color: string }[],
+      detail: 'Spec §3F tiers: SR (amber), GB (ocean blue #0e98d9), MU (violet), POS (green), UT (slate). Each tier is a filterable vector overlay.'
+    },
+    {
+      id: 'public_facilities',
+      aliases: ['schools', 'education', 'health_care', 'libraries', 'parks', 'sports_grounds'],
+      name: 'Public Facilities & Amenities',
+      icon: Building2,
+      colors: registrySwatches(['schools', 'health_care', 'libraries', 'parks', 'sports_grounds']),
+    },
     {
       id: 'google-traffic',
       aliases: ['google-traffic-layer', 'google_traffic'],
       name: 'Google Maps Live Traffic',
       icon: Car,
-      colors: [
-        { label: 'Free Flowing Traffic', color: 'bg-emerald-500 border-emerald-600' },
-        { label: 'Moderate Congestion', color: 'bg-amber-500 border-amber-600' },
-        { label: 'Heavy Traffic Delays', color: 'bg-rose-500 border-rose-600' },
-        { label: 'Severe Standstill Congestion', color: 'bg-rose-900 border-rose-950' },
-      ]
+      colors: registrySwatches(['google-traffic']),
     },
     {
-      id: 'land_parcels',
-      aliases: ['wcgp-cadastre-vector'],
-      name: 'Land Parcels (Official Erven)',
-      icon: Map,
-      colors: [
-        { label: 'Erf Boundary / Plot Limit', color: 'bg-amber-500/10 border-amber-600 h-2.5 w-3.5 border inline-block rounded-sm' },
-        { label: 'Public Open Space (OS)', color: 'bg-emerald-500/20 border-emerald-600 h-2.5 w-3.5 border inline-block rounded-sm' },
-        { label: 'Municipal Utility Reserve', color: 'bg-surface-500/25 border-surface-600 h-2.5 w-3.5 border inline-block rounded-sm' },
-      ]
-    },
-    {
-      id: 'sectional_schemes',
-      aliases: ['sectional_schemes_overlay'],
-      name: 'Sectional Schemes',
-      icon: Layers,
-      colors: [
-        { label: 'Vertical Title Scheme', color: 'bg-cyan-500/20 border-cyan-600 h-2.5 w-3.5 border inline-block rounded-sm' },
-        { label: 'Common Property Area', color: 'bg-teal-500/10 border-teal-500 h-2.5 w-3.5 border inline-block rounded-sm' },
-      ]
-    },
-    {
-      id: 'suburbs',
-      aliases: ['suburb-borders'],
-      name: 'Suburb Borders',
-      icon: Layers,
-      colors: [
-        { label: 'Metro Suburb Boundary', color: 'bg-surface-100/5 border-surface-500/50 border-dashed h-2 w-4 border inline-block' },
-      ]
-    },
-    {
-      id: 'zoning_dms',
-      aliases: ['wcgp-zoning', 'zoning_overlays', 'zonation_overlay', 'zoning_intensity'],
-      name: 'Property Zoning (DMS)',
-      icon: Map,
-      colors: [
-        { label: 'Single Residential (SR)', color: 'bg-emerald-500 border-emerald-600' },
-        { label: 'General Business (GB)', color: 'bg-primary-500 border-primary-600' },
-        { label: 'Mixed Use (MU)', color: 'bg-purple-500 border-purple-600' },
-        { label: 'General Industrial (GI)', color: 'bg-amber-600 border-amber-700' },
-      ]
-    },
-    {
-      id: 'heritage_protection_overlay',
-      aliases: ['heritage_conservation'],
-      name: 'Heritage Protection Overlays',
-      icon: Eye,
-      colors: [
-        { label: 'Protected Heritage Area (HPO)', color: 'bg-rose-100/30 border-rose-400 border-dashed border h-2.5 w-3.5 inline-block' },
-        { label: 'Environmental Buffer Zone', color: 'bg-amber-100/20 border-amber-400 border-dashed border h-2.5 w-3.5 inline-block' },
-      ]
-    },
-    {
-      id: 'building_footprints',
-      aliases: ['building_footprints_overlay'],
-      name: 'Building Footprints',
-      icon: Layers,
-      colors: [
-        { label: 'Physical Structure Footprint', color: 'bg-surface-600/80 border-surface-700 h-2.5 w-3.5 border inline-block rounded-sm' },
-      ]
-    },
-    {
-      id: 'market_valuations',
-      aliases: ['valuations_heatmap'],
-      name: 'AVM Valuations Heatmap',
-      icon: Layers,
-      colors: [
-        { label: 'High Valuation (>R50,000/m²)', color: 'bg-red-500/70 border-red-600' },
-        { label: 'Medium (R20,000 - R50,000/m²)', color: 'bg-orange-400/70 border-orange-500' },
-        { label: 'Low Valuation (<R20,000/m²)', color: 'bg-green-400/70 border-green-500' },
-      ]
-    },
-    {
-      id: 'flood_hazards',
-      aliases: ['flood_risk_overlay'],
-      name: '100-yr Flood Hazard Risk',
+      id: 'flood-risk',
+      aliases: [...registryAliases('flood-risk'), 'flood_zones', 'flood-risk-zones', 'flood_hazard', 'ee_flood_indicator'],
+      name: 'Flood Hazard (Indicative)',
       icon: ShieldAlert,
-      colors: [
-        { label: 'High Hazard Flood Zone', color: 'bg-blue-500 border-blue-600' },
-        { label: 'Moderate Catchment Buffer', color: 'bg-cyan-400 border-cyan-500' },
-      ]
+      colors: registrySwatches(['flood-risk']),
     },
     {
-      id: 'land_use_overlay',
-      name: 'Land Use Overlays',
+      id: 'heritage_protection',
+      aliases: [...registryAliases('heritage_protection'), 'heritage_protection_overlay', 'heritage_conservation'],
+      name: 'Heritage Protection (HPOZ)',
       icon: Eye,
-      colors: [
-        { label: 'High Density Residential', color: 'bg-teal-500 border-teal-600' },
-        { label: 'Commercial & Retail', color: 'bg-rose-500 border-rose-600' },
-        { label: 'Industrial & Manufacturing', color: 'bg-amber-600 border-amber-700' },
-        { label: 'Institutional / Educational', color: 'bg-sky-500 border-sky-600' },
-      ]
+      colors: registrySwatches(['heritage_protection']),
     },
     {
-      id: 'water_conduit_pipeline',
-      name: 'Water Conduit Pipeline',
+      id: 'solar_potential',
+      aliases: SOLAR_ALIASES,
+      name: getLayer('solar_potential')?.name ?? 'Solar Irradiance Potential',
       icon: Zap,
-      colors: [
-        { label: 'Bulk Water Pipeline', color: 'bg-cyan-500 border-cyan-600 h-1.5 w-4 inline-block' },
-        { label: 'Reticulation Main Line', color: 'bg-teal-500 border-teal-600 h-1.5 w-4 inline-block' },
-      ]
-    },
-    {
-      id: 'solar_utility_yield',
-      name: 'Solar Utility Yield',
-      icon: Zap,
-      colors: [
-        { label: 'Outstanding (>1800 kWh/m²)', color: 'bg-amber-400 border-amber-500' },
-        { label: 'High (1600 - 1800 kWh/m²)', color: 'bg-amber-500 border-amber-600' },
-        { label: 'Moderate (1400 - 1600 kWh/m²)', color: 'bg-orange-500 border-orange-600' },
-      ]
-    },
-    {
-      id: 'crime_hotspots_saps',
-      name: 'Crime Hotspots (SAPS)',
-      icon: ShieldAlert,
-      colors: [
-        { label: 'High Density Alert', color: 'bg-rose-500 border-rose-600' },
-        { label: 'Moderate Activity', color: 'bg-amber-500 border-amber-600' },
-        { label: 'Low Frequency Tracked', color: 'bg-emerald-500 border-emerald-600' },
-      ]
+      colors: registrySwatches(['solar_potential']),
+      demo: DEMO_NO_LIVE_FEED,
     },
     {
       id: 'development_applications',
-      name: 'Development Applications',
+      aliases: [],
+      name: getLayer('development_applications')?.name ?? 'Development Applications',
       icon: FileText,
-      colors: [
-        { label: 'Zoning/Rezoning Apps', color: 'bg-amber-500 border-surface-950 dark:border-white border-2 rounded-full w-3.5 h-3.5' },
-      ]
-    }
+      colors: registrySwatches(['development_applications']),
+    },
+    {
+      id: 'crime_heatmap',
+      aliases: [],
+      name: getLayer('crime_heatmap')?.name ?? 'Crime Risk Heatmap',
+      icon: ShieldAlert,
+      colors: registrySwatches(['crime_heatmap']),
+      demo: DEMO_NO_LIVE_FEED,
+    },
+    {
+      id: 'ee_indicators',
+      aliases: ['ee_ndvi', 'ee_landcover', 'ee_flood_indicator', 'ee_lst', 'ee_elevation', 'ee_slope', 'ee_water', 'vegetation_index', 'ndvi', 'ee_flood'],
+      name: 'Earth Engine Indicators',
+      icon: FlaskConical,
+      colors: registrySwatches(['ee_ndvi', 'ee_landcover', 'ee_flood_indicator', 'ee_lst', 'ee_elevation', 'ee_slope', 'ee_water']),
+      detail: 'NDVI, land cover, flood flag, surface temperature, elevation, slope and surface water rasters.',
+      demo: DEMO_NO_LIVE_FEED,
+    },
   ];
 
-  // Helper check for layer inclusion supporting aliases and substrings
-  const isLayerActive = (item: typeof legendItems[0]) => {
+  // Helper check for layer inclusion: canonical registry resolution first,
+  // then alias and substring fallbacks for legacy saved-view layer ids.
+  const isLayerActive = (item: LegendGroup) => {
     return activeLayers.some(l => {
+      if (resolveCanonicalId(l) === item.id) return true;
       if (l === item.id) return true;
       if (item.aliases && item.aliases.includes(l)) return true;
+      if (item.aliases && item.aliases.includes(resolveCanonicalId(l))) return true;
       if (l.includes(item.id) || item.id.includes(l)) return true;
       if (item.aliases && item.aliases.some(alias => l.includes(alias) || alias.includes(l))) return true;
       return false;
@@ -236,6 +303,16 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
   // Filter items in 'active' tab
   const activeLegendItems = legendItems.filter(isLayerActive);
   const displayItems = legendTab === 'active' ? activeLegendItems : legendItems;
+  // No-legend note: active canvas layers with no legend group at all.
+  const unmatchedActiveLayers = activeLayers.filter(
+    (l) => !legendItems.some((item) => {
+      if (resolveCanonicalId(l) === item.id) return true;
+      if (l === item.id) return true;
+      if (item.aliases.includes(l)) return true;
+      if (l.includes(item.id) || item.id.includes(l)) return true;
+      return item.aliases.some((alias) => l.includes(alias) || alias.includes(l));
+    })
+  );
 
   return (
     <div className={cn(
@@ -253,7 +330,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
           }
         }}
         aria-label="Toggle map legend panel"
-        className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer"
+        className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
       >
         <h3 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
           <Layers className="h-3.5 w-3.5 text-primary-500" />
@@ -269,7 +346,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
-                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono",
+                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]",
                 legendTab === 'active'
                   ? "bg-surface-50 dark:bg-surface-800 text-primary-600 dark:text-primary-400 shadow-xs"
                   : "text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
@@ -280,7 +357,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('reference')}
               className={cn(
-                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono",
+                "flex-1 text-[9px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]",
                 legendTab === 'reference'
                   ? "bg-surface-50 dark:bg-surface-800 text-primary-600 dark:text-primary-400 shadow-xs"
                   : "text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
@@ -316,27 +393,70 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         <Icon className="h-3 w-3 text-surface-500" />
                         {item.name}
                       </span>
-                      {legendTab === 'reference' && isItemActive && (
-                        <span className="text-[8px] bg-primary-500/10 text-primary-500 px-1 py-0.2 rounded-full font-bold">
-                          ACTIVE
-                        </span>
-                      )}
+                      <span className="flex items-center gap-1">
+                        {item.demo && (
+                          <span className="text-[8px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 px-1 py-0.2 rounded-full font-bold">
+                            DEMO
+                          </span>
+                        )}
+                        {legendTab === 'reference' && isItemActive && (
+                          <span className="text-[8px] bg-primary-500/10 text-primary-500 px-1 py-0.2 rounded-full font-bold">
+                            ACTIVE
+                          </span>
+                        )}
+                      </span>
                     </h4>
                     <div className="space-y-1.5 pl-4 bg-surface-100/50 dark:bg-surface-900/40 p-1.5 rounded-lg border border-surface-200/60 dark:border-surface-800/60">
-                      {item.colors.map((c, i) => (
-                        <div key={i} className="flex items-center gap-2 text-[10px] text-surface-600 dark:text-surface-400">
-                          <div className={cn(
-                            "w-3 h-3 shrink-0 border border-black/5 dark:border-white/10", 
-                            c.color.includes('h-') ? '' : 'rounded-sm', 
-                            c.color
-                          )} />
-                          <span className="truncate">{c.label}</span>
-                        </div>
-                      ))}
+                      {item.colors.length === 0 && (
+                        <p className="text-[10px] text-surface-500 dark:text-surface-400">
+                          No legend symbology published for this layer.
+                        </p>
+                      )}
+                      {item.colors.map((c, i) => {
+                        const isHex = typeof c.color === 'string' && c.color.startsWith('#');
+                        const bg = (c as any).bg ?? c.color;
+                        const isHexBg = typeof bg === 'string' && bg.startsWith('#');
+                        const outlineOnly = (c as LegendSwatch).outline === true && isHex;
+                        return (
+                          <div key={i} className="flex items-center gap-2 text-[10px] text-surface-600 dark:text-surface-400">
+                            <div
+                              className={cn(
+                                "w-3 h-3 shrink-0 border border-black/5 dark:border-white/10 rounded-sm",
+                                !isHex && c.color
+                              )}
+                              style={
+                                outlineOnly
+                                  ? { backgroundColor: 'transparent', borderColor: c.color, borderWidth: 2 }
+                                  : isHex
+                                    ? { backgroundColor: c.color, borderColor: c.color }
+                                    : isHexBg ? { backgroundColor: bg, borderColor: bg } : undefined
+                              }
+                            />
+                            <span className="truncate">{c.label}</span>
+                          </div>
+                        );
+                      })}
                     </div>
+                    {item.demo && (
+                      <p className="text-[9px] leading-relaxed text-amber-600 dark:text-amber-400 pl-4">
+                        {item.demo}
+                      </p>
+                    )}
+                    {item.detail && (
+                      <p className="text-[9px] leading-relaxed text-surface-500 dark:text-surface-400 pl-4">
+                        {item.detail}
+                      </p>
+                    )}
                   </div>
                 );
               })
+            )}
+            {legendTab === 'active' && unmatchedActiveLayers.length > 0 && (
+              <div className="rounded-lg border border-surface-200/60 dark:border-surface-800/60 bg-surface-100/50 dark:bg-surface-900/40 p-2">
+                <p className="text-[9px] leading-relaxed text-surface-500 dark:text-surface-400">
+                  Active on canvas · no legend symbology: {unmatchedActiveLayers.join(', ')}
+                </p>
+              </div>
             )}
           </div>
         </>

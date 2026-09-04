@@ -85,7 +85,7 @@ export const CTASection: React.FC = () => {
             </Link>
           </Button>
 
-          <Button asChild size="lg" variant="outline" className="w-full sm:w-auto px-8 py-4 text-base rounded-xl border border-white/20 hover:border-white/40 hover:bg-white/5 transition-transform hover:scale-105 backdrop-blur-xl text-white font-semibold">
+          <Button asChild size="lg" variant="outline" className="w-full sm:w-auto px-8 py-4 text-base rounded-xl border border-surface-50/20 hover:border-surface-50/40 hover:bg-surface-50/5 transition-transform hover:scale-105 backdrop-blur-xl text-white font-semibold">
             <Link to="/register-tenant">
               Start 14-Day Free Trial
             </Link>

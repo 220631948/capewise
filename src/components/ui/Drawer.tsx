@@ -30,9 +30,11 @@
  *
  * CHANGE NOTES:
  *   - Content max-height capped at 96% of viewport
+ *   - Close button 44px + focus-ring; Description AA surface-600/300 (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep slide-in-from-bottom enter/exit animations intact
+ *   - Focus ring uses --focus-ring; 44px close target
  * ============================================================
  */
 import * as React from "react";
@@ -78,7 +80,7 @@ export const DrawerContent = React.forwardRef<
       <div className="flex-1 overflow-auto p-6 text-surface-900 dark:text-surface-50">
         {children}
       </div>
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md opacity-70 transition-opacity hover:opacity-100">
+      <DialogPrimitive.Close className="absolute right-4 top-4 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
@@ -109,6 +111,6 @@ export const DrawerDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-500 dark:text-surface-400", className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
 ));
 DrawerDescription.displayName = DialogPrimitive.Description.displayName;

@@ -36,6 +36,7 @@
  *
  * CHANGE NOTES:
  *   - Requires a valid Google Maps Platform key; super_admin role blocked by design
+ *   - Migrated fallback labels raster source from Carto to Esri World Reference to eliminate watermark.
  *
  * AI AGENT NOTES:
  *   - google-maps-auth-failure window event drives the auth error state
@@ -249,7 +250,7 @@ export const Map3DPage: React.FC = () => {
                 'carto-labels': {
                   type: 'raster',
                   tiles: [
-                    'https://basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png'
+                    'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
                   ],
                   tileSize: 256
                 }

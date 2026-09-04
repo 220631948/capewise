@@ -1,41 +1,4 @@
 'use client';
-/**
- * ============================================================
- * FILE: src/layouts/AppLayout.tsx
- * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's layouts layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
 
 
 /**
@@ -77,10 +40,12 @@
  *   - 'use client' directive preserved at line 1 (header inserted after it)
  *   - Integrated OmniSearchPalette in header with full Cmd/Ctrl+K support
  *   - Removed duplicate floating sign-out button from header per R4
+ *   - Header responsive 390/768/1024: 44px touch targets, connectivity badge hides text on sm, maplibre control margins responsive, focus-visible rings via focus-ring (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
  *   - Do not re-add duplicate SignOutButton in the header
+ *   - All header icon buttons min 44px + focus-visible:ring-2 focus-ring; contrast AA via surface-600/700
  * ============================================================
  */
 import React, { useState, Suspense } from 'react';
@@ -261,17 +226,17 @@ export const AppLayout = () => {
         )}>
           
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
-          <div className="flex-1 flex items-center justify-between sm:justify-start max-w-xl gap-3">
+          <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
             <button 
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-1.5 text-surface-500 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors"
+              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Open portal navigation"
             >
-              <Menu className="h-4.5 w-4.5" />
+              <Menu className="h-5 w-5" />
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative flex-1 max-w-xs sm:max-w-md z-50">
+            <div className="relative flex-1 min-w-0 max-w-[200px] xs:max-w-xs sm:max-w-md z-50">
                <OmniSearchPalette 
                  onSelectResult={(hit) => {
                    const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
@@ -283,18 +248,18 @@ export const AppLayout = () => {
                />
             </div>
             
-            <span className="sm:hidden font-display tracking-widest text-emerald-400 text-xs font-black uppercase">
+            <span className="hidden sm:hidden font-display tracking-widest text-emerald-400 text-xs font-black uppercase shrink-0">
               CAPEWISE GIS
             </span>
           </div>
 
           {/* Top-Right action items list */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {/* Current CRS projections details */}
             <button
               type="button"
               onClick={checkAllServices}
-              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-[10px] font-mono text-surface-600 transition-colors"
+              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-[10px] font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Click to re-ping gateways"
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
@@ -307,23 +272,26 @@ export const AppLayout = () => {
             <button
               type="button"
               className={cn(
-              "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold border transition-all cursor-pointer select-none",
+              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               (isAnyOffline || !isOnline) 
                 ? "bg-rose-50 text-rose-700 border-rose-200 animate-pulse shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
                 : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
             )}
               onClick={checkAllServices}
               title="Connection status with geospatial providers"
+              aria-label={isAnyOffline || !isOnline ? "Cached geospatial mode — offline" : "Direct geo-sync live"}
             >
               { (isAnyOffline || !isOnline) ? (
                 <>
                   <WifiOff className="h-3 w-3 text-rose-500 animate-bounce" />
-                  <span>Cached Geospatial Mode (Offline)</span>
+                  <span className="hidden sm:inline">Cached Geospatial Mode (Offline)</span>
+                  <span className="sm:hidden sr-only">Offline</span>
                 </>
               ) : (
                 <>
                   <Wifi className="h-3 w-3 text-emerald-500" />
-                  <span>Direct Geo-Sync Live</span>
+                  <span className="hidden sm:inline">Direct Geo-Sync Live</span>
+                  <span className="sm:hidden sr-only">Live</span>
                 </>
               )}
             </button>
@@ -332,13 +300,13 @@ export const AppLayout = () => {
             <button
               type="button"
               onClick={() => navigate('/app/watchlists')}
-              className="text-surface-500 hover:text-surface-900 p-2 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
               title="Watchlist alerts"
-              aria-label="Watchlist alerts"
+              aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-950 animate-pulse" />
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-50 animate-pulse" />
               )}
             </button>
 
@@ -346,19 +314,19 @@ export const AppLayout = () => {
             <button
               type="button"
               onClick={() => navigate('/app/profile')}
-              className="cursor-pointer rounded-full"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Open profile settings"
             >
               {user?.photoURL ? (
                 <img 
                   src={user.photoURL} 
                   alt={user.displayName || 'User profile'} 
-                  className="h-8 w-8 rounded-full border border-surface-800 object-cover shadow-sm hover:border-surface-700 transition-colors" 
+                  className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-700 object-cover shadow-sm hover:border-surface-300 transition-colors" 
                 />
               ) : (
-                <div className="h-8 w-8 rounded-full bg-surface-900 border border-surface-100 text-emerald-400 font-mono flex items-center justify-center text-xs font-semibold shadow-sm hover:border-surface-700 transition-colors uppercase">
+                <span className="h-8 w-8 rounded-full bg-surface-900 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-emerald-400 font-mono flex items-center justify-center text-xs font-semibold shadow-sm hover:border-surface-300 transition-colors uppercase">
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
-                </div>
+                </span>
               )}
             </button>
           </div>

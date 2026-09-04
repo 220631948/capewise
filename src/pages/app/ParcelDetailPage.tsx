@@ -41,6 +41,8 @@
  *
  * CHANGE NOTES:
  *   - Unprefixed IDs are attempted directly against the live record lookup
+ *   - P0 TRUST (2026-09-03): removed Math.random() valuation fallback; missing
+ *     OFFICIAL_VALUE now yields null Insufficient Data + warning banner, never random money.
  *
  * AI AGENT NOTES:
  *   - Keep field access (SHAPE_Area, OFFICIAL_VALUE, zoning) aligned with the
@@ -148,12 +150,15 @@ export const ParcelDetailPage = () => {
     { id: 'workspace', label: 'Google Workspace' },
   ];
 
+  const officialRollValue = parcelData?.properties?.OFFICIAL_VALUE ?? undefined;
+  const hasInsufficientValuation = !!parcelData && officialRollValue == null;
+  // P0 TRUST: never invent money — missing roll value stays null (Insufficient Data).
   const valuation = parcelData ? calculatePropertyValuation(
     parcelData.properties?.SHAPE_Area || 0,
     parcelData.zoning,
     parcelData.allotmentArea,
     undefined, // recentSalesNearby
-    parcelData.properties?.OFFICIAL_VALUE || Math.floor(Math.random() * 5000000) + 1000000,
+    officialRollValue,
     undefined  // improvementValue
   ) : null;
 
@@ -276,6 +281,13 @@ export const ParcelDetailPage = () => {
             sourceId="cct-parcels"
             description={parcelData ? "Live parcel data is loaded via CCT Open Data. Attributes are subject to confirmation." : "Dataset status: Live connection establishing..."}
           />
+          {hasInsufficientValuation && (
+            <DataStatusBanner
+              variant="warning"
+              title="Insufficient Data — valuation unavailable"
+              description="No municipal roll value (OFFICIAL_VALUE) for this parcel. Valuation shows Insufficient Data; no estimated money is invented."
+            />
+          )}
 
           {isLoading ? (
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
@@ -566,7 +578,7 @@ export const ParcelDetailPage = () => {
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <FutureValuationMLPanel
                   parcelData={parcelData}
-                  currentValuation={valuation?.estimatedValue || parcelData?.properties?.OFFICIAL_VALUE || 3850000}
+                  currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
                   zoning={parcelData?.zoning}
                   suburb={parcelData?.allotmentArea}
                   areaSqm={parcelData?.properties?.SHAPE_Area}
@@ -577,7 +589,7 @@ export const ParcelDetailPage = () => {
             <div className="space-y-6">
               <FutureValuationMLPanel
                 parcelData={parcelData}
-                currentValuation={valuation?.estimatedValue || parcelData?.properties?.OFFICIAL_VALUE || 3850000}
+                currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
                 zoning={parcelData?.zoning}
                 suburb={parcelData?.allotmentArea}
                 areaSqm={parcelData?.properties?.SHAPE_Area}

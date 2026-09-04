@@ -33,9 +33,11 @@
  *
  * CHANGE NOTES:
  *   - Content is centered with slide/zoom enter-exit animations
+ *   - Close button 44px + focus-visible:ring-2 focus-ring; Description AA surface-600/300 (2026-09)
  *
  * AI AGENT NOTES:
  *   - Keep Radix subcomponents re-exported alongside styled wrappers
+ *   - Focus ring uses --focus-ring; ensure close hit target 44px
  * ============================================================
  */
 import * as React from "react";
@@ -78,7 +80,7 @@ export const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-surface-100 data-[state=open]:text-surface-500">
+      <DialogPrimitive.Close className="absolute right-3 top-3 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-surface-100 data-[state=open]:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
         <X className="h-5 w-5" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
@@ -109,6 +111,6 @@ export const DialogDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-500 dark:text-surface-400", className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
 ));
 DialogDescription.displayName = DialogPrimitive.Description.displayName;

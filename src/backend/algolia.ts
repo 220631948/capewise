@@ -44,8 +44,8 @@ let algoliaClient: ReturnType<typeof algoliasearch> | null = null;
 
 export function getAlgoliaClient() {
   if (!algoliaClient) {
-    const appId = process.env.ALGOLIA_APP_ID;
-    const apiKey = process.env.ALGOLIA_ADMIN_KEY; // Requires Admin API Key for indexing
+    const appId = process.env.ALGOLIA_APP_ID || process.env.VITE_ALGOLIA_APP_ID || (process as any).env?.VITE_ALGOLIA_APP_ID;
+    const apiKey = process.env.ALGOLIA_ADMIN_KEY || process.env.VITE_ALGOLIA_WRITE_KEY || process.env.VITE_ALGOLIA_SEARCH_KEY || process.env.ALGOLIA_API_KEY || (process as any).env?.VITE_ALGOLIA_WRITE_KEY;
     
     if (!appId || !apiKey) {
       console.warn('Algolia credentials not found in environment variables. Indexing functions will be skipped or mocked.');

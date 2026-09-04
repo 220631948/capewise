@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - Legacy actionLabel/onAction/onActionClick kept for backwards compatibility
+ *   - Added dark variants: border-surface-200→dark:border-surface-700, bg-surface-50→dark:bg-surface-900, text-surface-900→dark:text-surface-50 etc
  *
  * AI AGENT NOTES:
  *   - Prefer the single `action` object for new call sites

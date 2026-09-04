@@ -19,12 +19,11 @@
  * KEY ELEMENTS:
  *   - PropertyRiskPanel component (props: risk, className)
  *   - getBandStyles / getBandColor helpers for RiskBand mapping
- *   - Recharts PieChart used as a semicircle gauge
+ *   - Deterministic SVG semicircle gauge (zero-overhead, no ResizeObserver)
  *
  * DEPENDENCIES:
  *   - PropertyRiskResult, RiskBand types (../../types/risk)
  *   - ConfidenceScoreBadge (../valuation/ConfidenceScoreBadge)
- *   - recharts (PieChart, Pie, Cell, ResponsiveContainer)
  *   - lucide-react icons, cn utility
  *
  * DATA FLOW:
@@ -34,6 +33,8 @@
  *     Rendered gauge, sub-score list, and warnings
  *
  * CHANGE NOTES:
+ *   - Replaced Recharts PieChart/ResponsiveContainer with native SVG semicircle
+ *     gauge to eliminate React error #185 layout loops inside drawers and modals
  *   - Automated score based on available spatial data; not a
  *     substitute for professional assessments
  * ============================================================
@@ -43,7 +44,6 @@ import { PropertyRiskResult, RiskBand } from '../../types/risk';
 import { ShieldAlert, Info, AlertTriangle } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ConfidenceScoreBadge } from '../valuation/ConfidenceScoreBadge';
-import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 
 interface Props {
   risk: PropertyRiskResult;
@@ -72,15 +72,12 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
 
   // Setup gauge data (0-100 mapping)
   const score = Math.max(0, Math.min(100, risk.totalScore));
-  const remainder = 100 - score;
-  const data = [
-    { name: 'Score', value: score, color: getBandColor(risk.band) },
-    { name: 'Remaining', value: remainder, color: '#f1f5f9' }
-  ];
+  const arcLength = 235.62; // Math.PI * 75 radius
+  const strokeOffset = arcLength * (1 - score / 100);
 
   return (
     <div className={cn("bg-surface-50 p-6 rounded-xl border border-surface-200 shadow-sm transition-all hover:shadow-md", className)}>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex justify-between items-center mb-4">
         <h3 className="text-[10px] uppercase font-black text-surface-600 tracking-[0.15em] flex items-center gap-2">
           <ShieldAlert className="h-3.5 w-3.5 text-primary-500" /> 
           Risk Intelligence Profile
@@ -91,35 +88,36 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
         />
       </div>
 
-      <div className="flex flex-col items-center mb-8 relative">
-        <div className="min-h-[200px] h-52 w-full" style={{ width: '100%', height: '208px', minHeight: '200px' }}>
-          <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-            <PieChart>
-              <Pie
-                data={data}
-                cx="50%"
-                cy="100%"
-                startAngle={180}
-                endAngle={0}
-                innerRadius={60}
-                outerRadius={80}
-                paddingAngle={0}
-                dataKey="value"
-                stroke="none"
-                isAnimationActive={true}
-              >
-                {data.map((entry, index) => (
-                  <Cell key={`risk-cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-        
-        <div className="text-center z-10">
-          <div className="text-3xl font-black text-surface-900 leading-none">{risk.totalScore}</div>
-          <div className={cn("px-2 py-0.5 mt-1 rounded border text-xs font-bold uppercase", getBandStyles(risk.band))}>
-            {risk.band} Risk
+      <div className="flex flex-col items-center mb-6 relative">
+        <div className="w-48 h-28 relative flex items-end justify-center">
+          <svg viewBox="0 0 200 115" className="w-full h-full overflow-visible" aria-label={`Risk gauge score ${risk.totalScore} out of 100`}>
+            {/* Background Arc */}
+            <path
+              d="M 25 105 A 75 75 0 0 1 175 105"
+              fill="none"
+              stroke="currentColor"
+              className="text-surface-200 dark:text-surface-700"
+              strokeWidth="16"
+              strokeLinecap="round"
+            />
+            {/* Progress Arc */}
+            <path
+              d="M 25 105 A 75 75 0 0 1 175 105"
+              fill="none"
+              stroke={getBandColor(risk.band)}
+              strokeWidth="16"
+              strokeLinecap="round"
+              strokeDasharray={arcLength}
+              strokeDashoffset={strokeOffset}
+              className="transition-all duration-700 ease-out"
+            />
+          </svg>
+          
+          <div className="absolute bottom-0 text-center flex flex-col items-center">
+            <div className="text-3xl font-black text-surface-900 dark:text-white leading-none font-mono">{risk.totalScore}</div>
+            <div className={cn("px-2 py-0.5 mt-1 rounded border text-[10px] font-bold uppercase tracking-wider", getBandStyles(risk.band))}>
+              {risk.band} Risk
+            </div>
           </div>
         </div>
       </div>

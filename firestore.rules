@@ -1,4 +1,46 @@
 rules_version = '2';
+/**
+ * ============================================================
+ * FILE: firestore.rules
+ * PURPOSE:
+ *   Firestore security boundary for CapeWise GIS multi-tenant isolation.
+ *   Enforces super_admin/tenant_admin/standard_user roles and tenantId
+ *   scoping across deals, drawings, projects, and imported layers.
+ *
+ * RESPONSIBILITIES:
+ *   - Define isAuth/isOwner/isSuperAdmin/hasTenant/isTenantMember helpers
+ *   - Guard users/user_profiles against self role-escalation
+ *   - Scope deals/drawings/annotations to ownerUid + tenantId
+ *
+ * ARCHITECTURE ROLE:
+ *   Server-side enforcement consumed by Firebase Auth custom claims
+ *   (role, tenantId). Complements server.ts tenant filtering and
+ *   Algolia tenantId filters.
+ *
+ * KEY ELEMENTS:
+ *   - isSuperAdmin, hasTenant, isTenantMember, isDocTenantMember
+ *   - /deals/{dealId} tenant-aware read/create/update/delete
+ *   - /users/{uid} anti-escalation guards
+ *
+ * DEPENDENCIES:
+ *   - Firebase Auth custom claims: role, tenantId, isSuperAdmin
+ *
+ * DATA FLOW:
+ *   Input:
+ *     request.auth token + request.resource.data (ownerUid, tenantId)
+ *   Output:
+ *     allow/deny per match path
+ *
+ * CHANGE NOTES:
+ *   - P1 TRUST (2026-09-03): deals tightening posted as comment-only
+ *     suggestion; enforcement unchanged pending emulator verification.
+ *
+ * AI AGENT NOTES:
+ *   - Never allow self role/tenant escalation; verify role == resource.role
+ *     unless super_admin per AGENTS.md §3.
+ *   - Verify rule changes in emulator before enforcing tighter deals guards.
+ * ============================================================
+ */
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -224,6 +266,12 @@ service cloud.firestore {
     }
 
     // ─── Deals ───────────────────────────────────────────────────────
+    // P1 TRUST SUGGESTION (comment-only, do NOT enforce without staging verification):
+    // Current create/update are intentionally permissive for migration (owner-only create,
+    // any-tenant-member update). Tighter candidate (verify ownerUid+tenantId indexes first):
+    //   allow create: if isRequestOwnerMatch() && isRequestTenantMatch() || isSuperAdmin();
+    //   allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId',''))) && isRequestTenantMatch() || isSuperAdmin();
+    // Verify with emulator (deals tenantA user cannot read/write tenantB; fixtures ownerUid=system never match) before flipping.
     match /deals/{dealId} {
       allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
       allow create: if isRequestOwnerMatch() || isSuperAdmin();

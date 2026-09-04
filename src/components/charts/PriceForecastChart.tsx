@@ -35,7 +35,7 @@
  *   - Contains no data fetching; all inputs are props.
  * ============================================================
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import React from 'react';
 import { 
   AreaChart, 
@@ -62,21 +62,25 @@ interface PriceForecastChartProps {
 export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentValue, growthRate = 0.045, className = '' }) => {
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
+
+  // Memoize 5 years historical and 5 years projected to prevent infinite render loops (#185)
+  const data = useMemo(() => {
+    const list: ForecastPoint[] = [];
+    const currentYear = new Date().getFullYear();
+
+    for (let i = -4; i <= 5; i++) {
+      const year = currentYear + i;
+      const multiplier = Math.pow(1 + (i < 0 ? 0.035 : growthRate), i);
+      list.push({
+        year: year.toString(),
+        value: Math.round(currentValue * multiplier),
+        type: i <= 0 ? 'historical' : 'projected'
+      });
+    }
+    return list;
+  }, [currentValue, growthRate]);
+
   if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
-
-  // Generate 5 years historical and 5 years projected
-  const data: ForecastPoint[] = [];
-  const currentYear = new Date().getFullYear();
-
-  for (let i = -4; i <= 5; i++) {
-    const year = currentYear + i;
-    const multiplier = Math.pow(1 + (i < 0 ? 0.035 : growthRate), i);
-    data.push({
-      year: year.toString(),
-      value: Math.round(currentValue * multiplier),
-      type: i <= 0 ? 'historical' : 'projected'
-    });
-  }
 
   const formatCurrency = (value: number) => 
     new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value);
@@ -122,7 +126,7 @@ export const PriceForecastChart: React.FC<PriceForecastChartProps> = ({ currentV
             strokeWidth={2}
             fillOpacity={1} 
             fill="url(#colorValue)" 
-            isAnimationActive={true}
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>

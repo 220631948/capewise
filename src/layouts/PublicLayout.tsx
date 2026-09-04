@@ -32,9 +32,11 @@
  * CHANGE NOTES:
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
  *   - Added direct links to Live Map and Registration
+ *   - ADD-ONLY mobile nav (<md) mirroring desktop destinations; >=44px targets + focus-visible ring
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* design tokens only
+ *   - Public shell wraps landing; do not mount GIS vendor chunks here (keep lazy in sections)
  * ============================================================
  */
 
@@ -57,7 +59,7 @@ export const PublicLayout: React.FC = () => {
       </a>
       <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-4 hover:opacity-80 transition-opacity">
+          <Link to="/" aria-label="CapeWise GIS — home" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
             <div className="w-10 h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-6 w-6" />
             </div>
@@ -65,9 +67,9 @@ export const PublicLayout: React.FC = () => {
               CapeWise GIS<br/><span className="text-surface-300 font-light text-[11px] uppercase tracking-[0.2em]">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
-            <Link to="/app/map" className="hover:text-primary-400 transition-colors">Live Map</Link>
-            <Link to="/sources" className="hover:text-primary-400 transition-colors">Catalog</Link>
+          <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+            <Link to="/app/map" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to="/sources" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
           </nav>
           <div className="flex items-center gap-4">
             {user ? (
@@ -102,6 +104,23 @@ export const PublicLayout: React.FC = () => {
           </div>
         </div>
       </header>
+      {/* ADD-ONLY mobile nav (<md): same destinations as desktop, >=44px targets, focus-visible ring. */}
+      <nav aria-label="Mobile" className="md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl">
+        <div className="max-w-7xl mx-auto px-6 py-2 flex items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+          <Link
+            to="/app/map"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Live Map
+          </Link>
+          <Link
+            to="/sources"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Catalog
+          </Link>
+        </div>
+      </nav>
       
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col">
         <Outlet />
@@ -123,8 +142,8 @@ export const PublicLayout: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-6 text-xs font-bold text-surface-300 uppercase tracking-wider font-mono">
-            <Link to="/app/map" className="hover:text-white transition-colors">Live Map</Link>
-            <Link to="/sources" className="hover:text-white transition-colors">Data Catalog</Link>
+            <Link to="/app/map" className="rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
+            <Link to="/sources" className="rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <span className="w-1 h-1 bg-surface-700 rounded-full" />
             <span className="text-emerald-400 font-bold">100% Online</span>
           </div>

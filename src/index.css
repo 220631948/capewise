@@ -32,10 +32,14 @@
  *   - primary-500 = #0e98d9 is the canonical blue; indigo aliases to the primary scale
  *   - Archived dead theme files (src/theme/colors.ts, capeTownPalette.ts) must not be restored
  *   - Only shades 50-950 are valid; non-standard shades silently no-op
+ *   - MapLibre controls: 44px touch targets + focus-visible outline via --focus-ring; responsive margins 768/390 (2026-09)
+ *   - Landing dark-editorial pin: .dark MUST NOT invert landing surface-950 to #fff (see guard at file end)
+ *   - translateZ/perspective: translate-z-* classes are no-ops; use inline translateZ in preserve-3d parent (see docs at file end)
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
  *   - This file is the ONLY theme/color source of truth
+ *   - Verify contrast AA for surface tokens in both :root and .dark; focus-ring flips primary-600 ↔ primary-400
  * ============================================================
  */
 @import "tailwindcss";
@@ -213,15 +217,83 @@ body {
   margin-left: 12px !important;
 }
 
+@media (max-width: 768px) {
+  .maplibregl-ctrl-bottom-right {
+    margin-right: 72px !important;
+    margin-bottom: 72px !important;
+  }
+  .maplibregl-ctrl-bottom-left {
+    margin-bottom: 16px !important;
+  }
+}
+@media (max-width: 390px) {
+  .maplibregl-ctrl-bottom-right {
+    margin-right: 12px !important;
+    margin-bottom: 86px !important;
+  }
+}
+
 .maplibregl-ctrl-attrib-button {
-  min-width: 24px !important;
-  min-height: 24px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
 }
 
 .maplibregl-ctrl-attrib a {
   display: inline-flex !important;
   align-items: center !important;
-  min-height: 24px !important;
-  padding: 0 4px !important;
+  min-height: 44px !important;
+  padding: 0 8px !important;
+}
+
+.maplibregl-ctrl button {
+  min-height: 44px !important;
+  min-width: 44px !important;
+}
+
+.maplibregl-ctrl button:focus-visible {
+  outline: 2px solid var(--focus-ring) !important;
+  outline-offset: -2px !important;
+}
+
+/* ============================================================
+ * LANDING TRACK — ADD-ONLY (2026-09)
+ * 1) Dark-editorial pin (.dark inversion guard):
+ *    Landing renders dark editorial (bg-surface-950 = #020617, light text).
+ *    The global .dark theme inverts --surface-950 to #ffffff, which would turn
+ *    landing backgrounds white while text stays white (invisible). Since surface-*
+ *    utilities resolve through var(--surface-*), re-pinning the scale on the
+ *    landing root restores the :root editorial values for all descendants —
+ *    even when <html class="dark"> is set by ThemeProvider. No Landing.tsx edit needed.
+ * 2) translateZ / perspective docs:
+ *    Tailwind has NO translate-z-* utilities — classes like translate-z-[50px] or
+ *    perspective-1000 are silent no-ops. For 3D depth on landing (ThreeDMapBackground,
+ *    FlyoutPanels), use inline style={{ transform: "translateZ(Npx)" }} on children
+ *    of a preserve-3d parent, and inline style={{ perspective: "1200px" }} (or
+ *    arbitrary [perspective:1000px]) on the perspective root. Never reintroduce
+ *    translate-z-* / perspective-1000 classes.
+ * 3) Landing tokens: surface-* / primary-* / state-* / fynbos-* only, shades
+ *    50-950 only. Focus rings MUST use var(--focus-ring) via
+ *    focus-visible:outline-[var(--focus-ring)]. Keyless basemap lock-in lives in
+ *    code comments on LandingMiniMap (CARTO dark_all/voyager/light_only_labels +
+ *    Esri World_Imagery for satellite, OSM data via CARTO, attribution required).
+ * ============================================================
+ */
+.dark main[class*="bg-surface-950"] {
+  --surface-50: #F8FAFC;
+  --surface-100: #F1F5F9;
+  --surface-200: #E2E8F0;
+  --surface-300: #CBD5E1;
+  --surface-400: #94A3B8;
+  --surface-500: #64748B;
+  --surface-600: #475569;
+  --surface-700: #334155;
+  --surface-800: #1E293B;
+  --surface-900: #0F172A;
+  --surface-950: #020617;
+  --state-success: #16a34a;
+  --state-warning: #d97706;
+  --state-error: #dc2626;
+  --state-info: #0e98d9;
+  --focus-ring: #0e98d9;
 }
 

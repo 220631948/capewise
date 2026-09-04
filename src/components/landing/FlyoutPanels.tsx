@@ -68,9 +68,12 @@
  *
  * CHANGE NOTES:
  *   - Begins with a "use client"; directive (must stay line 1).
+ *   - P1 token migration: emerald-400->state-success, cyan-400->state-info, white/10->surface-50/10, white/5->surface-50/10, text-white->surface-50.
+ *   - perspective-1000 no-op replaced with inline perspective:1000px.
  *
  * AI AGENT NOTES:
  *   - Presentational; values come from parent scroll tracking.
+ *   - Use surface-*, primary-*, state-*, fynbos-* tokens only; valid shades 50-950.
  * ============================================================
  */
 import React from 'react';
@@ -86,28 +89,31 @@ interface FlyoutPanelsProps {
 const PANELS = [
   { icon: Search, title: "Search Places", desc: "Find addresses, suburbs, and landmarks", color: "text-primary-400" },
   { icon: Layers, title: "Switch Layers", desc: "Toggle transport, land use, facilities, risk", color: "text-fynbos-green" },
-  { icon: PenTool, title: "Draw and Measure", desc: "Sketch polygons and measure distances", color: "text-emerald-400" },
+  { icon: PenTool, title: "Draw and Measure", desc: "Sketch polygons and measure distances", color: "text-state-success" },
   { icon: BarChart2, title: "Analyse Patterns", desc: "Run spatial queries on visible data", color: "text-fynbos-gold" },
-  { icon: BookmarkPlus, title: "Save Views", desc: "Store and share map states", color: "text-cyan-400" },
+  { icon: BookmarkPlus, title: "Save Views", desc: "Store and share map states", color: "text-state-info" },
 ];
 
 export const FlyoutPanels: React.FC<FlyoutPanelsProps> = ({ cardY, cardOpacity }) => {
   return (
-    <div className="absolute inset-x-0 bottom-4 md:bottom-24 z-30 flex flex-col sm:flex-row items-stretch justify-center gap-3 sm:gap-4 px-4 pointer-events-none perspective-1000">
+    <div
+      className="absolute inset-x-0 bottom-4 md:bottom-24 z-30 flex flex-col sm:flex-row items-stretch justify-center gap-3 sm:gap-4 px-4 pointer-events-none"
+      style={{ perspective: "1000px" }}
+    >
       {PANELS.map((panel, i) => (
         <motion.div
           key={panel.title}
           style={{ y: cardY, opacity: cardOpacity }}
-          className="bg-white/10 border border-white/10 backdrop-blur-xl rounded-2xl shadow-2xl p-4 sm:p-5 flex-1 max-w-sm shrink-0 pointer-events-auto group hover:-translate-y-2 transition-transform duration-300"
+          className="bg-surface-50/10 border border-surface-50/10 backdrop-blur-xl rounded-2xl shadow-2xl p-4 sm:p-5 flex-1 max-w-sm shrink-0 pointer-events-auto group hover:-translate-y-2 transition-transform duration-300"
           initial={{ y: 50, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.1 * i, duration: 0.5 }}
         >
-          <div className={cn("w-10 h-10 rounded-xl bg-surface-900/50 border border-white/5 flex items-center justify-center mb-3 sm:mb-4 shadow-xl", panel.color)}>
-            <panel.icon className="w-5 h-5" />
+          <div className={cn("w-10 h-10 rounded-xl bg-surface-900/50 border border-surface-50/10 flex items-center justify-center mb-3 sm:mb-4 shadow-xl", panel.color)}>
+            <panel.icon className="w-5 h-5" aria-hidden="true" />
           </div>
-          <h3 className="text-white font-bold tracking-tight mb-1.5 text-sm">{panel.title}</h3>
-          <p className="text-white/70 text-xs leading-relaxed font-light">{panel.desc}</p>
+          <h3 className="text-surface-50 font-bold tracking-tight mb-1.5 text-sm">{panel.title}</h3>
+          <p className="text-surface-50/70 text-xs leading-relaxed font-light">{panel.desc}</p>
         </motion.div>
       ))}
     </div>

@@ -187,18 +187,19 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
             {activeSubMenu === 'layers' && (
               <div>
                 <div className="font-semibold text-surface-300 mb-2 pb-1 border-b border-surface-800 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5"><Layers className="w-3.5 h-3.5 text-cyan-400" /> Base Layers</span>
+                  <span className="flex items-center gap-1.5"><Layers className="w-3.5 h-3.5 text-primary-400" /> Base Layers</span>
                   <button onClick={() => setActiveSubMenu('none')} className="text-surface-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="grid grid-cols-1 gap-1">
                   {[
-                    { id: 'dark', label: 'Dark Intelligence', desc: 'High-contrast GIS canvas' },
-                    { id: 'satellite', label: 'Satellite Hybrid', desc: 'High-res aerial imagery' },
-                    { id: 'esri-dark', label: 'Esri Dark Gray', desc: 'Official Esri Cartographic Canvas' },
-                    { id: 'esri-imagery', label: 'Esri World Imagery', desc: 'High-res satellite fallback' },
-                    { id: 'esri-topo', label: 'Esri Topographic', desc: 'Contour lines & terrain' },
+                    { id: 'roadmap', label: 'Streets (Roadmap)', desc: 'Carto Voyager street vectors — canonical light basemap' },
+                    { id: 'satellite', label: 'Satellite', desc: 'ArcGIS World Imagery (no labels)' },
+                    { id: 'hybrid', label: 'Hybrid', desc: 'Satellite + Carto labels (canonical default)' },
+                    { id: 'terrain', label: 'Terrain', desc: 'OpenTopoMap terrain + hillshade' },
+                    { id: 'dark', label: 'Dark Intelligence', desc: 'Carto Dark — high-contrast GIS canvas' },
                     { id: 'streets', label: 'Urban Streets', desc: 'Municipal road vectors' },
-                    { id: 'topo', label: 'Topographic', desc: 'Contour lines & terrain' }
+                    { id: 'esri-dark', label: 'Esri Dark Gray', desc: 'Esri Dark Gray Canvas (legacy)' },
+                    { id: 'esri-topo', label: 'Esri Topographic', desc: 'Esri Topo — contour lines & terrain (legacy)' },
                   ].map((mapItem) => (
                     <button
                       key={mapItem.id}
@@ -208,7 +209,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                       }}
                       className={`w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors ${
                         currentBaseMap === mapItem.id
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                          ? 'bg-primary-500/20 text-primary-300 border border-primary-500/40'
                           : 'hover:bg-surface-800 text-surface-300'
                       }`}
                     >
@@ -216,7 +217,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                         <div className="font-medium">{mapItem.label}</div>
                         <div className="text-[10px] text-surface-400 font-light">{mapItem.desc}</div>
                       </div>
-                      {currentBaseMap === mapItem.id && <Check className="w-4 h-4 text-cyan-400" />}
+                      {currentBaseMap === mapItem.id && <Check className="w-4 h-4 text-primary-400" />}
                     </button>
                   ))}
                 </div>
@@ -326,7 +327,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 aria-describedby="tooltip-fab-basemap"
                 className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
                   activeSubMenu === 'layers' 
-                    ? 'bg-cyan-500 text-surface-950 shadow-[0_0_15px_rgba(34,211,238,0.5)]' 
+                    ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(14,152,217,0.5)] ring-2 ring-primary-300' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
                 }`}
               >
@@ -366,7 +367,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
                 aria-describedby="tooltip-fab-measure"
                 className={`min-h-[44px] min-w-[44px] p-3 rounded-full transition-all flex items-center justify-center cursor-pointer ${
                   isMeasuring 
-                    ? 'bg-emerald-500 text-surface-950 shadow-[0_0_15px_rgba(16,185,129,0.5)]' 
+                    ? 'bg-primary-500 text-white shadow-[0_0_15px_rgba(14,152,217,0.5)] ring-2 ring-primary-300' 
                     : 'bg-surface-800 text-surface-300 hover:bg-surface-700 hover:text-white'
                 }`}
               >

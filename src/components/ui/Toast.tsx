@@ -34,6 +34,8 @@
  *
  * CHANGE NOTES:
  *   - Viewport stacks bottom-right on desktop, full-width bottom on mobile
+ *   - Migrated raw green/red/amber/blue to semantic state-* tokens (state-success/error/warning/info) per design system
+ *   - Icon map and destructive group styles now use state-error tokens
  *
  * AI AGENT NOTES:
  *   - Add new variants to the cva variants map + toastIconMap together

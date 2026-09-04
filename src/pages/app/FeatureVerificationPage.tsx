@@ -38,6 +38,7 @@
  *
  * CHANGE NOTES:
  *   - Test data (PERMISSION_BITS, PREDICTIVE_SURVEYS) is static/simulated
+ *   - TRACK R7: retitled to Diagnostics Lab with admin-lab DEMO banner (copy-only; routes preserved)
  *
  * AI AGENT NOTES:
  *   - Console log array is stateful; avoid unbounded growth on repeated runs
@@ -344,10 +345,14 @@ export const FeatureVerificationPage: React.FC = () => {
               <Sparkles className="w-3.5 h-3.5 text-primary-300 animate-pulse" /> Diagnostic Matrix v1.4
             </span>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-display mb-1">
-              Organization Feature Verification Hub
+              Diagnostics Lab
             </h1>
             <p className="text-surface-300 text-sm max-w-2xl leading-relaxed">
-              Verify compliance on secure Multi-Tenant Workspaces, cryptographically signed RBAC shields, zero-touch impersonation boundaries, AI OSINT, and predictive spatial analysis directly.
+              Admin diagnostics for Multi-Tenant Workspace isolation, RBAC shields, impersonation audit, AI OSINT checks, and predictive models.
+            </p>
+            {/* TRACK R7 copy-only: lab-gated admin diagnostics; interactive checks run live, audit/predictive fixtures are DEMO samples. */}
+            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-300/60 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-200">
+              ADMIN LAB — DEMO fixtures inside. Interactive isolation checks run live; audit ledger and forecast charts are simulated samples.
             </p>
           </div>
           <div className="flex items-center gap-2">

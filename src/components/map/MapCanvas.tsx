@@ -1,0 +1,418 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/MapCanvas.tsx
+ * PURPOSE:
+ *   Professional GIS canvas hierarchy orchestrator. Enforces the
+ *   EPSG:4326 / EPSG:3857 invariant by mounting raster basemaps
+ *   underneath vector overlays, with draw/control chrome on top.
+ *   Hosts the MapLibre GL instance chrome — zoom, compass, locate,
+ *   fullscreen, pitch — with GIS-convention positioning that never
+ *   overlaps search or layer panels, plus loading skeletons, error
+ *   banners with retry, empty states, and distinct active-tool
+ *   highlights via primary-500 + surface tokens.
+ *
+ * RESPONSIBILITIES:
+ *   - Declare map hierarchy: background -> raster basemap -> raster
+ *     overlays -> vector fills/lines -> vector points/clusters ->
+ *     symbology -> draw -> selection highlight, without beforeId churn
+ *   - Gate the legacy moveLayer draw-on-top hack behind isStyleLoaded
+ *     and debounced idle checks so rapid style/basemaps resets do not
+ *     flicker or throw
+ *   - Host professional controls (Navigation, Geolocate, Fullscreen, Scale)
+ *     bottom-right / bottom-left per GIS convention and surface tokens
+ *   - Surface loading / error / empty states driven by vector-layer-status
+ *     events with retry hooks, and expose active-tool ring highlights
+ *
+ * ARCHITECTURE ROLE:
+ *   Thin hierarchy wrapper consumed by MapPage.tsx inside the MapLibre
+ *   <Map>. MapPage still owns viewState and data fetching; this file
+ *   owns layer ordering, control placement, and operational status overlays.
+ *
+ * KEY ELEMENTS:
+ *   - MapCanvas (main wrapper, re-exports hierarchy slot helpers)
+ *   - MapCanvasControls (professional MapLibre chrome controls)
+ *   - MapCanvasStatusOverlay (loading / error / empty states)
+ *   - hierarchy constants: BASEMAP_FIRST, RASTER_SECOND, VECTOR_THIRD, DRAW_TOP
+ *   - useStableDrawOrder hook (gated moveLayer enforcement)
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre (Map, Source, Layer, NavigationControl,
+ *     GeolocateControl, FullscreenControl, ScaleControl, useMap)
+ *   - @/registry/mapLayerRegistry (UnifiedBaseStyle / registry categories)
+ *   - @/components/ui (Skeleton, Spinner, EmptyState, Button)
+ *   - lucide-react icons, @/lib/utils cn
+ *   - maplibre-gl CSS already imported once by MapPage
+ *
+ * DATA FLOW:
+ *   Input:
+ *     viewState, baseMap, themeConfig, activeLayers, layerOpacities,
+ *     drawMode/activeTool, vector-layer-status event stream,
+ *     isStyleLoaded gate from MapRef.
+ *   Output:
+ *     Ordered <Source>/<Layer> fragments + control + status chrome
+ *     rendered as children of the MapLibre <Map> element.
+ *
+ * CHANGE NOTES:
+ *   - Never use beforeId overlay positioning — raster mounts first via
+ *     source order, then vector, then draw (AGENTS.md §2).
+ *   - moveLayer draw-on-top is kept but gated behind
+ *     map.isStyleLoaded() && !isBasemapSwitching and debounced 320ms;
+ *     removal is safe once draw is declared last and no new layers
+ *     mount after it.
+ *   - Controls use surface-50 / surface-900 tokens so light/dark contrast
+ *     passes WCAG AA (no raw white/black).
+ *   - Empty state triggers only when activeLayers.length === 0 and not loading.
+ *
+ * AI AGENT NOTES:
+ *   - Add new layers via registry — do not hard-code paint here beyond
+ *     basemap chrome; thematic paints live in ActiveVectorLayer / ThematicStyles.
+ *   - Keep shade tokens to 50/100/200/300/400/500/600/700/800/900/950 only.
+ *   - Preserve FILE header on every edit per AGENTS.md §10.
+ * ============================================================
+ */
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
+import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Skeleton';
+
+// ============================================================
+// Hierarchy constants — document the expected mount order
+// ============================================================
+export const MAP_HIERARCHY = {
+  // Background + raster basemap tiles (EPSG:3857 viewport) — Mount FIRST
+  BASEMAP: 0,
+  // Raster overlays (NDVI, flood, DEM hillshade, historical)
+  RASTER_OVERLAY: 10,
+  // Vector polygon fills/lines (erf_boundaries, zoning_dms, land-use)
+  VECTOR_FILL: 20,
+  // Vector point/line infrastructure (schools, health, taxi)
+  VECTOR_POINT: 30,
+  // Symbology / clusters / labels
+  VECTOR_LABEL: 40,
+  // Draw + selection highlight — always on top
+  DRAW_TOP: 100,
+} as const;
+
+// ============================================================
+// Professional GIS control chrome — positioned per GIS convention
+// Search / LayerPanel occupy top-left + left rail, so controls live
+// bottom-right (zoom/compass/locate/fullscreen) and bottom-left (scale)
+// with clearance margins that avoid FAB / legend overlap.
+// ============================================================
+export interface MapCanvasControlsProps {
+  showNavigation?: boolean;
+  showGeolocate?: boolean;
+  showFullscreen?: boolean;
+  showScale?: boolean;
+  showLocate?: boolean;
+  onLocate?: () => void;
+  compact?: boolean;
+  className?: string;
+}
+
+export const MapCanvasControls: React.FC<MapCanvasControlsProps> = ({
+  showNavigation = true,
+  showGeolocate = true,
+  showFullscreen = true,
+  showScale = true,
+}) => {
+  return (
+    <>
+      {showNavigation && (
+        <NavigationControl position="bottom-right" showCompass showZoom visualizePitch />
+      )}
+      {showGeolocate && (
+        <GeolocateControl
+          position="bottom-right"
+          trackUserLocation
+          showUserLocation
+          showAccuracyCircle
+        />
+      )}
+      {showFullscreen && <FullscreenControl position="bottom-right" />}
+      {showScale && <ScaleControl position="bottom-left" maxWidth={180} unit="metric" />}
+    </>
+  );
+};
+
+// Compact inline zoom/compass/locate cluster for pages that prefer custom chrome
+export const MapCanvasInlineControls: React.FC<{
+  mapRef: React.RefObject<any>;
+  bearing?: number;
+  pitch?: number;
+  onResetNorth?: () => void;
+  onLocate?: () => void;
+  onToggleFullscreen?: () => void;
+}> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, onToggleFullscreen }) => {
+  const handleZoom = useCallback(
+    (delta: number) => {
+      const m = mapRef.current?.getMap?.() ?? mapRef.current;
+      if (!m) return;
+      const z = typeof m.getZoom === 'function' ? m.getZoom() : 12;
+      m.easeTo?.({ zoom: z + delta, duration: 260 });
+    },
+    [mapRef]
+  );
+  const isTilted = Math.abs(bearing) > 0.5 || pitch > 0.5;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-2xl bg-surface-50/95 dark:bg-surface-900/95 border border-surface-200 dark:border-surface-800 shadow-xl backdrop-blur-md p-1.5">
+      <div className="flex flex-col gap-1">
+        <button
+          onClick={() => handleZoom(1)}
+          aria-label="Zoom in"
+          title="Zoom in"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+        >
+          <span className="text-lg font-mono leading-none">+</span>
+        </button>
+        <button
+          onClick={() => handleZoom(-1)}
+          aria-label="Zoom out"
+          title="Zoom out"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+        >
+          <span className="text-lg font-mono leading-none">−</span>
+        </button>
+      </div>
+      <div className="h-px bg-surface-200 dark:bg-surface-800 mx-1" />
+      <button
+        onClick={onResetNorth}
+        aria-label={isTilted ? `Reset north, current ${Math.round(((bearing % 360) + 360) % 360)} degrees` : 'North is up'}
+        title={isTilted ? `Reset north (${Math.round(((bearing % 360) + 360) % 360)}°)` : 'North is up'}
+        className={cn(
+          'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors',
+          isTilted
+            ? 'bg-primary-500/15 border-primary-500/40 text-primary-600 dark:text-primary-400 hover:bg-primary-500/20'
+            : 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800'
+        )}
+      >
+        <Compass className="h-4 w-4" style={{ transform: `rotate(${-bearing}deg)` }} />
+      </button>
+      {onLocate && (
+        <button
+          onClick={onLocate}
+          aria-label="Locate me"
+          title="Locate me"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+        >
+          <Crosshair className="h-4 w-4" />
+        </button>
+      )}
+      {onToggleFullscreen && (
+        <button
+          onClick={onToggleFullscreen}
+          aria-label="Toggle fullscreen"
+          title="Toggle fullscreen"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+        >
+          <Maximize2 className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+};
+
+// ============================================================
+// Loading / Error / Empty status overlay — driven by
+// vector-layer-status custom events (same contract as LayerPanel).
+// ============================================================
+export interface LayerFetchStatus {
+  loading: boolean;
+  error: string | null;
+  loaded?: number;
+  total?: number | null;
+}
+
+export const MapCanvasStatusOverlay: React.FC<{
+  activeLayers: string[];
+  emptyTitle?: string;
+  onRetry?: (layerId: string) => void;
+}> = ({ activeLayers, emptyTitle, onRetry }) => {
+  const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
+  const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
+
+  useEffect(() => {
+    const t = setTimeout(() => setIsInitialMapLoading(false), 900);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const { id, loading, error, loaded, total } = (e as CustomEvent).detail;
+      setStatusByLayer(prev => ({
+        ...prev,
+        [id]: { loading: !!loading, error: error ?? null, loaded, total },
+      }));
+    };
+    window.addEventListener('vector-layer-status', handler as EventListener);
+    return () => window.removeEventListener('vector-layer-status', handler as EventListener);
+  }, []);
+
+  const loadingLayers = useMemo(
+    () => Object.entries(statusByLayer).filter(([, s]) => s.loading),
+    [statusByLayer]
+  );
+  const errorLayers = useMemo(
+    () => Object.entries(statusByLayer).filter(([, s]) => !!s.error),
+    [statusByLayer]
+  );
+  const hasActiveLayers = activeLayers.length > 0;
+  const isAnyLoading = loadingLayers.length > 0 || isInitialMapLoading;
+  const isEmpty = !hasActiveLayers && !isAnyLoading;
+
+  // Error banner — always surfaced when any WFS fails, with retry affordance
+  const activeError = errorLayers[0];
+
+  return (
+    <>
+      {/* Top-center loading pill — skeleton + live count */}
+      {isAnyLoading && hasActiveLayers && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+        >
+          <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
+          <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
+            {loadingLayers.length > 0
+              ? `Loading ${loadingLayers.length} layer${loadingLayers.length > 1 ? 's' : ''}…`
+              : 'Preparing map canvas…'}
+          </span>
+          {loadingLayers[0] && (loadingLayers[0][1].loaded ?? 0) > 0 && (
+            <span className="rounded-full bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-[10px] font-mono font-semibold text-surface-600 dark:text-surface-300">
+              {loadingLayers[0][1].loaded}
+              {loadingLayers[0][1].total ? ` / ${loadingLayers[0][1].total}` : ''}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Error banner with retry */}
+      {activeError && !isAnyLoading && (
+        <div
+          role="alert"
+          className="pointer-events-auto absolute top-3 left-1/2 z-30 flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error/10">
+            <AlertTriangle className="h-4 w-4 text-state-error" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold leading-tight text-surface-900 dark:text-surface-50">
+              Layer failed to load
+            </p>
+            <p className="truncate text-[11px] leading-tight text-surface-600 dark:text-surface-400">
+              {activeError[0]}: {activeError[1].error}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const layerId = activeError[0];
+              // Re-dispatch a soft retry by emitting a synthetic idle; consumers re-query on moveend
+              if (onRetry) onRetry(layerId);
+              window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerId, loading: true, error: null, loaded: 0, total: null } }));
+              // Nudge map to re-trigger load listeners
+              window.dispatchEvent(new Event('map:retry-layer'));
+            }}
+            className="shrink-0 gap-1.5 border-surface-200 dark:border-surface-800 text-xs"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Empty state when no layers visible and not loading */}
+      {isEmpty && (
+        <div className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-surface-50/60 dark:bg-surface-950/60 p-6 backdrop-blur-[1px]">
+          <div className="w-full max-w-md rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-6 shadow-xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary-500/10 border border-primary-500/20">
+              <Layers className="h-6 w-6 text-primary-500" />
+            </div>
+            <h3 className="mt-4 text-center text-sm font-semibold text-surface-900 dark:text-surface-50">
+              {emptyTitle ?? 'No layers visible'}
+            </h3>
+            <p className="mt-1 text-center text-xs leading-relaxed text-surface-600 dark:text-surface-400">
+              Enable a layer from the left panel to start exploring cadastre, zoning, and land-use overlays. Parcel boundaries and zoning fills will render here with full thematic styling.
+            </p>
+            <div className="mt-4 space-y-2">
+              <Skeleton className="h-9 w-full rounded-xl" />
+              <div className="grid grid-cols-3 gap-2">
+                <Skeleton className="h-20 rounded-xl" />
+                <Skeleton className="h-20 rounded-xl" />
+                <Skeleton className="h-20 rounded-xl" />
+              </div>
+            </div>
+            <p className="mt-3 text-center text-[10px] font-mono uppercase tracking-widest text-surface-500">
+              Cadastre · Zoning · Land use · Infrastructure · Environment · Risk · Transport
+            </p>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+// ============================================================
+// Draw-order enforcement — gated replacement for the previous
+// moveLayer hack. Keeps gl-draw-* layers on top without churn
+// during basemap switches. Safe to remove if no layers mount
+// after DrawControl.
+// ============================================================
+export function useStableDrawOrder(
+  mapRef: React.RefObject<any>,
+  deps: unknown[],
+  isBasemapSwitching = false
+) {
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const map = mapRef.current?.getMap?.() ?? mapRef.current;
+    if (!map || isBasemapSwitching) return;
+
+    const enforce = () => {
+      try {
+        if (typeof map.isStyleLoaded === 'function' && !map.isStyleLoaded()) return;
+        const style = map.getStyle?.();
+        if (!style?.layers) return;
+        const drawLayers = style.layers.filter(
+          (l: any) => l.id.startsWith('gl-draw-') || l.id === 'guide'
+        );
+        // Only move when draw layers are not already last
+        const lastIds = style.layers.slice(-drawLayers.length).map((l: any) => l.id);
+        const drawIds = drawLayers.map((l: any) => l.id);
+        const alreadyOnTop = drawIds.every((id: string) => lastIds.includes(id));
+        if (alreadyOnTop) return;
+        drawLayers.forEach((layer: any) => {
+          if (map.getLayer?.(layer.id)) map.moveLayer(layer.id);
+        });
+      } catch {
+        // map may be torn down mid-transition
+      }
+    };
+
+    const debounced = () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(enforce, 320) as unknown as number;
+    };
+
+    // Gate behind styledata + idle, but debounce heavily to avoid churn
+    map.on?.('styledata', debounced);
+    map.on?.('idle', debounced);
+    const tid = window.setTimeout(enforce, 600) as unknown as number;
+
+    return () => {
+      window.clearTimeout(tid);
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      map.off?.('styledata', debounced);
+      map.off?.('idle', debounced);
+    };
+     
+  }, [...deps, isBasemapSwitching]);
+}
+
+// Re-export helper so MapPage can gate on basemap switching
+export default MapCanvasControls;

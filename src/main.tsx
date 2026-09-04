@@ -70,6 +70,7 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
+  componentStack: string | null;
 }
 
 class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -77,6 +78,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   state: ErrorBoundaryState = {
     hasError: false,
     error: null,
+    componentStack: null,
   };
 
   constructor(props: ErrorBoundaryProps) {
@@ -88,7 +90,9 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error("ErrorBoundary caught an error", error, errorInfo);
+    console.error("ErrorBoundary caught an error: " + (error?.stack || error?.message || String(error)));
+    console.error("ErrorBoundary ComponentStack:\n" + (errorInfo?.componentStack || 'No stack'));
+    this.setState({ componentStack: errorInfo?.componentStack || null });
   }
 
   render() {
@@ -108,6 +112,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
           <details style={{ marginTop: '20px', width: '100%', maxWidth: '600px' }}>
             <summary>Error Details</summary>
             <pre style={{ fontSize: '12px', overflow: 'auto' }}>{this.state.error?.toString()}</pre>
+            <pre style={{ fontSize: '10px', overflow: 'auto', maxHeight: '300px' }}>{this.state.componentStack}</pre>
           </details>
         </div>
       );

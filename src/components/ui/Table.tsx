@@ -27,9 +27,18 @@
  *
  * CHANGE NOTES:
  *   - Rows hover-highlight; borders use surface tokens
+ *   - TableHead AA surface-600/300; Row focus-within + has(:focus-visible) ring; Cell focus ring (2026-09)
+ *   - PERF TRACK 2026-09 (note only, no rewrite): no windowing/virtualization
+ *     in these primitives. CadastreDataTableModal (owns its own memo +
+ *     250ms debounce) is the windowing candidate: adopt a row-windowed
+ *     renderer there when parcel sets exceed ~500 rows; keep these
+ *     primitives API-stable so all consumers are unaffected.
  *
  * AI AGENT NOTES:
  *   - Keep all named exports; pages compose these subcomponents
+ *   - Focus ring uses --focus-ring; ensure row height >=44 via cells
+ *   - Async result counts/latency must be announced by the consuming modal
+ *     via role="status" + aria-live="polite" (primitives stay neutral).
  * ============================================================
  */
 import * as React from "react";
@@ -63,25 +72,25 @@ TableFooter.displayName = "TableFooter";
 
 const TableRow = React.forwardRef<HTMLTableRowElement, React.ComponentPropsWithoutRef<"tr">>(
   ({ className, ...props }, ref) => (
-    <tr ref={ref} className={cn("border-b border-surface-200 dark:border-surface-700 transition-colors hover:bg-surface-50 dark:hover:bg-surface-800/50 data-[state=selected]:bg-surface-100 dark:data-[state=selected]:bg-surface-800", className)} {...props} />
+    <tr ref={ref} className={cn("border-b border-surface-200 dark:border-surface-700 transition-colors hover:bg-surface-50 dark:hover:bg-surface-800/50 data-[state=selected]:bg-surface-100 dark:data-[state=selected]:bg-surface-800 focus-within:outline-none focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus-ring", className)} {...props} />
   )
 );
 TableRow.displayName = "TableRow";
 
 const TableHead = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWithoutRef<"th">>(
   ({ className, ...props }, ref) => (
-    <th ref={ref} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-500 dark:text-surface-400 [&:has([role=checkbox])]:pr-0", className)} {...props} />
+    <th ref={ref} className={cn("h-12 px-4 text-left align-middle font-medium text-surface-600 dark:text-surface-300 [&:has([role=checkbox])]:pr-0", className)} {...props} />
   )
 );
 TableHead.displayName = "TableHead";
 
 const TableCell = React.forwardRef<HTMLTableCellElement, React.ComponentPropsWithoutRef<"td">>(
-  ({ className, ...props }, ref) => <td ref={ref} className={cn("p-4 align-middle [&:has([role=checkbox])]:pr-0", className)} {...props} />
+  ({ className, ...props }, ref) => <td ref={ref} className={cn("p-4 align-middle [&:has([role=checkbox])]:pr-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset", className)} {...props} />
 );
 TableCell.displayName = "TableCell";
 
 const TableCaption = React.forwardRef<HTMLTableCaptionElement, React.ComponentPropsWithoutRef<"caption">>(
-  ({ className, ...props }, ref) => <caption ref={ref} className={cn("mt-4 text-sm text-surface-500 dark:text-surface-400", className)} {...props} />
+  ({ className, ...props }, ref) => <caption ref={ref} className={cn("mt-4 text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
 );
 TableCaption.displayName = "TableCaption";
 

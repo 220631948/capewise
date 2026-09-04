@@ -35,6 +35,8 @@
  * CHANGE NOTES:
  *   - eslint-disable @typescript-eslint/no-explicit-any preserved at line 1
  *   - Hard cap of 100,000 features to protect browser memory
+ *   - Proxy fallback handling: absorbs data.fallback gracefully when external servers are unreachable
+ *   - String error normalization: handles data.error string/object variants safely
  *
  * AI AGENT NOTES:
  *   - Geometry repair assumes South African extent (lon 16-33, lat -35..-22)
@@ -160,11 +162,20 @@ export async function fetchArcGISLayerAsGeoJSON(
            }
            const data = await req.json();
            
+           if (data.fallback) {
+             if (data.features && Array.isArray(data.features)) {
+               allFeatures = allFeatures.concat(data.features);
+             }
+             success = true;
+             break;
+           }
+
            if (data.error) {
-             if (data.error.code === 499 || data.error.message?.includes('Token Required')) {
+             const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
+             if (data.error?.code === 499 || errStr.includes('Token Required')) {
                break;
              }
-             throw new Error(`ArcGIS Error: ${data.error.message}`);
+             throw new Error(`ArcGIS Error: ${errStr}`);
            }
 
            if (data.features && Array.isArray(data.features)) {
@@ -227,12 +238,21 @@ export async function fetchArcGISLayerAsGeoJSON(
         }
         const data = await req.json();
         
+        if (data.fallback) {
+          if (data.features && Array.isArray(data.features)) {
+            allFeatures = allFeatures.concat(data.features);
+          }
+          hasMore = false;
+          break;
+        }
+
         if (data.error) {
-          if (data.error.code === 499 || data.error.message?.includes('Token Required')) {
+          const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
+          if (data.error?.code === 499 || errStr.includes('Token Required')) {
             hasMore = false;
             break;
           }
-          throw new Error(`ArcGIS Error: ${data.error.message}`);
+          throw new Error(`ArcGIS Error: ${errStr}`);
         }
 
         if (!data.features || data.features.length === 0) {

@@ -27,9 +27,11 @@
  *
  * CHANGE NOTES:
  *   - Uses surface-* tokens so it flips correctly in dark mode
+ *   - CardDescription AA surface-600/300; focus-within ring for composite cards (2026-09)
  *
  * AI AGENT NOTES:
  *   - All parts must be exported together in the named export block
+ *   - Focus ring uses --focus-ring for composite interactive cards
  * ============================================================
  */
 import * as React from "react";
@@ -38,7 +40,7 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
   ({ className = "", ...props }, ref) => (
     <div
       ref={ref}
-      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 shadow-sm transition-colors ${className}`}
+      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 shadow-sm transition-colors focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-0 ${className}`}
       {...props}
     />
   )
@@ -71,7 +73,7 @@ const CardDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttribu
   ({ className = "", ...props }, ref) => (
     <p
       ref={ref}
-      className={`text-sm text-surface-500 dark:text-surface-400 ${className}`}
+      className={`text-sm text-surface-600 dark:text-surface-300 ${className}`}
       {...props}
     />
   )

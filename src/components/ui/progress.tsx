@@ -25,6 +25,7 @@
  *
  * CHANGE NOTES:
  *   - Inner bar uses primary-600 color in current styling
+ *   - Added dark:bg-surface-800 track variant; uses valid surface-* shades only
  *
  * AI AGENT NOTES:
  *   - value drives translateX via style transform; clamp 0-100 at call sites

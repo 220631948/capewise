@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - Status values are static sample data, not real monitoring output
+ *   - TRACK R7: header clarified as Diagnostics Lab curated manifest with DEMO banner (copy-only)
  *
  * AI AGENT NOTES:
  *   - Wire to a real diagnostics endpoint if live source health is required
@@ -156,7 +157,11 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
-              <p className="text-surface-500 mt-1">Real-time status of external datasets and active integrations.</p>
+              <p className="text-surface-500 mt-1">Diagnostics Lab — curated source manifest with live fetch where connected.</p>
+              {/* TRACK R7 copy-only: manifest below is a curated static sample, not live telemetry. Live parcel fetches run on parcel dossiers. */}
+              <p className="mt-2 max-w-2xl rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+                <strong>DEMO manifest — static sample.</strong> Source list and validation logs below illustrate integration states; they are not live monitoring output. Live cadastre fetches run on-demand from parcel dossiers.
+              </p>
             </div>
             <button className="flex items-center gap-2 bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-50">
               <RefreshCw className="h-4 w-4" /> Run Validations

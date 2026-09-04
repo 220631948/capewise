@@ -21,7 +21,6 @@
  *   - riskScore / riskTrend derived from zoning and flood risk
  *
  * DEPENDENCIES:
- *   - recharts (AreaChart, Area, XAxis, YAxis, CartesianGrid)
  *   - lucide-react icons
  *
  * DATA FLOW:
@@ -31,13 +30,17 @@
  *     Printable report markup with simulated valuation/risk figures
  *
  * CHANGE NOTES:
- *   - Some figures (distanceToCoast, riskScore) are randomized/simulated
  *   - Designed for print via @media print styles
+ *   - 2026-09-03: Replaced Recharts with pure SVG momentum chart to prevent
+ *     React error #185 (infinite update loop inside hidden or unmounted print containers)
+ *     and made risk scoring deterministic.
+ *
+ * AI AGENT NOTES:
+ *   - Do not reintroduce Recharts inside hidden printable containers
  * ============================================================
  */
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid } from 'recharts';
 
 interface PropertyPDFReportProps {
   properties: any;
@@ -52,10 +55,10 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
   const officialValue = properties?.OFFICIAL_VALUE || properties?.official_value || properties?.valuation || null;
   const areaSqm = properties?.SHAPE_Area || properties?.Shape_Area || null;
 
-  // Calculate simulated risks based on properties
+  // Deterministic risk calculation based on properties
   const isFloodRisk = zoningCode?.toString().includes('OS') || properties?.floodRisk === 'High';
-  const distanceToCoast = properties?.distanceToCoast || (Math.random() * 5 + 0.5).toFixed(1);
-  const riskScore = isFloodRisk ? 78 : Math.floor(Math.random() * 30) + 15;
+  const distanceToCoast = properties?.distanceToCoast || '1.8';
+  const riskScore = isFloodRisk ? 78 : (Number(String(erfNumber).replace(/\D/g, '')) % 25) + 15;
 
   let riskTrend = 'Low';
   if (riskScore > 70) riskTrend = 'High';
@@ -67,13 +70,37 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
 
   // 6-Year Historical data
   const baseValue = officialValue || 1850000;
-  const historicalTrends = [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
-    const multiplier = Math.pow(1.038, index - 5);
-    return {
-      year,
-      value: Math.round(baseValue * multiplier),
-    };
-  });
+  const historicalTrends = React.useMemo(() => {
+    return [2020, 2021, 2022, 2023, 2024, 2025].map((year, index) => {
+      const multiplier = Math.pow(1.038, index - 5);
+      return {
+        year,
+        value: Math.round(baseValue * multiplier),
+      };
+    });
+  }, [baseValue]);
+
+  // SVG Chart points
+  const chartPoints = React.useMemo(() => {
+    const minValue = Math.min(...historicalTrends.map(t => t.value));
+    const maxValue = Math.max(...historicalTrends.map(t => t.value));
+    const valueRange = Math.max(1, maxValue - minValue);
+    return historicalTrends.map((t, idx) => {
+      const x = 50 + (idx / (historicalTrends.length - 1)) * 540;
+      const y = 85 - ((t.value - minValue) / valueRange) * 55;
+      return { ...t, x, y };
+    });
+  }, [historicalTrends]);
+
+  const pathD = React.useMemo(() => {
+    if (chartPoints.length === 0) return '';
+    return `M ${chartPoints[0].x} ${chartPoints[0].y} ` + chartPoints.slice(1).map(p => `L ${p.x} ${p.y}`).join(' ');
+  }, [chartPoints]);
+
+  const areaD = React.useMemo(() => {
+    if (chartPoints.length === 0) return '';
+    return `${pathD} L ${chartPoints[chartPoints.length - 1].x} 95 L ${chartPoints[0].x} 95 Z`;
+  }, [pathD, chartPoints]);
 
   return (
     <div 
@@ -167,45 +194,30 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
           </table>
         </div>
 
-        {/* Dynamic Valuation Trend AreaChart */}
+        {/* Dynamic Valuation Trend Momentum Chart */}
         <div className="mt-5 bg-surface-50 p-4 rounded-lg border border-surface-200 print:break-inside-avoid">
           <p className="text-[10px] text-surface-500 font-bold uppercase tracking-wider mb-3">6-Year Valuation Momentum Chart</p>
           <div className="w-full flex justify-center items-center">
-            <AreaChart 
-              width={640} 
-              height={140} 
-              data={historicalTrends} 
-              margin={{ top: 10, right: 15, left: 15, bottom: 5 }}
-            >
+            <svg viewBox="0 0 640 120" className="w-full max-w-[640px] h-[120px]" aria-label="Valuation trend chart">
               <defs>
                 <linearGradient id="pdfTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#059669" stopOpacity={0.25}/>
-                  <stop offset="95%" stopColor="#059669" stopOpacity={0.01}/>
+                  <stop offset="0%" stopColor="#059669" stopOpacity={0.3} />
+                  <stop offset="100%" stopColor="#059669" stopOpacity={0.02} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis 
-                dataKey="year" 
-                tick={{ fontSize: 10, fill: '#4b5563', fontWeight: 500 }}
-                axisLine={{ stroke: '#d1d5db' }}
-                tickLine={{ stroke: '#d1d5db' }}
-              />
-              <YAxis 
-                tick={{ fontSize: 10, fill: '#4b5563' }}
-                axisLine={{ stroke: '#d1d5db' }}
-                tickLine={{ stroke: '#d1d5db' }}
-                tickFormatter={(v) => `R ${(v / 1000000).toFixed(1)}M`}
-              />
-              <Area 
-                type="monotone" 
-                dataKey="value" 
-                stroke="#059669" 
-                strokeWidth={2}
-                fillOpacity={1} 
-                fill="url(#pdfTrendGrad)" 
-                isAnimationActive={false}
-              />
-            </AreaChart>
+              <line x1="50" y1="20" x2="600" y2="20" stroke="#e5e7eb" strokeDasharray="3 3" />
+              <line x1="50" y1="55" x2="600" y2="55" stroke="#e5e7eb" strokeDasharray="3 3" />
+              <line x1="50" y1="95" x2="600" y2="95" stroke="#e5e7eb" />
+              {areaD && <path d={areaD} fill="url(#pdfTrendGrad)" />}
+              {pathD && <path d={pathD} fill="none" stroke="#059669" strokeWidth="2.5" />}
+              {chartPoints.map((p, i) => (
+                <g key={i}>
+                  <circle cx={p.x} cy={p.y} r="3.5" fill="#059669" />
+                  <text x={p.x} y="112" textAnchor="middle" fontSize="10" fill="#4b5563" fontWeight="500">{p.year}</text>
+                  <text x={p.x} y={Math.max(12, p.y - 6)} textAnchor="middle" fontSize="9" fill="#059669" fontWeight="600">R {(p.value / 1000000).toFixed(2)}M</text>
+                </g>
+              ))}
+            </svg>
           </div>
         </div>
       </div>

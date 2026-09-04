@@ -3,16 +3,19 @@
  * FILE: src/components/map/SourceManager.tsx
  * PURPOSE:
  *   Declarative renderer that mounts MapLibre GL <Source> and <Layer>
- *   elements from the source catalog. It decides which sources/layers
- *   are visible based on the active layer IDs, folds in per-source
- *   opacity settings, and applies cadastre theme overrides (color,
- *   width, opacity) for the municipality parcel layer.
+ *   elements from the source catalog with a strict raster-under-vector
+ *   hierarchy. It decides which sources/layers are visible based on
+ *   active layer IDs, folds in per-source opacity with thematic caps,
+ *   and applies cadastre theme overrides for the municipality parcel
+ *   layer — all without beforeId churn.
  *
  * RESPONSIBILITIES:
  *   - Mount one react-map-gl <Source> per source that has a
- *     mapLibreSource definition
+ *     mapLibreSource definition, sorted so raster mounts before vector
+ *     (AGENTS.md §2: basemap underneath, overlays above, draw on top)
  *   - Render only renderable layers whose source id is active
  *   - Map layer type -> paint opacity key (raster/fill/line/circle/symbol)
+ *     with overlap-safe caps so stacked fills remain readable
  *   - Animate opacity changes with a 300ms paint transition
  *   - Apply cadastre themeConfig overrides to fill/line layers
  *
@@ -26,10 +29,12 @@
  *   - SourceManager (exported React.FC<SourceManagerProps>)
  *   - SourceManagerProps { sources, activeLayerIds, layerOpacities?,
  *     themeConfig? }
+ *   - layerHierarchyScore helper (raster-first ordering)
  *
  * DEPENDENCIES:
  *   - react-map-gl/maplibre (Source, Layer)
  *   - ../../contracts/MapSourceContract (MapSourceContract)
+ *   - ./ThematicStyles (ZONING_OPACITY caps)
  *
  * DATA FLOW:
  *   Input:
@@ -40,23 +45,30 @@
  *     binding (no Firestore / network writes).
  *
  * CHANGE NOTES:
+ *   - 2026-09: Enforces raster-before-vector hierarchy via sorted copy
+ *     of sources; source order in ALL_SOURCES no longer dictates render
+ *     order at runtime. Prevents basemap-over-vector flicker during
+ *     rapid styledata resets (AGENTS.md §2 beforeId violation fix).
  *   - Layer paint keys are looked up by layer.type; unknown types get no
  *     opacity override.
  *   - Cadastre overrides trigger only when source.category === 'cadastre'
  *     and match on layer.id containing 'fill' or 'line'.
  *   - A source with no mapLibreSource is skipped entirely (returns null).
  *   - Inactive layers are omitted but their <Source> still mounts.
+ *   - Thematic fill opacity is capped at ZONING_OPACITY caps so
+ *     overlapping zoning + land-use fills never exceed readability threshold.
  *
  * AI AGENT NOTES:
  *   - Opacities are keyed by source.id (not layer.id) - match the caller.
- *   - Do not reorder siblings arbitrarily; MapLibre layer order follows
- *     source order (AGENTS.md viewport layering guidance).
+ *   - Do not add beforeId to any <Layer> — source-array order is the only
+ *     ordering mechanism (AGENTS.md §2).
  *   - Keep this component source-agnostic; add no hardcoded layer ids.
  * ============================================================
  */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { MapSourceContract } from '../../contracts/MapSourceContract';
+import { ZONING_OPACITY } from './ThematicStyles';
 
 interface SourceManagerProps {
   sources: MapSourceContract[];
@@ -69,15 +81,29 @@ interface SourceManagerProps {
   };
 }
 
-export const SourceManager: React.FC<SourceManagerProps> = ({ 
-  sources, 
-  activeLayerIds, 
+function layerHierarchyScore(source: MapSourceContract): number {
+  const t = source.mapLibreSource?.type;
+  if (t === 'raster' || t === 'raster-dem' || t === 'image') return 0;
+  if (t === 'vector') return 1;
+  if (t === 'geojson') return 2;
+  return 1;
+}
+
+export const SourceManager: React.FC<SourceManagerProps> = ({
+  sources,
+  activeLayerIds,
   layerOpacities = {},
   themeConfig
 }) => {
+  const orderedSources = useMemo(() => {
+    const copy = [...sources];
+    copy.sort((a, b) => layerHierarchyScore(a) - layerHierarchyScore(b));
+    return copy;
+  }, [sources]);
+
   return (
     <>
-      {sources.map(source => {
+      {orderedSources.map(source => {
         // Only render if we have a valid MapLibre source definition
         if (!source.mapLibreSource) return null;
 
@@ -93,21 +119,28 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
                     layer.type === 'circle' ? 'circle-opacity' :
                     layer.type === 'symbol' ? 'icon-opacity' : null;
 
-                 const updatedPaint = { ...layer.paint } as any;
-                 
-                 // Apply theme overrides for cadastre layers
-                 if (source.category === 'cadastre' && themeConfig) {
-                    if (layer.id.includes('fill')) {
-                      updatedPaint['fill-opacity'] = (themeConfig.cadastreOpacity || 0.4) * opacity;
-                    }
-                    if (layer.id.includes('line')) {
-                      updatedPaint['line-color'] = themeConfig.cadastreColor || updatedPaint['line-color'];
-                      updatedPaint['line-width'] = themeConfig.cadastreWidth || updatedPaint['line-width'];
-                      updatedPaint['line-opacity'] = opacity;
-                    }
-                 } else if (typeOpacityKey) {
-                    updatedPaint[typeOpacityKey] = opacity;
-                 }
+                  const updatedPaint = { ...layer.paint } as any;
+
+                  // Apply theme overrides for cadastre layers with thematic caps
+                  if (source.category === 'cadastre' && themeConfig) {
+                     if (layer.id.includes('fill')) {
+                       const capped = Math.min(ZONING_OPACITY.cadastreFill, (themeConfig.cadastreOpacity || 0.08));
+                       updatedPaint['fill-opacity'] = capped * opacity;
+                     }
+                     if (layer.id.includes('line')) {
+                       updatedPaint['line-color'] = themeConfig.cadastreColor || updatedPaint['line-color'];
+                       updatedPaint['line-width'] = themeConfig.cadastreWidth || updatedPaint['line-width'];
+                       updatedPaint['line-opacity'] = opacity;
+                     }
+                  } else if (typeOpacityKey) {
+                     if (layer.type === 'fill') {
+                       const raw = (layer.paint as any)?.['fill-opacity'] ?? 1;
+                       const effective = typeof raw === 'number' ? Math.min(raw, ZONING_OPACITY.fillMaxWithSlider) : ZONING_OPACITY.fill;
+                       updatedPaint[typeOpacityKey] = effective * opacity;
+                     } else {
+                       updatedPaint[typeOpacityKey] = opacity;
+                     }
+                  }
                  
                  const typeOpacityTransitionKey = 
                     layer.type === 'raster' ? 'raster-opacity-transition' :

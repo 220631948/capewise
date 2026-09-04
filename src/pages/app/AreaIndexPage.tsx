@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - Area datasets intentionally not yet wired (placeholder state)
+ *   - TRACK R10: explicit DEMO banner with justification + live map CTA (copy-only)
  *
  * AI AGENT NOTES:
  *   - SearchAutocomplete onSelect currently only logs the selected hit
@@ -53,6 +54,7 @@ export const AreaIndexPage = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 Areas & Precincts
+                <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
               </h1>
               <p className="text-surface-500 mt-1 text-sm">
                 Explore local planning areas, suburbs, and strategic zones.
@@ -64,8 +66,11 @@ export const AreaIndexPage = () => {
 
       <div role="region" aria-label="Area Index Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-6">
-          <DataStatusBanner 
-            status="Dataset status: Live CCT Open Data is available for selected areas. Certain features remain analytical."
+          {/* TRACK R10 copy-only: placeholder shell — no verified area dataset is wired yet; map workspace is the live path. */}
+          <DataStatusBanner
+            variant="warning"
+            title="DEMO — area datasets not yet connected"
+            status="Placeholder shell: verified precinct/suburb datasets are pending integration, so this index shows no live areas. Use the map workspace (live parcels, zoning, buffers) until area sources land."
           />
 
            <div className="bg-surface-50 p-4 border border-surface-200 rounded-lg shadow-sm flex items-center gap-4">

@@ -63,3 +63,18 @@
 1. **CCT Cadastre 500 Failure**: Fixed missing Express route by adding `['/api/cct-cadastre', '/api/cct-cadastre/*splat']` upstream proxy in `server.ts`, and updated `cctOpenDataClient.ts` to handle relative endpoint paths without double-proxying.
 2. **Auto-Save Firestore Write Loop**: Hardened `useProjects.ts` and `useAutoSaveProjectMap.ts` to guard against dummy/fallback workspace IDs (`proj-default-*`) so unpersisted projects never trigger permission-denied retry storms.
 3. **Unused Imports & Linter Cleanliness**: Fixed unused `useGoogleMapTiles` in `MapPage.tsx` and unused MapLibre primitives in `Map3DPage.tsx`. Verified `npm run lint` passes with 0 errors.
+4. **Duplicate Active Layer Keys**: Fixed React duplicate key error (`erf_boundaries`, `zoning_dms`) by deduplicating and canonicalizing legacy aliases in `useMapSessionPersistence.ts`, `MapPage.tsx`, and `LayerPanel.tsx`.
+5. **Direct Root Admin Aliases**: Added direct root-level redirects in `src/App.tsx` for `/admin-dashboard`, `/admin-tenants`, `/admin-users`, `/admin-roles`, and `/admin-impersonation-logs`.
+6. **Deep Comparison Dossier Hardening**: Integrated `SpatialComputationService.calculateValuation` into `LiveCompareColumn.tsx` to dynamically compute official municipal rates, utility overheads, and EPSG:4326 coordinates.
+
+---
+
+## 4. Multi-Viewport Browser Verification (15 Screenshots)
+
+| Route | Desktop (1440x900) | Tablet (768x1024) | Mobile (390x844) | Errors | Status |
+|---|:---:|:---:|:---:|:---:|:---:|
+| `/app/map` | `audit_map_desktop.png` (515K) | `audit_map_tablet.png` (265K) | `audit_map_mobile_390.png` (299K) | 0 | ✅ PASS |
+| `/app/analytics` | `audit_analytics_desktop.png` (305K) | `audit_analytics_tablet.png` (209K) | `audit_analytics_mobile_390.png` (637K) | 0 | ✅ PASS |
+| `/app/compare` | `audit_compare_desktop.png` (123K) | `audit_compare_tablet.png` (109K) | `audit_compare_mobile_390.png` (226K) | 0 | ✅ PASS |
+| `/app/deals` | `audit_deals_desktop.png` (207K) | `audit_deals_tablet.png` (157K) | `audit_deals_mobile_390.png` (311K) | 0 | ✅ PASS |
+| `/admin-dashboard` | `audit_admin_dashboard_desktop.png` (179K) | `audit_admin_dashboard_tablet.png` (139K) | `audit_admin_dashboard_mobile_390.png` (263K) | 0 | ✅ PASS |

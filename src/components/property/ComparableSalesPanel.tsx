@@ -77,6 +77,8 @@
  * CHANGE NOTES:
  *   - Simulated candidate dataset with intentional null valuation slots
  *   - Missing valuations flagged as POPIA exemption, neutral in scoring
+ *   - P0 TRUST (2026-09-03): 15 deterministic candidates are synthetic DEMO;
+ *     header badges DEMO + deterministic note, never source-backed sales.
  * ============================================================
  */
 import React, { useMemo, useState } from 'react';
@@ -191,9 +193,12 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
   const handleFlyToMatch = (match: ComparablePropertySale) => {
     // Spatial event bus dispatch mapped to the maplibre framework viewport center
+    const geo = match.geomEPSG4326 as { geometry: { coordinates: number[] } } | null;
     const flyEvent = new CustomEvent('map:center-on-feature', {
       detail: {
-        geometry: { type: 'Point', coordinates: [match.geomEPSG4326.geometry.coordinates[0], match.geomEPSG4326.geometry.coordinates[1]] },
+        geometry: geo?.geometry
+          ? { type: 'Point', coordinates: [geo.geometry.coordinates[0], geo.geometry.coordinates[1]] }
+          : undefined,
         parcelId: `cct-${match.erfNumber}`,
         address: match.address,
         isComparableFlyTo: true
@@ -258,6 +263,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <h3 className="text-xs font-black tracking-widest text-surface-200 uppercase">Comparable Sales Panel</h3>
             <p className="text-[9px] text-surface-500 font-mono">EPSG:4326 GeoJSON Buffer Matrix</p>
           </div>
+          <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-300">Demo</span>
         </div>
         
         {onClose && (
@@ -295,9 +301,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         <div className="p-3 border border-cyan-900/40 bg-cyan-950/10 rounded-xl flex items-start gap-2 text-[10px] text-surface-400 leading-normal">
           <Compass className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5 animate-pulse" />
           <p className="text-justify">
-            Anchored on <strong>ERF {parcel.erfNumber}</strong> ({compsResult.activeArea}). 
-            Spatial calculations leverage standard <span className="text-cyan-400 font-mono">EPSG:4326 ellipsoid geometry</span> boundaries. 
-            Scores assess structural parcel similarities below.
+            Anchored on <strong>ERF {parcel.erfNumber}</strong> ({compsResult.activeArea}).
+            Spatial calculations leverage standard <span className="text-cyan-400 font-mono">EPSG:4326 ellipsoid geometry</span> boundaries.
+            Scores assess structural parcel similarities below. Candidates are deterministic synthetic DEMO (15 scattered, top 10 ranked) — not deeds sales.
           </p>
         </div>
 
@@ -391,9 +397,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   {/* Similarity analysis breakdown */}
                   <div className="mt-3 pt-2.5 border-t border-surface-800 flex items-center justify-between text-[9px] text-surface-500 font-mono select-none">
                     <span className="flex items-center gap-1">
-                      <span>Size delta: {comp.metrics.areaDeltaPercent > 0 ? `+${comp.metrics.areaDeltaPercent}%` : `${comp.metrics.areaDeltaPercent}%`}</span>
+                      <span>Size delta: {(comp.metrics?.areaDeltaPercent ?? 0) > 0 ? `+${comp.metrics?.areaDeltaPercent ?? 0}%` : `${comp.metrics?.areaDeltaPercent ?? 0}%`}</span>
                       <span>•</span>
-                      <span>Zoning: {comp.metrics.isZoningExactMatch ? 'Exact match' : 'Family match'}</span>
+                      <span>Zoning: {comp.metrics?.isZoningExactMatch ? 'Exact match' : 'Family match'}</span>
                     </span>
 
                     <button 
