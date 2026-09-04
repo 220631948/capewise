@@ -38,7 +38,8 @@
  * CHANGE NOTES:
  *   - Access restricted to super_admin
  *   - Fallback structured tenant data when Firestore unavailable
- *   - 2026-09-04 UI/UX: tenants table gains sr-only caption, scope=col, tabular-nums.
+ *   - 2026-09-04 UI/UX: tenants table gains sr-only caption, scope=col, tabular-nums;
+ *     form labels + row badges minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Uses safeFirestore wrappers for Firestore writes
@@ -305,7 +306,7 @@ export const TenantsPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-4 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
                         tenant.tier === 'enterprise'
                           ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-emerald-500/20"
                           : "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20"
@@ -354,7 +355,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleCreateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="new-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="new-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -371,7 +372,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="new-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email (Optional)
               </label>
               <input
@@ -387,7 +388,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="new-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
@@ -437,7 +438,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleUpdateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -454,7 +455,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email
               </label>
               <input
@@ -471,7 +472,7 @@ export const TenantsPage: React.FC = () => {
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
