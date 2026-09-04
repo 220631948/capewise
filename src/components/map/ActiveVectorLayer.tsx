@@ -158,6 +158,26 @@ export const ActiveVectorLayer: React.FC<{
     };
   }, [layerId]);
 
+  const processedData = useMemo(() => ({
+    ...data,
+    features: validFeatures
+  }), [data, validFeatures]);
+
+  useEffect(() => {
+    const w = window as any;
+    if (!w.vectorActiveLayersData) {
+      w.vectorActiveLayersData = {};
+    }
+    w.vectorActiveLayersData[layerId] = processedData;
+    return () => {
+      if (w.vectorActiveLayersData) {
+        delete w.vectorActiveLayersData[layerId];
+      }
+    };
+  }, [processedData, layerId]);
+
+  const isPolygon = validFeatures[0]?.geometry?.type?.includes('Polygon');
+
   if (!config) return null;
 
   if (loading && (!data || !data.features || data.features.length === 0)) {
@@ -268,26 +288,6 @@ export const ActiveVectorLayer: React.FC<{
       </Source>
     );
   }
-
-  const processedData = useMemo(() => ({
-    ...data,
-    features: validFeatures
-  }), [data, validFeatures]);
-
-  useEffect(() => {
-    const w = window as any;
-    if (!w.vectorActiveLayersData) {
-      w.vectorActiveLayersData = {};
-    }
-    w.vectorActiveLayersData[layerId] = processedData;
-    return () => {
-      if (w.vectorActiveLayersData) {
-        delete w.vectorActiveLayersData[layerId];
-      }
-    };
-  }, [processedData, layerId]);
-
-  const isPolygon = validFeatures[0]?.geometry?.type?.includes('Polygon');
 
   return (
     <>
