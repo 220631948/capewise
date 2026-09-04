@@ -38,7 +38,8 @@
  *   - Admin endpoints require Authorization Bearer token from auth.currentUser
  *   - fetchUsersAndDiagnostics is gated on isAuthReady to prevent permission-denied
  *     errors caused by calling Firestore/admin APIs before auth.currentUser resolves
- *   - 2026-09-04 UI/UX: users table gains sr-only caption, scope=col, tabular-nums.
+ *   - 2026-09-04 UI/UX: users table gains sr-only caption, scope=col, tabular-nums;
+ *     role/status badges minimum 11px.
  *
  * AI AGENT NOTES:
  *   - Role-sync error feedback via useToast (no native alert()).
@@ -365,7 +366,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       </td>
                       <td className="py-4 px-4">
                         <div className="flex flex-col gap-1 items-start">
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
                             user.role === 'super_admin'
                               ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-100 dark:border-rose-500/20"
                               : user.role === 'tenant_admin'
@@ -377,7 +378,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
                           {/* Role status indicator badges */}
                           {hasInconsistency ? (
-                            <div className="flex flex-col gap-0.5 text-[9px] font-mono">
+                            <div className="flex flex-col gap-0.5 text-[11px] font-mono">
                               {roleMismatch && (
                                 <span className="text-amber-700 dark:text-amber-400 font-bold flex items-center gap-1">
                                   <AlertTriangle className="w-3 h-3 shrink-0 text-amber-500" />
@@ -398,7 +399,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               )}
                             </div>
                           ) : (
-                            <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-mono font-medium flex items-center gap-1">
+                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono font-medium flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />
                               Auth & SQL Synced
                             </span>
