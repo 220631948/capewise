@@ -75,18 +75,24 @@ export interface MunicipalValuationBand {
 }
 ```
 
-*   **Calculation Logic:**
+*   **Calculation Logic (implemented in `src/services/SpatialComputationService.ts`):**
     1.  Determine zoning type from property properties. If the code matches commercial (`GB1`, `MU`, `SR2-Commercial` etc.), apply `commercialRateFactor`. Otherwise, default to `residentialRateFactor`.
     2.  Check for default rebates or minimum valuation exclusions (e.g., statutory deduction of first R300,000 for residential properties).
     3.  Compute `monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12`.
     4.  Aggregate fixed service overheads to compile the `totalMonthlyUtilityEstimateZar`.
+*   **Temporal bands (domain specification vs implemented logic):** the service carries
+    fiscal-year band tables `COCT_TEMPORAL_VALUATION_BANDS` (`2024`: `0.0061`,
+    `2025`: `0.0063`/`0.0126`, `2026`: `0.0065`); `COCT_VALUATION_BANDS` aliases the
+    `2025` set and `coctFY2025()` is the single canonical FY2025 entry point.
+    Never hardcode `0.0063`/`0.0126` in UI, export, or service wrappers — always
+    delegate to `coctFY2025()` (P0 TRUST rule, verified in source).
 
 ---
 
 ## 6. Code Craftsmanship & Quality Standards
 
 *   **Zero Unused Imports:** Always run `npx eslint --quiet "src/"` prior to final builds. Unused or stray imports are treated as compilation failures.
-*   **Modular Types:** Shared domain interfaces, contracts, and enums reside under `src/types/spatial.ts`. Do not duplicate definitions inside component declarations.
+*   **Modular Types:** Shared domain interfaces, contracts, and enums reside under `src/types/` (`src/types/spatial.ts` is canonical for spatial/valuation contracts). Do not duplicate definitions inside component declarations.
 *   **No Raw Native Alerts:** Standardize warning feedback on the UI using tailwind-styled toast triggers or visual fallback cards (`AlertTriangle`).
 
 ## 7. Technical Debt & Quality Standards
@@ -97,9 +103,8 @@ export interface MunicipalValuationBand {
 
 ## 8. Provisioned Cloud Services & Antigravity Handover
 
-*   **Firebase Project**: `studio-77615614-4629c`
-*   **Firestore Database ID**: `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570`
-*   **Firestore Region**: `us-west2`
+*   **Firebase Project (local default config):** `capewise-fd-dev` (per `.firebaserc` + `firebase-applet-config.json`; Firestore Database ID `(default)`).
+*   **Legacy AI Studio provisioning (retained for emulator/legacy reference):** project `studio-77615614-4629c`, Firestore Database ID `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570`, region `us-west2`. `server.ts` resolves the database ID at runtime from `firebase-applet-config.json`, so the local file wins for dev.
 *   **Full Handover Guide**: See `HANDOVER.md` in root for detailed component lists, spatial invariants, CoCT tax equations, Gemini proxy endpoints, and step-by-step Antigravity developer procedures.
 
 ---
@@ -177,3 +182,10 @@ Every source file in this repository **MUST carry a detailed `FILE:` documentati
 Reference implementation: `src/components/ui/Button.tsx`.
 
 ---
+
+## 11. Documentation Freshness
+
+*   **Last Verified:** `2026-09-04`
+*   **Verification Scope:** `package.json`, `firebase.json`, `.firebaserc`, `firebase-applet-config.json`, `firestore.rules`, `vite.config.ts`, `tsconfig.json`, `src/types/spatial.ts`, `src/services/SpatialComputationService.ts`, `src/index.css`, `src/App.tsx`, `server.ts` (route/API surface scan), `functions/` package.
+*   **Repository State:** Vite 6 + React 19 + Tailwind v4; local Firebase default `capewise-fd-dev` / `(default)` DB; CoCT FY2024–2026 temporal bands with `coctFY2025()` canonical.
+*   **Known Documentation Gaps:** `docs/ai/gemini-integration.md` still describes a FastAPI/Next.js/Ollama stack that does not match this repo (Express + React/Vite) — do not treat it as authoritative; Cloud SQL instance/region strings in downstream docs are UNVERIFIED against local config.

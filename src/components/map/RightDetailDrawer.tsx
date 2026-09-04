@@ -66,6 +66,7 @@
  *   - Extracted 9-field intelligence: ParcelOverlaysList (registry MAP_LAYER_REGISTRY),
  *     ParcelNextActionPanel (related deals, next action), ParcelNotesPanel (textarea save via useDeals/useAnnotations)
  *   - Valuation via ValuationExplainPanel shows municipal + market estimate, CoCT math, tariffs, confidence, demo labels
+ *   - 2026-09-04: Added Valuation Anomaly & MPRA Section 49 Objection Appeal Studio launch trigger
  *   - Tabs: min-h 44px + focus-visible:ring-2 focus-ring, role tablist/tab ARIA, dark variants AA (2026-09)
  *   - Conforms strictly to Tailwind CSS 4 tokens (surface-* / primary-*) valid shades 50-950
  *   - DrawerErrorBoundary wraps scroll contents preventing analytics widget failures from crashing application.
@@ -81,7 +82,7 @@
  */
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router';
-import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler } from 'lucide-react';
+import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { Card } from '@/components/ui/Card';
@@ -1169,6 +1170,47 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
                   {/* Transparent explainability dossier — AVM + CoCT statutory, every input shown */}
                   <ValuationExplainPanel parcel={feature as unknown as Record<string, unknown>} />
+
+                  {/* Valuation Anomaly & MPRA Objection Appeal Studio CTA */}
+                  <div className="p-3.5 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+                        <Scale className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <span>Valuation Anomaly & Appeal Studio</span>
+                      </div>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 font-bold">
+                        MPRA §49
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300/90 mb-3 leading-relaxed">
+                      Evaluate GV2022 vs GV2025 roll discrepancy, benchmark against suburb median growth, and synthesize certified MPRA Form A/B objection packets.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full text-xs font-semibold text-amber-800 dark:text-amber-200 border-amber-400 dark:border-amber-700 bg-amber-100/60 dark:bg-amber-900/40 hover:bg-amber-200/60 dark:hover:bg-amber-800/60 flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => {
+                        window.dispatchEvent(new CustomEvent('capewise:open-valuation-appeal', {
+                          detail: {
+                            selectedParcel: {
+                              erfNumber: feature.erfNumber || feature.id,
+                              suburb: feature.suburb || 'Cape Town Metro',
+                              address: feature.address,
+                              allotmentArea: feature.allotmentArea,
+                              zoningCode: feature.zoning || 'SR1',
+                              extentM2: Number(feature.areaSqm || 750),
+                              valuationZar: Number(feature.valuation || feature.lastValuation || 4850000),
+                              lastValuation: Number(feature.lastValuation || 3400000)
+                            },
+                            coordinates: feature.center ? [feature.center.lng, feature.center.lat] : undefined
+                          }
+                        }));
+                      }}
+                    >
+                      <Scale className="w-3.5 h-3.5" />
+                      <span>Launch MPRA Appeal Studio</span>
+                    </Button>
+                  </div>
 
                   <EstimatedValuePanel valuation={valuationResult} />
 

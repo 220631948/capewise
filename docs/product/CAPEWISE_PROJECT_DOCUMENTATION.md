@@ -2,8 +2,8 @@
 
 **Platform:** Urban Property Intelligence + GIS Analysis for Cape Town (CoCT)
 **Repo:** `/home/mr/Desktop/firebase-project`
-**Firebase Project:** `studio-77615614-4629c`
-**Firestore DB:** `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570` (us-west2)
+**Firebase Project (local default config):** `capewise-fd-dev` (per `.firebaserc` + `firebase-applet-config.json`; Firestore Database ID `(default)`)
+**Legacy AI Studio provisioning (reference only):** `studio-77615614-4629c` / `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570` (us-west2)
 **Entry point:** `/app/map` | **Test property:** "5 Retreat Road, Cafda Village, Cape Town"
 
 This document is the **master reference** for the CapeWise WebGIS platform. It consolidates the
@@ -27,6 +27,7 @@ implementation. It is written to be consumed by engineers, product stakeholders,
 10. [Software Engineering Concepts Applied](#10-software-engineering-concepts-applied)
 11. [Appendix: Spatial Invariants & CoCT Rates](#11-appendix-spatial-invariants--coc t-rates)
 12. [Urban Planning Intelligence Domain](#12-urban-planning-intelligence-domain)
+13. [Documentation Freshness](#13-documentation-freshness)
 
 ---
 
@@ -108,8 +109,8 @@ The app's routing is organized under three top-level folders under `src/pages/`:
 
 ```mermaid
 flowchart TD
-    R["/ (Landing)"] --> SI["/auth/sign-in"]
-    R --> SU["/auth/sign-up"]
+    R["/ (Landing)"] --> SI["/sign-in"]
+    R --> SU["/sign-up"]
     R --> RT["/register-tenant"]
     SI --> APP["/app/map"]
     SU --> APP
@@ -119,18 +120,31 @@ flowchart TD
     APP --> TM["/app/team"]
     APP --> TND["/app/tenant-dashboard"]
     APP --> ADM["/app/admin/{roles,users,tenants}"]
+    APP --> ONB["/auth/onboard (standalone interceptor)"]
 ```
 
 | Route | Page | Purpose |
 |---|---|---|
 | `/` | LandingPage | Marketing entry point |
-| `/auth/sign-in` | SignInPage | Google auth provider sign-in |
-| `/auth/sign-up` | SignUpPage | Registration |
+| `/sign-in` | SignInPage | Google auth provider sign-in (verified: NOT under `/auth/`) |
+| `/sign-up` | SignUpPage | Registration (verified: NOT under `/auth/`) |
 | `/register-tenant` | RegisterTenantPage | Create a tenant org with `tenant_admin` |
+| `/auth/onboard` | OnboardPage | Standalone onboarding interceptor (outside `AppLayout`) |
 | **`/app/map`** | MapPage | **Primary map workspace (MVP core)** |
+| `/app/planning` | PlanningPage | Urban Planning Intelligence studios (§12; 10 live modules) |
+| `/app/map3d` | Map3DPage | 3D map experience |
+| `/app/projects`, `/app/projects/:projectId` | Projects/ProjectDetail | Workspace projects |
+| `/app/parcel/:parcelId`, `/app/areas`, `/app/areas/:areaId` | Parcel/Area pages | Parcel inspector + area analysis |
+| `/app/dashboard`, `/app/analytics`, `/app/data-status` | Dashboards | Org + data-status views |
+| `/app/deals`, `/app/compare`, `/app/verification` | Deal/compare/lab | Pipeline, comparison, Diagnostics Lab (`feature-verification` redirects to `verification`) |
+| `/app/library` | LibraryPage | Unified library (5 Studio routes kept as deep-links) |
+| `/app/drawings`, `/app/annotations`, `/app/bookmarks`, `/app/watchlists`, `/app/saved-maps`, `/app/tasks` | Workspace | Drawings/annotations/curation/tasks |
+| `/app/team`, `/app/team/invite`, `/app/team/:uid/edit`, `/app/roles`, `/app/permissions`, `/app/settings` | Tenant mgmt | Team + roles + settings |
+| `/app/admin-dashboard`, `/app/admin-tenants`, `/app/admin-users`, `/app/admin-roles`, `/app/admin-impersonation-logs` | SuperAdmin | Platform consoles (also aliased at `/*` root, e.g. `/admin-dashboard`) |
+| `/app/tenant-dashboard` | TenantDashboard | Tenant admin console |
 | `/sources` | SourcesPage | List imported geospatial sources/URLs |
 | `/sources/:id` | SourceDetailPage | Per-source detail + layers |
-| `/app/*` | (dashboard, profile, team, admin) | Org & platform management |
+| `/app/*` | (see above) | Org & platform management |
 
 ### 2.2 Primary Map Journey (MVP)
 
@@ -174,12 +188,21 @@ The component tree below reflects the **verified on-disk structure**. It is the 
 for the UI surface.
 
 ```text
-src/components/
-├── map/                              # Map workspace components (60+)
+src/components/  (verified 2026-09-04; map/ holds 60+ files)
+├── map/                              # Map workspace (MapCanvas, CoreMapViewer, MapController,
+│                                     # ActiveVectorLayer, SearchBar, parcel inspector/popup,
+│                                     # buffers/, layers/, controls/, analysis/, attribute/)
+├── ui/                               # shadcn/ui primitives (Button.tsx etc.)
+├── layout/                           # Shell, nav, theme wrapper
+├── auth/                             # Sign-in/sign-up forms, guards (RequireAuth, TenantAuthGuard)
+├── planning/                         # Planning Intelligence studios (§12)
+├── property/ valuation/ forecast/ risk/ rentals/ segments/ # Domain panels
+├── admin/ deals/ compare/ workspace/ drawings/ annotations/ # Ops surfaces
+├── ai/ agent/ evidence/ finding/ audit/ report/ export/     # AI + evidence
+├── search/ places/ charts/ dashboard/ landing/ env/ history/# Support surfaces
 │   ├── ActiveVectorLayer.tsx
-│   ├── MapCanvas.tsx
-│   ├── MapViewport.tsx
-│   ├── RecordToAnalyze.tsx
+│   ├── MapCanvas.tsx (+ CoreMapViewer, MapController, MapContainer)
+│   ├── MapCompass.tsx (3D orientation HUD)
 │   ├── SearchBar.tsx                 # Address/parcel search entry
 │   ├── SearchResults.tsx
 │   ├── ViewportStatusBar.tsx         # EPSG/lng-lat readout
@@ -189,12 +212,6 @@ src/components/
 │   ├── layers/                       # Vector/raster layer definitions
 │   ├── popup/ & inspector/           # Parcel detail & valuation surfaces
 │   └── ... (full listing in repo)
-├── ui/                               # shadcn/ui primitives (Button.tsx etc.)
-├── layout/                           # Shell, nav, theme wrapper
-├── auth/                             # Sign-in/sign-up forms, guards
-├── tenant/                           # Registration, team, org management
-├── sources/                          # Source list + detail
-├── ... (other domain folders)
 ```
 
 ### 3.2 Map Component Relationships
@@ -266,8 +283,9 @@ classDiagram
 | Auth | **Firebase Auth** — Google provider | Custom claims: `super_admin`/`tenant_admin`/`standard_user` |
 | Vector tiles | **supercluster + geojson-vt + vt-pbf** | Served by the Express backend |
 | Spatial math | **Turf.js** | Distance, centroid, buffers, point-in-polygon |
-| Server runtime | **Cloud Functions** (nodejs24) + Express | `functions/` |
-| State (client) | **Zustand** | `appStore`, `mapFilterStore`, `overlayRegistryStore` |
+| Server runtime | **Express `server.ts`** (dev `tsx`, prod esbuild bundle `dist/server.cjs`, port 3000) + **Cloud Functions** (`functions/`, `nodejs24`) | Both serve `/api/*`; see §4.3/§4.5 |
+| AI | **Dual path:** `/api/gemini` proxy (`@google/genai`) + Firebase AI Logic SDK (`firebase/ai`, on-device preferred) | `geminiService.ts` + `firebaseAi.ts`; full contract in `GEMINI.md` |
+| State (client) | **Zustand** | `appStore`, `mapFilterStore`, `overlayRegistryStore` (verified: `src/store/` holds exactly these + barrel) |
 
 ### 4.2 Backend Module Graph (`src/backend/*`)
 
@@ -291,15 +309,32 @@ flowchart TD
     SA --> FB
 ```
 
-### 4.3 REST / Function Endpoints
+### 4.3 REST / Function Endpoints (verified against `server.ts`, 2026-09-04)
 
-| Method & Path | Handler | Behaviour |
+The Express server (`tsx server.ts`, port 3000; prod `dist/server.cjs`) is the runtime HTTP
+boundary. Business logic lives in `src/backend/*`, `src/services/*`, `src/db/*`.
+
+| Method & Path | Handler / Module | Behaviour |
 |---|---|---|
-| `GET /api/properties/search` | `searchProperties` | Algolia-backed, tenantId-isolated, cursor pagination, `Cache-Control` headers |
-| `GET /api/properties/autocomplete` | `autocompleteProperties` | Type-ahead suggestions from `PROPERTIES_AUTOCOMPLETE` |
-| `GET /api/tiles/:z/:x/:y.pbf` | `getTilePbf` | Vector tile (EPSG:4326 `[lng, lat]`), supercluster + geojson-vt + vt-pbf |
-| `GET /api/auth` (seed) | `seed-if-empty` | Seeds Firestore; known to return 500 in local emulator |
-| Hosting rewrite | `/api/**` → `/api` | SPA + API routing via `firebase.json` |
+| `GET /api/health` | `server.ts` | Liveness probe |
+| `GET /api/search?q=&tenantId=` | `searchApi.ts` delegate (gated by `SEARCH_DELEGATE=true` + tenantId) → Algolia, else tenant-filtered Firestore `erfs` + DEMO fixtures | Tenant-isolated search; fixtures carry `demo-unverified` provenance, badge DEMO in UI |
+| `POST /api/gemini` | `server.ts` (`action`: `parseQuery`/`chat`/`insights`) | Server-side Gemini proxy; full contract in `GEMINI.md` §4 |
+| `POST /api/spatial-analyze` | `server.ts` | Viewport-grounded spatial synthesis (`gemini-2.5-flash`, advisory-only instruction) |
+| `GET /api/places/nearby` | `server.ts` → Google Places New (`searchNearby`), Firestore `placeCache` 24h | Nearby POIs, rate-limited |
+| `GET /api/streetview/static`, `/api/streetview/metadata`, `/api/property/streetview-availability` | `server.ts` → Google Street View | Proxied imagery + availability |
+| `GET /api/property/enrichment/:propertyId` | `server.ts` | Property detail aggregation |
+| `GET /api/tiles/:layerId/:z/:x/:y.pbf`, `/api/tiles/properties/:z/:x/:y.pbf` | `vectorTiles.ts` via geojson-vt + vt-pbf + supercluster | Vector tiles, EPSG:4326 `[lng, lat]` |
+| `ALL /api/cct-cadastre` | `server.ts` → live CoCT ODP FeatureServers (`?upstream=parcels\|zoning`, services6.arcgis.com) | Dead citymaps MapServer 57/59 retired 2026-09-04 |
+| `ALL /api/proxy` | `server.ts` allowlist (403 on non-allowlisted hosts) | Generic external proxy (auth-gated) |
+| `GET /api/earth-engine/status`, `/api/earth-engine/catalog` | `server.ts` | GEE boundary; tile proxy 503 with setup guide when unconfigured |
+| `/api/planning/*` | 13 planning services (§12) | `parcel/:id/pre-screen`, `/potential`, `/accessibility/:id`, `/resilience/:id`, `/changes`, `/hotspots`, `/simulate-infrastructure`, `/suitability/evaluate`, `/dossier/generate`, `/dossier/verify/:sha256`, `/participatory/submissions`, `/observatory/metrics`, `/observatory/report`, `/agent/execute` — Bearer-strict in prod, 60/min |
+| `POST /api/analytics/area-summary` | `server.ts` | Area stats; returns explicit `earth-engine-not-implemented` (no simulated terrain since 2026-09-04) |
+| `POST /api/analytics/bigquery` | `server.ts` → BigQuery | Analytics warehouse (read-only from client) |
+| `/api/auth/*`, `/api/dev-login`, `/api/admin/*` | `server.ts` | Dev login (seeded fixtures, `NODE_ENV`-guarded), role sync, impersonation (rate-limited), tenant onboarding |
+| `/api/db/*` | `src/db/operations.ts` (Drizzle) | Property notes / observations / leads CRUD |
+| `/api/gisAgent`, `/api/invite/validate` | `server.ts` ↔ `functions/` | GIS agent + invite validation |
+| `/api/maps/*`, `/api/workspaces`, `/api/add-member`, `/api/impersonate` | `server.ts` | Maps Platform (elevation, tiles, places, addressvalidation), workspaces, membership |
+| Hosting rewrite | `/api/**` → `/api`, `**` → `/index.html` | SPA + API routing via `firebase.json` |
 
 ### 4.4 End-to-End Search → Valuation Data Flow
 
@@ -331,9 +366,10 @@ sequenceDiagram
 
 ### 4.5 Cloud Functions (`functions/`)
 
-- Runtime `nodejs24`; source under `functions/src/`; build output in `functions/lib/`.
-- `src/server/functions/` contains the Express wiring and `seedDatabase.ts` used by local dev.
-- **Known issue:** Firestore seeding returns HTTP 500 via `dataSeeding.ts` → `POST /api/auth/seed-if-empty`.
+- Runtime `nodejs24`; source under `functions/src/` (`gisAgent.ts`, `invite.ts`, `watchlistAlerts.ts`); build output in `functions/lib/` (compiled, never edit).
+- Barrel `functions/src/index.ts` re-exports `onPropertyCreated, onPropertyUpdated` (watchlistAlerts), `gisAgent`, `validateInviteCode` (invite) — adding a file requires a new export line.
+- `gisAgent` (HTTP POST): creates a `pending` doc in `gis_reports`, runs Gemini out-of-band, writes back `complete`/`error`.
+- **Known issue:** Firestore seeding via `POST /api/auth/seed-if-empty` is known to return 500 in the local emulator.
 
 ### 4.6 Backend Security Boundary
 
@@ -410,10 +446,10 @@ erDiagram
     }
 ```
 
-**Connection specifics (`src/db/index.ts`):** strict `pg.Pool` (max 25, idle 30s, connect 15s);
-supports TCP **and** Cloud SQL Unix sockets
-(`/cloudsql/<CLOUD_SQL_CONNECTION_NAME>`, default instance
-`studio-77615614-4629c:asia-southeast1:urban-property-db`). Never log `SQL_PASSWORD`.
+**Connection specifics (`src/db/index.ts`):** strict `pg` pool (max 25, idle 30s, connect 15s);
+supports TCP **and** Cloud SQL Unix sockets (`/cloudsql/<CONNECTION_NAME>`). Never log `SQL_PASSWORD`.
+(`CONNECTION_NAME` strings naming a specific instance/region in older revisions of this doc are
+UNVERIFIED against local config — resolve from `SQL_HOST`/`SQL_*` env at deploy time.)
 
 ### 5.2 Firestore Collections & Domain Types
 
@@ -579,11 +615,19 @@ flowchart TD
 | MVP-7 | Auth + roles | `super_admin` / `tenant_admin` / `standard_user` |
 | MVP-8 | Map state persistence | `userPreferences/{uid}` debounced ≥2000ms |
 
-### 7.4 Out-of-Scope (MVP)
+### 7.4 Out-of-Scope (MVP) — status update 2026-09-04
 
-AI site-assembly, rental anonymized modeling, 3D simulation, forecast/risk/segment/anomaly
-panels, exported PDF/CSV reports, multi-tenant workspace management UI, Algolia production
-index, Cloud SQL production migration (dev uses Drizzle + local pg).
+The following were deferred at MVP cut but have since grown live surfaces (see §12).
+Treat the MVP gate (§7.5) as the acceptance floor, not the current feature ceiling:
+
+| Deferred item | Status |
+|---|---|
+| AI site-assembly evidence | **Live** — `ParcelPotentialService` + `/api/planning/parcel/:id/potential` |
+| Rental modelling, 3D simulation, forecast/risk/segment/anomaly panels | **Partial/live** — `rentalService`, `Map3DPage`, `forecastService`, `riskService`, `segmentService`, `anomalyService` exist; maturity varies |
+| Exported PDF/CSV reports | **Live** — suitability dossier PDF synthesis (`pdf-lib`, SHA-256 attested) + GeoJSON/CSV export |
+| Multi-tenant workspace management UI | **Live** — tenant + super-admin consoles under `/app/*` |
+| Algolia production index | **Partial** — Algolia wired with tenant filters + Firestore fallback; production index population is operational work |
+| Cloud SQL production migration | **Deferred** — dev uses Drizzle + local pg; Firestore remains the spatial/tenant store |
 
 ### 7.5 MVP Acceptance Gate
 
@@ -923,3 +967,12 @@ CoCT Open Data Portal FeatureServers via `/api/proxy`: Land Parcels + Zoning (se
 ### 12.4 Verification
 
 `npx tsx src/services/planning/capewise-quality.regression.test.ts` (26/26), `npx eslint --quiet src/` (0), `npx tsc --noEmit` (0), `npm run build` (pass). Retreat Road (Erf 1029) regression: search → select → value → buffer → comps → rates (R513/mo FY2025) → planning profile → pre-screen (`clear`) → hotspots (4 anonymised clusters) → tenant-scoped save. Decisions: ADR-0008; operations: `docs/operations/planning-runbook.md`.
+
+---
+
+## 13. Documentation Freshness
+
+*   **Last Verified:** `2026-09-04`
+*   **Verification Scope:** `src/App.tsx` (all routes), `server.ts` (full route scan), `src/backend/*`, `src/store/*`, `src/components/*` (top-level + `map/`), `src/db/schema.ts`, `src/services/SpatialComputationService.ts`, `functions/src/*`, `firebase.json`, `.firebaserc`, `firebase-applet-config.json`, `components.json`, `playwright.config.ts`, `e2e-verification/`.
+*   **Repository State:** Vite 6 + React 19 + Tailwind v4 (no `tailwind.config.*`); Express `server.ts` + Cloud Functions (`nodejs24`); 13 planning services; dual-AI (proxy + Firebase AI Logic); 3 Zustand stores; single regression test file; specs in `e2e-verification/` (no `e2e/` or `tests/` dir; no `firestore.indexes.json`; no `src/config/` or `src/workers/`).
+*   **Known Documentation Gaps:** `docs/ai/gemini-integration.md` describes FastAPI/Next.js/Ollama (non-authoritative); Cloud SQL instance/region strings are UNVERIFIED; §8 roadmap phase statuses need owner confirmation; §10 SOLID/pedagogy tables are aspirational rather than repo-verified.

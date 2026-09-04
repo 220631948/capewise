@@ -1,96 +1,127 @@
-Validation & Guardrails — CapeWise Urban Property Intelligence
-=============================================================
+# Validation & Constraints — CapeWise Urban Property Intelligence
 
-Last validated: 2026-08-19 (deep-init run)
+Last verified: `2026-09-04`. Sources: `package.json`, `firebase.json`, `.firebaserc`,
+`firebase-applet-config.json`, `playwright.config.ts`, `.github/workflows/ci.yml`,
+`vite.config.ts`, `server.ts` header (build notes).
 
-1. MANDATORY PRE-CODE CHECKS (run before every commit / PR)
------------------------------------------------------------
-  1.1  npm run lint
-       → eslint src/ && tsc --noEmit
-       → Must pass with zero unused-import warnings (treated as compilation failures per AGENTS.md §5)
-       → If @typescript-eslint/no-explicit-any warnings appear, they are documented for upcoming sprint resolution
-       → Located primarily in: SpatialComputationService, SpatialAnalysisBus
+## Build Commands
 
-  1.2  Verify FILE: documentation headers
-       → Every edited/created source file must carry a detailed FILE: block as first code comment (AGENTS.md §10)
-       → Sections: PURPOSE, RESPONSIBILITIES, ARCHITECTURE ROLE, KEY ELEMENTS, DEPENDENCIES, DATA FLOW, CHANGE NOTES, AI AGENT NOTES
-       → Skeleton must match exactly: * ============ borders, section names as specified
-       → Prepend-only: never modify existing code as part of a doc-header change
-       → Keep /// <reference>, // @ts-, shebang, "use strict"; at very top, insert header after
-       → Never document: functions/lib/*.js, node_modules/, dist/
-       → After edit: read first 12 lines; git diff -- <file> must show additions only (header additions/updates)
+```bash
+# Full build (Vite SPA + esbuild server.ts bundle) — VERIFIED from package.json
+npm run build
 
-  1.3  EPSG coordinate invariant check
-       → Verify all stored/transported coordinates are [lng, lat] format (WGS84 EPSG:4326)
-       → Longitude ∈ [-180, 180], Latitude ∈ [-90, 90]
-       → Reject any spatial buffer or analytic calculation centering on [0, 0] (null-island guardrail)
-       → Before updating parcel geometries, run spatial validation suites for crossing boundaries, self-intersecting rings, orphan vertices
-       → Use src/types/spatial.ts as single source of truth — do NOT duplicate types in component declarations
+# Start (production server, requires build first)
+npm run start
 
-  1.4  Design token compliance
-       → Use only: primary-*, surface-*, state-*, fynbos-green, fynbos-gold
-       → Valid shades: 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950
-       → NO: white, black, slate-*, zinc-*, indigo-* (aliased to primary-*; do not use raw hex)
-       → Surfaces: surface-* only — they flip automatically in dark mode
-       → Status: state-success, state-warning, state-error, state-info
-       → Focus-ring: CSS variables from :root / .dark
+# Dev (tsx server.ts on :3000; Vite client proxied)
+npm run dev
+```
 
-  1.5  Role-mapping guard (Firestore security)
-       → Verify: request.resource.data.role == resource.data.role unless writer has super_admin credentials
-       → Users forbidden from write-escalation of their own roles
-       → Three-tier model: super_admin > tenant_admin > standard_user
+`npm run build` runs (VERIFIED — prior `dist-server`/`--target=node20` claim was STALE):
+1. `vite build` — SPA bundle into `dist/`.
+2. `esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs` — server bundle.
 
-  1.6  Debounce viewport state
-       → MapView state updates must be debounced by >= 2000ms before pushing to Firestore path: userPreferences/{uid}
-       → Properties stored: viewState, mapTheme, baseMap, defaultViews, opacities
+| Check | Command | Source | Verified? | Notes |
+|---|---|---|---|---|
+| install | `npm ci` (CI) / `npm install` | `ci.yml`, lockfile | YES (config) | `package-lock.json` present; no pnpm/yarn/bun lockfile |
+| dev | `npm run dev` (`tsx server.ts`) | `package.json` | YES (config) | Serves on :3000; not executed this run (docs-only task) |
+| build | `npm run build` | `package.json` | YES (config) | Not executed this run (docs-only task) |
+| lint | `npx eslint "src/" --quiet` | `ci.yml` + `package.json` (`npm run lint` = `eslint src/ && tsc --noEmit`) | YES (config) | AGENTS.md `npx eslint --quiet "src/"` is the same gate, arg order differs only |
+| typecheck | `npx tsc --noEmit` | `ci.yml`, `package.json` | YES (config) | `tsconfig.json` includes `src/**`, `server.ts`, `scripts/**` |
+| e2e | `npx playwright test` | `playwright.config.ts` | YES (config) | testDir `e2e-verification/` (3 specs), baseURL + webServer `:3000`; NOT `e2e/` |
+| unit | `npx tsx src/services/planning/capewise-quality.regression.test.ts` | master doc §12.4 (point-in-time claim) | PARTIAL | Only unit-style file in repo; no Jest/Vitest runner; NOT executed this run |
+| emulators | `firebase emulators:start` | `firebase.json` | YES (config) | Ports table below; NOT executed this run |
 
-2. KNOWN LINTING WARNINGS (documented, not blockers)
-----------------------------------------------------
-  - @typescript-eslint/no-explicit-any warnings are accepted in:
-      • SpatialComputationService.ts
-      • SpatialAnalysisBus.ts
-    These are documented for resolution in upcoming sprints (AGENTS.md §7).
+## Lint
 
-3. FIRESTORE SECURITY RULES PATTERNS
--------------------------------------
-  - Users collection: uid-scoped, role-claims enforced
-  - userPreferences/{uid}: viewState, mapTheme, baseMap, defaultViews, opacities
-  - Tenant scoping: standard_user locked to their tenantId; tenant_admin controls memberships/billing
-  - super_admin: domain-global access across any tenant/org/workspace
+```bash
+# Zero unused imports (treated as build failure)
+npx eslint --quiet "src/"
 
-4. SPATIAL DATA QUALITY CHECKS
-------------------------------
-  - Before any Turf.js buffer/overlay calculation: verify coordinate format [lng, lat]
-  - After any geometric transformation: run useSpatialValidation or equivalent
-  - Reject parcels with self-intersecting rings or crossing boundary lines
-  - Verify EPSG:4326 → EPSG:3857 reprojection is handled by MapLibre GL (not manually)
+# Type-check (no emit)
+npx tsc --noEmit
+```
 
-5. GEMINI API SAFETY CHECKS
----------------------------
-  - Server-side only: process.env.GEMINI_API_KEY never exposed to client
-  - All Gemini calls go through /api/gemini or /api/spatial-analyze Express endpoints
-  - Quota exceeded (429) → user-facing message: "AI Quota Exceeded. Free tier limit: 20 requests/min. Please try again in 1 minute."
-  - Model unavailable (503) → "The AI model is currently experiencing high demand. Please try again later."
-  - No raw native alerts — use toast components (tailwind-styled)
+> **Known issue:** duplicate lint configs (`eslint.config.js` + `eslint.config.ts`) at repo root — reconcile to one before contributors diverge. (Prior `.cjs` claim was STALE; on-disk pair is `.js`/`.ts`.)
 
-6. BUILD & DEPLOYMENT VALIDATION
---------------------------------
-  - After npm run build: verify dist/ contains server.cjs and assets
-  - After npm run lint: no new ESLint errors; unused-import count = 0
-  - TypeScript: npx tsc --noEmit must produce zero errors (skipLibCheck: true in tsconfig)
-  - Clean dist before rebuild: npm run clean
+## Tests
 
-7. RECENT CONTEXT / MODEL ALIASING
------------------------------------
-  - Routes Claude Code and Desktop traffic through local LiteLLM proxy on port 4141
-  - Model aliasing: Anthropic model names → NVIDIA Nemotron IDs
-  - Chrome Local State patching: force-enable GLIC eligibility, set locale to US
-    (is_glic_eligible and variations_country fields modified in config files)
-  - These are operational notes; do not modify unless explicitly required for deployment
+```bash
+# Playwright E2E (3 specs in e2e-verification/)
+npx playwright test
+```
 
-8. LAST VALIDATION RUN
-----------------------
-  - npm run lint:       pass (verify before this response)
-  - npx tsc --noEmit:   zero errors
-  - EPSG invariants:    verified (all coords [lng, lat], ranges checked)
-  - FILE: headers:      all source files compliant (verified on last edit)
+**Unit tests:** only 1 unit-style file exists (`src/services/planning/capewise-quality.regression.test.ts`; run via `npx tsx`, no Jest/Vitest runner configured; no `tests/` dir). Treat critical services as undertested — `SpatialComputationService`, `safeFirestore`, valuation tier logic, and planning agent are priority candidates for unit-test coverage.
+
+## CI Workflows
+
+| Workflow | Triggers | Steps |
+|---|---|---|
+| `.github/workflows/ci.yml` | push + PR on `master` | Install (`npm ci`, Node 20) → ESLint → `tsc --noEmit` → `npm run build` |
+| `.github/workflows/codeql.yml` | push + weekly schedule | CodeQL security analysis |
+
+## Known Constraints
+
+- **ESLint**: flat-config style; repo carries BOTH `eslint.config.js` and `eslint.config.ts` (stale `.cjs` claim corrected).
+- **TypeScript**: ~5.8, `moduleResolution: bundler`, `jsx: react-jsx`, `@/*` → `src/*`.
+- **Node**: CI pins 20; local shell here runs 24; Functions runtime `nodejs24` (`functions/package.json`). Keep CI 20 in mind for syntax support.
+- **Vite**: 6 (`^6.4.3` verified; NOT Vite 7).
+- **Firebase emulators**: `singleProjectMode: true`; UI `enabled: true` on :4000 (prior "UI disabled" claim was STALE — `firebase.json` sets `ui.enabled: true`).
+- **Firebase Project (local default)**: `capewise-fd-dev` (`.firebaserc` + `firebase-applet-config.json`); Firestore Database ID `(default)`.
+- **Legacy AI Studio provisioning (reference only)**: `studio-77615614-4629c` / `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570` / `us-west2`.
+- **Missing files (do NOT reference as if present)**: `firestore.indexes.json`, `tailwind.config.*`, `src/config/`, `src/workers/`, `e2e/`, `tests/`.
+- **Deprecated dependency**: `@google/generative-ai@^0.24.1` still listed (root + `functions/`); no direct `src/`/`server.ts` import — removal debt. Canonical: `@google/genai` + `firebase/ai`.
+- **Removed files (do not restore)**: `src/theme/colors.ts`, `src/theme/capeTownPalette.ts`.
+
+## Emulator Config (VERIFIED from `firebase.json`, 2026-09-04)
+
+```bash
+firebase emulators:start
+```
+
+| Service   | Port |
+|-----------|------|
+| Auth      | 9099 |
+| Firestore | 18080 |
+| Functions | 5001 |
+| Hosting   | 5000 |
+| Storage   | 9199 |
+| UI        | 4000 (enabled) |
+| PubSub    | 8085 |
+| RTDB      | 9000 |
+| Eventarc  | 9299 |
+| DataConnect | 9399 |
+| Tasks     | 9499 |
+| AppHosting | 5002 (`npm run dev`) |
+
+`singleProjectMode: true`.
+
+## Environment Requirements
+
+| Variable | Required By | Notes |
+|---|---|---|
+| `GEMINI_API_KEY` | `/api/gemini`, `functions/gisAgent` | Server-side only. |
+| `VITE_GOOGLE_MAPS_PLATFORM_KEY` | Maps JS + Places client | Exposed to client bundle. |
+| `VITE_FIREBASE_API_KEY` | Firebase Web SDK | Exposed to client bundle. |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Firebase Web SDK | Exposed to client bundle. |
+| `VITE_FIREBASE_PROJECT_ID` | Firebase Web SDK | Local default `capewise-fd-dev` (legacy AI Studio value `studio-77615614-4629c` is reference-only) |
+| `VITE_FIREBASE_APP_ID` | Firebase Web SDK | Exposed to client bundle. |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Firebase Web SDK | Exposed to client bundle. |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | FCM (if used) | Exposed to client bundle. |
+| `VITE_FIREBASE_AI_PROVIDER` / `VITE_FIREBASE_AI_INITIALIZATION_MODE` / `VITE_FIREBASE_AI_DEFAULT_MODEL` | Firebase AI Logic SDK (`firebaseAi.ts`) | `"Gemini Developer API"` / `"prefer_on_device"` / `"gemini-2.5-flash"` (`.env.example`) |
+| `SQL_HOST` / `SQL_PORT` / `SQL_USER` / `SQL_PASSWORD` / `SQL_DATABASE` | PostgreSQL via Drizzle (`src/db`) | Server-side only. |
+| `VITE_ALGOLIA_APP_ID` / `VITE_ALGOLIA_SEARCH_KEY` | Algolia client search key (search-only) | Exposed to client bundle. |
+| `ALGOLIA_ADMIN_KEY` | `/api/search` server-side indexing | Server-side only. |
+| `NODE_ENV` | server.ts seed-account guard | Must be `production` in prod. |
+
+## Pre-Commit Checklist
+
+- [ ] `npx eslint --quiet "src/"` clean
+- [ ] `npx tsc --noEmit` clean
+- [ ] `npm run build` succeeds
+- [ ] `npx playwright test` green
+- [ ] No new raw Firestore writes (must go through `safeFirestore.ts`)
+- [ ] No new theme/color files (`src/index.css` is the single source)
+- [ ] All new/edited source files carry the `FILE:` doc header
+- [ ] EPSG:4326 at all JSON/Firestore boundaries; reject `[0,0]` and out-of-range coords
+- [ ] No role-escalation bypass; `tenantId` scoping preserved
