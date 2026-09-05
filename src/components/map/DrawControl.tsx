@@ -246,16 +246,24 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
     const onDelete = props.onDelete || (() => {});
     const onSelectionChange = props.onSelectionChange || (() => {});
 
+    // @ts-expect-error - Mapbox Draw emits custom events (draw.create etc.) not part of MapEventType
     map.on('draw.create', onCreate);
+    // @ts-expect-error - Mapbox Draw emits custom events (draw.update etc.) not part of MapEventType
     map.on('draw.update', onUpdate);
+    // @ts-expect-error - Mapbox Draw emits custom events (draw.delete etc.) not part of MapEventType
     map.on('draw.delete', onDelete);
+    // @ts-expect-error - Mapbox Draw emits custom events (draw.selectionchange etc.) not part of MapEventType
     map.on('draw.selectionchange', onSelectionChange);
 
     return () => {
       if (map && drawRef.current) {
+        // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
         map.off('draw.create', onCreate);
+        // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
         map.off('draw.update', onUpdate);
+        // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
         map.off('draw.delete', onDelete);
+        // @ts-expect-error - Mapbox Draw emits custom events not part of MapEventType
         map.off('draw.selectionchange', onSelectionChange);
         
         // Remove the control from the map
