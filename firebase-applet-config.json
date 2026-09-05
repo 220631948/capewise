@@ -1,0 +1,9 @@
+{
+  "projectId": "capewise-fd-dev",
+  "appId": "1:504266179468:web:67b8fc4ffef0bbb3e3cca9",
+  "apiKey": "AIzaSyC_jpprSqbuZkntGzKO_4I0NUlw1FF_n_Y",
+  "authDomain": "capewise-fd-dev.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "capewise-fd-dev.firebasestorage.app",
+  "messagingSenderId": "504266179468"
+}
