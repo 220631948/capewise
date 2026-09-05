@@ -1,0 +1,38 @@
+# Firebase Hosting continuous deployment (merge to master → live).
+#
+# INERT until the FIREBASE_SERVICE_ACCOUNT repo secret is configured with a
+# service-account JSON holding Firebase Hosting Admin on capewise-fd-dev:
+#   gh secret set FIREBASE_SERVICE_ACCOUNT < service-account.json
+# Until then the deploy step fails fast on missing credentials and nothing
+# ships. Manual releases remain: npm run build && firebase deploy --only hosting.
+#
+# Backend gap: this ships the static SPA only (dist/); /api/* has no prod
+# host (no apphosting.yaml yet) — see README "Deployment" and AGENTS.md §8.
+name: Deploy Firebase Hosting (merge)
+
+on:
+  push:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx eslint "src/" --quiet
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: capewise-fd-dev
+          channelId: live
