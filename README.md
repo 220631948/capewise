@@ -32,7 +32,7 @@ An enterprise-grade, project-aware geospatial workspace and property intelligenc
 
 - **Frontend**: React 19, TypeScript, Vite, React Router 7.
 - **Styling**: Tailwind CSS v4, Motion (animations), Lucide icons.
-- **Mapping**: `@vis.gl/react-google-maps`, `react-map-gl`, `maplibre-gl`, `deck.gl`.
+- **Mapping**: `@vis.gl/react-google-maps`, `react-map-gl`, `maplibre-gl`.
 - **Backend / Services**: Node.js 20+ (CI pins 20; local dev 24), Express 5, Firebase (Auth, Firestore, Storage, Functions nodejs24).
 - **Object storage (opt-in offload)**: Azure Blob (`@azure/storage-blob`, private container, server-minted SAS) with Firebase Storage as default/fallback — see [Deployment](#-deployment).
 - **AI**: Gemini API (`@google/genai` proxy + Firebase AI Logic SDK).

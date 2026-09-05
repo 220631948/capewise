@@ -14,7 +14,7 @@
  *   - Builds to dist/ with esbuild minification (sourcemaps off).
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
  *       vendor-map  : maplibre-gl, mapbox-gl-draw*, @mapbox/*
- *       vendor-geo  : @turf/turf, @deck.gl/*, geojson-vt, supercluster, vt-pbf
+ *       vendor-geo  : @turf/turf, geojson-vt, supercluster, vt-pbf
  *       vendor-charts: recharts, d3, @react-spring
  *       vendor-firebase: firebase, firebase-admin, firebase-functions
  *       vendor-ui   : react, react-dom, react-router, @radix-ui, framer-motion, motion
@@ -27,7 +27,7 @@
  * ARCHITECTURE ROLE:
  *   Consumed by `vite build` / `vite dev` for the client bundle. The server
  *   bundle is produced separately by esbuild (see package.json build script).
- *   Chunk isolation keeps the heavy GIS rendering stack (MapLibre GL, deck.gl)
+ *   Chunk isolation keeps the heavy GIS rendering stack (MapLibre GL)
  *   out of the main app chunk, per the client-viewport rendering stack in
  *   AGENTS.md section 2.
  *
@@ -63,6 +63,8 @@
  *     inotify (WSL, some CI/containers).
  *   - 2026-09-04 HMR fix: default clientPort to 3000 to match Express host and
  *     prevent ERR_CONNECTION_REFUSED on 24678.
+ *   - 2026-09-05 PERF TRACK: removed the @deck.gl/* branch from the vendor-geo
+ *     condition; deck.gl is no longer a dependency (see package.json).
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -98,7 +100,6 @@ function manualChunks(id: string): string | undefined {
   if (
     id.includes('/@turf/') ||
     id.includes('/turf/') ||
-    id.includes('/@deck.gl/') ||
     id.includes('/geojson-vt/') ||
     id.includes('/supercluster/') ||
     id.includes('/vt-pbf/')

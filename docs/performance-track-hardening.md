@@ -12,7 +12,7 @@ valuation math are NOT touched by this track.
 | Chunk | Size (min) | Gzip | Status |
 | --- | --- | --- | --- |
 | `vendor-firebase-*.js` | 3,018 kB | 896 kB | EMITS (all `firebase*` ids) |
-| `vendor-gis-*.js` | 1,410 kB | 371 kB | EMITS (`@deck.gl`, `maplibre-gl`, `@vis.gl`, `@turf`) |
+| `vendor-gis-*.js` | 1,410 kB | 371 kB | EMITS (`maplibre-gl`, `@vis.gl`, `@turf`) |
 | `index-*.js` (initial) | 445 kB | 114 kB | Entry shell; GIS excluded |
 | `MapPage-*.js` (lazy route) | 414 kB | 110 kB | Code-split, includes full `d3` |
 | `AnalyticsPreview-*.js` (lazy) | 7.3 kB | 2.6 kB | Lazy via `Landing.tsx` |

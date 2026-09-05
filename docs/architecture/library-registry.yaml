@@ -30,12 +30,6 @@ libraries:
     justification: "Serializes vector tile objects into binary Protocol Buffers (PBF) for MapLibre consumption."
     status: "KEEP"
 
-  - package: "@deck.gl/core"
-    version: "^9.3.2"
-    category: "Data Visualization"
-    justification: "WebGL2-powered data visualization layers for massive point clouds, 3D polygons, and hexbins."
-    status: "KEEP"
-
   - package: "@google/genai"
     version: "^2.3.0"
     category: "AI / LLM SDK"

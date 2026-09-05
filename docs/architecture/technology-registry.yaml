@@ -19,8 +19,8 @@ technologies:
     status: "ACTIVE"
 
   map_rendering:
-    name: "MapLibre GL JS + @deck.gl"
-    version: "MapLibre 5.24.0 / Deck.gl 9.3.2"
+    name: "MapLibre GL JS"
+    version: "MapLibre 5.24.0"
     role: "High-performance vector tile, point cloud, and 3D mesh rendering in EPSG:3857"
     status: "ACTIVE"
 
