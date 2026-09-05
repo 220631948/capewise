@@ -47,7 +47,7 @@
  * ============================================================
  */
 
-import SunCalc from 'suncalc';
+import * as SunCalc from 'suncalc';
 import type {
   SunPositionData,
   SunTimesData,
