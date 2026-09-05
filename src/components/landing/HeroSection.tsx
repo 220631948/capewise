@@ -2,46 +2,55 @@
  * ============================================================
  * FILE: src/components/landing/HeroSection.tsx
  * PURPOSE:
- *   Primary landing-page hero section for GeoVerity / CapeWise.
- *   Articulates statutory municipal valuation, Surveyor-General cadastre,
- *   deterministic GIS math, and cryptographic SHA-256 sealed due diligence.
- *   Hosts the interactive live MVP GIS property intelligence sandbox.
+ *   Primary landing-page hero for CapeWise. Pairs the statutory
+ *   valuation / planning-observatory copy with the new data-true 3D
+ *   scene (TerrainHeroMap over real Cape Town terrain) or the SVG
+ *   equal-information fallback (HeroSceneFallback) when WebGL is
+ *   unavailable, the user prefers reduced motion, or the viewport is
+ *   mobile-sized. Retains the LiveMvpGisCard interactive sandbox.
  *
  * RESPONSIBILITIES:
- *   - Render high-impact headline, sub-copy, and navigation CTAs
- *   - Mount LiveMvpGisCard for prospective customers to test real CoCT parcels
- *   - Display verified provenance and municipal valuation roll indicators
+ *   - Render badges, H1, sub-copy, and dual CTAs (eager for SEO/LCP)
+ *   - Decide scene variant ONCE at mount (reduced-motion | no-WebGL |
+ *     narrow viewport) and mount the correct backdrop
+ *   - Surface the active inspect-point data card from TerrainHeroMap
+ *   - Mount LiveMvpGisCard lazily below the fold of the hero
  *
  * ARCHITECTURE ROLE:
- *   Marketing landing-page hero section under / (ADR-0007).
+ *   Public landing hero section under "/" (route Landing.tsx → PublicLayout).
  *
  * KEY ELEMENTS:
  *   - HeroSection (exported React.FC)
- *   - LiveMvpGisCard integration
+ *   - TerrainHeroMap (lazy) | HeroSceneFallback (static SVG)
+ *   - HERO_INSPECT_POINTS copy dock rendered when an inspect point is active
  *
  * DEPENDENCIES:
- *   - motion/react (motion)
- *   - @/components/ui/Button
+ *   - react
+ *   - motion/react
  *   - react-router (Link)
  *   - lucide-react (ShieldCheck, ArrowRight)
- *   - @/components/landing/LiveMvpGisCard
+ *   - @/components/ui/{Button,SkeletonBlock}
+ *   - @/components/landing/{TerrainHeroMap,HeroSceneFallback,LiveMvpGisCard}
  *
  * DATA FLOW:
  *   Input:
- *     None (static marketing copy + interactive sandbox state)
+ *     None (public marketing page)
  *   Output:
- *     Rendered hero section with interactive preview
+ *     Rendered hero + backdrop + inspect-point dock + sandbox card
  *
  * CHANGE NOTES:
  *   - Upgraded button contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
- *   - Integrated LiveMvpGisCard showcasing 5 Retreat Road and CoCT statutory rates
- *   - P0 LCP: LiveMvpGisCard lazy-loaded (MapLibre+Turf out of initial chunk); H1/CTA/badge stay eager with SkeletonBlock fallback
- *   - 2026-09-03: Elevated hero copy and dual badges to highlight CoCT MPBL Urban Planning
- *     Observatory alongside statutory GV2025 valuation roll.
+ *   - LiveMvpGisCard lazy (MapLibre+Turf out of initial hero chunk)
+ *   - Scene decision is mount-time only (no flash, no re-mount loop)
+ *   - 2026-09-03: Elevated hero copy to highlight CoCT MPBL Planning
+ *     Observatory alongside GV2025 valuation roll
+ *   - 2026-09-05: 3D Urban Intelligence Terrain backdrop added per
+ *     docs/superpowers/specs/2026-09-05-capewise-landing-3d-design.md
  *
  * AI AGENT NOTES:
- *   - Decorative floating elements are aria-hidden for 100% accessibility
- *   - Keep H1/CTA/badge eager; GIS sandbox MUST stay lazy (vendor-gis split)
+ *   - Keep H1/CTA/badge eager; GIS/3D components stay lazy.
+ *   - No new map deps: MapLibre + existing stack only (no deck.gl/three).
+ *   - Inspect points are real buttons outside the canvas (a11y + keyboard).
  * ============================================================
  */
 
@@ -49,19 +58,61 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { Link } from 'react-router';
-import { ShieldCheck, ArrowRight } from 'lucide-react';
+import { ShieldCheck, ArrowRight, X } from 'lucide-react';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+import { HeroSceneFallback } from '@/components/landing/HeroSceneFallback';
+import { HERO_INSPECT_POINTS } from '@/components/landing/TerrainHeroMap';
 
-// P0 LCP: lazy GIS sandbox so the initial chunk drops MapLibre GL + Turf.js (vendor-gis).
-// H1/CTA/badge above stay eager for LCP + SEO.
+// P0 LCP: keep the interactive GIS sandbox lazy so the initial chunk stays clean.
 const LiveMvpGisCard = React.lazy(() =>
   import('@/components/landing/LiveMvpGisCard').then((m) => ({ default: m.LiveMvpGisCard }))
 );
 
+// Phase-6 3D scene; only mounted when the environment supports it.
+const TerrainHeroMap = React.lazy(() =>
+  import('@/components/landing/TerrainHeroMap').then((m) => ({ default: m.TerrainHeroMap }))
+);
+
+type SceneKind = 'undecided' | 'map' | 'fallback';
+
+function decideScene(): 'map' | 'fallback' {
+  if (typeof window === 'undefined') return 'fallback';
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'fallback';
+  if (window.matchMedia('(max-width: 767px)').matches) return 'fallback';
+  try {
+    const c = document.createElement('canvas');
+    if (!c.getContext('webgl') && !c.getContext('experimental-webgl')) return 'fallback';
+  } catch {
+    return 'fallback';
+  }
+  return 'map';
+}
+
 export const HeroSection: React.FC = () => {
+  const [scene, setScene] = React.useState<SceneKind>('undecided');
+  const [activePointId, setActivePointId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    // Mount-time category decision only; no runtime re-eval, no flash.
+    setScene(decideScene());
+  }, []);
+
+  const activePoint = React.useMemo(
+    () => HERO_INSPECT_POINTS.find((p) => p.id === activePointId) ?? null,
+    [activePointId]
+  );
+
   return (
     <section className="relative min-h-screen flex flex-col items-center justify-center pt-24 pb-16 px-4 sm:px-6 overflow-hidden">
-      <div className="max-w-6xl mx-auto w-full flex flex-col items-center text-center mt-8 md:mt-0">
+      {/* 3D / static backdrop */}
+      {scene === 'map' && (
+        <React.Suspense fallback={null}>
+          <TerrainHeroMap onActivePoint={setActivePointId} />
+        </React.Suspense>
+      )}
+      {scene === 'fallback' && <HeroSceneFallback />}
+
+      <div className="relative z-10 max-w-6xl mx-auto w-full flex flex-col items-center text-center mt-8 md:mt-0">
 
         {/* Top Badges */}
         <motion.div
@@ -127,7 +178,42 @@ export const HeroSection: React.FC = () => {
           </Button>
         </motion.div>
 
-        {/* Live Interactive MVP GIS Sandbox Card (lazy: drops MapLibre+Turf from initial chunk) */}
+        {/* Active inspect-point data card (from TerrainHeroMap selection) */}
+        {activePoint && (
+          <motion.aside
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full max-w-3xl mx-auto -mt-6 mb-10 rounded-2xl border border-primary-500/30 bg-surface-950/70 p-6 text-left shadow-2xl backdrop-blur-md"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-primary-300 mb-1">
+                  {activePoint.label}
+                </p>
+                <h2 className="text-lg font-semibold text-white mb-2">{activePoint.heading}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePointId(null)}
+                aria-label={`Close ${activePoint.label} inspect card`}
+                className="min-h-[44px] min-w-[44px] rounded-xl border border-surface-50/10 bg-surface-800/60 p-2 text-surface-200 hover:bg-surface-700/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-sm leading-relaxed text-surface-200">{activePoint.body}</p>
+            <div className="mt-4 rounded-xl border border-surface-50/10 bg-surface-900/60 px-4 py-3">
+              <div className="text-xs font-semibold uppercase tracking-wider text-primary-300">
+                {activePoint.stat}
+              </div>
+              <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
+            </div>
+          </motion.aside>
+        )}
+
+        {/* Live Interactive MVP GIS Sandbox Card (lazy) */}
         <motion.div
           initial={{ opacity: 0, y: 40 }}
           animate={{ opacity: 1, y: 0 }}
