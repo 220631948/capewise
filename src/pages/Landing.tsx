@@ -37,6 +37,9 @@
  *   - Cleaned duplicate header block
  *   - Integrated CustomerSolutionsSection and PricingSection
  *   - Aligned with Antigravity 3.0 Evidence-Led Due Diligence architecture
+ *   - 2026-09-05 perf/a11y: ThreeDMapBackground is truly lazy (Suspense null
+ *     fallback); root landmark is a div (PublicLayout owns <main>); noise
+ *     overlay is same-origin inline SVG via .landing-noise (no third-party).
  *
  * AI AGENT NOTES:
  *   - Keep CTA links consistent with the routes in App.tsx
@@ -45,7 +48,6 @@
 
 import React from "react";
 import { AnnouncementBanner } from "@/components/landing/AnnouncementBanner";
-import { ThreeDMapBackground } from "@/components/landing/ThreeDMapBackground";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { CustomerSolutionsSection } from "@/components/landing/CustomerSolutionsSection";
 import { FeatureCards } from "@/components/landing/FeatureCards";
@@ -57,13 +59,23 @@ import { CTASection } from "@/components/landing/CTASection";
 // Lazy load AnalyticsPreview since it uses Recharts
 const AnalyticsPreview = React.lazy(() => import("@/components/landing/AnalyticsPreview"));
 
+// Perf (2026-09-05): the decorative 3D backdrop (motion/SVG only, no GIS) mounts
+// in its own chunk behind a null fallback so it never contends with hero LCP.
+const ThreeDMapBackground = React.lazy(() =>
+  import("@/components/landing/ThreeDMapBackground").then((m) => ({ default: m.ThreeDMapBackground }))
+);
+
 export const LandingPage = () => {
+  // NOTE: root is a <div>, not <main> — PublicLayout already renders
+  // <main id="main-content"> and nested main landmarks confuse AT navigation.
   return (
-    <main className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
+    <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
       <div className="relative z-50">
         <AnnouncementBanner />
       </div>
-      <ThreeDMapBackground />
+      <React.Suspense fallback={null}>
+        <ThreeDMapBackground />
+      </React.Suspense>
       
       <div className="relative z-10">
         <HeroSection />
@@ -80,8 +92,8 @@ export const LandingPage = () => {
         <CTASection />
       </div>
 
-      {/* Subtle Noise Texture Overlay */}
-      <div className="fixed inset-0 pointer-events-none z-50 opacity-[0.04] mix-blend-overlay bg-[url('https://www.transparenttextures.com/patterns/stardust.png')]" />
-    </main>
+      {/* Subtle Noise Texture Overlay (same-origin inline SVG; no third-party origin) */}
+      <div className="landing-noise" aria-hidden="true" />
+    </div>
   );
 };

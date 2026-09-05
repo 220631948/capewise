@@ -37,10 +37,12 @@
  *   - Added live CoCT statutory rates estimate per Requirement R3
  *   - feature.lngLat is in screen pixels (EPSG:3857 viewport)
  *   - Preserves pointer-events-none for non-blocking map dragging
+ *   - 2026-09-05 P0 TRUST: monthly rates delegated to canonical
+ *     SpatialComputationService.coctFY2025() (hardcoded 0.0063/0.0126 removed)
  *
  * AI AGENT NOTES:
  *   - Keep pointer-events-none so hovering does not interrupt map drags
- *   - Tariff calculations align with CoCT sliding-tier formulas (AGENTS.md §5)
+ *   - Tariff calculations MUST delegate to coctFY2025() (AGENTS.md §5) — never hardcode factors
  * ============================================================
  */
 
@@ -48,6 +50,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Building, MapPin, Tag } from 'lucide-react';
 import { ErfRecord } from '@/hooks/useErfSearch';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 
 interface ParcelHoverTooltipProps {
   feature: {
@@ -67,11 +70,11 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
   const valuation = record?.lastValuation || props.VALUATION || props.lastValuation || 3850000;
   const areaSqm = props.SHAPE_AREA ? Math.round(props.SHAPE_AREA) : (record?.pricePerSqm ? Math.round(valuation / record.pricePerSqm) : 620);
 
-  // Compute live statutory municipal rates overhead
-  const isCommercial = zoning.includes('GB') || zoning.includes('MU') || zoning.includes('Commercial') || zoning.includes('Business') || zoning.includes('GI');
-  const rateFactor = isCommercial ? 0.0126 : 0.0063;
-  const taxableValuation = Math.max(0, valuation - (isCommercial ? 0 : 300000));
-  const monthlyRatesZar = Math.round((taxableValuation * rateFactor) / 12);
+  // P0 TRUST (AGENTS.md §5): statutory rates math is single-sourced via the
+  // canonical coctFY2025() entry — rate factors are never hardcoded here.
+  const monthlyRatesZar = Math.round(
+    SpatialComputationService.coctFY2025(valuation, zoning).monthlyPropertyRatesZar
+  );
 
   return (
     <motion.div

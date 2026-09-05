@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - Content is advisory; not authoritative legal/valuation data.
+ *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to view tabs.
  *
  * AI AGENT NOTES:
  *   - Tag unverified OSINT claims clearly in the UI.
@@ -83,10 +84,13 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
         </Button>
       </div>
 
-      <div className="flex border-b border-surface-200 bg-surface-50 px-2 shrink-0 overflow-x-auto no-scrollbar">
+      <div role="tablist" aria-label="OSINT views" className="flex border-b border-surface-200 bg-surface-50 px-2 shrink-0 overflow-x-auto no-scrollbar">
         {['info', 'verify'].map((tabId) => (
           <button
             key={tabId}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tabId}
             onClick={() => setActiveTab(tabId as any)}
             className={cn(
               "px-3 py-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap capitalize",

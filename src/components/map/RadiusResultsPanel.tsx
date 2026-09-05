@@ -40,6 +40,8 @@
  * CHANGE NOTES:
  *   - AI summary is best-effort; failures should not break the list.
  *   - Radius changes are pushed up, not applied locally.
+ *   - 2026-09-05 responsive/a11y: width capped to 100vw-2rem (320px safe);
+ *     close button labelled.
  *
  * AI AGENT NOTES:
  *   - center must remain [lng, lat] WGS84 (AGENTS.md §2).
@@ -99,7 +101,8 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   };
 
   return (
-    <div className="absolute top-4 right-4 w-[360px] bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] z-50 animate-in slide-in-from-right-4">
+    <div className="absolute top-4 right-4 w-[360px] max-w-[calc(100vw-2rem)] bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] z-50 animate-in slide-in-from-right-4">
+      {/* max-w cap: fixed 360px overflows 320px viewports */}
       {/* Header */}
       <div className="p-4 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between">
         <div>
@@ -124,8 +127,8 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
              ))}
           </div>
         </div>
-        <button onClick={onClose} className="p-1 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg text-surface-400 transition-colors">
-          <X className="h-4 w-4" />
+        <button onClick={onClose} aria-label="Close radius results" className="p-1 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg text-surface-400 transition-colors">
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 

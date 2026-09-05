@@ -42,6 +42,10 @@
  *   - Removed duplicate floating sign-out button from header per R4
  *   - 2026-09-04 UI/UX: offline strip uses state-error token; status text 11px.
  *   - Header responsive 390/768/1024: 44px touch targets, connectivity badge hides text on sm, maplibre control margins responsive, focus-visible rings via focus-ring (2026-09)
+ *   - 2026-09-05 perf (reverted same day): OmniSearchPalette lazy split broke
+ *     e2e 03 (header trigger hydrated past the 8s cold-dev budget). Palette
+ *     is primary header chrome on /app routes — kept eager. The landing win
+ *     is preserved via the App.tsx route-split (AppLayout itself stays lazy).
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -238,15 +242,15 @@ export const AppLayout = () => {
 
             {/* Unified Omni-Search & Command Palette Bar */}
             <div className="relative flex-1 min-w-0 max-w-[200px] xs:max-w-xs sm:max-w-md z-50">
-               <OmniSearchPalette 
-                 onSelectResult={(hit) => {
-                   const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-                   const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
-                   if (lng && lat) {
-                     navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
-                   }
-                 }} 
-               />
+               <OmniSearchPalette
+                  onSelectResult={(hit) => {
+                    const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
+                    const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+                    if (lng && lat) {
+                      navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
+                    }
+                  }}
+                />
             </div>
             
             <span className="hidden sm:hidden font-display tracking-widest text-emerald-400 text-xs font-black uppercase shrink-0">

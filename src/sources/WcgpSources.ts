@@ -46,8 +46,9 @@
  *     engine and layer registry; tiles fetched from WCG servers
  *
  * CHANGE NOTES:
- *   - Raster sources rely on the {bbox-epsg-3857} export placeholder
- *     and png32/transparent parameters - keep them intact or tiles fail
+ *   - Defunct DEADP and AfriGIS raster endpoints on gis.westerncape.gov.za
+ *     are marked offline and non-renderable to prevent 404 tile storm in MapLibre.
+ *   - Canonical zoning data is served via City of Cape Town ArcGIS vector FeatureServer.
  *   - Cadastre fill is transparent with a visible outline so the
  *     basemap stays readable
  *
@@ -116,10 +117,10 @@ export const WcgpCadastreSource: MapSourceContract = {
 
 export const WcgpZoningSource: MapSourceContract = {
   id: 'wcgp-zoning-raster',
-  label: 'Western Cape Zoning (Raster)',
+  label: 'Western Cape Zoning (Raster - Offline DEADP)',
   category: 'zoning',
-  status: 'live',
-  health: 'healthy',
+  status: 'offline',
+  health: 'offline',
   
   mapLibreSource: {
     type: 'raster',
@@ -144,13 +145,13 @@ export const WcgpZoningSource: MapSourceContract = {
   attribution: 'Western Cape Department of Environmental Affairs and Development Planning',
   coverage: 'Western Cape Province',
   
-  isRenderable: true,
-  isQueryable: true,
+  isRenderable: false,
+  isQueryable: false,
   
   userMessages: [
     {
-      type: 'info',
-      text: 'Province-wide zoning information.'
+      type: 'warning',
+      text: 'Province-wide raster zoning endpoint is currently offline. Active vector zoning is provided via City of Cape Town.'
     }
   ]
 };
@@ -159,10 +160,10 @@ export const WcgpZoningSource: MapSourceContract = {
 
 export const WcgpAdminBoundariesSource: MapSourceContract = {
   id: 'wcgp-admin-boundaries',
-  label: 'Western Cape Administrative Boundaries',
+  label: 'Western Cape Administrative Boundaries (Offline)',
   category: 'open-contextual',
-  status: 'live',
-  health: 'healthy',
+  status: 'offline',
+  health: 'offline',
   mapLibreSource: {
     type: 'raster',
     tiles: [
@@ -187,7 +188,7 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
   license: 'Western Cape Open Data License',
   attribution: 'Western Cape Government',
   coverage: 'Western Cape Province',
-  isRenderable: true,
+  isRenderable: false,
   isQueryable: false,
   userMessages: []
 };

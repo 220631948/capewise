@@ -36,6 +36,7 @@
  *   - active toggles the border/background treatment; keep contrast
  *     sufficient for both states.
  *   - count is optional and hidden when absent.
+ *   - 2026-09-05 a11y: added aria-pressed and 44px minimum hit area to toggle pill.
  *
  * AI AGENT NOTES:
  *   - Keep it a pure presentational component; filters live upstream.
@@ -66,8 +67,10 @@ export const PlaceChip: React.FC<PlaceChipProps> = ({
   return (
     <button
       onClick={onClick}
+      type="button"
+      aria-pressed={Boolean(active)}
       className={cn(
-        "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all border",
+        "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all border min-h-[44px] min-w-[44px] justify-center",
         active 
           ? "bg-primary-600 border-primary-600 text-white shadow-sm" 
           : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300 hover:text-surface-700",

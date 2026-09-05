@@ -41,6 +41,8 @@
  * CHANGE NOTES:
  *   - Deduplication is by title+type; identical entries collapse.
  *   - Records are plain JSON; geometry metadata must stay small.
+ *   - 2026-09-05 responsive/a11y: panel capped to 100vw-2rem; chip exposes
+ *     aria-expanded/controls; clear + close buttons labelled.
  *
  * AI AGENT NOTES:
  *   - Keep the CustomEvent name stable; other components listen for it.
@@ -164,6 +166,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
     return (
       <button
         id="open-recent-activities-btn"
+        aria-expanded="false"
+        aria-controls="recent-activities-side-panel"
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
@@ -183,7 +187,8 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       id="recent-activities-side-panel"
       style={style}
       className={cn(
-        "w-80 max-h-[460px] flex flex-col rounded-2xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-xs text-surface-300 backdrop-blur-md animate-fade-in pointer-events-auto",
+        // max-w cap: fixed w-80 panel must not overflow 320px viewports.
+        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-xs text-surface-300 backdrop-blur-md animate-fade-in pointer-events-auto",
         className ? className : "absolute bottom-10 left-44 z-50"
       )}
     >
@@ -198,16 +203,18 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
             <button
               onClick={clearHistory}
               title="Clear Interaction Vault"
+              aria-label="Clear interaction history"
               className="p-1 hover:bg-rose-950/40 border border-surface-800 rounded text-surface-400 hover:text-rose-400 cursor-pointer"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
           <button
             onClick={() => setIsOpen(false)}
+            aria-label="Close recent activity"
             className="text-surface-400 hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>

@@ -48,13 +48,18 @@
  *   - Return null early when !isTelemetryVisible to hide FAB trigger from non-admin users
  *   - Heavy polling and RAF loops remain gated behind isExpanded
  *   - Fixed FPS and latency threshold color coding
+ *   - 2026-09-04 Mount-check stabilization: Added isMountedRef to checkServicesHealth
+ *     to eliminate unmounted state update warnings.
+ *   - 2026-09-04 Loop prevention: Gated checkServicesHealth strictly behind isOpen and
+ *     activeTab === 'services' and properly cleared initialTimer on cleanup to prevent
+ *     Maximum update depth exceeded cascades.
  *
  * AI AGENT NOTES:
  *   - Do not put secret checks here; it renders in the client.
  *   - Heavy polling and RAF loops MUST stay gated behind isExpanded.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Gauge, 
   Wifi, 
@@ -118,7 +123,16 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
   });
   const [isCheckingServices, setIsCheckingServices] = useState(false);
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const checkServicesHealth = async () => {
+    if (!isMountedRef.current) return;
     setIsCheckingServices(true);
     
     // 1. Check Google Maps API
@@ -205,22 +219,27 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       algoliaMsg = 'Mock client active (Credentials missing)';
     }
 
+    if (!isMountedRef.current) return;
     setServiceStatus({
       firebase: { status: firebaseStatus, message: firebaseMsg, latency: firebaseLatency },
       maps: { status: mapsStatus, message: mapsMsg, latency: mapsLatency },
       algolia: { status: algoliaStatus, message: algoliaMsg, latency: algoliaLatency }
     });
     
-    setIsCheckingServices(false);
+    if (isMountedRef.current) {
+      setIsCheckingServices(false);
+    }
   };
 
-  // Services health check (initial on mount, interval only when expanded)
+  // Services health check only when expanded and on the services tab
   useEffect(() => {
+    if (!isOpen || activeTab !== 'services') return;
     checkServicesHealth();
-    if (!isOpen) return;
-    const interval = setInterval(checkServicesHealth, 30000);
+    const interval = setInterval(() => {
+      if (isMountedRef.current) checkServicesHealth();
+    }, 30000);
     return () => clearInterval(interval);
-  }, [user, role, claims, isOpen]);
+  }, [isOpen, activeTab]);
 
   // Monitor frame rate only when overlay is expanded
   useEffect(() => {
@@ -292,11 +311,13 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     }, 0);
 
     // Listen to custom updates and poll every 2000msecs
+    let updateTimer: any = null;
     const handleUpdate = () => {
       if (isMounted) {
-        setTimeout(() => {
+        if (updateTimer) clearTimeout(updateTimer);
+        updateTimer = setTimeout(() => {
           if (isMounted) updateMetrics();
-        }, 0);
+        }, 150);
       }
     };
 
@@ -312,6 +333,8 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
     return () => {
       isMounted = false;
+      clearTimeout(initialTimer);
+      if (updateTimer) clearTimeout(updateTimer);
       window.removeEventListener('maps-diagnostic-update', handleUpdate);
       window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
       clearInterval(interval);

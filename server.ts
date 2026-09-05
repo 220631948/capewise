@@ -29,10 +29,14 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - /api/gemini/*: Server-side Gemini AI generation endpoints
  *   - /api/auth/*: Dev login, role synchronization, and impersonation routes
  *   - /api/tiles/*: Dynamic Mapbox Vector Tile (PBF) generation
+ *   - /api/storage/azure/sas + /api/storage/azure/blob: Firebase-authed
+ *     short-lived SAS mint and blob delete for the Azure Blob offload
  *
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
  *   - geojson-vt, vt-pbf, drizzle-orm, express-rate-limit
+ *   - @azure/storage-blob (lazy dynamic import; SAS mint/delete only)
+ *   - cors (scoped to /api/storage/ for the Firebase-hosted SPA)
  *
  * DATA FLOW:
  *   Input: Client HTTP requests, spatial coordinates (EPSG:4326), Gemini prompt payloads
@@ -64,15 +68,26 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-04 Valuation Appeal Engine: Added /api/valuation/anomaly-scan and
  *     /api/valuation/appeal/generate-packet (CoCT MPRA Section 49 Form A/B
  *     Objection PDF bundle generation with statutory rates impact schedule).
+ *   - 2026-09-04 HMR attachment: Attached Vite HMR WebSocket to node http.Server to
+ *     eliminate net::ERR_CONNECTION_REFUSED on dev port 24678.
+ *   - 2026-09-04 Port Config: Support process.env.PORT with fallback to 3000.
+ *   - 2026-09-05 Azure offload: additive /api/storage/azure/sas (short-lived
+ *     write/read SAS, users/{uid}/ confined, Firebase ID-token gated) and
+ *     /api/storage/azure/blob delete; 503 with setup guide when
+ *     AZURE_STORAGE_CONNECTION_STRING is unset. No existing route touched.
+ *   - 2026-09-05 Azure deploy: scoped CORS middleware on /api/storage/ for
+ *     the Firebase-hosted SPA (allowlist + CORS_ORIGINS), cors dependency.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
+ *   - Never expose AZURE_STORAGE_CONNECTION_STRING or account keys to clients
  *   - Enforce EPSG:4326 invariants on all spatial endpoints
  * ============================================================
  */
 
 import dotenv from 'dotenv';
 dotenv.config();
+import http from 'http';
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -86,6 +101,7 @@ import crypto from 'crypto';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
+import cors from 'cors';
 import { 
   syncUser, 
   getPropertyNotes, 
@@ -128,8 +144,9 @@ const googleMapsSessionCache: { [key: string]: { session: string; expires: numbe
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   console.log(`[INIT] Starting server initialization...`);
   console.log(`[INIT] Mode: ${process.env.NODE_ENV || 'development'}`);
@@ -299,6 +316,25 @@ async function startServer() {
     }
   }, 1000);
 
+  // CORS for the Firebase-hosted SPA calling this backend cross-origin.
+  // Scoped to /api/storage/ only; same-origin behavior elsewhere is untouched.
+  // Allowlist = production Hosting origins + local dev + optional CORS_ORIGINS.
+  const azureCorsOrigins = [
+    'https://capewise-fd-dev.web.app',
+    'https://capewise-fd-dev.firebaseapp.com',
+    'http://localhost:5173',
+    'http://localhost:5000',
+    ...(process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
+  ];
+  app.use('/api/storage/', cors({
+    origin: (origin, callback) => {
+      if (!origin || azureCorsOrigins.includes(origin)) callback(null, true);
+      else callback(new Error('CORS origin blocked.'));
+    },
+    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 3600,
+  }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   
@@ -3046,6 +3082,135 @@ Your answers MUST adhere to the following rules:
   });
 
   // ==========================================
+  // AZURE BLOB STORAGE ENDPOINTS (additive, 2026-09-05)
+  // Firebase Auth stays the gatekeeper; Azure is object storage only.
+  // The connection string never leaves the server: browsers receive
+  // short-lived (15min) SAS URLs scoped to users/{uid}/** paths.
+  // Endpoints answer 503 with a setup guide when Azure is unconfigured.
+  // ==========================================
+  const azureStorageLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 200, // limit each IP to 200 requests per windowMs
+    message: { error: 'Too many storage requests, please try again later.' },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false
+    }
+  });
+
+  type AzureStorageConfig = { connectionString: string; account: string; container: string };
+
+  function getAzureStorageConfig(): AzureStorageConfig | null {
+    const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING || '';
+    if (!connectionString) return null;
+    const fromConn = /AccountName=([^;]+)/.exec(connectionString)?.[1] || '';
+    const account = process.env.AZURE_STORAGE_ACCOUNT || fromConn;
+    const container = process.env.AZURE_STORAGE_CONTAINER || 'app-uploads';
+    if (!account || !container) return null;
+    return { connectionString, account, container };
+  }
+
+  function assertUserBlobPath(uid: string, blobPath: unknown): string {
+    if (typeof blobPath !== 'string' || !blobPath) throw new Error('Invalid blobPath.');
+    const clean = blobPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (clean.includes('..') || !clean.startsWith(`users/${uid}/`) || clean.length > 1024) {
+      throw new Error('Forbidden blob path.');
+    }
+    return clean;
+  }
+
+  async function loadAzureBlobSdk(): Promise<typeof import('@azure/storage-blob') | null> {
+    try {
+      return await import('@azure/storage-blob');
+    } catch {
+      return null;
+    }
+  }
+
+  // Mint a short-lived SAS URL (write for uploads, read for private downloads).
+  app.post('/api/storage/azure/sas', azureStorageLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    const cfg = getAzureStorageConfig();
+    if (!cfg) {
+      return res.status(503).json({
+        error: 'Azure Blob Storage is not configured on this server.',
+        setup: 'Set AZURE_STORAGE_CONNECTION_STRING (server env only) and AZURE_STORAGE_CONTAINER.',
+      });
+    }
+    try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const { blobPath: rawPath, contentType, operation } = req.body || {};
+      const blobPath = assertUserBlobPath(decoded.uid, rawPath);
+      if (operation !== 'write' && operation !== 'read') {
+        return res.status(400).json({ error: "operation must be 'write' or 'read'." });
+      }
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return res.status(503).json({ error: 'Azure Storage SDK unavailable on this server.' });
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const credential = service.credential;
+      if (!(credential instanceof sdk.StorageSharedKeyCredential)) {
+        return res.status(500).json({ error: 'Azure credential type unsupported for SAS minting.' });
+      }
+      const now = new Date();
+      const startsOn = new Date(now.getTime() - 5 * 60 * 1000);
+      const expiresOn = new Date(now.getTime() + 15 * 60 * 1000);
+      const permissions = sdk.BlobSASPermissions.parse(operation === 'write' ? 'cw' : 'r');
+      const sas = sdk.generateBlobSASQueryParameters({
+        containerName: cfg.container,
+        blobName: blobPath,
+        permissions,
+        startsOn,
+        expiresOn,
+        contentType: operation === 'write' && typeof contentType === 'string'
+          ? contentType.slice(0, 255)
+          : undefined,
+      }, credential).toString();
+      const blobUrl = `https://${cfg.account}.blob.core.windows.net/${cfg.container}/${blobPath}`;
+      if (operation === 'write') {
+        return res.json({ uploadUrl: `${blobUrl}?${sas}`, blobUrl, blobPath, expiresOn: expiresOn.toISOString() });
+      }
+      return res.json({ blobUrl: `${blobUrl}?${sas}`, blobPath, expiresOn: expiresOn.toISOString() });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to mint Azure SAS URL.';
+      const status = /Forbidden|Invalid blobPath/.test(message) ? 403 : 500;
+      console.error('[API] Azure SAS mint failed:', message);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // Delete a user-scoped blob (metadata cleanup; source data retention
+  // policy for migrated Firebase objects is unchanged: copy, don't move).
+  app.delete('/api/storage/azure/blob', azureStorageLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    const cfg = getAzureStorageConfig();
+    if (!cfg) {
+      return res.status(503).json({
+        error: 'Azure Blob Storage is not configured on this server.',
+        setup: 'Set AZURE_STORAGE_CONNECTION_STRING (server env only) and AZURE_STORAGE_CONTAINER.',
+      });
+    }
+    try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const { blobPath: rawPath } = req.body || {};
+      const blobPath = assertUserBlobPath(decoded.uid, rawPath);
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return res.status(503).json({ error: 'Azure Storage SDK unavailable on this server.' });
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const deleted = await service.getContainerClient(cfg.container).getBlockBlobClient(blobPath).deleteIfExists();
+      return res.json({ success: true, deleted: deleted.succeeded, blobPath });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to delete Azure blob.';
+      const status = /Forbidden|Invalid blobPath/.test(message) ? 403 : 500;
+      console.error('[API] Azure blob delete failed:', message);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // ==========================================
   // CLOUD SQL & FIREBASE DUAL STORAGE ENDPOINTS
   // ==========================================
 
@@ -5403,7 +5568,10 @@ Your answers MUST adhere to the following rules:
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
     const { createServer } = await import('vite');
     const vite = await createServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: { server: httpServer }
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -5452,7 +5620,7 @@ Your answers MUST adhere to the following rules:
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }

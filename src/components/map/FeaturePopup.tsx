@@ -41,6 +41,7 @@
  *   - 2026-09-03: Removed unused hidden PropertyPDFReport and react-to-print ref which caused
  *     React error #185 (infinite update loop in Recharts inside hidden container). Direct PDF
  *     generation is handled cleanly via generatePropertyPDFReport.
+ *   - 2026-09-05 a11y: added accessible names to carousel prev/next/dot controls.
  *
  * AI AGENT NOTES:
  *   - Popup anchor position is managed by the map's popup API.
@@ -451,8 +452,9 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   }}
                   className="absolute left-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-surface-950/80 hover:bg-surface-900 text-surface-200 border border-surface-700/80 shadow-md opacity-80 hover:opacity-100 transition-all hover:scale-110 active:scale-95"
                   title="Previous Property Photo"
+                  aria-label="Previous image"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <ChevronLeft aria-hidden="true" className="w-3.5 h-3.5" />
                 </button>
 
                 {/* Right Arrow */}
@@ -464,8 +466,9 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   }}
                   className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-surface-950/80 hover:bg-surface-900 text-surface-200 border border-surface-700/80 shadow-md opacity-80 hover:opacity-100 transition-all hover:scale-110 active:scale-95"
                   title="Next Property Photo"
+                  aria-label="Next image"
                 >
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
                 </button>
 
                 {/* Image Overlay Label & Fullscreen Hint */}
@@ -499,6 +502,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                       carouselIndex === idx ? 'w-5 bg-sky-400' : 'w-1.5 bg-surface-700 hover:bg-surface-500'
                     }`}
                     title={`Jump to photo ${idx + 1}`}
+                    aria-label={`Go to image ${idx + 1}`}
                   />
                 ))}
               </div>
@@ -558,7 +562,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 <TrendingUp className="h-3.5 w-3.5 text-emerald-400" /> AVM Valuation Trend (ZAR)
               </span>
               <div className="h-20 w-full mt-1.5" style={{ width: '100%', height: '80px', minHeight: '80px' }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={50}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={50} initialDimension={{ width: 280, height: 80 }}>
                   <AreaChart data={trendData} margin={{ top: 2, right: 3, left: 3, bottom: 2 }}>
                     <defs>
                       <linearGradient id="popupTrendGrad" x1="0" y1="0" x2="0" y2="1">

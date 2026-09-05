@@ -36,6 +36,7 @@
  *   - Mode changes propagate to the underlying MapboxDraw instance.
  *   - Accessibility: added aria-label="Layer Opacity" on range input for WCAG AA compliance.
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
+ *   - Opacity slider touch target enlarged to 24px (h-6 py-2) for WCAG 2.5.8 compliance.
  *
  * AI AGENT NOTES:
  *   - Disable mode switching mid-draw when the engine rejects it.
@@ -298,7 +299,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                   step="0.05"
                   value={layerOpacity ?? 1}
                   onChange={(e) => onLayerOpacityChange(parseFloat(e.target.value))}
-                  className="w-24 h-1.5 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
+                  className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
                   style={{ width: '6rem' }}
                 />
               </div>

@@ -40,6 +40,8 @@
  *   - Grid rgba white/0.05 -> surface-50/5 (var(--surface-50) via rgba(248,250,252,0.05))
  *   - Added layer param mapping for GIS deep-links
  *   - translate-z-[*] Tailwind no-ops replaced with inline translateZ in preserve-3d parent
+ *   - 2026-09-05 a11y (WCAG 2.5.3): "Open in GIS" buttons now carry
+ *     aria-labels containing the visible text (fixes label-content-name-mismatch).
  *
  * AI AGENT NOTES:
  *   - Use surface-*, primary-*, state-* only; no raw white/slate/zinc
@@ -263,7 +265,9 @@ export const ThreeDMapBackground: React.FC<{ className?: string }> = ({ classNam
                 type="button"
                 onClick={() => handleChipOpenInGis(chip)}
                 className="min-h-[44px] inline-flex items-center px-2 text-[10px] font-mono font-semibold text-primary-400 hover:text-primary-300 underline decoration-primary-400/30 underline-offset-2 hidden lg:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] focus-visible:rounded"
-                aria-label={`Open ${chip.label} in interactive map`}
+                // WCAG 2.5.3 Label in Name: accessible name MUST contain the
+                // visible "Open in GIS" text (Lighthouse label-content-name-mismatch).
+                aria-label={`Open in GIS: ${chip.label} layer`}
               >
                 Open in GIS {">"}
               </button>

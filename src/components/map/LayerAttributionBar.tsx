@@ -43,6 +43,7 @@
  *   - Built to satisfy CapeWise Layer Lifecycle & Provenance Audit requirements
  *   - Follows Tailwind 4 design system (surface-* and primary-* tokens only)
  *   - Fully accessible with ARIA live regions and keyboard navigation
+ *   - Opacity slider touch target enlarged to 24px (h-6 py-2.5) for WCAG 2.5.8 compliance.
  *
  * AI AGENT NOTES:
  *   - Do not obscure native MapLibre attribution / scale bar controls
@@ -263,7 +264,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     step="0.05"
                     value={selectedLayer.opacity ?? 0.35}
                     onChange={e => onUpdateOpacity(selectedLayer.id, parseFloat(e.target.value))}
-                    className="w-32 h-1 bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                    className="w-32 h-6 py-2.5 bg-transparent cursor-pointer accent-primary-500"
                     aria-label={`Adjust opacity for ${selectedLayer.title}`}
                   />
                   <span className="text-[10px] text-surface-300 font-mono w-8 text-right">

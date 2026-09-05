@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - Bearing display rotates with the map; reset returns to 0.
+ *   - 2026-09-05 a11y: labeled reset-north dial; made expand row keyboard-operable with aria-expanded.
  *
  * AI AGENT NOTES:
  *   - Coordinate rotation visuals with the map's transform.
@@ -105,6 +106,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
           onClick={onResetNorth}
           className="relative w-11 h-11 rounded-full bg-surface-900 border border-surface-700/80 hover:border-rose-500/60 flex items-center justify-center shrink-0 transition-all hover:scale-105 active:scale-95 group/dial shadow-inner"
           title="Click to Reset North (bearing: 0°, pitch: 0°)"
+          aria-label="Reset map orientation to true north"
         >
           {/* Outer Degree Ticks Ring */}
           <div
@@ -143,7 +145,20 @@ export const MapCompass: React.FC<MapCompassProps> = ({
         </button>
 
         {/* Orientation Status Summary */}
-        <div className="flex flex-col flex-1 min-w-0 cursor-pointer" onClick={() => setIsExpanded(!isExpanded)}>
+        <div
+          className="flex flex-col flex-1 min-w-0 cursor-pointer"
+          onClick={() => setIsExpanded(!isExpanded)}
+          role="button"
+          tabIndex={0}
+          aria-expanded={isExpanded}
+          aria-label={isExpanded ? "Collapse orientation details" : "Expand orientation details"}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIsExpanded(!isExpanded);
+            }
+          }}
+        >
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-white font-mono tracking-tight">
               {Math.round(normalizedBearing)}° {cardinalText}

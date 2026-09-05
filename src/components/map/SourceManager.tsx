@@ -61,6 +61,8 @@
  *     (e.g. wcgp-cadastre-vector <-> erf_boundaries) match reliably.
  *   - Thematic fill opacity is capped at ZONING_OPACITY caps so
  *     overlapping zoning + land-use fills never exceed readability threshold.
+ *   - Guard against offline/non-renderable sources (e.g. defunct DEADP MapServer)
+ *     so they are never mounted as active MapLibre layers.
  *
  * AI AGENT NOTES:
  *   - Opacities are checked by canonical id with source.id fallback.
@@ -95,7 +97,7 @@ function layerHierarchyScore(source: MapSourceContract): number {
 }
 
 function isSourceActive(source: MapSourceContract, activeLayerIds: string[]): boolean {
-  if (!source.mapLibreSource) return false;
+  if (!source.mapLibreSource || !source.isRenderable || source.status === 'offline' || source.health === 'offline') return false;
   const canonicalSourceId = resolveCanonicalId(source.id);
   
   if (activeLayerIds.includes(source.id) || activeLayerIds.includes(canonicalSourceId)) {

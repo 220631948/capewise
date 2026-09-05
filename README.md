@@ -33,15 +33,16 @@ An enterprise-grade, project-aware geospatial workspace and property intelligenc
 - **Frontend**: React 19, TypeScript, Vite, React Router 7.
 - **Styling**: Tailwind CSS v4, Motion (animations), Lucide icons.
 - **Mapping**: `@vis.gl/react-google-maps`, `react-map-gl`, `maplibre-gl`, `deck.gl`.
-- **Backend / Services**: Node.js 22+, Express, Firebase (Auth, Firestore, Storage, Functions).
-- **AI**: Gemini API (`@google/genai`).
+- **Backend / Services**: Node.js 20+ (CI pins 20; local dev 24), Express 5, Firebase (Auth, Firestore, Storage, Functions nodejs24).
+- **Object storage (opt-in offload)**: Azure Blob (`@azure/storage-blob`, private container, server-minted SAS) with Firebase Storage as default/fallback — see [Deployment](#-deployment).
+- **AI**: Gemini API (`@google/genai` proxy + Firebase AI Logic SDK).
 
 ## 📦 Prerequisites
 
-- **Node.js**: v22.0.0 or higher.
+- **Node.js**: v20.0.0 or higher (CI pins Node 20; local dev runs 24).
 - **npm**: v10.0.0 or higher.
 - **Firebase CLI**: `npm install -g firebase-tools`
-- **GCP Project**: Access to a Google Cloud Project with Billing enabled.
+- **GCP Project**: Access to a Google Cloud Project. Billing (Blaze) is only required for Blaze-gated services (e.g. a future App Hosting backend) — Hosting/Auth/Firestore/Functions deploy on the free tier.
 
 ## 🏃‍♂️ Quick Start
 
@@ -73,15 +74,25 @@ This project is designed with a full-stack architecture (Express + Vite) fully c
 
 ## 🛠️ Deployment
 
-1. **Build**:
+**Live site:** `https://capewise-fd-dev.web.app` (Firebase project `capewise-fd-dev`, see `.firebaserc`).
+
+1. **Build** (Vite SPA into `dist/` + esbuild `server.ts` → `dist/server.cjs`):
    ```bash
    npm run build
    ```
 
-2. **Deploy**:
+2. **Release static hosting** (versioned; rollback via Firebase console):
    ```bash
-   firebase deploy
+   firebase deploy --only hosting
    ```
+
+> **Backend gap (known):** `firebase.json` serves the static SPA only. The Express API (`server.ts`, `/api/*`) has **no production host** — there is no `apphosting.yaml`/Cloud Run backend, so `/api/*` calls fail on the live site until an App Hosting (or equivalent) backend is provisioned. Cloud Functions (`functions/`, `nodejs24`) deploy separately via `firebase deploy --only functions`.
+
+3. **Object storage — provider flag:**
+   - Default: Firebase Storage (`VITE_STORAGE_PROVIDER` unset or `firebase`).
+   - Opt-in Azure Blob offload: set `VITE_STORAGE_PROVIDER=azure` (client) and `AZURE_STORAGE_CONNECTION_STRING` + `AZURE_STORAGE_CONTAINER` (server env only — never commit secrets).
+   - Azure account: `capewisefddev` (StorageV2 Hot LRS, East US) → blob endpoint `https://capewisefddev.blob.core.windows.net/`, private container `app-uploads`. Browser uploads use short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated, `users/{uid}/` confined) and auto-fall back to Firebase on failure.
+   - Account CORS allows `PUT` from `https://capewise-fd-dev.web.app`, `https://capewise-fd-dev.firebaseapp.com`, and localhost dev origins (`:3000`, `:5173`, `:5000`).
 
 ## 🧩 Troubleshooting
 

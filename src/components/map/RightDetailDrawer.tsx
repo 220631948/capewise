@@ -60,6 +60,8 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-05 lint: removed unused `lazy` import (Suspense retained for the
+ *     Site Assembly Studio boundary); zero behavior change.
  *   - Integrated AddDealDialog with prefilled parcel attributes (erf, address, valuation)
  *   - Header/deal/note actions meet 44px targets (2026-09-04).
  *   - Added direct "+ Add Deal" header and overview banner buttons
@@ -72,6 +74,7 @@
  *   - DrawerErrorBoundary wraps scroll contents preventing analytics widget failures from crashing application.
  *   - Stabilized chart datasets (memoized trends/transactions) and disabled Recharts animations to prevent infinite updates.
  *   - Memoized valuationResult, stabilized planningRestrictions/transactions with EMPTY_ARRAY, and removed redundant duplicate PriceForecastChart to eliminate Recharts RenderedTicksReporter loop.
+ *   - 2026-09-04 Performance: Code-split SiteAssemblyStudio via React.lazy to eliminate initial bundle bloat.
  *
  * AI AGENT NOTES:
  *   - Keep feature.geometry in EPSG:4326 [lng, lat] when dispatching
@@ -80,7 +83,7 @@
  *   - Tabs enforce 44px touch + focus-ring; contrast AA via surface-600/300.
  * ============================================================
  */
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, Suspense } from 'react';
 import { Link } from 'react-router';
 import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -1250,13 +1253,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             {/* Site Assembly Studio Tab */}
             {activeTab === 'assembly' && (
               <div className="h-full">
-                <SiteAssemblyStudio
-                  parcels={assembledParcels}
-                  onRemoveParcel={onRemoveAssembledParcel || (() => {})}
-                  onClearAssembly={onClearAssembly || (() => {})}
-                  onToggle3dEnvelope={onToggle3dEnvelope}
-                  is3dEnvelopeActive={is3dEnvelopeActive}
-                />
+                <Suspense fallback={<div className="p-8 text-center text-sm text-surface-400">Loading Site Assembly Studio...</div>}>
+                  <SiteAssemblyStudio
+                    parcels={assembledParcels}
+                    onRemoveParcel={onRemoveAssembledParcel || (() => {})}
+                    onClearAssembly={onClearAssembly || (() => {})}
+                    onToggle3dEnvelope={onToggle3dEnvelope}
+                    is3dEnvelopeActive={is3dEnvelopeActive}
+                  />
+                </Suspense>
               </div>
             )}
 
@@ -1546,7 +1551,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   <div className="space-y-3">
                     <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">Visual Variance Analysis</h4>
                     <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-inner">
-                      <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1}>
+                      <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1} initialDimension={{ width: 320, height: 196 }}>
                         <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.6} />
                           <XAxis dataKey="metric" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />

@@ -115,11 +115,11 @@ flowchart TD
     SI --> APP["/app/map"]
     SU --> APP
     APP --> SRC["/sources"]
-    APP --> SRC2["/sources/:id (Source Detail)"]
+    APP --> SRC2["/sources/:sourceId (Source Detail)"]
     APP --> PROF["/app/profile"]
     APP --> TM["/app/team"]
     APP --> TND["/app/tenant-dashboard"]
-    APP --> ADM["/app/admin/{roles,users,tenants}"]
+    APP --> ADM["/app/admin-dashboard, /app/admin-tenants, /app/admin-users, /app/admin-roles"]
     APP --> ONB["/auth/onboard (standalone interceptor)"]
 ```
 
@@ -143,7 +143,7 @@ flowchart TD
 | `/app/admin-dashboard`, `/app/admin-tenants`, `/app/admin-users`, `/app/admin-roles`, `/app/admin-impersonation-logs` | SuperAdmin | Platform consoles (also aliased at `/*` root, e.g. `/admin-dashboard`) |
 | `/app/tenant-dashboard` | TenantDashboard | Tenant admin console |
 | `/sources` | SourcesPage | List imported geospatial sources/URLs |
-| `/sources/:id` | SourceDetailPage | Per-source detail + layers |
+| `/sources/:sourceId` | SourceDetailPage | Per-source detail + layers |
 | `/app/*` | (see above) | Org & platform management |
 
 ### 2.2 Primary Map Journey (MVP)
@@ -176,7 +176,7 @@ Rendered screenshots exist in the repo root and are useful for UI verification:
 - `app-map-baseline.png`, `map-baseline.png` — map baseline.
 - `app-parcel-detail.png`, `parcel-detail-retreat-summary.png` — parcel inspector /
   valuation summary for the Retreat Road test property.
-- `app-sources.png`, `app-sources-detail.png`, `app-source-detail-camps-bay.png` — sources.
+- `app-sources.png`, `app-sources-detail.png`, `app-area-detail-camps-bay.png` — sources.
 - `app-tenant-dashboard.png`, `app-analytics.png` — org dashboards.
 - `app-bookmarks.png`, `app-watchlists.png`, `app-deals.png` — saved/curated views.
 
@@ -277,7 +277,7 @@ classDiagram
 
 | Concern | Technology | Notes |
 |---|---|---|
-| Primary datastore | **Cloud Firestore** (us-west2) | GeoJSON stored as `[lng, lat]` WGS84 |
+| Primary datastore | **Cloud Firestore** (local default `capewise-fd-dev` / `(default)`; legacy `us-west2` reference-only) | GeoJSON stored as `[lng, lat]` WGS84 |
 | Relational datastore | **PostgreSQL** via **Drizzle ORM** | Users, notes, observations, leads |
 | Text search / autocomplete | **Algolia** | `PROPERTIES_INDEX`, `PROPERTIES_AUTOCOMPLETE` |
 | Auth | **Firebase Auth** — Google provider | Custom claims: `super_admin`/`tenant_admin`/`standard_user` |
@@ -327,7 +327,7 @@ boundary. Business logic lives in `src/backend/*`, `src/services/*`, `src/db/*`.
 | `ALL /api/cct-cadastre` | `server.ts` → live CoCT ODP FeatureServers (`?upstream=parcels\|zoning`, services6.arcgis.com) | Dead citymaps MapServer 57/59 retired 2026-09-04 |
 | `ALL /api/proxy` | `server.ts` allowlist (403 on non-allowlisted hosts) | Generic external proxy (auth-gated) |
 | `GET /api/earth-engine/status`, `/api/earth-engine/catalog` | `server.ts` | GEE boundary; tile proxy 503 with setup guide when unconfigured |
-| `/api/planning/*` | 13 planning services (§12) | `parcel/:id/pre-screen`, `/potential`, `/accessibility/:id`, `/resilience/:id`, `/changes`, `/hotspots`, `/simulate-infrastructure`, `/suitability/evaluate`, `/dossier/generate`, `/dossier/verify/:sha256`, `/participatory/submissions`, `/observatory/metrics`, `/observatory/report`, `/agent/execute` — Bearer-strict in prod, 60/min |
+| `/api/planning/*` | 12 planning service/runtime files + regression test in `src/services/planning/` (§12) | `parcel/:id/pre-screen`, `/potential`, `/accessibility/:id`, `/resilience/:id`, `/changes`, `/hotspots`, `/simulate-infrastructure`, `/suitability/evaluate`, `/dossier/generate`, `/dossier/verify/:sha256`, `/participatory/submissions` (GET+POST), `/observatory/metrics`, `/observatory/report`, `/agent/execute` — Bearer-strict in prod, 60/min |
 | `POST /api/analytics/area-summary` | `server.ts` | Area stats; returns explicit `earth-engine-not-implemented` (no simulated terrain since 2026-09-04) |
 | `POST /api/analytics/bigquery` | `server.ts` → BigQuery | Analytics warehouse (read-only from client) |
 | `/api/auth/*`, `/api/dev-login`, `/api/admin/*` | `server.ts` | Dev login (seeded fixtures, `NODE_ENV`-guarded), role sync, impersonation (rate-limited), tenant onboarding |
@@ -349,13 +349,13 @@ sequenceDiagram
     participant SPAT as SpatialAnalysisBus
 
     U->>SA: type "5 Retreat"
-    SA->>API: GET /autocomplete
+    SA->>API: GET /api/search?q=
     API->>ALG: query (tenant scoped)
     ALG-->>API: suggestions
     API-->>SA: ranked list
     SA->>U: render suggestions
     U->>SA: select parcel
-    SA->>API: GET /properties/search
+    SA->>API: GET /api/search (parcel + sales)
     API->>FS: fetch parcel + sales
     API-->>SA: PropertyData bundle
     SA->>VAL: calculatePropertyValuation(...)
@@ -394,6 +394,35 @@ flowchart LR
 
     note -- tenantId isolation enforced at each gate -->
 ```
+
+### 4.7 Deployment & Storage Offload (verified 2026-09-05)
+
+**Firebase Hosting (live):** project `capewise-fd-dev`, site `https://capewise-fd-dev.web.app`
+(plus `https://capewise-fd-dev.firebaseapp.com`). Release flow: `npm run build`
+(Vite SPA → `dist/` + esbuild `server.ts` → `dist/server.cjs`), then
+`firebase deploy --only hosting` (versioned releases; rollback via console).
+`firebase.json` serves `dist/` with SPA fallback (`**` → `/index.html`) and
+immutable `/assets/*` caching (`max-age=31536000`).
+
+**Backend gap (explicit, not silent):** the Express API (`server.ts`, `/api/*`)
+has NO production host — no `apphosting.yaml` or Cloud Run backend exists, so
+`/api/*` calls fail on the live site. Cloud Functions (`functions/`,
+`nodejs24`: `gisAgent`, `validateInviteCode`, watchlist alerts) deploy
+separately (`--only functions`). Provisioning an App Hosting backend is
+follow-up work and may require Blaze/billing linkage.
+
+**Azure Blob offload (opt-in, provisioned):** account `capewisefddev`
+(StorageV2 Hot LRS, East US; subscription `Azure for Students` `8257a4f5…`;
+note the Starter subscription blocks `Microsoft.Storage`), blob endpoint
+`https://capewisefddev.blob.core.windows.net/`, private container
+`app-uploads`. Flow: browser requests a short-lived SAS
+(`POST /api/storage/azure/sas`, Firebase ID-token gated, `users/{uid}/`
+confined, rate-limited) then PUTs bytes direct-to-blob; deletes via
+`DELETE /api/storage/azure/blob`. Client flag `VITE_STORAGE_PROVIDER`
+defaults to `firebase` with automatic Firebase fallback on Azure failure.
+`AZURE_STORAGE_CONNECTION_STRING` is server-env-only. Account CORS allows
+`PUT` from the two prod origins plus localhost dev ports (`:3000`, `:5173`,
+`:5000`) — verified live 2026-09-05; manage via ARM, never via account keys.
 
 ## 5. Data Models & Persistence
 
@@ -492,6 +521,8 @@ interface MunicipalValuationBand {
 }
 ```
 
+Illustrative factors only — canonical FY2025 math lives in `SpatialComputationService.coctFY2025()` (`COCT_TEMPORAL_VALUATION_BANDS`: FY2024 `0.0061`/`0.0122`, FY2025 `0.0063`/`0.0126`, FY2026 `0.0065`/`0.0130`); never hardcode factors in UI, export, or wrappers.
+
 ### 5.5 Valuation Computation Flow
 
 ```mermaid
@@ -566,8 +597,9 @@ flowchart LR
 
 ### 6.3 shadcn UI Configuration
 
-`components.json` uses the **default** style, `neutral` base color, CSS-variable theming, and
-path alias `@` → `./src`. Dark mode toggles via `@custom-variant dark (.dark &)`.
+`components.json` uses the **default** style, `neutral` base color, CSS-variable theming.
+Path alias `@` → `./src` lives in `tsconfig.json` / `vite.config.ts` (not `components.json`).
+Dark mode toggles via `@custom-variant dark (.dark &)`.
 
 ### 6.4 Accessibility (WCAG 2.2)
 
@@ -841,6 +873,8 @@ export interface MunicipalValuationBand {
 }
 ```
 
+Illustrative factors only — canonical FY2025 math lives in `SpatialComputationService.coctFY2025()` (`COCT_TEMPORAL_VALUATION_BANDS`: FY2024 `0.0061`/`0.0122`, FY2025 `0.0063`/`0.0126`, FY2026 `0.0065`/`0.0130`); never hardcode factors in UI, export, or wrappers.
+
 **Calculation Logic:**
 1. Determine zoning type from property properties. If code matches commercial (`GB1`, `MU`, `SR2-Commercial` etc.), apply `commercialRateFactor`. Otherwise default to `residentialRateFactor`.
 2. Check for default rebates or minimum valuation exclusions (e.g., statutory deduction of first R300,000 for residential).
@@ -945,7 +979,7 @@ Urban Planning Intelligence extends the parcel journey (Search → Select → In
 | Jobs | `src/jobs/job-system.ts`: queued → running → validating → completed / completed-with-warnings / failed / cancelled; tenant-scoped, idempotent, retryable, cooperative cancel. |
 | Agent | `PlanningAgentRuntime`: 12-tool allowlist + deny patterns (shell/SQL/arbitrary URL/unrestricted writes/roles/approvals/enforcement/private data); 20KB/5km/100-row/50-item caps; explanation order retrieve→validate→calculate→rules→evidence→explain→validate→present with `[fact]/[calculation]/[estimate]/[assumption]/[missing]/[action]` labels. |
 | Storage | `src/db/postgres-planning-schema.sql` (SRID 4326, GiST, tenant/version indexes, owner-safe RLS); Firestore tenant-scoped `jobs`, `gis_reports`, `participatory_submissions`. |
-| API | `/api/planning/parcel/:id/pre-screen`, `/potential`, `/accessibility/:id`, `/resilience/:id`, `/changes`, `/hotspots`, `/simulate-infrastructure`, `/participatory/submissions`, `/observatory/metrics`, `/observatory/report`, `/agent/execute` — Bearer-strict in production, 60/min limit, validated/clamped inputs, uniform `{success, error, code}` errors. |
+| API | `/api/planning/parcel/:id/pre-screen`, `/potential`, `/accessibility/:id`, `/resilience/:id`, `/changes`, `/hotspots`, `/simulate-infrastructure`, `/suitability/evaluate`, `/dossier/generate`, `/dossier/verify/:sha256`, `/participatory/submissions`, `/observatory/metrics`, `/observatory/report`, `/agent/execute` — Bearer-strict in production, 60/min limit, validated/clamped inputs, uniform `{success, error, code}` errors. |
 
 ### 12.2 Ten modules (all live in `/app/planning` studios + services)
 
@@ -966,13 +1000,13 @@ CoCT Open Data Portal FeatureServers via `/api/proxy`: Land Parcels + Zoning (se
 
 ### 12.4 Verification
 
-`npx tsx src/services/planning/capewise-quality.regression.test.ts` (26/26), `npx eslint --quiet src/` (0), `npx tsc --noEmit` (0), `npm run build` (pass). Retreat Road (Erf 1029) regression: search → select → value → buffer → comps → rates (R513/mo FY2025) → planning profile → pre-screen (`clear`) → hotspots (4 anonymised clusters) → tenant-scoped save. Decisions: ADR-0008; operations: `docs/operations/planning-runbook.md`.
+`npx tsx src/services/planning/capewise-quality.regression.test.ts` (28 `check()` assertions on disk; 26/26 pass was the 2026-09-04 point-in-time run — re-run to confirm current count), `npx eslint --quiet src/` (0), `npx tsc --noEmit` (0), `npm run build` (pass). Retreat Road (Erf 1029) regression: search → select → value → buffer → comps → rates (R513/mo FY2025) → planning profile → pre-screen (`clear`) → hotspots (4 anonymised clusters) → tenant-scoped save. Decisions: ADR-0008; operations: `docs/operations/planning-runbook.md`.
 
 ---
 
 ## 13. Documentation Freshness
 
-*   **Last Verified:** `2026-09-04`
+*   **Last Verified:** `2026-09-05`
 *   **Verification Scope:** `src/App.tsx` (all routes), `server.ts` (full route scan), `src/backend/*`, `src/store/*`, `src/components/*` (top-level + `map/`), `src/db/schema.ts`, `src/services/SpatialComputationService.ts`, `functions/src/*`, `firebase.json`, `.firebaserc`, `firebase-applet-config.json`, `components.json`, `playwright.config.ts`, `e2e-verification/`.
-*   **Repository State:** Vite 6 + React 19 + Tailwind v4 (no `tailwind.config.*`); Express `server.ts` + Cloud Functions (`nodejs24`); 13 planning services; dual-AI (proxy + Firebase AI Logic); 3 Zustand stores; single regression test file; specs in `e2e-verification/` (no `e2e/` or `tests/` dir; no `firestore.indexes.json`; no `src/config/` or `src/workers/`).
+*   **Repository State:** Vite 6 + React 19 + Tailwind v4 (no `tailwind.config.*`); Express `server.ts` + Cloud Functions (`nodejs24`); 12 planning service/runtime files + regression test in `src/services/planning/`; dual-AI (proxy + Firebase AI Logic); 3 Zustand stores; single regression test file; specs in `e2e-verification/` (no `e2e/` or `tests/` dir; no `firestore.indexes.json`; no `src/config/` or `src/workers/`).
 *   **Known Documentation Gaps:** `docs/ai/gemini-integration.md` describes FastAPI/Next.js/Ollama (non-authoritative); Cloud SQL instance/region strings are UNVERIFIED; §8 roadmap phase statuses need owner confirmation; §10 SOLID/pedagogy tables are aspirational rather than repo-verified.

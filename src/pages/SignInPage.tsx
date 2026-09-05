@@ -39,6 +39,7 @@
  *   - dev-login fallback also covers auth/internal-error and auth/invalid-credential
  *   - 2026-09-04 UI/UX: plain Email/Password labels; trust copy unchanged.
  *   - handleDevAuth signs in via signInWithCustomToken to properly authenticate the Firebase client
+ *   - 2026-09-04 Accessibility: Expanded touch target size for password visibility toggle to satisfy Lighthouse target-size audit.
  *
  * AI AGENT NOTES:
  *   - Never bypass auth checks in this page; demo fallback validates credentials server-side (401 on mismatch)
@@ -304,7 +305,7 @@ export const SignInPage = () => {
                     <button 
                       type="button" 
                       onClick={() => setShowPassword(!showPassword)} 
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-surface-500 hover:text-primary-400 transition-colors" 
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-500 hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer" 
                       aria-label={showPassword ? "Hide password" : "Show password"}
                       aria-pressed={showPassword}
                     >

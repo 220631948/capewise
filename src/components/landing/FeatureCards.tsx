@@ -34,6 +34,8 @@
  *     live statutory municipal registries and Sentinel-2 satellite feeds.
  *   - Added direct interactive link transitions to /app/map and /app/deals
  *   - Adheres to Section 10 documentation rules and Tailwind 4 valid tokens
+ *   - 2026-09-05 a11y: decorative icons aria-hidden; card CTAs meet 44px
+ *     target; arrow transition gated with motion-reduce.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens strictly
@@ -144,7 +146,7 @@ export const FeatureCards: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between mb-4">
                     <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit group-hover:bg-primary-500/20 transition-colors">
-                      <Icon className="w-6 h-6" />
+                      <Icon className="w-6 h-6" aria-hidden="true" />
                     </div>
                     <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-700">
                       {feature.badge}
@@ -162,10 +164,10 @@ export const FeatureCards: React.FC = () => {
                 <div className="pt-4 border-t border-surface-800/80">
                   <Link
                     to={feature.href}
-                    className="text-xs font-mono font-bold text-primary-400 hover:text-primary-300 inline-flex items-center gap-1.5 transition-colors group/link"
+                    className="text-xs font-mono font-bold text-primary-400 hover:text-primary-300 inline-flex items-center gap-1.5 transition-colors group/link min-h-[44px]"
                   >
                     <span>{feature.ctaText}</span>
-                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/link:translate-x-1" />
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/link:translate-x-1 motion-reduce:transition-none" aria-hidden="true" />
                   </Link>
                 </div>
               </motion.div>

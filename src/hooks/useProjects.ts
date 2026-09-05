@@ -37,6 +37,7 @@
  *   - Projects sort by updatedAt descending
  *   - A project can carry a serialized mapState for restoring viewports
  *   - Added waitForAuthToBeReady guard before all queries/mutations to ensure tenantId hydrated
+ *   - 2026-09-04: Silenced permission warning spam for dev users and stabilized useCallback deps.
  *
  * AI AGENT NOTES:
  *   - WorkspaceContext may wrap or complement this hook for active-project state.
@@ -97,7 +98,9 @@ export function useProjects() {
         setProjects(data);
       }
     } catch (err: any) {
-      console.warn('Projects load error (handled gracefully):', err);
+      if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
+        console.warn('Projects load error (handled gracefully):', err);
+      }
       if (isMounted) {
         setError(err.message || 'Failed to load projects.');
       }
@@ -106,7 +109,7 @@ export function useProjects() {
         setIsLoading(false);
       }
     }
-  }, [user]);
+  }, [user?.uid, user?.tenantId]);
 
   useEffect(() => {
     let mounted = true;

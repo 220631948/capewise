@@ -1,39 +1,21 @@
 {
-  "consoleErrors": [
-    "Failed to load resource: the server responded with a status of 404 (Not Found)"
-  ],
+  "consoleErrors": [],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
   "networkFails": [],
   "consoleAll": [
     {
-      "type": "log",
-      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+      "type": "debug",
+      "text": "[vite] connecting..."
     },
     {
-      "type": "log",
-      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+      "type": "debug",
+      "text": "[vite] connected."
     },
     {
-      "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
-    },
-    {
-      "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
-    },
-    {
-      "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
     },
     {
       "type": "log",
@@ -45,15 +27,7 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
-    },
-    {
-      "type": "log",
       "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
-    },
-    {
-      "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
@@ -61,15 +35,75 @@
     },
     {
       "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+    },
+    {
+      "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "log",
+      "text": "MapPage location.state updated: null"
     },
     {
       "type": "warning",
       "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
     },
     {
-      "type": "log",
-      "text": "MapPage location.state updated: null"
+      "type": "warning",
+      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
     },
     {
       "type": "warning",
@@ -82,10 +116,6 @@
     {
       "type": "warning",
       "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
     }
   ]
 }

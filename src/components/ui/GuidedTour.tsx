@@ -30,9 +30,13 @@
  *
  * CHANGE NOTES:
  *   - Auto-opens after 1500ms delay when the flag is absent
+ *   - 2026-09-04: Added aria-label="Close guided tour" to the X close button,
+ *     aria-label="Previous step" to the previous button, and aria-hidden="true"
+ *     to icons to ensure 100% compliance with Lighthouse button-name audit.
  *
  * AI AGENT NOTES:
  *   - Edit TOUR_STEPS to change tour content, not component logic
+ *   - All icon-only buttons MUST carry an aria-label for accessibility compliance
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
@@ -129,9 +133,10 @@ export const GuidedTour: React.FC = () => {
           </div>
           <button 
             onClick={handleClose}
+            aria-label="Close guided tour"
             className="text-surface-400 hover:bg-surface-200 p-1 rounded-lg transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -164,8 +169,9 @@ export const GuidedTour: React.FC = () => {
               onClick={handlePrev}
               disabled={currentStep === 0}
               className="w-10 h-10 p-0"
+              aria-label="Previous step"
             >
-              <ChevronLeft className="w-5 h-5" />
+              <ChevronLeft className="w-5 h-5" aria-hidden="true" />
             </Button>
             
             <Button 

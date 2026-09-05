@@ -27,11 +27,15 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
     },
     {
       "type": "log",
@@ -39,15 +43,27 @@
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "log",
+      "text": "[safeFirestore] updateDoc write start on path: \"deals/deal-1928\" | User UID: \"eKcr8xABVOR2STqPaptsMP3nAUZ2\" | Tenant ID Claim: \"tenant_companya\""
+    },
+    {
+      "type": "warning",
+      "text": "Firestore stage update failed, applying locally: Error: [SafeFirestore Error] Operation: update, Path: deals/deal-1928, UID: eKcr8xABVOR2STqPaptsMP3nAUZ2, Tenant ID: tenant_companya. Details: Missing or insufficient permissions.\n    at handleFirestoreError (http://localhost:3000/src/lib/safeFirestore.ts:89:9)\n    at updateDoc (http://localhost:3000/src/lib/safeFirestore.ts:195:5)\n    at async updateDealStage (http://localhost:3000/src/hooks/useDeals.ts:106:9)\n    at async handleSetDirectStage (http://localhost:3000/src/pages/app/DealsPage.tsx:356:7)"
+    },
+    {
+      "type": "log",
+      "text": "[safeFirestore] updateDoc write start on path: \"deals/deal-5509\" | User UID: \"eKcr8xABVOR2STqPaptsMP3nAUZ2\" | Tenant ID Claim: \"tenant_companya\""
+    },
+    {
+      "type": "warning",
+      "text": "Firestore stage update failed, applying locally: Error: [SafeFirestore Error] Operation: update, Path: deals/deal-5509, UID: eKcr8xABVOR2STqPaptsMP3nAUZ2, Tenant ID: tenant_companya. Details: Missing or insufficient permissions.\n    at handleFirestoreError (http://localhost:3000/src/lib/safeFirestore.ts:89:9)\n    at updateDoc (http://localhost:3000/src/lib/safeFirestore.ts:195:5)\n    at async updateDealStage (http://localhost:3000/src/hooks/useDeals.ts:106:9)\n    at async handleUpdateStage (http://localhost:3000/src/pages/app/DealsPage.tsx:347:7)"
     }
   ]
 }

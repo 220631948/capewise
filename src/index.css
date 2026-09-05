@@ -35,6 +35,8 @@
  *   - MapLibre controls: 44px touch targets + focus-visible outline via --focus-ring; responsive margins 768/390 (2026-09)
  *   - Landing dark-editorial pin: .dark MUST NOT invert landing surface-950 to #fff (see guard at file end)
  *   - translateZ/perspective: translate-z-* classes are no-ops; use inline translateZ in preserve-3d parent (see docs at file end)
+ *   - 2026-09-05 perf: .landing-noise (file end) renders the landing texture
+ *     from a same-origin inline SVG — no third-party image origin on first paint.
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
@@ -295,5 +297,19 @@ body {
   --state-error: #dc2626;
   --state-info: #0e98d9;
   --focus-ring: #0e98d9;
+}
+
+/* Landing film-grain overlay (2026-09-05 perf): same-origin inline SVG noise.
+   Replaces the former transparenttextures.com remote image so the landing
+   first paint opens zero third-party image connections. Visual intent kept:
+   4% opacity overlay blend over the dark editorial background. */
+.landing-noise {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0.04;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
 }
 

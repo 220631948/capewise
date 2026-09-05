@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - URL import requires the remote service to support OGC capabilities.
  *   - File import only supports GeoJSON payloads.
+ *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to import tabs.
  *
  * AI AGENT NOTES:
  *   - Validate URL protocols before auto-detection to avoid SSRF-style requests.
@@ -130,18 +131,24 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         <h2 className="text-xl font-bold mb-1 tracking-tight">Add Map Layer</h2>
         <p className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">Import data via URL or upload a GeoJSON file.</p>
         
-        <div className="flex bg-surface-100 p-1 rounded-xl mb-6">
+        <div role="tablist" aria-label="Add layer methods" className="flex bg-surface-100 p-1 rounded-xl mb-6">
           <button 
+            type="button"
+            role="tab"
+            aria-selected={tab === 'url'}
             className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'url' ? "bg-surface-50 shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
             onClick={() => setTab('url')}
           >
-            <LinkIcon className="w-3.5 h-3.5" /> Web Link
+            <LinkIcon aria-hidden="true" className="w-3.5 h-3.5" /> Web Link
           </button>
           <button 
+            type="button"
+            role="tab"
+            aria-selected={tab === 'upload'}
             className={cn("flex-1 text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-2", tab === 'upload' ? "bg-surface-50 shadow-sm text-surface-900" : "text-surface-500 hover:text-surface-700")}
             onClick={() => setTab('upload')}
           >
-            <FolderUp className="w-3.5 h-3.5" /> Upload File
+            <FolderUp aria-hidden="true" className="w-3.5 h-3.5" /> Upload File
           </button>
         </div>
 

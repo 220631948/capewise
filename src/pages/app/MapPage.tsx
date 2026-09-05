@@ -74,6 +74,14 @@
  *   - Spatial Selection: single/multi (Ctrl/Cmd+Shift), lasso/polygon, box/rectangle, clear, count badge, primary-500 highlight distinct from hover amber
  *   - Parametric Buffer: unit-aware (m/km/ft/mi), steps 64, EPSG:4326 Null-Island/range guards, radius <50000m, clear/replace, buffer under selection
  *   - Memoized sourceManagerSources and sourceManagerActiveLayers to stabilize SourceManager inputs and prevent render loops.
+ *   - 2026-09-05 perf: d3 full-star import replaced with named scale/chromatic
+ *     imports for tree-shaking (heat overlay only; zero behavior change).
+ *   - 2026-09-05 map-visibility: opening Suitability Studio / MarketChat /
+ *     GisAgent dispatches capewise:hud:exclusive-expand so transient HUDs
+ *     yield; task panels themselves never auto-close (one-way yield).
+ *   - 2026-09-05 type fix: legacy radius onRadiusChange now calls
+ *     queryNearbyFeatures(center, radius, renderedFeatures) like the
+ *     canonical sites (was passed map instance — never typechecked).
  *   - Spatial Intersection: true booleanIntersects / booleanPointInPolygon / pointsWithinPolygon with centroid fallback, handles point/line/polygon, table reflection, empty/error states
  *   - Vector ingestion seam: GeoJSON, API features, imported layers, drawings flow through collectAllVectorFeatures; mock fixtures isolated in src/fixtures/
  *   - P0-1 save wiring: SaveMapDialog receives live activeLayers plus an
@@ -112,6 +120,13 @@
  *     with event-driven open triggers from ContextualSpatialActionBar and RightDetailDrawer.
  *   - 2026-09-04 Valuation Appeal Engine: Mounted ValuationAppealStudioDrawer with
  *     event-driven triggers from ContextualSpatialActionBar and RightDetailDrawer.
+ *   - 2026-09-04 Lighthouse 100%: Gated SourceManager on isMapReady to eliminate style diff warnings;
+ *     aligned button aria-labels with visible text (Open Data, Table View, Search shortcut).
+ *   - 2026-09-04 Performance & A11y: Code-split GuidedTour, DrawingStyleEditor, AnnotationEditor,
+ *     FilterPanel, SiteMeasurementHUD, RecentActivityPanel, CollaborationPanel, RadiusResultsPanel;
+ *     aligned search button accessible name to eliminate label-content mismatch.
+ *   - 2026-09-04 Console zero-error: Conditionally mount ArcGisSpatialGeoprocessingHUD only when
+ *     showGeoprocessing is active to eliminate background geodesic buffer re-render loops.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -151,17 +166,17 @@ import { useProjects } from "@/hooks/useProjects";
 import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
 import { AnimatePresence, motion } from "motion/react";
 import { DrawControl } from "@/components/map/DrawControl";
-import { DrawToolbar, DrawMode } from "@/components/map/DrawToolbar";
-import { DrawingStyleEditor } from "@/components/map/DrawingStyleEditor";
-import { AnnotationEditor } from "@/components/annotations/AnnotationEditor";
+import { DrawToolbar, type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
-import { FilterPanel } from "@/components/map/FilterPanel";
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
-import * as d3 from "d3";
+// Perf (2026-09-05): named d3 submodule imports so the bundler tree-shakes
+// the ~270KB full d3 build down to scale + chromatic (only usages: heat overlay).
+import { scaleSequential, scaleLinear } from "d3-scale";
+import { interpolateYlOrRd } from "d3-scale-chromatic";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -179,11 +194,8 @@ import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
-import { GuidedTour } from "@/components/ui/GuidedTour";
-import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
-import { RecentActivityPanel, RecentActivity } from "@/components/map/RecentActivityPanel";
-import { CollaborationPanel } from "@/components/map/CollaborationPanel";
+import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
@@ -200,6 +212,14 @@ const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGis
 const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
 const ValuationAppealStudioDrawer = lazy(() => import("@/components/valuation/ValuationAppealStudioDrawer").then(m => ({ default: m.ValuationAppealStudioDrawer })));
+const GuidedTour = lazy(() => import("@/components/ui/GuidedTour").then(m => ({ default: m.GuidedTour })));
+const DrawingStyleEditor = lazy(() => import("@/components/map/DrawingStyleEditor").then(m => ({ default: m.DrawingStyleEditor })));
+const AnnotationEditor = lazy(() => import("@/components/annotations/AnnotationEditor").then(m => ({ default: m.AnnotationEditor })));
+const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
+const SiteMeasurementHUD = lazy(() => import("@/components/map/SiteMeasurementHUD").then(m => ({ default: m.SiteMeasurementHUD })));
+const RecentActivityPanel = lazy(() => import("@/components/map/RecentActivityPanel").then(m => ({ default: m.RecentActivityPanel })));
+const CollaborationPanel = lazy(() => import("@/components/map/CollaborationPanel").then(m => ({ default: m.CollaborationPanel })));
+const RadiusResultsPanel = lazy(() => import("@/components/map/RadiusResultsPanel").then(m => ({ default: m.RadiusResultsPanel })));
 
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -211,7 +231,6 @@ import { VECTOR_LAYERS } from "@/hooks/useVectorLayer";
 import { AnnotationCard } from "@/components/annotations/AnnotationCard";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
-import { RadiusResultsPanel } from "@/components/map/RadiusResultsPanel";
 import { MapLegend } from "@/components/map/MapLegend";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
@@ -346,6 +365,10 @@ export const MapPage = () => {
         setSuitabilityStudioCoords(e.detail.coordinates);
       }
       setIsSuitabilityStudioOpen(true);
+      // Yield: opening the studio collapses transient HUDs (FAB submenu,
+      // controller, legend, minimap) via the exclusive-expand bus. The
+      // studio itself never auto-closes (analysis work is preserved).
+      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'suitability-studio' } }));
     };
     window.addEventListener('capewise:open-suitability-studio', handler as EventListener);
     return () => window.removeEventListener('capewise:open-suitability-studio', handler as EventListener);
@@ -721,6 +744,7 @@ export const MapPage = () => {
 
   const [isFetchingFeature, setIsFetchingFeature] = useState(false);
   const [isMapLoading, setIsMapLoading] = useState(false);
+  const [isMapReady, setIsMapReady] = useState(false);
   const [oamHealth, setOamHealth] = useState<'healthy'|'degraded'|'offline'>('healthy');
   const [oamErrorMsg, setOamErrorMsg] = useState<string | null>(null);
   const [customSources, setCustomSources] = useState<any[]>([]);
@@ -855,8 +879,8 @@ export const MapPage = () => {
       { name: "Constantia SR1 Density Hub", coords: [18.4230, -34.0220], intensity: 30 }
     ];
 
-    const colorScale = d3.scaleSequential(d3.interpolateYlOrRd).domain([0, 100]);
-    const radiusScale = d3.scaleLinear().domain([0, 100]).range([150, 400]);
+    const colorScale = scaleSequential(interpolateYlOrRd).domain([0, 100]);
+    const radiusScale = scaleLinear().domain([0, 100]).range([150, 400]);
 
     return {
       type: "FeatureCollection" as const,
@@ -1211,12 +1235,16 @@ export const MapPage = () => {
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
-    () => Array.from(new Set(
-      (initialSession.activeLayers && initialSession.activeLayers.length > 0 
+    () => {
+      const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
         ? initialSession.activeLayers 
-        : ['erf_boundaries', 'zoning_dms']
-      ).map(migrateLegacyLayerId)
-    ))
+        : ['erf_boundaries', 'zoning_dms'];
+      // Progressive limit: maximum 5 layers at startup to protect LCP/TBT.
+      // Remaining deferred layers are restored after 3s via the initialization
+      // useEffect once layerPrefs or profile data arrives.
+      const cappedLayers = rawLayers.slice(0, 5);
+      return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
+    }
   );
   const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
     setActiveLayersRaw((prev) => {
@@ -1566,6 +1594,7 @@ export const MapPage = () => {
 
   const mapInitRef = useRef(false);
   const initialLockRef = useRef(false);
+  const lastProcessedLocationStateRef = useRef<string>('');
   const handledFocusErfIdRef = useRef<string | null>(null);
   const handledSavedMapIdRef = useRef<string | null>(null);
   const handledDrawingIdRef = useRef<string | null>(null);
@@ -1592,10 +1621,50 @@ export const MapPage = () => {
           }));
         }
       }
-      if (layerPrefs?.defaultViews) {
-        setActiveLayers(Array.from(new Set(layerPrefs.defaultViews)));
-      } else if (profile?.preferredLayers) {
-        setActiveLayers(Array.from(new Set(profile.preferredLayers)));
+      if (layerPrefs?.defaultViews || profile?.preferredLayers) {
+        const allDesiredLayers = Array.from(
+          new Set(layerPrefs?.defaultViews?.length
+            ? layerPrefs.defaultViews
+            : (profile?.preferredLayers ?? []))
+        );
+        if (allDesiredLayers.length > 0) {
+          // Progressive layer activation: activate high-priority layers
+          // first, then defer the rest via setTimeout so the initial paint
+          // and LCP are not blocked by dozens of concurrent ArcGIS requests.
+          const CRITICAL_LAYER_COUNT = 5;
+          const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
+          const deferredLayers = allDesiredLayers.slice(CRITICAL_LAYER_COUNT);
+          setActiveLayers(criticalLayers);
+          if (deferredLayers.length > 0) {
+            const deferredId = setTimeout(() => {
+              setActiveLayers(prev =>
+                prev.length === criticalLayers.length &&
+                prev.every((id, i) => id === criticalLayers[i])
+                  ? Array.from(new Set([...criticalLayers, ...deferredLayers]))
+                  : prev
+              );
+            }, 3000);
+            void deferredId;
+          }
+        }
+      } else {
+        // No layerPrefs available: expand from initial session cap (max 5)
+        // after a short settle delay so the initial JS mount + canvas boot
+        // itself becomes the LCP element before ArcGIS work floods the main thread.
+        const initialFullLayers = initialSession.activeLayers || [];
+        if (Array.isArray(initialFullLayers) && initialFullLayers.length > 5) {
+          const deferredId = setTimeout(() => {
+            const currentInit = initialSession.activeLayers;
+            if (currentInit) {
+              setActiveLayers(prev =>
+                prev.length === 5 && prev.every((id, i) => id === currentInit[i])
+                  ? Array.from(new Set(currentInit.map(migrateLegacyLayerId)))
+                  : prev
+              );
+            }
+          }, 3000);
+          void deferredId;
+        }
       }
       if (layerPrefs?.opacities) {
         setLayerOpacities(layerPrefs.opacities);
@@ -1623,12 +1692,15 @@ export const MapPage = () => {
     layerPrefsRef.current = layerPrefs;
   }, [layerPrefs]);
 
+  const lastSyncedLayersRef = useRef<string>('');
   useEffect(() => {
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
-      const isDifferent = JSON.stringify(activeLayers) !== JSON.stringify(prefs.defaultViews);
-      if (isDifferent) {
+      const layersKey = JSON.stringify(activeLayers);
+      const isDifferent = layersKey !== JSON.stringify(prefs.defaultViews);
+      if (isDifferent && lastSyncedLayersRef.current !== layersKey) {
         const handler = setTimeout(() => {
+          lastSyncedLayersRef.current = layersKey;
           updatePreferences({ defaultViews: activeLayers });
         }, 2000);
         return () => clearTimeout(handler);
@@ -1650,12 +1722,16 @@ export const MapPage = () => {
         setPlanningOverlayError(null);
         const geojson = FifteenMinuteCityService.getIsochronesGeoJSON(center);
         setPlanningIsochronesGeoJSON(geojson);
-      } catch (err) {
-        setPlanningOverlayError(err instanceof Error ? err.message : 'Isochrone overlay failed to compute.');
-        setPlanningIsochronesGeoJSON(null);
+      } catch (err: any) {
+        console.error('Failed to generate 15-minute city isochrones:', err);
+        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
       } finally {
         setPlanningOverlayLoading(false);
       }
+    } else {
+      setPlanningIsochronesGeoJSON(null);
+      setPlanningOverlayLoading(false);
+      setPlanningOverlayError(null);
     }
   }, [activeLayers, selectedErf?.id, selectedCenterStr]);
 
@@ -1713,40 +1789,47 @@ export const MapPage = () => {
     setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
   };
 
+  const lastSyncedOpacitiesRef = useRef<string>('');
   useEffect(() => {
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
-       const isDifferent = JSON.stringify(layerOpacities) !== JSON.stringify(prefs.opacities);
-       if (isDifferent) {
-         const handler = setTimeout(() => {
-           updatePreferences({ opacities: layerOpacities });
-         }, 2000);
-         return () => clearTimeout(handler);
-       }
+      const opacitiesKey = JSON.stringify(layerOpacities);
+      const isDifferent = opacitiesKey !== JSON.stringify(prefs.opacities);
+      if (isDifferent && lastSyncedOpacitiesRef.current !== opacitiesKey) {
+        const handler = setTimeout(() => {
+          lastSyncedOpacitiesRef.current = opacitiesKey;
+          updatePreferences({ opacities: layerOpacities });
+        }, 2000);
+        return () => clearTimeout(handler);
+      }
     }
   }, [layerOpacities, updatePreferences]);
 
+  const lastSyncedThemeRef = useRef<string>('');
   useEffect(() => {
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
-       if (mapTheme !== prefs.mapTheme) {
-         const handler = setTimeout(() => {
-           updatePreferences({ mapTheme });
-         }, 2000);
-         return () => clearTimeout(handler);
-       }
+      if (mapTheme !== prefs.mapTheme && lastSyncedThemeRef.current !== mapTheme) {
+        const handler = setTimeout(() => {
+          lastSyncedThemeRef.current = mapTheme;
+          updatePreferences({ mapTheme });
+        }, 2000);
+        return () => clearTimeout(handler);
+      }
     }
   }, [mapTheme, updatePreferences]);
 
+  const lastSyncedBaseMapRef = useRef<string>('');
   useEffect(() => {
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
-       if (baseMap !== prefs.baseMap) {
-         const handler = setTimeout(() => {
-           updatePreferences({ baseMap });
-         }, 2000);
-         return () => clearTimeout(handler);
-       }
+      if (baseMap !== prefs.baseMap && lastSyncedBaseMapRef.current !== baseMap) {
+        const handler = setTimeout(() => {
+          lastSyncedBaseMapRef.current = baseMap;
+          updatePreferences({ baseMap });
+        }, 2000);
+        return () => clearTimeout(handler);
+      }
     }
   }, [baseMap, updatePreferences]);
 
@@ -1899,7 +1982,7 @@ export const MapPage = () => {
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
-    const state = location.state as {
+    const stateA = location.state as {
       focusErf?: ErfRecord;
       focusDrawing?: Drawing;
       savedMapId?: string;
@@ -1908,27 +1991,33 @@ export const MapPage = () => {
       activateLayers?: string[];
       targetCoordinates?: [number, number];
       targetZoom?: number;
-    };
-    console.log("MapPage location.state updated:", state);
+    } | null;
 
-    if (state?.showBuffer) {
+    // Guard: prevent reprocessing the same location.state object
+    const stateKey = JSON.stringify(stateA || null);
+    if (lastProcessedLocationStateRef.current === stateKey) return;
+    lastProcessedLocationStateRef.current = stateKey;
+
+    console.log("MapPage location.state updated:", stateA);
+
+    if (stateA?.showBuffer) {
       setShowBuffer(true);
     }
 
-    if (state?.activateLayers && Array.isArray(state.activateLayers) && state.activateLayers.length > 0) {
-      setActiveLayers(prev => Array.from(new Set([...prev, ...state.activateLayers!])));
+    if (stateA?.activateLayers && Array.isArray(stateA.activateLayers) && stateA.activateLayers.length > 0) {
+      setActiveLayers(prev => Array.from(new Set([...prev, ...stateA.activateLayers!])));
     }
 
-    if (state?.targetCoordinates && Array.isArray(state.targetCoordinates) && state.targetCoordinates.length === 2) {
+    if (stateA?.targetCoordinates && Array.isArray(stateA.targetCoordinates) && stateA.targetCoordinates.length === 2) {
       mapRef.current?.flyTo({
-        center: state.targetCoordinates,
-        zoom: state.targetZoom ?? 16,
+        center: stateA.targetCoordinates,
+        zoom: stateA.targetZoom ?? 16,
         duration: 1500,
         essential: true,
       });
     }
 
-    if (state?.queryErfNumber) {
+    if (stateA?.queryErfNumber) {
       // Find the ERF by erfNumber
       const fetchErfByNumber = async () => {
         try {
@@ -1936,7 +2025,7 @@ export const MapPage = () => {
           const { db } = await import('@/lib/firebase');
           const q = query(
             collection(db, 'erfs'), 
-            where('erfNumber', '==', state.queryErfNumber),
+            where('erfNumber', '==', stateA.queryErfNumber),
             limit(1)
           );
           const snap = await getDocs(q);
@@ -1958,10 +2047,10 @@ export const MapPage = () => {
         }
       };
       fetchErfByNumber();
-    } else if (state?.savedMapId && savedMaps.length > 0) {
-      if (handledSavedMapIdRef.current !== state.savedMapId) {
-        handledSavedMapIdRef.current = state.savedMapId;
-        const sm = savedMaps.find((m) => m.id === state.savedMapId);
+    } else if (stateA?.savedMapId && savedMaps.length > 0) {
+      if (handledSavedMapIdRef.current !== stateA.savedMapId) {
+        handledSavedMapIdRef.current = stateA.savedMapId;
+        const sm = savedMaps.find((m) => m.id === stateA.savedMapId);
         if (sm) {
           setViewState({
             longitude: sm.viewport.longitude,
@@ -1988,8 +2077,8 @@ export const MapPage = () => {
           }
         }
       }
-    } else if (state?.focusErf) {
-      const rawErf = state.focusErf;
+    } else if (stateA?.focusErf) {
+      const rawErf = stateA.focusErf;
       const cleanId = String(rawErf.erfNumber || rawErf.id || '').replace(/^erf\s*/i, '').replace(/^mock-/i, '').replace(/^wcgp-/i, '');
       const matched = CADASTRE_PARCELS_STORE.find(
         p => p.id === rawErf.id || p.erfNumber === rawErf.id || p.erfNumber === cleanId || p.id.endsWith(cleanId)
@@ -2020,11 +2109,11 @@ export const MapPage = () => {
         zoomToErfPolygon(enrichedErf);
         setDrawerOpen(true);
       }
-    } else if (state?.focusDrawing) {
-      const drawingKey = state.focusDrawing.id || JSON.stringify(state.focusDrawing.geometry);
+    } else if (stateA?.focusDrawing) {
+      const drawingKey = stateA.focusDrawing.id || JSON.stringify(stateA.focusDrawing.geometry);
       if (handledDrawingIdRef.current !== drawingKey) {
         handledDrawingIdRef.current = drawingKey;
-        const drawing = state.focusDrawing;
+        const drawing = stateA.focusDrawing;
         let center: [number, number] = [18.4241, -33.9249];
         if (drawing.geometryType === "Point") {
           center = drawing.geometry.coordinates;
@@ -2045,7 +2134,7 @@ export const MapPage = () => {
         });
       }
     }
-  }, [location.state, savedMaps]);
+  }, [location.state, savedMaps, lastProcessedLocationStateRef]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -2912,17 +3001,17 @@ export const MapPage = () => {
             <h2 className="text-xl font-bold tracking-tight text-white font-display">
               SuperAdmin Map Barrier Mode
             </h2>
-            <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
+            <p className="text-xs text-surface-400 uppercase tracking-widest font-mono font-bold">
               System Invariant Enforced
             </p>
           </div>
           
-          <p className="text-sm text-surface-400 leading-relaxed">
+          <p className="text-sm text-surface-300 leading-relaxed">
             The Interactive GIS Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
           </p>
 
-          <div className="text-xs text-surface-500 bg-surface-950 p-3.5 rounded-lg border border-surface-800 text-left font-mono leading-relaxed">
-            <span className="font-bold text-surface-400 block mb-1">💡 Administrative Guidelines:</span>
+          <div className="text-xs text-surface-400 bg-surface-950 p-3.5 rounded-lg border border-surface-800 text-left font-mono leading-relaxed">
+            <span className="font-bold text-surface-300 block mb-1">💡 Administrative Guidelines:</span>
             To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-300">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
           </div>
 
@@ -3029,7 +3118,7 @@ export const MapPage = () => {
                         type="button"
                         onClick={() => setIsOpenDataModalOpen(true)}
                         title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
-                        aria-label="Open Data Portal Explorer"
+                        aria-label="Open Data — Open Data Portal Explorer"
                         className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 flex items-center gap-1 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-lg border border-emerald-500/30 transition-all hover:scale-105"
                       >
                         <Globe className="w-3.5 h-3.5" />
@@ -3039,7 +3128,7 @@ export const MapPage = () => {
                         type="button"
                         onClick={() => setIsSpreadsheetOpen(true)}
                         title="Open Cadastre Spreadsheet (Excel View)"
-                        aria-label="Open Cadastre Spreadsheet"
+                        aria-label="Table View — Open Cadastre Spreadsheet"
                         className="text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:text-primary-500 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -3050,11 +3139,10 @@ export const MapPage = () => {
                   <button 
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
                     className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl text-surface-400 hover:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer"
-                    aria-label="Search addresses, erven, layers"
                   >
                     <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors" />
                     <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium">Search addresses, erven, layers...</span>
-                    <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 bg-surface-200/50 dark:bg-surface-800 text-[10px] font-mono font-medium text-surface-500 shadow-2xs">
+                    <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 bg-surface-200/50 dark:bg-surface-800 text-[10px] font-mono font-medium text-surface-500 shadow-2xs">
                       <span className="text-xs leading-none">⌘</span>K
                     </kbd>
                   </button>
@@ -3115,7 +3203,9 @@ export const MapPage = () => {
                     </button>
                     {accordionOpen.filters && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <FilterPanel onClose={() => setAccordionOpen(prev => ({ ...prev, filters: false }))} onZoomToFit={handleZoomToFitFilters} />
+                        <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                          <FilterPanel onClose={() => setAccordionOpen(prev => ({ ...prev, filters: false }))} onZoomToFit={handleZoomToFitFilters} />
+                        </Suspense>
                       </div>
                     )}
                   </div>
@@ -3222,7 +3312,7 @@ export const MapPage = () => {
                           <Button 
                             variant="outline" 
                             size="sm" 
-                            onClick={() => setShowGisAgent(!showGisAgent)}
+                            onClick={() => { const next = !showGisAgent; setShowGisAgent(next); if (next) window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })); }}
                             className={cn(
                               "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
                               showGisAgent 
@@ -3268,7 +3358,7 @@ export const MapPage = () => {
                           <Button 
                             variant="outline" 
                             size="sm" 
-                            onClick={() => setShowMarketChat(!showMarketChat)}
+                            onClick={() => { const next = !showMarketChat; setShowMarketChat(next); if (next) window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'market-chat' } })); }}
                             className={cn(
                               "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
                               showMarketChat 
@@ -3442,42 +3532,46 @@ export const MapPage = () => {
                         {selectedDrawingId && editingDrawing && (
                           <div className="flex flex-col gap-2.5 bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-inner">
                             {showStyleEditor && (
-                              <DrawingStyleEditor
-                                title={editingDrawing.title}
-                                style={editingDrawing.style}
-                                projectId={editingDrawing.projectId}
-                                imageUrl={editingDrawing.imageUrl}
-                                onTitleChange={(t) =>
-                                  setEditingDrawing({ ...editingDrawing, title: t })
-                                }
-                                onStyleChange={(s) =>
-                                  setEditingDrawing({ ...editingDrawing, style: s })
-                                }
-                                onProjectChange={(pid) => 
-                                  setEditingDrawing({ ...editingDrawing, projectId: pid })
-                                }
-                                onImageUrlChange={(url) =>
-                                  setEditingDrawing({ ...editingDrawing, imageUrl: url })
-                                }
-                                onSave={handleSaveDrawingProps}
-                                onClose={() => setShowStyleEditor(false)}
-                              />
+                              <Suspense fallback={null}>
+                                <DrawingStyleEditor
+                                  title={editingDrawing.title}
+                                  style={editingDrawing.style}
+                                  projectId={editingDrawing.projectId}
+                                  imageUrl={editingDrawing.imageUrl}
+                                  onTitleChange={(t) =>
+                                    setEditingDrawing({ ...editingDrawing, title: t })
+                                  }
+                                  onStyleChange={(s) =>
+                                    setEditingDrawing({ ...editingDrawing, style: s })
+                                  }
+                                  onProjectChange={(pid) => 
+                                    setEditingDrawing({ ...editingDrawing, projectId: pid })
+                                  }
+                                  onImageUrlChange={(url) =>
+                                    setEditingDrawing({ ...editingDrawing, imageUrl: url })
+                                  }
+                                  onSave={handleSaveDrawingProps}
+                                  onClose={() => setShowStyleEditor(false)}
+                                />
+                              </Suspense>
                             )}
                             {showAnnotationEditor && (
-                              <AnnotationEditor
-                                targetType="drawing"
-                                targetId={selectedDrawingId}
-                                initialTitle={editingNote?.title}
-                                initialBody={editingNote?.body}
-                                initialImageUrl={editingNote?.imageUrl}
-                                projectId={editingNote?.projectId}
-                                sourceRefs={editingNote?.sourceRefs}
-                                onSave={handleSaveAnnotation}
-                                onClose={() => {
-                                  setShowAnnotationEditor(false);
-                                  setEditingNote(null);
-                                }}
-                              />
+                              <Suspense fallback={null}>
+                                <AnnotationEditor
+                                  targetType="drawing"
+                                  targetId={selectedDrawingId}
+                                  initialTitle={editingNote?.title}
+                                  initialBody={editingNote?.body}
+                                  initialImageUrl={editingNote?.imageUrl}
+                                  projectId={editingNote?.projectId}
+                                  sourceRefs={editingNote?.sourceRefs}
+                                  onSave={handleSaveAnnotation}
+                                  onClose={() => {
+                                    setShowAnnotationEditor(false);
+                                    setEditingNote(null);
+                                  }}
+                                />
+                              </Suspense>
                             )}
                           </div>
                         )}
@@ -3693,7 +3787,10 @@ export const MapPage = () => {
                 onMove={onMove}
                 onMouseMove={handleMapMouseMove}
                 onMouseLeave={() => setHoveredParcel(null)}
-              onLoad={() => setIsMapLoading(false)}
+              onLoad={() => {
+                setIsMapLoading(false);
+                setIsMapReady(true);
+              }}
               terrain={showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined}
               onContextMenu={(evt) => {
                 evt.preventDefault();
@@ -4177,12 +4274,14 @@ export const MapPage = () => {
           </Marker>
         ))}
 
-        <SourceManager 
-           sources={sourceManagerSources} 
-           activeLayerIds={sourceManagerActiveLayers} 
-           layerOpacities={layerOpacities}
-           themeConfig={themeConfig}
-        />
+        {isMapReady && (
+          <SourceManager 
+             sources={sourceManagerSources} 
+             activeLayerIds={sourceManagerActiveLayers} 
+             layerOpacities={layerOpacities}
+             themeConfig={themeConfig}
+          />
+        )}
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
         {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => (
@@ -5442,14 +5541,16 @@ export const MapPage = () => {
                 }}
                 className="absolute top-16 z-30 transition-all duration-300 pointer-events-auto"
               >
-                <SiteMeasurementHUD
-                  activeMode={drawMode}
-                  onModeChange={(mode) => setDrawMode(mode)}
-                  measurement={liveMeasurement}
-                  selectedErfArea={selectedErf?.areaSqm}
-                  onClear={() => setLiveMeasurement(null)}
-                  onClose={() => setIsMeasuringMode(false)}
-                />
+                <Suspense fallback={null}>
+                  <SiteMeasurementHUD
+                    activeMode={drawMode}
+                    onModeChange={(mode) => setDrawMode(mode)}
+                    measurement={liveMeasurement}
+                    selectedErfArea={selectedErf?.areaSqm}
+                    onClear={() => setLiveMeasurement(null)}
+                    onClose={() => setIsMeasuringMode(false)}
+                  />
+                </Suspense>
               </div>
             )}
 
@@ -5621,41 +5722,43 @@ export const MapPage = () => {
               />
             </Suspense>
 
-            <Suspense fallback={null}>
-              <ArcGisSpatialGeoprocessingHUD
-                center={
-                  selectedErf?.center && selectedErf.center.lng && selectedErf.center.lat
-                    ? [selectedErf.center.lng, selectedErf.center.lat]
-                    : (mapRef.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : [18.4241, -33.9249])
-                }
-                activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
-                isOpen={showGeoprocessing}
-                onClose={() => {
-                  setShowGeoprocessing(false);
-                  setGeoprocessingBuffer(null);
-                }}
-                onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
-                onOpenSpreadsheet={(parcels) => {
-                  setSpreadsheetParcels(parcels);
-                  setIsSpreadsheetOpen(true);
-                }}
-                onCreateDeal={async (dealData) => {
-                  try {
-                    await createDeal(dealData as any);
-                    toast({
-                      title: "Deal Saved to Pipeline",
-                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
-                    });
-                  } catch {
-                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
-                    toast({
-                      title: "Deal Created From Intersect",
-                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
-                    });
+            {showGeoprocessing && (
+              <Suspense fallback={null}>
+                <ArcGisSpatialGeoprocessingHUD
+                  center={
+                    selectedErf?.center && selectedErf.center.lng && selectedErf.center.lat
+                      ? [selectedErf.center.lng, selectedErf.center.lat]
+                      : (mapRef.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : [18.4241, -33.9249])
                   }
-                }}
-              />
-            </Suspense>
+                  activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
+                  isOpen={showGeoprocessing}
+                  onClose={() => {
+                    setShowGeoprocessing(false);
+                    setGeoprocessingBuffer(null);
+                  }}
+                  onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
+                  onOpenSpreadsheet={(parcels) => {
+                    setSpreadsheetParcels(parcels);
+                    setIsSpreadsheetOpen(true);
+                  }}
+                  onCreateDeal={async (dealData) => {
+                    try {
+                      await createDeal(dealData as any);
+                      toast({
+                        title: "Deal Saved to Pipeline",
+                        description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
+                      });
+                    } catch {
+                      window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
+                      toast({
+                        title: "Deal Created From Intersect",
+                        description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
+                      });
+                    }
+                  }}
+                />
+              </Suspense>
+            )}
 
             <Suspense fallback={null}>
               <OpenDataPortalExplorerModal
@@ -5704,11 +5807,13 @@ export const MapPage = () => {
             </Suspense>
 
             <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
-            <GuidedTour />
-            <RecentActivityPanel 
-              onRestoreActivity={handleRestoreActivity} 
-              className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
-            />
+            <Suspense fallback={null}>
+              <GuidedTour />
+              <RecentActivityPanel 
+                onRestoreActivity={handleRestoreActivity} 
+                className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
+              />
+            </Suspense>
             <Suspense fallback={null}>
               <PropertyComparisonModal />
             </Suspense>
@@ -5908,7 +6013,9 @@ export const MapPage = () => {
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
                 className="absolute top-20 left-4 bottom-8 z-50 w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
               >
-                <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+                </Suspense>
               </motion.div>
 
               {/* Mobile Bottom Sheet */}
@@ -5919,7 +6026,9 @@ export const MapPage = () => {
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
                 className="fixed bottom-0 left-0 right-0 z-50 h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
               >
-                <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+                </Suspense>
               </motion.div>
             </>
           )}
@@ -6117,8 +6226,10 @@ export const MapPage = () => {
 
 
       {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-40 w-80 shadow-2xl rounded-2xl overflow-hidden border border-surface-200">
-          <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+        <div className="absolute top-20 right-4 z-40 w-80 shadow-2xl rounded-2xl border border-surface-200">
+          <Suspense fallback={null}>
+            <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
+          </Suspense>
         </div>
       )}
 
@@ -6126,32 +6237,38 @@ export const MapPage = () => {
           superseded by ParametricBufferPanel + IntersectionResultsPanel.
           All buffer entry is routed through the parametric panel. */}
       {showLegacyRadiusPath && analysisCenter && radiusBuffer && (
-        <RadiusResultsPanel 
-          radius={analysisRadius}
-          center={analysisCenter}
-          results={radiusResults}
-          isLoading={isAnalyzing}
-          onRadiusChange={(newRadius) => {
-            setAnalysisRadius(newRadius);
-            const buffer = getBufferPolygon(analysisCenter, newRadius);
-            setRadiusBuffer(buffer);
-            setIsAnalyzing(true);
-            setTimeout(() => {
-              const map = mapRef.current?.getMap();
-              if (map) {
-                 const features = map.queryRenderedFeatures();
-                 const results = queryNearbyFeatures(analysisCenter, newRadius, features);
-                 setRadiusResults(results);
-              }
-              setIsAnalyzing(false);
-            }, 600);
-          }}
-          onClose={() => {
-            setRadiusBuffer(null);
-            setRadiusResults([]);
-            setAnalysisCenter(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <RadiusResultsPanel 
+            radius={analysisRadius}
+            center={analysisCenter}
+            results={radiusResults}
+            isLoading={isAnalyzing}
+            onRadiusChange={(newRadius) => {
+              setAnalysisRadius(newRadius);
+              const buffer = getBufferPolygon(analysisCenter, newRadius);
+              setRadiusBuffer(buffer);
+              setIsAnalyzing(true);
+              setTimeout(() => {
+                const map = mapRef.current?.getMap();
+                if (map) {
+                  // Type fix (2026-09-05): queryNearbyFeatures takes
+                  // (center, radius, features) — mirror the canonical call
+                  // sites; previously passed (map, center, radius), which
+                  // could never typecheck or run correctly.
+                  const features = map.queryRenderedFeatures();
+                  const nearby = queryNearbyFeatures(analysisCenter, newRadius, features);
+                  setRadiusResults(nearby);
+                }
+                setIsAnalyzing(false);
+              }, 600);
+            }}
+            onClose={() => {
+              setRadiusBuffer(null);
+              setRadiusResults([]);
+              setAnalysisCenter(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Custom Right-Click Context Menu */}

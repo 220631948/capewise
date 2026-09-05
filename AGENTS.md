@@ -81,8 +81,9 @@ export interface MunicipalValuationBand {
     3.  Compute `monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12`.
     4.  Aggregate fixed service overheads to compile the `totalMonthlyUtilityEstimateZar`.
 *   **Temporal bands (domain specification vs implemented logic):** the service carries
-    fiscal-year band tables `COCT_TEMPORAL_VALUATION_BANDS` (`2024`: `0.0061`,
-    `2025`: `0.0063`/`0.0126`, `2026`: `0.0065`); `COCT_VALUATION_BANDS` aliases the
+    fiscal-year band tables `COCT_TEMPORAL_VALUATION_BANDS` (`2024`: `0.0061`/`0.0122`,
+    `2025`: `0.0063`/`0.0126`, `2026`: `0.0065`/`0.0130` — residential/commercial per band;
+    see `src/services/SpatialComputationService.ts`); `COCT_VALUATION_BANDS` aliases the
     `2025` set and `coctFY2025()` is the single canonical FY2025 entry point.
     Never hardcode `0.0063`/`0.0126` in UI, export, or service wrappers — always
     delegate to `coctFY2025()` (P0 TRUST rule, verified in source).
@@ -103,8 +104,11 @@ export interface MunicipalValuationBand {
 
 ## 8. Provisioned Cloud Services & Antigravity Handover
 
-*   **Firebase Project (local default config):** `capewise-fd-dev` (per `.firebaserc` + `firebase-applet-config.json`; Firestore Database ID `(default)`).
-*   **Legacy AI Studio provisioning (retained for emulator/legacy reference):** project `studio-77615614-4629c`, Firestore Database ID `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570`, region `us-west2`. `server.ts` resolves the database ID at runtime from `firebase-applet-config.json`, so the local file wins for dev.
+*   **Firebase Project (local default config):** `capewise-fd-dev` (per `.firebaserc` + `firebase-applet-config.json`; Firestore Database ID `(default)`). Live site: `https://capewise-fd-dev.web.app`.
+*   **Hosting release (static SPA only):** `npm run build` then `firebase deploy --only hosting` (versioned; rollback via console). `firebase.json` serves `dist/` with SPA fallback + immutable `/assets/*` caching.
+*   **Backend gap (no silent breakage):** the Express API (`server.ts`, `/api/*`) has NO production host — no `apphosting.yaml`/Cloud Run backend exists, so `/api/*` fails on the live site. Cloud Functions deploy separately (`--only functions`, `nodejs24`). Never present static hosting as full-stack; provisioning an App Hosting backend is explicit follow-up work (may need Blaze/billing).
+*   **Azure Blob offload (opt-in):** account `capewisefddev` (StorageV2 Hot LRS, East US; subscription `Azure for Students` `8257a4f5…` — the Starter sub blocks `Microsoft.Storage`), private container `app-uploads`, blob endpoint `https://capewisefddev.blob.core.windows.net/`. Browser PUTs direct-to-blob via short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated, `users/{uid}/` confined); client flag `VITE_STORAGE_PROVIDER` defaults to `firebase` with auto-fallback. `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit, never expose. Account CORS (verified 2026-09-05) allows `PUT` from the two prod origins + localhost dev ports; manage via ARM (`az rest .../blobServices/default`), never via account keys in chat/logs.
+*   **Legacy AI Studio provisioning (retained for emulator/legacy reference):** project `studio-77615614-4629c`, Firestore Database ID `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570`, region `us-west2` (per `HANDOVER.md`; no region in local `.firebaserc`/`firebase-applet-config.json`). `server.ts` resolves the database ID at runtime from `firebase-applet-config.json`, so the local file wins for dev.
 *   **Full Handover Guide**: See `HANDOVER.md` in root for detailed component lists, spatial invariants, CoCT tax equations, Gemini proxy endpoints, and step-by-step Antigravity developer procedures.
 
 ---
@@ -185,7 +189,7 @@ Reference implementation: `src/components/ui/Button.tsx`.
 
 ## 11. Documentation Freshness
 
-*   **Last Verified:** `2026-09-04`
+*   **Last Verified:** `2026-09-05`
 *   **Verification Scope:** `package.json`, `firebase.json`, `.firebaserc`, `firebase-applet-config.json`, `firestore.rules`, `vite.config.ts`, `tsconfig.json`, `src/types/spatial.ts`, `src/services/SpatialComputationService.ts`, `src/index.css`, `src/App.tsx`, `server.ts` (route/API surface scan), `functions/` package.
 *   **Repository State:** Vite 6 + React 19 + Tailwind v4; local Firebase default `capewise-fd-dev` / `(default)` DB; CoCT FY2024–2026 temporal bands with `coctFY2025()` canonical.
 *   **Known Documentation Gaps:** `docs/ai/gemini-integration.md` still describes a FastAPI/Next.js/Ollama stack that does not match this repo (Express + React/Vite) — do not treat it as authoritative; Cloud SQL instance/region strings in downstream docs are UNVERIFIED against local config.

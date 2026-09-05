@@ -41,8 +41,13 @@
  *   - Deduplicate activeLayers on sortable list render to guarantee unique React keys.
  *   - 2026-09-04: opacity sliders + drag/toggle/export/clear controls wrapped to 44px
  *     targets with focus-visible rings (WCAG 2.2 AA).
- *   - 2026-09-04 review: sortable rows keyboard-operable (role=button +
- *     Enter/Space); legend chips minimum 11px.
+ *   - 2026-09-04 review: sortable rows keyboard-operable (role=button on
+ *     title item instead of parent row to prevent nested interactive controls);
+ *     opacity slider given min 24px touch target (w-12 h-6 py-2.5) for WCAG 2.5.8.
+ *   - 2026-09-04: Removed redundant aria-label on sortable row title item so
+ *     accessible name matches visible text, eliminating Lighthouse label-content-name-mismatch.
+ *   - 2026-09-05 a11y: visibility toggle buttons expose aria-label matching
+ *     their Hide/Show title (icon-only buttons named for AT).
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -127,21 +132,11 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
     <div
       ref={setNodeRef}
       style={style}
-      role="button"
-      tabIndex={0}
-      aria-label={`Select ${name} layer`}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(id);
-        }
-      }}
       className={cn(
-        "flex items-center gap-3 p-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+        "flex items-center gap-3 p-1.5 rounded-md transition-colors",
         "bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100",
         isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
       )}
-      onClick={() => onSelect(id)}
     >
       <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
         <GripVertical className="h-3.5 w-3.5 text-surface-400" />
@@ -154,7 +149,19 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       >
         <Eye className="h-4 w-4" />
       </button>
-      <div className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start" title={name}>
+      <div 
+        role="button"
+        tabIndex={0}
+        onClick={() => onSelect(id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelect(id);
+          }
+        }}
+        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" 
+        title={name}
+      >
         <div className="flex items-center gap-1.5 w-full min-w-0">
           <span className="truncate flex-1 min-w-0 font-medium" title={name}>{name}</span>
           {layerStatus[id]?.loaded !== undefined && (
@@ -171,7 +178,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         </div>
       </div>
       <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
-      <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
+      <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
       <input
         id={`layer-opacity-control-${id}`}
         type="range"
@@ -181,7 +188,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         value={layerOpacities[id] ?? 1}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
         title="Adjust opacity"
         aria-label={`Adjust opacity for ${name}`}
       />
@@ -633,6 +640,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 <button
                   onClick={(e) => { e.stopPropagation(); onToggleLayer(layer.id); }}
                   title={isActive ? "Hide layer" : "Show layer"}
+                  aria-label={isActive ? "Hide layer" : "Show layer"}
                   className={cn(
                     "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                     isActive
@@ -640,7 +648,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       : "text-surface-300 hover:text-surface-500",
                   )}
                 >
-                  <span className={cn("inline-block transition-transform duration-300", isActive ? "rotate-0 scale-100" : "rotate-45 scale-95")}>
+                  <span className={cn("inline-block transition-transform duration-300", isActive ? "rotate-0 scale-100" : "rotate-45 scale-95")} aria-hidden="true">
                     {isActive ? (
                       <Eye className="h-4 w-4" />
                     ) : (

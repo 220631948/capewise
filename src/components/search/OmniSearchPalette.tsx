@@ -53,6 +53,9 @@
  *   - tenantId filter enforced via buildAlgoliaFilters on every Algolia request
  *   - EPSG guards reject Null Island & out-of-range before render/selection
  *   - No API key exposure; failures toast silently
+ *   - 2026-09-04: Aligned button accessible name with visible text (⌘K) to satisfy WCAG 2.5.3.
+ *   - 2026-09-05 a11y: header trigger pill carries an explicit aria-label
+ *     containing the visible text (programmatic name for AT + e2e control hook).
  *
  * AI AGENT NOTES:
  *   - Do not create second algoliasearch client; import from @/lib/algolia only
@@ -622,7 +625,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       <div
         role="button"
         tabIndex={0}
-        aria-label="Search address, erf, AI spatial query, layers..."
+        // Explicit name (WCAG 2.5.3: contains the full visible label text).
+        aria-label="Search address, erf, AI spatial query, layers... (open command palette)"
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsOpen(true); } }}
         onClick={() => setIsOpen(true)}
         className={cn(
@@ -635,7 +639,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           Search address, erf, AI spatial query, layers...
         </span>
         <div className="flex items-center gap-1.5 shrink-0 ml-2">
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-600 dark:text-surface-300 bg-surface-200/60 dark:bg-surface-800/60 border border-surface-300/60 dark:border-surface-700/60 rounded shadow-2xs">
+          <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-600 dark:text-surface-300 bg-surface-200/60 dark:bg-surface-800/60 border border-surface-300/60 dark:border-surface-700/60 rounded shadow-2xs">
             <span>⌘</span>
             <span>K</span>
           </kbd>
@@ -661,6 +665,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 id={searchInputId}
                 type="text"
                 value={query}
+                aria-label="Search address, erf, AI spatial query, or layers"
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {

@@ -47,6 +47,7 @@
  *   - Hard-coded conversion factors (3.28084, 10.7639, 43560, 5280).
  *   - Empty state shows instructions until a measurement arrives.
  *   - Copy output only includes the coverage line when both values exist.
+ *   - 2026-09-05 responsive: card width capped to 100vw-2rem (320px safe).
  *
  * AI AGENT NOTES:
  *   - Units are display-only; the source measurement is always m / m².
@@ -151,7 +152,8 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
   return (
     <div className={cn(
-      "bg-surface-950/95 border border-surface-800 text-surface-100 rounded-2xl shadow-2xl backdrop-blur-md p-4 w-[320px] sm:w-[350px] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
+      // max-w cap: fixed 320px card must not overflow 320px viewports.
+      "bg-surface-950/95 border border-surface-800 text-surface-100 rounded-2xl shadow-2xl backdrop-blur-md p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
       className
     )}>
       {/* HUD Header */}

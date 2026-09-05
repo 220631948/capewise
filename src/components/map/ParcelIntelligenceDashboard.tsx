@@ -28,6 +28,7 @@
  *
  * CHANGE NOTES:
  *   - Follows ui-ux-pro-max surface tokens.
+ *   - 2026-09-05 a11y: added accessible name to close button, hid decorative icon.
  *
  * AI AGENT NOTES:
  *   - Ensure it does not conflict with the bottom ViewportStatusBar.
@@ -85,8 +86,8 @@ export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardPr
             </p>
           </div>
         </div>
-        <button onClick={onClose} className="p-2 rounded-full bg-surface-800/70 hover:bg-surface-700/90 transition-colors">
-          <X className="w-5 h-5" />
+        <button type="button" onClick={onClose} aria-label="Close parcel dashboard" className="p-2 rounded-full bg-surface-800/70 hover:bg-surface-700/90 transition-colors">
+          <X aria-hidden="true" className="w-5 h-5" />
         </button>
       </div>
 

@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - Risk and scores arrive pre-normalized; do not recompute here.
  *   - Currency formatting assumes ZAR (en-ZA conventions).
+ *   - 2026-09-05 a11y: converted Details div to native button, hid decorative icon.
  *
  * AI AGENT NOTES:
  *   - Keep on surface-* / primary-* tokens per the design contract.
@@ -101,9 +102,9 @@ export const PropertyContextSummary: React.FC<PropertyContextSummaryProps> = ({
                <p className="text-xs font-bold text-amber-900 capitalize">{risk.rating} Risk Exposure</p>
             </div>
          </div>
-         <div className="flex items-center gap-1 text-[10px] font-bold text-amber-700 uppercase tracking-wider">
-            Details <ArrowRight className="w-3 h-3" />
-         </div>
+          <button type="button" className="flex items-center gap-1 text-[10px] font-bold text-amber-700 uppercase tracking-wider">
+             Details <ArrowRight aria-hidden="true" className="w-3 h-3" />
+          </button>
       </Card>
     </div>
   );

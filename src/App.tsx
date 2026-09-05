@@ -48,6 +48,9 @@
  *   - TRACK R4: /app/library added (unified Library); 5 Studio routes kept as deep-links
  *   - Added root aliases (/admin-dashboard, /admin-tenants, /admin-users, /admin-roles, /admin-impersonation-logs) redirecting to /app/admin-* routes
  *   - Wrapped provider tree in MotionConfig reducedMotion="user" for WCAG 2.3.3 prefers-reduced-motion compliance (Workstream E, 2026-09-04)
+ *   - 2026-09-05 perf: AppLayout + 6 non-landing public pages converted to
+ *     React.lazy (landing initial chunk); maps diagnostics + /api/health ping
+ *     gated to /app/* so public routes paint without that cost.
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -59,21 +62,27 @@ import React, { useEffect, lazy, Suspense } from 'react';
 import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
-import { AppLayout } from './layouts/AppLayout';
 import { LandingPage } from '@/pages/Landing';
-import { SignInPage } from '@/pages/SignInPage';
-import { SignUpPage } from '@/pages/SignUpPage';
-import { RegisterTenantPage } from '@/pages/RegisterTenantPage';
-import { SourcesPage } from '@/pages/SourcesPage';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { RequireAuth } from '@/components/RequireAuth';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { CompareProvider } from '@/contexts/CompareContext';
-import { SourceDetailPage } from '@/pages/SourceDetailPage';
-import { OnboardPage } from '@/pages/auth/OnboardPage';
 import { TenantAuthGuard } from '@/components/TenantAuthGuard';
+
+// Route-split (2026-09-05 perf workstream): the authenticated shell and every
+// non-landing public page load on demand behind the root Suspense fallback so
+// the landing (/) initial chunk stays lean (LCP/TBT). PublicLayout +
+// LandingPage remain eager; AppLayout (which pulls OmniSearchPalette ->
+// algolia + firebase/ai + turf) only loads on /app/* routes.
+const AppLayout = lazy(() => import('./layouts/AppLayout').then(m => ({ default: m.AppLayout })));
+const SignInPage = lazy(() => import('@/pages/SignInPage').then(m => ({ default: m.SignInPage })));
+const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default: m.SignUpPage })));
+const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
+const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
+const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
+const OnboardPage = lazy(() => import('@/pages/auth/OnboardPage').then(m => ({ default: m.OnboardPage })));
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -147,6 +156,11 @@ export default function App() {
   useEffect(() => {
     const el = document.getElementById('debug-initial-load');
     if (el) el.remove();
+
+    // Diagnostics + backend health ping run only inside the authenticated app
+    // (/app/*). The public landing must paint without this main-thread and
+    // network cost (2026-09-05 perf workstream).
+    if (!window.location.pathname.startsWith('/app')) return;
 
     // Initialize diagnostic monitor for Google Maps Platform
     try {

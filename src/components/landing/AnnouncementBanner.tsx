@@ -24,6 +24,8 @@
  *
  * CHANGE NOTES:
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA.
+ *   - 2026-09-05 a11y: decorative icons aria-hidden; pulse/transition gated
+ *     with motion-reduce; CTA link meets 44px touch target.
  *
  * AI AGENT NOTES:
  *   - Use primary-600 and fynbos-green tokens.
@@ -40,16 +42,16 @@ export const AnnouncementBanner: React.FC = () => {
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-primary-500/20 via-surface-900 to-surface-900 opacity-50" />
       <div className="flex items-center gap-x-4">
         <p className="text-xs sm:text-sm text-white font-medium flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-fynbos-gold animate-pulse" />
+          <Sparkles className="h-4 w-4 text-fynbos-gold animate-pulse motion-reduce:animate-none" aria-hidden="true" />
           <strong className="font-semibold text-primary-400">CapeWise MVP is Live</strong>
-          <span className="hidden sm:inline text-surface-300">•</span>
+          <span className="hidden sm:inline text-surface-300" aria-hidden="true">•</span>
           <span className="hidden sm:inline text-surface-200">Exclusive early access for City of Cape Town urban planners, valuers & analysts.</span>
         </p>
         <Link
           to="/register-tenant"
-          className="flex-none rounded-full bg-primary-600 px-3.5 py-1 text-xs font-bold text-white shadow-sm hover:bg-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 transition-all flex items-center gap-1 group"
+          className="flex-none rounded-full bg-primary-600 px-3.5 py-1 text-xs font-bold text-white shadow-sm hover:bg-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 transition-all flex items-center gap-1 group min-h-[44px]"
         >
-          Request Access <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+          Request Access <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform motion-reduce:transition-none" aria-hidden="true" />
         </Link>
       </div>
     </div>

@@ -37,6 +37,7 @@
  * CHANGE NOTES:
  *   - Starts with an eslint-disable directive (preserved by tooling)
  *   - Geometry stored as JSON strings to comply with Firestore field types
+ *   - Silenced permission-denied warnings in dev fallback and stabilized dependencies
  *
  * AI AGENT NOTES:
  *   - Reorder uses per-document updateDocs (no batch exposed by safeFirestore).
@@ -119,12 +120,14 @@ export function useDrawings(projectId?: string) {
       
       setDrawings(data);
     } catch (err: any) {
-      console.warn('Drawings load error (handled gracefully):', err);
+      if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
+        console.warn('Drawings load error (handled gracefully):', err);
+      }
       setError(err.message || 'Failed to load drawings.');
     } finally {
       setIsLoading(false);
     }
-  }, [user, projectId]);
+  }, [user?.uid, user?.tenantId, projectId]);
 
   useEffect(() => {
     if (!user) {
@@ -134,7 +137,7 @@ export function useDrawings(projectId?: string) {
     } else {
       fetchDrawings();
     }
-  }, [user, projectId, fetchDrawings]);
+  }, [user?.uid, user?.tenantId, projectId, fetchDrawings]);
 
   const createDrawing = async (drawing: Omit<Drawing, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId' | 'parcelId'> & { projectId?: string | null, parcelId?: string | null }) => {
     if (!user) throw new Error("Must be logged in.");
