@@ -3,14 +3,16 @@
  * FILE: src/pages/Landing.tsx
  * PURPOSE:
  *   Public marketing landing page for CapeWise Urban Property Intelligence.
- *   Presents the hero with an interactive live MVP GIS property sandbox,
- *   tailored customer solutions for developers/valuers/conveyancers, feature
- *   highlights, pricing calculator, and high-converting CTAs.
+ *   Presents the hero with real-terrain 3D backdrop + interactive live MVP
+ *   GIS property sandbox, tailored customer solutions for
+ *   developers/valuers/conveyancers, feature highlights, pricing calculator,
+ *   and high-converting CTAs.
  *
  * RESPONSIBILITIES:
  *   - Render hero with LiveMvpGisCard interactive sandbox
+ *   - HeroSection owns its own 3D terrain backdrop (TerrainHeroMap)
  *   - Mount CustomerSolutionsSection, PricingSection, and FeatureCards
- *   - Lazy-load analytics preview and 3D map background
+ *   - Lazy-load analytics preview
  *   - Route visitors directly to interactive map (/app/map) and registration
  *
  * ARCHITECTURE ROLE:
@@ -19,13 +21,9 @@
  *
  * KEY ELEMENTS:
  *   - LandingPage (exported functional component)
- *   - AnnouncementBanner, ThreeDMapBackground, HeroSection, CustomerSolutionsSection,
+ *   - AnnouncementBanner, HeroSection, CustomerSolutionsSection,
  *     FeatureCards, PricingSection, SpatialStorySection, AnalyticsPreview,
  *     WorkflowSection, CTASection
- *
- * DEPENDENCIES:
- *   - react
- *   - @/components/landing/*
  *
  * DATA FLOW:
  *   Input:
@@ -37,9 +35,14 @@
  *   - Cleaned duplicate header block
  *   - Integrated CustomerSolutionsSection and PricingSection
  *   - Aligned with Antigravity 3.0 Evidence-Led Due Diligence architecture
- *   - 2026-09-05 perf/a11y: ThreeDMapBackground is truly lazy (Suspense null
- *     fallback); root landmark is a div (PublicLayout owns <main>); noise
- *     overlay is same-origin inline SVG via .landing-noise (no third-party).
+ *   - 2026-09-06: HeroMap removed. HeroSection now owns its own 3D terrain
+ *     backdrop (TerrainHeroMap over real Cape Town DEM + MapLibre GL fill-extrusion
+ *     buildings, terrain RGB, pitched camera) with HeroSceneFallback (static SVG)
+ *     for reduced-motion/no-WebGL/mobile. ThreeDMapBackground retained as a
+ *     graceful fallback component. Lazy init via IO gate prevents GPU contention
+ *     with hero LCP. Noise overlay same-origin inline SVG via .landing-noise.
+ *   - 2026-09-05 perf/a11y: root landmark is a div (PublicLayout owns <main>);
+ *     noise overlay is same-origin inline SVG via .landing-noise (no third-party).
  *
  * AI AGENT NOTES:
  *   - Keep CTA links consistent with the routes in App.tsx
@@ -59,12 +62,6 @@ import { CTASection } from "@/components/landing/CTASection";
 // Lazy load AnalyticsPreview since it uses Recharts
 const AnalyticsPreview = React.lazy(() => import("@/components/landing/AnalyticsPreview"));
 
-// Perf (2026-09-05): the decorative 3D backdrop (motion/SVG only, no GIS) mounts
-// in its own chunk behind a null fallback so it never contends with hero LCP.
-const ThreeDMapBackground = React.lazy(() =>
-  import("@/components/landing/ThreeDMapBackground").then((m) => ({ default: m.ThreeDMapBackground }))
-);
-
 export const LandingPage = () => {
   // NOTE: root is a <div>, not <main> — PublicLayout already renders
   // <main id="main-content"> and nested main landmarks confuse AT navigation.
@@ -73,10 +70,6 @@ export const LandingPage = () => {
       <div className="relative z-50">
         <AnnouncementBanner />
       </div>
-      <React.Suspense fallback={null}>
-        <ThreeDMapBackground />
-      </React.Suspense>
-      
       <div className="relative z-10">
         <HeroSection />
         <CustomerSolutionsSection />
