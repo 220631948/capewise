@@ -20,7 +20,10 @@ pnpm-debug.log*
 !.env.example
 seeded_credentials.json
 credentials_export.md
-firebase-applet-config.json
+# NOTE: firebase-applet-config.json is intentionally TRACKED (not ignored):
+# src/lib/firebase.ts imports it at build time, so CI/build breaks without it.
+# Contents are public Firebase *web client* config (same values ship in the
+# client bundle + appear in auth URLs); server secrets stay in .env (ignored).
 
 # Local Worktrees & Tooling
 .claude/worktrees/
