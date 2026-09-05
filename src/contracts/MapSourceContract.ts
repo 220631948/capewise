@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - Categories extended for analytical imagery and market data.
+ *   - 2026-09-05 type fix: SourceStatus gains 'offline' (matches SourceHealth
+ *     + real WCGP/offline sources; fixes 3 tsc errors, zero runtime change).
  *
  * AI AGENT NOTES:
  *   - Do not import this file at runtime; types only.
@@ -46,7 +48,9 @@ export type SourceCategory =
   | 'commercial-market';
 
 export type SourceHealth = 'healthy' | 'degraded' | 'offline';
-export type SourceStatus = 'live' | 'pending-integration' | 'metadata-only' | 'failed';
+// 'offline' is a legitimate lifecycle state (retired/unreachable upstreams,
+// e.g. WCGP DEADP rasters); SourceHealth already carries it — status aligns.
+export type SourceStatus = 'live' | 'pending-integration' | 'metadata-only' | 'failed' | 'offline';
 
 export interface SourceUserMessage {
   type: 'info' | 'warning' | 'error';

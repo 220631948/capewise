@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - ensureWorkspace respects auth readiness via useProjects (no direct wait needed)
  *   - Guarded by !user and projectsLoading to avoid premature default creation
+ *   - 2026-09-04: Added equality guards to setActiveProjectId to prevent re-render cascades.
  *
  * AI AGENT NOTES:
  *   - Do not add direct waitForAuthToBeReady here; useProjects already gates queries
@@ -96,16 +97,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
     if (projects.length === 0) {
       const storedId = localStorage.getItem('workspace_active_project_id') || 'proj-default-workspace';
-      setActiveProjectId(storedId);
+      if (activeProjectId !== storedId) {
+        setActiveProjectId(storedId);
+      }
     } else {
       const currentStillExists = activeProjectId && projects.some(p => p.id === activeProjectId);
       if (!currentStillExists) {
         const firstId = projects[0].id;
-        setActiveProjectId(firstId);
-        localStorage.setItem('workspace_active_project_id', firstId);
+        if (activeProjectId !== firstId) {
+          setActiveProjectId(firstId);
+          localStorage.setItem('workspace_active_project_id', firstId);
+        }
       }
     }
-  }, [user, projectsLoading, projects, activeProjectId]);
+  }, [user?.uid, projectsLoading, projects, activeProjectId]);
 
   const defaultFallbackProject: SavedProject = useMemo(() => ({
     id: activeProjectId || 'proj-default-workspace',

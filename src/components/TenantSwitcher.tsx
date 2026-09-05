@@ -48,6 +48,8 @@
  *   - Ordering matters: claims first, then profile, then re-auth. Do not
  *     reorder or impersonation/tenancy can desync.
  *   - `activeTenantId` falls back to `SYSTEM_TENANTS[0].id`.
+ *   - 2026-09-04 Noise reduction: Guarded tenant list fetch against permission-denied
+ *     warnings to prevent console pollution.
  *
  * AI AGENT NOTES:
  *   - Only super admins may enumerate the platform `tenants` registry;
@@ -104,7 +106,11 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
           }));
           setFetchedTenants(list);
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (err?.code === 'permission-denied' || String(err?.message || err).includes('permission-denied') || String(err?.message || err).includes('Missing or insufficient permissions')) {
+          // Expected in development or restricted environments; clean fallback to SYSTEM_TENANTS
+          return;
+        }
         console.warn('[TenantSwitcher] Failed to load list of workspace tenants from database.', err);
       }
     }
@@ -112,7 +118,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       fetchAllTenants();
     }
     return () => { isMounted = false; };
-  }, [user]);
+  }, [user, isSuperAdmin]);
 
   const activeTenantId = profile?.tenantId || (user as any)?.tenantId || SYSTEM_TENANTS[0].id;
 

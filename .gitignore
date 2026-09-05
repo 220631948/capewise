@@ -31,6 +31,42 @@ test-results/
 .turbo/
 .cache/
 .vite/
+.ds-store
 .DS_Store
 *.local
+
+# Local agent/IDE tooling directories (intent documentation: paths already
+# tracked in git stay tracked — ignore rules only stop NEW files; untracking
+# committed tooling dirs requires an explicit `git rm --cached` decision,
+# never do that to .github/).
+.serena/
+.claude/
+.codebuddy/
+.continue/
+.junie/
+.kiro/
+.vscode/
+.idea/
+
+# Agent state & artifacts (large, non-source)
+.agents/
+.omg/
+.ai-memory/
+*.png
+*.yml
+*.md
+!.env.example
+!AGENTS.md
+!GEMINI.md
+!docs/**/*.md
+!HANDOVER.md
+# Tracked product docs must stay committable even though *.md is ignored above
+# (tracked files are unaffected by ignore rules; these negations protect
+# against accidental untracking and document intent).
+!README.md
+!CHANGELOG.md
+
+# Firebase emulator persistence
+.firebase/
+.firestore/
 

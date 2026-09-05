@@ -46,6 +46,7 @@
  *   - Keep the Deal alias exported so DealsPage and older imports compile.
  *   - Added robust sessionStorage fallback for guest/unauthenticated users so
  *     deals created in the map or table persist across route transitions.
+ *   - 2026-09-04: Silenced permission warning spam in dev mode when using local fallback.
  *
  * AI AGENT NOTES:
  *   - activeProject is destructured but not used beyond tenantId fallback.
@@ -114,8 +115,10 @@ export function useDeals() {
             const stage = normalizeDealStage(String(raw.stage));
             return { ...raw, stage } as DealRecord;
           });
-        } catch (err) {
-          console.warn('Firestore deals query failed; falling back to local storage:', err);
+        } catch (err: any) {
+          if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
+            console.warn('Firestore deals query failed; falling back to local storage:', err);
+          }
         }
       }
       

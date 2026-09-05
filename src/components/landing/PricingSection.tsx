@@ -33,6 +33,8 @@
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
  *   - Complies with Section 10 documentation headers and WCAG 2.2 AA standards
  *   - P1 a11y: billing toggle uses role=switch + aria-checked, >=44px target, focus-visible ring; CTAs >=44px + focus ring
+ *   - 2026-09-05 a11y: removed competing aria-label on switch so the visible
+ *     Monthly/Annual context (aria-labelledby) is the announced name.
  *
  * AI AGENT NOTES:
  *   - Standard ZAR currency formatting with South African tax context
@@ -129,8 +131,10 @@ export const PricingSection: React.FC = () => {
               type="button"
               role="switch"
               aria-checked={isAnnual}
+              // NOTE: no aria-label here — aria-labelledby (Monthly + Annual
+              // Billing + Save 20%) is the accessible name; a competing
+              // aria-label would defeat the visible billing context for SR.
               aria-labelledby="billing-monthly-label billing-annual-label"
-              aria-label="Toggle annual billing"
               onClick={() => setIsAnnual(!isAnnual)}
               className="min-h-[44px] min-w-[44px] w-12 h-11 rounded-full bg-surface-800 p-1 relative transition-colors cursor-pointer border border-surface-700 flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >

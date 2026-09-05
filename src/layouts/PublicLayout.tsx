@@ -33,6 +33,7 @@
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
  *   - Added direct links to Live Map and Registration
  *   - ADD-ONLY mobile nav (<md) mirroring desktop destinations; >=44px targets + focus-visible ring
+ *   - 2026-09-04: Aligned brand link accessible name with visible text to eliminate Lighthouse label-content-name-mismatch.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* design tokens only
@@ -59,7 +60,7 @@ export const PublicLayout: React.FC = () => {
       </a>
       <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link to="/" aria-label="CapeWise GIS — home" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+          <Link to="/" aria-label="CapeWise GIS — Urban Property Intelligence" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
             <div className="w-10 h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-6 w-6" />
             </div>

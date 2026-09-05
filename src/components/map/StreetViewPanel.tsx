@@ -35,6 +35,7 @@
  *   - referrerPolicy="no-referrer" on the image.
  *   - onError swaps the src to a placehold.co fallback URL.
  *   - The expand (Maximize2) button is presentational - no handler.
+ *   - 2026-09-05 a11y: added accessible name to expand button; lightbox wiring still pending.
  *
  * AI AGENT NOTES:
  *   - For availability-aware + lightbox behavior use StreetViewCard.
@@ -72,8 +73,8 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
               <Camera className="h-4 w-4 text-primary-400" />
               <span className="text-xs font-semibold tracking-wide uppercase">Street View Preview</span>
             </div>
-            <button className="p-1.5 bg-white/10 hover:bg-white/20 rounded-full transition-colors backdrop-blur-md">
-              <Maximize2 className="h-3.5 w-3.5" />
+            <button type="button" aria-label="Open street view" className="p-1.5 bg-white/10 hover:bg-white/20 rounded-full transition-colors backdrop-blur-md">
+              <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>

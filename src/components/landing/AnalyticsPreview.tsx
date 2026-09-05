@@ -42,6 +42,9 @@
  *   - Grid/tooltip rgba white -> surface-50/5 (var(--surface-50) with opacity)
  *   - Fix emerald-400 -> state-success token
  *   - P0 perf: named turf imports (point, circle, booleanPointInPolygon, area) for tree-shaking (no import * as turf)
+ *   - 2026-09-05 a11y: chart exposes role=img summary + sr-only value list;
+ *     bar animation honors prefers-reduced-motion; live dot motion-reduced;
+ *     chart height reconciled to fill the reserved h-[280px] box (no 240/280 slack).
  *
  * AI AGENT NOTES:
  *   - Keep surface-*, primary-*, state-* only; no slate/white raw hex
@@ -51,6 +54,7 @@
  */
 
 import React, { useMemo, useState } from "react";
+import { useReducedMotion } from "motion/react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { point, circle, booleanPointInPolygon, area } from "@turf/turf";
 import { Link } from "react-router";
@@ -163,6 +167,9 @@ function computeLiveData(center: [number, number]) {
 
 const AnalyticsPreview: React.FC = () => {
   const [activeIdx, setActiveIdx] = useState(0);
+  // Reduced-motion: Recharts bar growth animation is decorative; disable it
+  // for users who prefer reduced motion (no visual data change).
+  const prefersReducedMotion = useReducedMotion();
   const center = FIXTURE_CENTERS[activeIdx].center;
 
   const { data, latency, areaSqm } = useMemo(() => computeLiveData(center), [center]);
@@ -186,7 +193,7 @@ const AnalyticsPreview: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs border-b border-surface-800 pb-3">
             <span className="font-mono uppercase font-bold text-surface-300">City of Cape Town - Layer Density Distribution</span>
             <span className="font-mono text-state-success flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-state-success animate-pulse" /> Live Spatial Index - {latency.toFixed(2)} ms - Turf.js
+              <span className="w-1.5 h-1.5 rounded-full bg-state-success animate-pulse motion-reduce:animate-none" aria-hidden="true" /> Live Spatial Index - {latency.toFixed(2)} ms - Turf.js
             </span>
           </div>
 
@@ -219,8 +226,17 @@ const AnalyticsPreview: React.FC = () => {
             </div>
           </div>
 
-          <div className="h-[280px] w-full min-h-[220px]">
-            <ResponsiveContainer width="100%" height={240} minWidth={1} minHeight={1}>
+          {/* Chart has a text alternative: role=img summary + sr-only value list below.
+              Heights reconciled: container fills the reserved h-[280px] box. */}
+          <div
+            className="h-[280px] w-full min-h-[220px]"
+            role="img"
+            aria-label={`Bar chart of point-of-interest counts per category for ${FIXTURE_CENTERS[activeIdx].label}. Tabular values follow.`}
+          >
+            {/* Fixed 280px height matches the reserved wrapper box exactly.
+                NOTE: ResponsiveContainer height="100%" was tried and reverted —
+                Recharts measures -1 and logs a sizing warning; fixed height stays warning-free. */}
+            <ResponsiveContainer width="100%" height={280} minWidth={1} minHeight={1}>
               <BarChart data={data} margin={{ top: 20, right: 20, left: -10, bottom: 20 }}>
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={{ stroke: "#334155" }} />
                 <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={{ stroke: "#334155" }} />
@@ -235,7 +251,7 @@ const AnalyticsPreview: React.FC = () => {
                     boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.5)",
                   }}
                 />
-                <Bar dataKey="value" radius={[6, 6, 0, 0]}>
+                <Bar dataKey="value" radius={[6, 6, 0, 0]} isAnimationActive={!prefersReducedMotion}>
                   {data.map((entry, index) => {
                     const cat = entry.name as Category;
                     return <Cell key={`cell-${index}`} fill={FALLBACK_HEX[cat]} style={{ fill: COLORS[cat] } as React.CSSProperties} />;
@@ -243,6 +259,13 @@ const AnalyticsPreview: React.FC = () => {
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
+            <ul className="sr-only">
+              {data.map((entry) => (
+                <li key={entry.name}>
+                  {entry.name}: {entry.value} points of interest
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-surface-400 border-t border-surface-800 pt-3">

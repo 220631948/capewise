@@ -1,10 +1,5 @@
 {
-  "consoleErrors": [
-    "Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render.",
-    "%o\n\n%s\n\n%s\n Error: Maximum update depth exceeded. This can happen when a component repeatedly calls setState inside componentWillUpdate or componentDidUpdate. React limits the number of nested updates to prevent infinite loops.\n    at getRootForUpdatedFiber (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3526:128)\n    at enqueueConcurrentRenderForLane (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3514:16)\n    at forceStoreRerender (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6104:21)\n    at Object.callback (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6090:107)\n    at http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8982:21\n    at defaultNoopBatch (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8968:3)\n    at Object.notify (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8979:7)\n    at Object.notifyNestedSubs (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9048:15)\n    at handleChangeWrapper (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9052:20)\n    at wrappedListener (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:5890:50) The above error occurred in the <ChartDataContextProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary.",
-    "ErrorBoundary caught an error Error: Maximum update depth exceeded. This can happen when a component repeatedly calls setState inside componentWillUpdate or componentDidUpdate. React limits the number of nested updates to prevent infinite loops.\n    at getRootForUpdatedFiber (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3526:128)\n    at enqueueConcurrentRenderForLane (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3514:16)\n    at forceStoreRerender (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6104:21)\n    at Object.callback (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6090:107)\n    at http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8982:21\n    at defaultNoopBatch (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8968:3)\n    at Object.notify (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8979:7)\n    at Object.notifyNestedSubs (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9048:15)\n    at handleChangeWrapper (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9052:20)\n    at wrappedListener (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:5890:50) {componentStack: \n    at ChartDataContextProvider (http://localhost…localhost:3000/src/main.tsx?t=1788434253055:24:5)}",
-    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
-  ],
+  "consoleErrors": [],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
@@ -13,6 +8,10 @@
     {
       "type": "debug",
       "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
     },
     {
       "type": "info",
@@ -28,11 +27,15 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
     },
     {
       "type": "log",
@@ -40,63 +43,23 @@
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "debug",
-      "text": "[vite] connected."
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "log",
-      "text": "MapPage location.state updated: null"
-    },
-    {
       "type": "log",
       "text": "MapPage location.state updated: null"
     },
     {
       "type": "warning",
-      "text": "Unable to perform style diff: Style is not done loading..  Rebuilding the style from scratch."
-    },
-    {
-      "type": "warning",
       "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
     },
     {
       "type": "warning",
       "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "error",
-      "text": "Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render."
-    },
-    {
-      "type": "error",
-      "text": "%o\n\n%s\n\n%s\n Error: Maximum update depth exceeded. This can happen when a component repeatedly calls setState inside componentWillUpdate or componentDidUpdate. React limits the number of nested updates to prevent infinite loops.\n    at getRootForUpdatedFiber (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3526:128)\n    at enqueueConcurrentRenderForLane (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3514:16)\n    at forceStoreRerender (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6104:21)\n    at Object.callback (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6090:107)\n    at http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8982:21\n    at defaultNoopBatch (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8968:3)\n    at Object.notify (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8979:7)\n    at Object.notifyNestedSubs (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9048:15)\n    at handleChangeWrapper (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9052:20)\n    at wrappedListener (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:5890:50) The above error occurred in the <ChartDataContextProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary."
-    },
-    {
-      "type": "error",
-      "text": "ErrorBoundary caught an error Error: Maximum update depth exceeded. This can happen when a component repeatedly calls setState inside componentWillUpdate or componentDidUpdate. React limits the number of nested updates to prevent infinite loops.\n    at getRootForUpdatedFiber (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3526:128)\n    at enqueueConcurrentRenderForLane (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:3514:16)\n    at forceStoreRerender (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6104:21)\n    at Object.callback (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=f5b4d92c:6090:107)\n    at http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8982:21\n    at defaultNoopBatch (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8968:3)\n    at Object.notify (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:8979:7)\n    at Object.notifyNestedSubs (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9048:15)\n    at handleChangeWrapper (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:9052:20)\n    at wrappedListener (http://localhost:3000/node_modules/.vite/deps/recharts.js?v=f5b4d92c:5890:50) {componentStack: \n    at ChartDataContextProvider (http://localhost…localhost:3000/src/main.tsx?t=1788434253055:24:5)}"
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
     }
   ]
 }

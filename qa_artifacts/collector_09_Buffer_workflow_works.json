@@ -1,7 +1,6 @@
 {
   "consoleErrors": [
-    "Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render.",
-    "Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render."
+    "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
   ],
   "consoleWarnings": [],
   "pageErrors": [],
@@ -11,6 +10,10 @@
     {
       "type": "debug",
       "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
     },
     {
       "type": "info",
@@ -26,11 +29,15 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
     },
     {
       "type": "log",
@@ -38,15 +45,7 @@
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "debug",
-      "text": "[vite] connected."
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "log",
@@ -65,12 +64,12 @@
       "text": "MapPage location.state updated: null"
     },
     {
-      "type": "log",
-      "text": "MapPage location.state updated: null"
+      "type": "warning",
+      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
     },
     {
-      "type": "warning",
-      "text": "Unable to perform style diff: Style is not done loading..  Rebuilding the style from scratch."
+      "type": "error",
+      "text": "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
     },
     {
       "type": "warning",
@@ -79,22 +78,6 @@
     {
       "type": "warning",
       "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "error",
-      "text": "Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render."
-    },
-    {
-      "type": "warning",
-      "text": "Firestore deals query failed; falling back to local storage: Error: [SafeFirestore Error] Operation: get, Path: query, UID: eKcr8xABVOR2STqPaptsMP3nAUZ2, Tenant ID: tenant_companya. Details: Missing or insufficient permissions.\n    at handleFirestoreError (http://localhost:3000/src/lib/safeFirestore.ts:89:9)\n    at getDocs (http://localhost:3000/src/lib/safeFirestore.ts:249:5)\n    at async http://localhost:3000/src/hooks/useDeals.ts:42:24"
-    },
-    {
-      "type": "warning",
-      "text": "Firestore deals query failed; falling back to local storage: Error: [SafeFirestore Error] Operation: get, Path: query, UID: eKcr8xABVOR2STqPaptsMP3nAUZ2, Tenant ID: tenant_companya. Details: Missing or insufficient permissions.\n    at handleFirestoreError (http://localhost:3000/src/lib/safeFirestore.ts:89:9)\n    at getDocs (http://localhost:3000/src/lib/safeFirestore.ts:249:5)\n    at async http://localhost:3000/src/hooks/useDeals.ts:42:24"
-    },
-    {
-      "type": "error",
-      "text": "Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render."
     }
   ]
 }

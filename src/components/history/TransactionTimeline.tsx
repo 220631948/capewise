@@ -132,7 +132,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
       <p className="text-[10px] text-surface-500 mb-2">Linear timeline of transactions and price history.</p>
       
       <div className="h-48 w-full" style={{ width: '100%', height: '192px', minHeight: '192px' }}>
-        <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
+        <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1} initialDimension={{ width: 320, height: 192 }}>
           <LineChart data={data} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
             <XAxis 

@@ -43,6 +43,8 @@
  *   - Conforms strictly to EPSG:4326 spatial invariants and Null-Island rejection
  *   - Uses surface-* and primary-* Tailwind CSS 4 tokens strictly
  *   - WCAG 2.2 AA accessible with full aria-labels and keyboard navigation
+ *   - Guarded against re-render cascades with isOpen checks, primitive center coordinate deps, and ref tracking
+ *   - Single-sourced CoCT rates math via SpatialComputationService.coctFY2025()
  *
  * AI AGENT NOTES:
  *   - Center coordinates must always be [longitude, latitude] EPSG:4326
@@ -50,7 +52,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Compass, 
   Layers, 
@@ -74,6 +76,7 @@ import * as turf from '@turf/turf';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 
 export interface AmenityScoreResult {
@@ -166,37 +169,40 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
   // Compute live geodesic buffer with Turf.js
   const bufferGeoJson = useMemo(() => {
-    if (!center || !center[0] || !center[1] || (Math.abs(center[0]) < 0.001 && Math.abs(center[1]) < 0.001)) {
+    if (!isOpen || !center || !center[0] || !center[1] || (Math.abs(center[0]) < 0.001 && Math.abs(center[1]) < 0.001)) {
       return null;
     }
     try {
-      const originPt = turf.point(center);
+      const originPt = turf.point([center[0], center[1]]);
       const buffer = turf.buffer(originPt, bufferRadiusMeters / 1000, { units: 'kilometers', steps: 64 });
       return buffer;
     } catch (err) {
       console.warn('Geodesic buffer computation error:', err);
       return null;
     }
-  }, [center, bufferRadiusMeters]);
+  }, [isOpen, center?.[0], center?.[1], bufferRadiusMeters]);
 
   // Sync generated buffer up to map
+  const lastSyncedBufferRef = useRef<any>(null);
   useEffect(() => {
-    if (bufferGeoJson && onBufferGenerated) {
-      onBufferGenerated(bufferGeoJson);
-    }
-  }, [bufferGeoJson, onBufferGenerated]);
+    if (!isOpen || !bufferGeoJson || !onBufferGenerated) return;
+    if (lastSyncedBufferRef.current === bufferGeoJson) return;
+    lastSyncedBufferRef.current = bufferGeoJson;
+    onBufferGenerated(bufferGeoJson);
+  }, [isOpen, bufferGeoJson, onBufferGenerated]);
 
   // Active query geometry (either drawn polygon or generated radial buffer)
   const effectiveQueryPolygon = useMemo(() => {
+    if (!isOpen) return null;
     if (activePolygon && activePolygon.geometry) {
       return activePolygon;
     }
     return bufferGeoJson;
-  }, [activePolygon, bufferGeoJson]);
+  }, [isOpen, activePolygon, bufferGeoJson]);
 
   // Live Spatial Intersect with Cadastre Parcels Store
   const intersectedParcels: CadastreParcelRecord[] = useMemo(() => {
-    if (!effectiveQueryPolygon) return [];
+    if (!isOpen || !effectiveQueryPolygon) return [];
 
     return CADASTRE_PARCELS_STORE.filter(parcel => {
       try {
@@ -214,20 +220,34 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         return false;
       }
     });
-  }, [effectiveQueryPolygon]);
+  }, [isOpen, effectiveQueryPolygon]);
 
   // Update selected IDs when intersected parcels change
+  const lastSelectedIdsRef = useRef<string>('');
   useEffect(() => {
+    if (!isOpen) return;
     const ids = intersectedParcels.map(p => p.id);
+    const key = ids.join(',');
+    if (lastSelectedIdsRef.current === key) return;
+    lastSelectedIdsRef.current = key;
     setSelectedParcelIds(ids);
     if (onSelectParcels) {
       onSelectParcels(intersectedParcels);
     }
-  }, [intersectedParcels, onSelectParcels]);
+  }, [isOpen, intersectedParcels, onSelectParcels]);
 
   // Calculate Spatial Join & Amenity Scoring Matrix
   const amenityMatrix: AmenityMatrixSummary = useMemo(() => {
-    const originPoint = turf.point(center);
+    if (!isOpen || !center || !center[0] || !center[1]) {
+      return {
+        overallScore: 0,
+        walkabilityIndex: 0,
+        transitIndex: 0,
+        socialIndex: 0,
+        categories: []
+      };
+    }
+    const originPoint = turf.point([center[0], center[1]]);
 
     const categoriesConfig: { category: string; name: string; iconName: AmenityScoreResult['iconName']; maxOptimalDist: number }[] = [
       { category: 'school', name: 'Schools & Education', iconName: 'school', maxOptimalDist: 800 },
@@ -305,20 +325,28 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       socialIndex,
       categories: results
     };
-  }, [center, bufferRadiusMeters]);
+  }, [isOpen, center?.[0], center?.[1], bufferRadiusMeters]);
 
   // Aggregate Metrics for Intersected Parcels
   const aggregateMetrics = useMemo(() => {
+    if (!isOpen) {
+      return {
+        totalValuation: 0,
+        totalExtentM2: 0,
+        totalMonthlyRates: 0,
+        zoningCounts: {},
+        count: 0
+      };
+    }
+
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
     const totalValuation = active.reduce((sum, p) => sum + (p.valuationZar || 0), 0);
     const totalExtentM2 = active.reduce((sum, p) => sum + (p.extentM2 || Math.round(p.valuationZar / 2800) || 500), 0);
     
-    // CoCT Statutory Rates calculation
+    // CoCT Statutory Rates calculation via canonical coctFY2025()
     const totalMonthlyRates = active.reduce((sum, p) => {
-      const taxable = Math.max(0, (p.valuationZar || 0) - 300000);
-      const isCommercial = (p.zoningCode || '').startsWith('GB') || (p.zoningCode || '').startsWith('MU') || (p.zoningCode || '').startsWith('GI');
-      const factor = isCommercial ? 0.0126 : 0.0063;
-      return sum + Math.round((taxable * factor) / 12);
+      const valRes = SpatialComputationService.coctFY2025(p.valuationZar || 0, p.zoningCode || 'Single Residential 1');
+      return sum + Math.round(valRes.monthlyPropertyRatesZar);
     }, 0);
 
     // Zoning Scheme Distribution
@@ -335,7 +363,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       zoningCounts,
       count: active.length
     };
-  }, [intersectedParcels, selectedParcelIds]);
+  }, [isOpen, intersectedParcels, selectedParcelIds]);
 
   // Format currency
   const formatZar = (val: number) => {

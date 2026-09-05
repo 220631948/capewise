@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Earth Engine data depends on service quota availability.
  *   - Accessibility: added aria-label to layer opacity and time series range inputs for WCAG AA compliance
+ *   - 2026-09-05 a11y: expanded layer toggle label hit area to 44px; visual checkbox unchanged.
  *
  * AI AGENT NOTES:
  *   - Guard rendering when Earth Engine access is unavailable.
@@ -96,7 +97,7 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
               return (
                 <div key={layer.id} className={cn("rounded-md transition-colors border", isActive ? 'bg-emerald-500/10 border-emerald-500/20' : 'bg-transparent border-transparent hover:bg-white/5')}>
                   <div className="flex items-center justify-between p-1.5 pt-2">
-                    <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                    <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0 min-h-[44px]">
                       <input 
                         type="checkbox" 
                         checked={isActive} 

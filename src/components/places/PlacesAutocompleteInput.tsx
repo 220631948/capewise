@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Suggestions fetched only when debounced query length >= 3
  *   - Uses app proxy endpoints, not direct Google APIs
+ *   - Added aria-label on input for WCAG form field labeling compliance.
  * ============================================================
  */
 import React, { useState, useEffect, useRef } from 'react';
@@ -145,6 +146,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
           }}
           onFocus={() => { if (searchTerm.length > 2) setIsOpen(true); }}
           placeholder={placeholder}
+          aria-label={placeholder || "Search location"}
           className="w-full h-10 pl-9 pr-10 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all shadow-sm"
         />
         {isLoading && (

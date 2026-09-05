@@ -73,6 +73,8 @@
  *     transport), odp_parks (ODP_SPLIT_2/3 polygon, environment);
  *     each verified live with curl resultRecordCount=1 + outSR=4326
  *     ([lng,lat] CoCT extent, no Null-Island hit) before wiring; no
+ *   - 2026-09-04: Removed defunct gis.westerncape.gov.za raster tileUrls
+ *     from zoning_dms and legacy admin/topo entries to eliminate 404 storms.
  *     existing id renamed, erf rose (#f43f5e) untouched
  *
  * AI AGENT NOTES:
@@ -235,7 +237,6 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     minZoom: 6,
     style: { color: '#10b981', icon: 'map' },
-    tileUrl: 'https://gis.westerncape.gov.za/server/rest/services/BaseMaps/WC_Topographic/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Western Cape Government',
     legend: 'Topographic basemap',
   },
@@ -252,7 +253,6 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#64748b', icon: 'layers' },
-    tileUrl: 'https://gis.westerncape.gov.za/server/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image',
     attribution: 'Western Cape Government',
     legend: { type: 'color', items: [{ label: 'Admin boundary', color: '#64748b' }] },
   },
@@ -272,8 +272,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
-    tileUrl: 'https://gis.westerncape.gov.za/server/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image',
-    attribution: 'City of Cape Town (DMS) / Western Cape DEADP',
+    attribution: 'City of Cape Town (DMS)',
     legend: {
       type: 'color',
       items: [

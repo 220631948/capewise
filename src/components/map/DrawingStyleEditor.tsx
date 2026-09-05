@@ -33,9 +33,13 @@
  *
  * CHANGE NOTES:
  *   - Only affects drawings owned by the active project/workspace.
+ *   - 2026-09-04: Added aria-label="Create new project" and aria-hidden to the
+ *     Plus icon-only button to fix Lighthouse button-name accessibility audit.
+ *   - 2026-09-05 responsive/a11y: card capped to 100vw-2rem; close button labelled.
  *
  * AI AGENT NOTES:
  *   - Keep style shape aligned with the drawing record schema.
+ *   - All icon-only buttons MUST carry an aria-label for accessibility compliance.
  * ============================================================
  */
 import React, { useRef } from 'react';
@@ -147,14 +151,14 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
   };
 
   return (
-    <Card className="w-80 shadow-2xl border-none bg-surface-50 rounded-2xl overflow-hidden">
+    <Card className="w-80 max-w-[calc(100vw-2rem)] shadow-2xl border-none bg-surface-50 rounded-2xl overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 p-5 bg-surface-50">
         <CardTitle className="text-sm font-bold flex items-center gap-2 text-surface-900">
           <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
-        <button onClick={onClose} className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-all">
-          <X className="h-4 w-4" />
+        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-all">
+          <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </CardHeader>
       <CardContent className="p-5 space-y-5">
@@ -196,9 +200,10 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
                 <Button 
                   onClick={handleCreateProject}
                   disabled={isCreatingProject || !newProjectTitle.trim()}
+                  aria-label="Create new project"
                   className="h-9 w-9 p-0 bg-primary-600 hover:bg-primary-700 text-white rounded-lg"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </div>
             )}

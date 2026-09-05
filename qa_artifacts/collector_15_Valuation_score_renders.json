@@ -1,17 +1,23 @@
 {
-  "consoleErrors": [
-    "Error: Minified React error #185; visit https://react.dev/errors/185 for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at Jd (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27636)\n    at Cy (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27161)\n    at fb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:60156)\n    at aG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:59771)\n    at http://localhost:3000/assets/PieChart-CDjRWBVo.js:1:10273\n    at http://localhost:3000/assets/index-CSc-QC8Y.js:5527:23368\n    at ah (http://localhost:3000/assets/index-CSc-QC8Y.js:49:94004)\n    at QG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:112034)\n    at Bb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111266)\n    at JG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111630)",
-    "ErrorBoundary caught an error Error: Minified React error #185; visit https://react.dev/errors/185 for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at Jd (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27636)\n    at Cy (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27161)\n    at fb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:60156)\n    at aG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:59771)\n    at http://localhost:3000/assets/PieChart-CDjRWBVo.js:1:10273\n    at http://localhost:3000/assets/index-CSc-QC8Y.js:5527:23368\n    at ah (http://localhost:3000/assets/index-CSc-QC8Y.js:49:94004)\n    at QG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:112034)\n    at Bb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111266)\n    at JG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111630) {componentStack: \n    at pD (http://localhost:3000/assets/index-CSc-QC8Y.js:5527:23034)}",
-    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
-  ],
+  "consoleErrors": [],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
-  "networkFails": [
-    "403 http://localhost:3000/api/maps/addressvalidation"
-  ],
+  "networkFails": [],
   "consoleAll": [
     {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
       "type": "log",
       "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
     },
@@ -21,7 +27,39 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
     },
     {
       "type": "log",
@@ -29,11 +67,55 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "System Health: OK. Workspace Ready."
     },
     {
       "type": "log",
       "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "System Health: OK. Workspace Ready."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "log",
@@ -41,63 +123,15 @@
     },
     {
       "type": "log",
-      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
-    },
-    {
-      "type": "log",
-      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
-    },
-    {
-      "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
-    },
-    {
-      "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
-    },
-    {
-      "type": "log",
-      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
-    },
-    {
-      "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
-    },
-    {
-      "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
+      "text": "MapPage location.state updated: null"
     },
     {
       "type": "warning",
       "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
     },
     {
-      "type": "log",
-      "text": "MapPage location.state updated: null"
+      "type": "warning",
+      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
     },
     {
       "type": "warning",
@@ -109,63 +143,7 @@
     },
     {
       "type": "warning",
-      "text": "[.WebGL-0x3c404b70a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
-    },
-    {
-      "type": "warning",
       "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "warning",
-      "text": "[.WebGL-0x3c404b70a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
-    },
-    {
-      "type": "warning",
-      "text": "[.WebGL-0x3c40509a400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
-    },
-    {
-      "type": "warning",
-      "text": "[.WebGL-0x3c404b70a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
-    },
-    {
-      "type": "warning",
-      "text": "The width(-1) and height(-1) of chart should be greater than 0,\n       please check the style of container, or the props width(100%) and height(100%),\n       or add a minWidth(1) or minHeight(1) or use aspect(undefined) to control the\n       height and width."
-    },
-    {
-      "type": "warning",
-      "text": "The width(-1) and height(-1) of chart should be greater than 0,\n       please check the style of container, or the props width(100%) and height(100%),\n       or add a minWidth(1) or minHeight(1) or use aspect(undefined) to control the\n       height and width."
-    },
-    {
-      "type": "warning",
-      "text": "The width(-1) and height(-1) of chart should be greater than 0,\n       please check the style of container, or the props width(100%) and height(100%),\n       or add a minWidth(1) or minHeight(1) or use aspect(undefined) to control the\n       height and width."
-    },
-    {
-      "type": "warning",
-      "text": "The width(-1) and height(-1) of chart should be greater than 0,\n       please check the style of container, or the props width(100%) and height(100%),\n       or add a minWidth(1) or minHeight(1) or use aspect(undefined) to control the\n       height and width."
-    },
-    {
-      "type": "warning",
-      "text": "The width(-1) and height(-1) of chart should be greater than 0,\n       please check the style of container, or the props width(100%) and height(100%),\n       or add a minWidth(1) or minHeight(1) or use aspect(undefined) to control the\n       height and width."
-    },
-    {
-      "type": "warning",
-      "text": "The width(-1) and height(-1) of chart should be greater than 0,\n       please check the style of container, or the props width(100%) and height(100%),\n       or add a minWidth(1) or minHeight(1) or use aspect(undefined) to control the\n       height and width."
-    },
-    {
-      "type": "warning",
-      "text": "The width(-1) and height(-1) of chart should be greater than 0,\n       please check the style of container, or the props width(100%) and height(100%),\n       or add a minWidth(1) or minHeight(1) or use aspect(undefined) to control the\n       height and width."
-    },
-    {
-      "type": "error",
-      "text": "Error: Minified React error #185; visit https://react.dev/errors/185 for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at Jd (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27636)\n    at Cy (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27161)\n    at fb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:60156)\n    at aG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:59771)\n    at http://localhost:3000/assets/PieChart-CDjRWBVo.js:1:10273\n    at http://localhost:3000/assets/index-CSc-QC8Y.js:5527:23368\n    at ah (http://localhost:3000/assets/index-CSc-QC8Y.js:49:94004)\n    at QG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:112034)\n    at Bb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111266)\n    at JG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111630)"
-    },
-    {
-      "type": "error",
-      "text": "ErrorBoundary caught an error Error: Minified React error #185; visit https://react.dev/errors/185 for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at Jd (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27636)\n    at Cy (http://localhost:3000/assets/index-CSc-QC8Y.js:49:27161)\n    at fb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:60156)\n    at aG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:59771)\n    at http://localhost:3000/assets/PieChart-CDjRWBVo.js:1:10273\n    at http://localhost:3000/assets/index-CSc-QC8Y.js:5527:23368\n    at ah (http://localhost:3000/assets/index-CSc-QC8Y.js:49:94004)\n    at QG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:112034)\n    at Bb (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111266)\n    at JG (http://localhost:3000/assets/index-CSc-QC8Y.js:49:111630) {componentStack: \n    at pD (http://localhost:3000/assets/index-CSc-QC8Y.js:5527:23034)}"
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
     }
   ]
 }

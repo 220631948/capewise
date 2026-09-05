@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - Filter changes trigger map layer updates through the store.
  *   - AI queries are optional; panel works without them.
+ *   - Added aria-label on AI natural language query input for WCAG form field labeling.
  *
  * AI AGENT NOTES:
  *   - Ensure AI query results are translated into structured filter terms.
@@ -203,6 +204,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                value={aiQuery}
                onChange={(e) => setAiQuery(e.target.value)}
                placeholder="e.g. farms in Cape Town"
+               aria-label="Natural language query (e.g. farms in Cape Town)"
                className="flex-1 text-sm bg-surface-50 border border-primary-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary-500"
                onKeyDown={(e) => e.key === 'Enter' && handleAiQuery()}
              />

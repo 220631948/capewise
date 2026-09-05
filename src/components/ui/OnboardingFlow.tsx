@@ -33,9 +33,12 @@
  *
  * CHANGE NOTES:
  *   - Returns null when closed; modal is controlled externally
+ *   - 2026-09-04: Added aria-label="Close onboarding" to the X close button
+ *     and aria-hidden="true" to the icon to fix Lighthouse button-name audit.
  *
  * AI AGENT NOTES:
  *   - Edit the STEPS array to change onboarding content
+ *   - All icon-only buttons MUST carry an aria-label for accessibility
  * ============================================================
  */
 import React, { useState } from 'react';
@@ -152,9 +155,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
             <button
               onClick={onClose}
+              aria-label="Close onboarding"
               className="relative z-10 p-2 rounded-full bg-surface-950/30 hover:bg-surface-950/60 text-white/80 hover:text-white transition-colors"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 

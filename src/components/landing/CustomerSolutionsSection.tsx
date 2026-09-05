@@ -37,6 +37,8 @@
  *   - Extended PERSONAS with center/erfNumber/zoningCode for map overlay
  *   - P0 LCP: LandingMiniMap lazy-loaded with SkeletonBlock fallback (MapLibre+Turf out of initial chunk)
  *   - P1 a11y: persona selector uses role=tablist/tab + aria-selected, >=44px targets, focus-visible ring
+ *   - 2026-09-05 a11y/responsive: tabs wired to tabpanel via aria-controls/
+ *     aria-labelledby; decorative icons aria-hidden; CTA row wraps at 320px.
  *   - P2 keyless: preview basemap CARTO dark_all (keyless, (c) OSM contributors (c) CARTO); satellite path Esri World_Imagery
  *
  * AI AGENT NOTES:
@@ -201,8 +203,10 @@ export const CustomerSolutionsSection: React.FC = () => {
             return (
               <button
                 key={p.id}
+                id={`persona-tab-${p.id}`}
                 role="tab"
                 aria-selected={isSelected}
+                aria-controls="persona-showcase"
                 onClick={() => setActivePersona(p.id)}
                 aria-label={`View solutions for ${p.role}`}
                 className={`min-h-[44px] flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
@@ -222,6 +226,9 @@ export const CustomerSolutionsSection: React.FC = () => {
         <AnimatePresence mode="wait">
           <motion.div
             key={current.id}
+            id="persona-showcase"
+            role="tabpanel"
+            aria-labelledby={`persona-tab-${activePersona}`}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
@@ -233,7 +240,7 @@ export const CustomerSolutionsSection: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2 mb-3">
                   <span className="p-2.5 rounded-xl bg-primary-500/10 text-primary-400 border border-primary-500/30">
-                    <Icon className="w-6 h-6" />
+                    <Icon className="w-6 h-6" aria-hidden="true" />
                   </span>
                   <span className="text-xs font-mono font-bold uppercase tracking-wider text-primary-400 bg-primary-500/10 px-2.5 py-1 rounded-md">
                     {current.badge}
@@ -250,14 +257,15 @@ export const CustomerSolutionsSection: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">
                   {current.capabilities.map((cap, i) => (
                     <div key={i} className="flex items-start gap-2 text-xs sm:text-sm text-surface-200">
-                      <CheckCircle className="w-4 h-4 text-state-success shrink-0 mt-0.5" />
+                      <CheckCircle className="w-4 h-4 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
                       <span>{cap}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 pt-4 border-t border-surface-800">
+              {/* flex-wrap: the two px-6 CTAs overflow 320px viewports without it */}
+              <div className="flex flex-wrap items-center gap-4 pt-4 border-t border-surface-800">
                 <Link
                   to={current.ctaLink}
                   className="min-h-[44px] px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs sm:text-sm transition-all inline-flex items-center gap-2 shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"

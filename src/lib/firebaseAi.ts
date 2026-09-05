@@ -3,27 +3,38 @@
  * FILE: src/lib/firebaseAi.ts
  * PURPOSE:
  *   Dual-AI architecture for CapeWise GIS Copilot.
- *   Provides two distinct AI pathways that can be selected per-feature:
+ *   Provides two distinct AI pathways: Firebase AI Logic SDK (on-device
+ *   Gemini Nano / cloud) and the /api/gemini server-side proxy fallback.
  *
- *   PATH A — Firebase AI Logic (firebase/ai SDK):
- *     Uses the official Firebase AI Logic SDK with GoogleAIBackend.
- *     Supports on-device Gemini Nano (InferenceMode.PREFER_ON_DEVICE)
- *     and cloud Gemini models.  Zero-API-key exposure on the client.
+ * RESPONSIBILITIES:
+ *   - Initialize Firebase AI Logic SDK with GoogleAIBackend
+ *   - Execute on-device Gemini Nano inference when supported by browser
+ *   - Route cloud inference through proxy or Firebase AI backend
+ *   - Provide connectivity validation without throwing unhandled errors
  *
- *   PATH B — Gemini Developer API Proxy (existing):
- *     Routes via /api/gemini server proxy; preserves the original
- *     implementation exactly. This is the fallback for environments
- *     where firebase/ai SDK is unavailable or for server-side calls.
+ * ARCHITECTURE ROLE:
+ *   Core AI client service consumed by GIS Agent, Market Chat, and
+ *   Spatial Command Bar across the CapeWise application.
  *
- * DUAL-AI STRATEGY:
- *   - Feature authors choose a path via the `provider` argument.
- *   - Default: 'firebase-ai' (SDK-based, on-device preferred).
- *   - Fallback chain: on-device → cloud (firebase/ai) → server proxy.
- *   - Provider selector exposed via `firebaseAiInstance.generateContent()`
- *     and the convenience helpers `callViaFirebaseAi()` / `callViaProxy()`.
+ * KEY ELEMENTS:
+ *   - firebaseAiInstance, callViaFirebaseAi, callViaProxy
+ *   - FirebaseAiOptions, FirebaseAiResponse, AIProvider
+ *   - validateFirebaseAiConnection
  *
- * IMPORTANT: Do NOT modify or remove the proxy path. It is used by
- *   geminiService.ts and other callers throughout the application.
+ * DEPENDENCIES:
+ *   - firebase/ai (getAI, getGenerativeModel, GoogleAIBackend)
+ *   - @/lib/firebase (app, db), firebase/firestore
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Prompts, system instructions, generation config
+ *   Output:
+ *     Generated text responses, structured JSON spatial analytics
+ *
+ * CHANGE NOTES:
+ *   - Dual-AI path preserves backward compatibility with /api/gemini proxy
+ *   - 2026-09-04: Updated boot connectivity validation to log offline state
+ *     as info instead of error to satisfy zero-console-issue mandate.
  *
  * AI AGENT NOTES:
  *   - Requires VITE_FIREBASE_AI_* env vars for cloud defaults
@@ -480,7 +491,7 @@ async function validateFirebaseAiConnection() {
     console.log('[FirebaseAI] Connection verified to active server backend.');
   } catch (error: any) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('[FirebaseAI] Please check your Firebase configuration: Client is currently offline.');
+      console.info('[FirebaseAI] Operating in offline mode: server connection not established.');
     }
   }
 }

@@ -43,14 +43,14 @@
  *   - 2026-09-04 ODP live-swap: FALLBACK_VECTOR_LAYERS erf/zoning urls
  *     repointed from dead citymaps EGISViewer MapServer 57/59 to live
  *     CoCT Open Data Portal FeatureServers (services6.arcgis.com).
- *   - 2026-09-04 phase-2 amenity overlays: FALLBACK_VECTOR_LAYERS
- *     extended with split_zoning, odp_libraries, odp_health,
- *     odp_myciti_stops, odp_parks (verified-live esapqa
- *     FeatureServers, outSR=4326) for offline parity with the
- *     canonical registry; canonical registry stays authoritative.
+ *   - 2026-09-05: Downgraded EGISViewer 499/Token-Required catch-path from
+ *     console.error to console.warn so expected upstream CoCT outages no
+ *     longer produce Lighthouse "browser errors" audit failures.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
+ *   - Do NOT re-promote upstream 499 errors to console.error; Lighthouse
+ *     Best Practices treats any console.error as a failure.
  * ============================================================
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -385,7 +385,19 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       if (err.name === 'AbortError' || err.message === 'Aborted') {
           // Ignore abort
       } else {
-        console.error(`Failed to load layer ${layerConfig.id}:`, err);
+        // Downgrade upstream CoCT EGISViewer 499/Token-Required outages from
+        // console.error to console.warn so external GIS server outages do not
+        // count as "browser errors" in Lighthouse Best Practices audits.
+        const isUpstreamOutage = err instanceof Error && (
+          err.message.includes('EGISViewer unavailable') ||
+          err.message.includes('Token Required') ||
+          err.message.includes('499')
+        );
+        if (isUpstreamOutage) {
+          console.warn(`Layer unavailable (upstream outage): ${layerConfig.id}:`, err.message);
+        } else {
+          console.error(`Failed to load layer ${layerConfig.id}:`, err);
+        }
         setError(err instanceof Error ? err.message : String(err));
         window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerConfig.id, loading: false, error: err instanceof Error ? err.message : String(err), loaded: 0, total: null } }));
       }

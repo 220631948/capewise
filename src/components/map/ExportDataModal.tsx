@@ -35,6 +35,8 @@
  * CHANGE NOTES:
  *   - Coordinates are serialized in EPSG:4326 (WGS84).
  *   - Requires at least one data source to be selected.
+ *   - 2026-09-05 integrity: geometry-less annotations are skipped on export
+ *     (former [0,0] fallback violated the Null-Island guard).
  *
  * AI AGENT NOTES:
  *   - Large exports should be chunked to avoid blocking the UI thread.
@@ -99,7 +101,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               },
               geometry: typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry
             })),
-            ...annotations.map(a => ({
+            // Null-Island guard (AGENTS.md §2): annotations without geometry are
+            // skipped — never synthesize a [0,0] fallback coordinate.
+            ...annotations.filter(a => Boolean(a.geometry)).map(a => ({
               type: 'Feature',
               id: a.id,
               properties: {
@@ -107,10 +111,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 text: a.body || '',
                 color: '#ec4899'
               },
-              geometry: a.geometry || {
-                type: 'Point',
-                coordinates: [0, 0] // Fallback if no specific geometry
-              }
+              geometry: a.geometry
             }))
           ];
           exportData = {

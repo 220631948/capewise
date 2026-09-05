@@ -29,6 +29,8 @@
  *
  * CHANGE NOTES:
  *   - Filter applies to the layer stack, not the basemap.
+ *   - Added aria-label on search input to satisfy WCAG form label requirements.
+ *   - 2026-09-05 a11y: added accessible name to clear-filter button, hid decorative icon.
  *
  * AI AGENT NOTES:
  *   - Municipality list should come from a shared reference source.
@@ -100,14 +102,16 @@ export const MunicipalitySelector: React.FC = () => {
         <div className="flex items-center gap-1">
           {selectedMunicipality && (
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 clearMunicipality();
               }}
               className="p-1 hover:bg-surface-200 rounded-full transition-colors text-surface-400 hover:text-surface-700"
               title="Clear Filter"
+              aria-label="Clear municipality filter"
             >
-              <X className="w-3.5 h-3.5" />
+              <X aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
           <ChevronDown
@@ -125,6 +129,7 @@ export const MunicipalitySelector: React.FC = () => {
             <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
             <input
               type="text"
+              aria-label="Search municipality"
               placeholder="Search municipality..."
               className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-surface-400"
               value={search}

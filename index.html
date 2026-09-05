@@ -29,6 +29,12 @@
     <!-- Preconnect & Fonts (non-blocking async load; falls back to system fonts when offline) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+
+    <!-- Map tile / glyph origins (hints only, no preloads): the landing GIS
+         sandbox fetches Esri raster tiles + MapLibre demo glyphs on mount -->
+    <link rel="preconnect" href="https://services.arcgisonline.com" crossorigin />
+    <link rel="dns-prefetch" href="https://basemaps.cartocdn.com" />
+    <link rel="dns-prefetch" href="https://demotiles.maplibre.org" />
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" /></noscript>
@@ -37,6 +43,45 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon.svg" />
+    <!--
+      ============================================================
+      FILE: index.html
+      PURPOSE:
+        Vite SPA entry document for CapeWise. Declares SEO/social meta,
+        non-blocking font loading, map tile/glyph origin hints, PWA
+        manifest, and the boot loader shell removed by src/App.tsx on
+        mount. (Placed at end of head: Vite injects its client +
+        react-refresh preamble right after <head>, so no comment block
+        may precede the <html>/<head> opening tags.)
+
+      RESPONSIBILITIES:
+        - Keep render-blocking work out of <head> (fonts use preload +
+          media=print onload; tile origins use preconnect/dns-prefetch)
+        - Own the #root mount point and the module script to /src/main.tsx
+
+      ARCHITECTURE ROLE:
+        Entry HTML consumed by Vite build + Express prod server (dist).
+
+      KEY ELEMENTS:
+        - SEO/OG/Twitter meta, canonical, theme-color #0e98d9
+        - Font preconnect/preload, tile-origin preconnect/dns-prefetch
+        - #debug-initial-load boot shell, #root, module script
+
+      DEPENDENCIES:
+        - Google Fonts (non-blocking), /manifest.json, /icon.svg
+
+      DATA FLOW:
+        Input: static markup. Output: browser-parsed document for React.
+
+      CHANGE NOTES:
+        - 2026-09-05 perf: preconnect/dns-prefetch for tile + glyph
+          origins used by the landing GIS sandbox (hints only, no preload).
+
+      AI AGENT NOTES:
+        - Never add render-blocking scripts/styles here; hints only.
+        - theme-color must stay #0e98d9 (primary-500 canonical).
+      ============================================================
+    -->
   </head>
   <body class="bg-surface-950 text-white selection:bg-primary-500/30">
     <div id="debug-initial-load" style="position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0b1120; color: #f8fafc; font-family: ui-sans-serif, system-ui, sans-serif; z-index: 99999;">
