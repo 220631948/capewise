@@ -30,6 +30,7 @@
  *
  * DEPENDENCIES:
  *   - React, react-router, lucide-react
+ *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineGeometry)
  *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters)
  *   - @/hooks/useRecentSearches, @/hooks/useErfSearch, @/hooks/useVectorLayer
  *   - @/services/geminiService, @/services/geocodingService (via useErfSearch)
@@ -46,6 +47,9 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - Added 0ms offline cadastre layer resolver displaying '⚡ Instant Cadastre' badge
+ *   - Instant cadastre responds to 1+ char input and deduplicates against Algolia/Erf hits
+ *   - Selection index automatically resets to 0 on query input changes
  *   - Algolia → Google fallback implemented: Algolia debounced 250ms, Google 300ms, dedup per query
  *   - Added mode:'places' chip integrating GooglePlacesAutocomplete (sessionToken, mapCenter bias)
  *   - useErfSearch is sole ERF client; all hits normalized to ParcelRecord + EPSG validated
@@ -84,6 +88,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters } from '@/lib/algolia';
+import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
@@ -123,6 +128,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [results, setResults] = useState<any[]>([]);
+  const [instantCadastreResults, setInstantCadastreResults] = useState<any[]>([]);
   const [googleResults, setGoogleResults] = useState<any[]>([]);
   const [matchingLayers, setMatchingLayers] = useState<VectorLayerConfig[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -198,6 +204,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     } else {
       setQuery('');
       setResults([]);
+      setInstantCadastreResults([]);
       setGoogleResults([]);
       setMatchingLayers([]);
       setSelectedIndex(0);
@@ -243,6 +250,61 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
     return { ...hit, lng, lat, _geoloc: { lng, lat }, center: { lng, lat } };
   }, []);
+
+  // Reset selection index when query changes to prevent out-of-bounds pointer
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query]);
+
+  // Instant 0ms Offline Cadastre lookup — queries local IndexedDB/memory immediately
+  useEffect(() => {
+    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'places') {
+      setInstantCadastreResults(prev => (prev.length === 0 ? prev : []));
+      return;
+    }
+    const clean = query.trim();
+    if (!clean) {
+      setInstantCadastreResults(prev => (prev.length === 0 ? prev : []));
+      return;
+    }
+    let isCancelled = false;
+    searchOfflineCadastre(clean, {
+      mapCenter: { lat: biasCenter.latitude, lng: biasCenter.longitude },
+      limit: 6
+    }).then(hits => {
+      if (isCancelled) return;
+      const guardedHits = hits.map(h => {
+        const guarded = normalizeAndGuard(h);
+        if (!guarded) return null;
+        return {
+          objectID: h.id,
+          id: h.id,
+          name: h.address || h.erfNumber,
+          formattedAddress: h.address,
+          erfNumber: h.erfNumber,
+          suburb: h.suburb || h.allotmentArea,
+          municipality: h.municipality,
+          zoning: h.zoningCode,
+          zoningDescription: h.zoningDescription,
+          lastValuation: h.valuationZar,
+          extentM2: h.extentM2,
+          center: guarded.center,
+          lng: guarded.lng,
+          lat: guarded.lat,
+          properties: h,
+          _isInstantCadastre: true,
+          isOffline: true,
+        };
+      }).filter(Boolean);
+      setInstantCadastreResults(guardedHits);
+    }).catch(err => {
+      console.warn('[OmniSearch] Instant cadastre lookup error:', err);
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [query, filterMode, biasCenter.latitude, biasCenter.longitude, normalizeAndGuard]);
 
   // Debounced Algolia search 250ms + tenant isolation + EPSG guards, no duplicate per keystroke
   useEffect(() => {
@@ -450,19 +512,29 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     };
   }).filter(Boolean);
 
-  // Combined address results: Algolia first, then Google, then Erf supplement, dedup by id
+  // Combined address results: Instant Cadastre first (0ms), then Algolia, then Google, then Erf supplement, dedup by id/erf/address
   const combinedAddressResults = (() => {
-    const seen = new Set<string>();
+    const seenKeys = new Set<string>();
     const out: any[] = [];
     const push = (arr: any[]) => {
       for (const h of arr) {
-        const id = String(h.objectID || h.id || `${h.name}-${h.formattedAddress}`);
-        if (seen.has(id)) continue;
-        seen.add(id);
+        const idKey = String(h.objectID || h.id || `${h.name}-${h.formattedAddress}`);
+        const erfKey = h.erfNumber ? `erf:${String(h.erfNumber).trim().toLowerCase()}` : null;
+        const addrKey = h.formattedAddress ? `addr:${String(h.formattedAddress).trim().toLowerCase()}` : null;
+
+        if (seenKeys.has(idKey) || (erfKey && seenKeys.has(erfKey)) || (addrKey && seenKeys.has(addrKey))) {
+          continue;
+        }
+
+        seenKeys.add(idKey);
+        if (erfKey) seenKeys.add(erfKey);
+        if (addrKey) seenKeys.add(addrKey);
+
         out.push(h);
         if (out.length >= 12) break;
       }
     };
+    push(instantCadastreResults);
     push(results);
     push(googleResults);
     // Only add erf hits if combined still small
@@ -521,6 +593,18 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         console.warn('Place details fetch error', err);
         toast({ title: 'Place details failed', description: 'Could not load place details.', variant: 'destructive' } as any);
         return;
+      }
+    }
+
+    // Lazy-load polygon geometry for instant cadastre records if needed
+    if ((hit._isInstantCadastre || hit.isOffline) && (!hit.geometry || hit.geometry.type === 'Point')) {
+      try {
+        const geom = await getOfflineGeometry(hit.objectID || hit.id);
+        if (geom) {
+          hit = { ...hit, geometry: geom };
+        }
+      } catch (_e) {
+        // fallback point geometry handled below
       }
     }
 
@@ -934,6 +1018,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             <span className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">
                               {hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id}`}
                             </span>
+                            {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-semibold flex items-center gap-0.5 shrink-0">
+                                ⚡ Instant Cadastre
+                              </span>
+                            )}
                             {hit._isGooglePlace && (
                               <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20">Google</span>
                             )}
