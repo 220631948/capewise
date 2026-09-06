@@ -189,7 +189,45 @@ Reference implementation: `src/components/ui/Button.tsx`.
 
 ## 11. Documentation Freshness
 
-*   **Last Verified:** `2026-09-05`
-*   **Verification Scope:** `package.json`, `firebase.json`, `.firebaserc`, `firebase-applet-config.json`, `firestore.rules`, `vite.config.ts`, `tsconfig.json`, `src/types/spatial.ts`, `src/services/SpatialComputationService.ts`, `src/index.css`, `src/App.tsx`, `server.ts` (route/API surface scan), `functions/` package.
-*   **Repository State:** Vite 6 + React 19 + Tailwind v4; local Firebase default `capewise-fd-dev` / `(default)` DB; CoCT FY2024–2026 temporal bands with `coctFY2025()` canonical.
+*   **Last Verified:** `2026-09-06`
+*   **Verification Scope:** `package.json`, `firebase.json`, `.firebaserc`, `firebase-applet-config.json`, `firestore.rules`, `vite.config.ts`, `tsconfig.json`, `src/types/spatial.ts`, `src/services/SpatialComputationService.ts`, `src/index.css`, `src/App.tsx`, `server.ts` (route/API surface scan), `functions/` package, `src/agent-core/**` (incl. `osm_query`/`osm_geocoder`), `scripts/poc6-demo.ts`.
+*   **Repository State:** Vite 6 + React 19 + Tailwind v4; local Firebase default `capewise-fd-dev` / `(default)` DB; CoCT FY2024–2026 temporal bands with `coctFY2025()` canonical; rule-based agent-core (POC 6) green end-to-end + Phase 2 OSM tools (`osm_query`, `osm_geocoder`) registered.
 *   **Known Documentation Gaps:** `docs/ai/gemini-integration.md` still describes a FastAPI/Next.js/Ollama stack that does not match this repo (Express + React/Vite) — do not treat it as authoritative; Cloud SQL instance/region strings in downstream docs are UNVERIFIED against local config.
+
+---
+
+## 12. Agent Core & POC 6 Contracts
+
+The rule-based spatial agent is pure TypeScript under `src/agent-core/` (no framework, no global fetch). It is shared by `server.ts` (`POST /api/agent/run`) and `scripts/poc6-demo.ts`.
+
+### Entry point & injection
+
+*   `createEngine({ fetch, now, newId, parcelLookup? })` → `{ run(nlQuery, ctx) }` builds a stateless engine; construct per request (registry is cheap). Deps are injected so no Node/global assumptions leak into the package.
+*   `ctx = { userId, tenantId, sessionId, traceId, budgetRemainingCent }`. The server route passes `userId:'anonymous'`, `tenantId:'default'`, `sessionId:'cli'`, fresh `traceId`, `budgetRemainingCent:200`.
+
+### Loop semantics
+
+*   `MAX_STEPS = 8`; the deterministic planner emits steps with `$step` input references resolved by the loop; a missing referenced step fails fast (do not fabricate input).
+*   Result JSON: `steps[] {toolName, status, content}`, `evidence[]`, `costs`, `badges` (e.g. `'partial'` on step failure, `'budget-limited'`), `converged` (all steps ok), `answer` (text citations per step).
+*   Evidence tiers: `0` = computed locally (buffer/intersection, `source:'computed'`), `1` = CoCT open data (`source:'cct-open-data'`), `2` = ana-intelligence. Label answers evidence-or-`[general knowledge]`.
+
+### CoCT ArcGIS REST contracts (verified live 2026-09-06)
+
+*   Property layer = "Land Parcels", Zoning layer = "Zoning", both under `services6.arcgis.com/nyYfO9SxHU2ChQd9` (endpoints in `arcGisQuery.ts` `COCT_FEATURE_ENDPOINTS`).
+*   Polygon queries MUST pass `geometry` as esri `{"rings":[...],"spatialReference":{"wkid":4326}}` (raw GeoJSON → HTTP 400 `'geometry' parameter is invalid`) and `where=1=1` (omitting it → "No where clause specified."). `outSR`/`inSR` = 4326, `resultRecordCount` capped at 200, `f=geojson`.
+*   Property layer carries NO valuation fields. Real fields: `OBJECTID, SG26_CODE, SL_LAND_PRCL_KEY, ADR_NO, ADR_NO_SFX, STR_NAME, LU_STR_NAME_TYPE, OFC_SBRB_NAME, ALT_NAME, WARD_NAME, LU_LGL_STS_DSCR, PRTY_NMBR, ZONING, SUB_CNCL_NMBR, Shape__Area, Shape__Length`. ERF number = `PRTY_NMBR`; `SL_LAND_PRCL_KEY` is the join key to Zoning.
+*   Zoning layers fields (zoning): `OBJECTID, SL_LAND_PRCL_KEY, SG26_CODE, LU_IZNG_CD_KEY, INT_ZONE_VALUE, INT_ZONE_CODE, INT_ZONE_DESC, LU_LGL_STS_KEY, Shape__Area, Shape__Length`.
+*   Tool `cct_valuations` intentionally resolves only the parcel registry record (erf/zoning/address/ward). Statutory/market valuation figures are NOT published on the Property FeatureServer — they must come from the municipal valuation roll via `coctFY2025()` (AGENTS.md §5). Do NOT re-add `VALUATION`/`MARKET_VALUATION` to outFields.
+
+### OSM open-data tools (Phase 2, verified contracts)
+
+*   **`osm_query`** (Overpass QL): POST the query string as `data=` form body to `https://overpass-api.de/api/interpreter`, fallback mirror `https://overpass.kumi.systems/api/interpreter`. Response is Overpass JSON `{"version":0.6,"elements":[...]}`; `out:json` chosen by the caller. Element count capped at 500, timeout clamped to `<= 180s`. A `remark` ("runtime error: Query timed out", etc.) with no `elements` throws a structured error.
+*   **`osm_geocoder`** (Nominatim): forward `/search?format=jsonv2&q=...` or reverse `/reverse?format=jsonv2&lat=..&lon=..`. Both MUST send identifying `User-Agent` + `Referer` headers (Nominatim usage policy). Reverse mode rejects `[0,0]` (Null-Island) and out-of-range lat/lon. Result `limit` clamped to 5; empty result sets throw (no fabricated coordinates ever).
+*   Both tools emit **Tier-1** `EvidenceItem` rows with `source: 'osm'` and ODbL attribution assertion `OSM data is © OpenStreetMap contributors (ODbL)`. OSM evidence tiers follow the same 0/1/2 ladder as `cct-open-data` — external wire data is Tier 1, never Tier 0.
+*   Egress: both tools declare hosts via `tool.egress` (`overpass-api.de`, `overpass.kumi.systems`, `nominatim.openstreetmap.org`). These MUST stay in sync with the `server.ts` `/api/proxy` `allowedDomains` allowlist (the enforcement boundary for browser-gateway traffic); OSINT constraint #4.
+
+### Adjusting the plan & gate
+
+*   Planner emits refs shaped `{ parcels: { $step: '2' }, buffer: { $step: '1' } }` for the POC 6 chain `spatial_buffer → cct_parcels → spatial_intersection → evidence_compile`; `field` selects a subfield (e.g. `{ $step: '1', field: 'geometry' }`).
+*   Build gate for agent-core changes: `npx eslint --quiet src/agent-core server.ts scripts/poc6-demo.ts` and `npx tsc --noEmit` (must be 0). Demo smoke: `npx tsx scripts/poc6-demo.ts`.
+*   All agent-core files MUST carry the FILE: header (AGENTS.md §10) and, when they change runtime contracts, update `docs/product/implementation-roadmap.md` statuses.

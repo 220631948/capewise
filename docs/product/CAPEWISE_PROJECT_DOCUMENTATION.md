@@ -674,7 +674,7 @@ flowchart LR
 
 ## 8. Improvements & Extensions Roadmap
 
-Sources: `MODERNIZATION_ROADMAP.md`, `UI_UX_ROADMAP.md`. All phases are **sequential with
+Sources: `docs/ui-ux/modernization-roadmap.md`, `docs/ui-ux/roadmap.md`. All phases are **sequential with
 explicit approval gates**; each phase is behavior-preserving unless flagged.
 
 ```mermaid
@@ -947,7 +947,7 @@ Properties stored under `userPreferences/{uid}`:
 > 
 > - **Todo 1–5**: Completed (src/ hierarchy, deep-dive of components/pages/services/types/store/utils/server, key component reads, design system + backend/API config reads, data models reads)
 > - **Todo 6**: Completed — comprehensive .md documentation written through §11 (all Mermaid diagrams, all sections)
-> - **Todo 7**: Not applicable — doc serves as the spec; improvements roadmap (§8) grounded in MODERNIZATION_ROADMAP.md + UI_UX_ROADMAP.md
+> - **Todo 7**: Not applicable — doc serves as the spec; improvements roadmap (§8) grounded in docs/ui-ux/modernization-roadmap.md + docs/ui-ux/roadmap.md
 > - **Todo 8**: Completed — all sections §1–§11 finalized
 > 
 > **Verification checklist:**

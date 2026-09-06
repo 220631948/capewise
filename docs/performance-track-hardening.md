@@ -90,7 +90,7 @@ to `motion/react` opportunistically, one file per owner change.
 - `CadastreDataTableModal` is lazy-loaded in MapPage (line 169) and emits
   its own 38 kB chunk. Confirmed.
 - Gap: no `aria-live`/`role="status"` inside the modal for async result
-  counts and filter latency (only 2 live regions app-wide per UI_UX_AUDIT:
+  counts and filter latency (only 2 live regions app-wide per `docs/ui-ux/audit.md`:
   EmptyState, ErrorState; map-layer status patterns exist in
   ActiveVectorLayer/MapCanvas/SelectionToolbar as the reference pattern).
   Next step (modal owner): add a `role="status" aria-live="polite"` footer

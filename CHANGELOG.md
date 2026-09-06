@@ -16,6 +16,14 @@ All notable changes to this project will be documented in this file.
 - Standardized `safeFirestore` error boundary handling for Firestore permissions exceptions to present non-disruptive feedback.
 - Cleaned up obsolete documentation files and consolidated system specifications into `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, and `GEMINI.md`.
 
+## [2.3.0] - September 2026
+### Added
+- **Agent Core (POC 6)** — deterministic rule-based spatial NL-query engine under `src/agent-core/` (no framework, injected deps), driving `POST /api/agent/run` and `scripts/poc6-demo.ts` with evidence-tiered answers, step traces, and budget enforcement.
+- **Phase 2 OSM tools** — `osm_query` (Overpass QL) and `osm_geocoder` (Nominatim) registered in the agent-core tool registry; OSM egress hosts added to the `/api/proxy` allowlist.
+
+### Changed
+- Consolidated session/agent docs: `.omg/state/*.md` and 11 root markdown files merged into `docs/` (agent, architecture, decisions, gis, qa, operations, product, research, ui-ux, azure-storage); 5 stale root docs removed; moved-doc cross-references updated.
+
 ## [2.1.0] - June 2026
 ### Added
 - Integrated **Centralized API Error Interceptor** logging network failures asynchronously into Firestore `/diagnostics`.

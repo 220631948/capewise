@@ -75,6 +75,11 @@ $$\text{Taxable Valuation} = \max(0, \text{Municipal Valuation} - \text{Statutor
 
 $$\text{Monthly Property Rates (ZAR)} = \frac{\text{Taxable Valuation} \times \text{Tariff Rate Factor}}{12}$$
 
+**Note:** The factors below are the CoCT FY2025 set. `coctFY2025()` in
+`src/services/SpatialComputationService.ts` is the single canonical entry point
+(AGENTS.md §5 P0 TRUST rule) — never hardcode these values in UI, export, or
+service wrappers; delegate to `coctFY2025()`.
+
 ### Tariff Rate Factors & Overhead Overlays
 | Category | Tariff Factor | Base Rebate | Fixed Overhead Services |
 | :--- | :--- | :--- | :--- |

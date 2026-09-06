@@ -1,7 +1,7 @@
 # CapeWise UI/UX Modernization Roadmap
 
 **Date:** 2026-08-04
-**Precondition:** Audit complete — see `UI_UX_AUDIT.md`.
+**Precondition:** Audit complete — see `audit.md` (same folder).
 **Constraint:** Phases run **sequentially with approval gates**. No phase begins until the previous phase's artifacts are reviewed and approved. Each phase preserves existing business logic/functionality; changes are behavior-preserving refactors unless explicitly flagged.
 
 ---

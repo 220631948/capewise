@@ -20,6 +20,7 @@ An enterprise-grade, project-aware geospatial workspace and property intelligenc
 - **Automated PDF Property Reports**: One-click generation and downloading of formatted property intelligence documents including valuation trends, zoning limits, coordinates, and ownership categories.
 - **Area & Parcel Summaries**: Natural language geospatial summaries for selected properties and search radii.
 - **Gemini Intelligence**: Uses Gemini Pro & Flash (`@google/genai`) to synthesize spatial data into actionable insights, zoning compliance reviews, and comparable property assessments.
+- **Agent Core (POC 6)**: Deterministic rule-based NL-query engine (`src/agent-core/`) answering natural-language spatial questions over CoCT open data and OSM with evidence-tiered citations, step traces, and budget enforcement — served via `POST /api/agent/run`, demoable with `npx tsx scripts/poc6-demo.ts`.
 
 ### 4. Advanced System Enhancements
 - **Fully Responsive AppLayout**: Polished desktop, tablet, and mobile viewing modes with collapsible navigation drawers.
