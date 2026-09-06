@@ -17,7 +17,7 @@
 | 0.9 | gee-architecture.md | ✅ |
 | 0.10 | osint-capability-map.md | ✅ |
 | 0.11 | open-data-strategy.md | ✅ |
-| 0.12 | PostGIS presence verification | ⏳ PENDING |
+| 0.12 | PostGIS presence verification | ✅ |
 | 0.13 | GEE registration decision (STAC hedge documented) | ⛔ Deferred |
 
 ## Phase 1 — Agent-Core Skeleton + POC 6 (CURRENT)
@@ -101,7 +101,7 @@ P1 [agent-core skeleton] ←── needs P0
 |---|---|---|
 | CARTO M2M auth fails | Low | Test one tool; fallback to direct BQ API |
 | GEE never enabled | High | STAC-first path validated (no dependency) |
-| PostGIS not present | Medium | Use Firestore + Turf.js; P0.12 verify |
+| PostGIS not present | Medium | Use Firestore + Turf.js; P0.12 verified 2026-09-06: Drizzle schema has no geometry columns, `postgres-planning-schema.sql` is not loaded at runtime, all spatial math is Turf.js — PostGIS is not a runtime dependency |
 | Subagent infra broken | High | Write all artifacts directly (this session) |
 | Budget overrun (Per-tenant) | Medium | D10 estimator + guardrails from Phase 2 |
 | API no prod host (AGENTS.md §8) | Certain | Phase 4 Cloud Run is the fix; don't claim otherwise |
