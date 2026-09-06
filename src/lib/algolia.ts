@@ -39,6 +39,7 @@
  *   - PROPERTIES_INDEX default aligned to properties_index (matches backend)
  *   - buildAlgoliaFilters centralizes tenantId filter enforcement
  *   - isPlaceholderApp check prevents placeholder/dummy App IDs from firing broken 404 requests to Algolia
+ *   - 2026-09-06: Suppressed noisy console error when mock search endpoint is unreachable.
  *
  * AI AGENT NOTES:
  *   - Do not hardcode credentials; they come from Vite env only
@@ -87,8 +88,8 @@ const mockClient = {
           results: [{ hits: data.hits || [], nbHits: data.hits?.length || 0, page: 0, nbPages: 1, hitsPerPage: 10, processingTimeMS: 5, query }]
         };
       }
-    } catch (err) {
-      console.error('Mock search fetch failed:', err);
+    } catch {
+      // Graceful fallback to empty results when mock search endpoint is unreachable
     }
     return {
       results: [{ hits: [], nbHits: 0, page: 0, nbPages: 0, hitsPerPage: 0, processingTimeMS: 0, query: '' }]

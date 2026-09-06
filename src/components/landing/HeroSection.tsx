@@ -28,7 +28,7 @@
  *   - react
  *   - motion/react
  *   - react-router (Link)
- *   - lucide-react (ShieldCheck, ArrowRight)
+ *   - lucide-react (ShieldCheck, ArrowRight, X, AlertTriangle)
  *   - @/components/ui/{Button,SkeletonBlock}
  *   - @/components/landing/{TerrainHeroMap,HeroSceneFallback,LiveMvpGisCard}
  *
@@ -46,6 +46,9 @@
  *     Observatory alongside GV2025 valuation roll
  *   - 2026-09-05: 3D Urban Intelligence Terrain backdrop added per
  *     docs/superpowers/specs/2026-09-05-capewise-landing-3d-design.md
+ *   - 2026-09-05: Hybrid live-data action added to inspect cards: static
+ *     fixture default + opt-in 'Load live figures' via /api/proxy CoCT
+ *     catalog query, graceful error card (no alerts).
  *
  * AI AGENT NOTES:
  *   - Keep H1/CTA/badge eager; GIS/3D components stay lazy.
@@ -55,13 +58,13 @@
  */
 
 import React from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { Link } from 'react-router';
-import { ShieldCheck, ArrowRight, X } from 'lucide-react';
+import { ShieldCheck, ArrowRight, X, AlertTriangle } from 'lucide-react';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { HeroSceneFallback } from '@/components/landing/HeroSceneFallback';
-import { HERO_INSPECT_POINTS } from '@/components/landing/TerrainHeroMap';
+import { HERO_INSPECT_POINTS } from '@/components/landing/heroInspectPoints';
 
 // P0 LCP: keep the interactive GIS sandbox lazy so the initial chunk stays clean.
 const LiveMvpGisCard = React.lazy(() =>
@@ -97,6 +100,8 @@ export const HeroSection: React.FC = () => {
     setScene(decideScene());
   }, []);
 
+  const reduceMotion = useReducedMotion();
+
   const activePoint = React.useMemo(
     () => HERO_INSPECT_POINTS.find((p) => p.id === activePointId) ?? null,
     [activePointId]
@@ -121,14 +126,14 @@ export const HeroSection: React.FC = () => {
           transition={{ delay: 0.05 }}
           className="flex flex-wrap items-center justify-center gap-2 mb-6"
         >
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary-500/10 border border-primary-500/30 text-primary-300 text-xs font-semibold uppercase tracking-wider backdrop-blur-md">
-            <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
-            <span>CoCT Statutory Valuation Roll (GV2025)</span>
-          </div>
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold uppercase tracking-wider backdrop-blur-md">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-            <span>MPBL Planning & C3 Observatory</span>
-          </div>
+<div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary-500/10 border border-primary-500/30 text-primary-300 text-xs font-semibold uppercase tracking-wider backdrop-blur-md">
+              <ShieldCheck className="w-3.5 h-3.5 text-state-success" aria-hidden="true" />
+              <span>CoCT Statutory Valuation Roll (GV2025)</span>
+            </div>
+<div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold uppercase tracking-wider backdrop-blur-md">
+              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" aria-hidden="true" />
+              <span>MPBL Planning & C3 Observatory</span>
+            </div>
         </motion.div>
 
         {/* Main H1 Headline */}
@@ -161,21 +166,21 @@ export const HeroSection: React.FC = () => {
           transition={{ delay: 0.3 }}
           className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-lg mb-16"
         >
-          <Button asChild size="lg" className="min-h-[44px] w-full sm:w-auto px-7 py-4 text-base rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 active:scale-95 border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-            <Link to="/app/map">
-              Explore Live Map <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
-            </Link>
-          </Button>
-          <Button asChild size="lg" variant="outline" className="min-h-[44px] w-full sm:w-auto px-7 py-4 text-base rounded-xl border border-cyan-500/30 hover:border-cyan-500/60 hover:bg-cyan-500/10 text-cyan-200 font-semibold backdrop-blur-xl transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-            <Link to="/app/planning">
-              Planning Observatory
-            </Link>
-          </Button>
-          <Button asChild size="lg" variant="outline" className="min-h-[44px] w-full sm:w-auto px-6 py-4 text-base rounded-xl border border-surface-50/20 hover:border-surface-50/40 hover:bg-surface-50/5 transition-transform hover:scale-105 backdrop-blur-xl text-white font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-            <Link to="/register-tenant">
-              Early Access
-            </Link>
-          </Button>
+<Button asChild size="lg" className="min-h-[44px] w-full sm:w-auto px-7 py-4 text-base rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 active:scale-95 border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+             <Link to="/app/map">
+               Explore Live Map <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
+             </Link>
+           </Button>
+<Button asChild size="lg" variant="outline" className="min-h-[44px] w-full sm:w-auto px-7 py-4 text-base rounded-xl border border-cyan-500/30 hover:border-cyan-500/60 hover:bg-cyan-500/10 text-cyan-200 font-semibold backdrop-blur-xl transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+             <Link to="/app/planning">
+               Planning Observatory <ArrowRight className="w-4 h-4" aria-hidden="true" />
+             </Link>
+           </Button>
+<Button asChild size="lg" variant="outline" className="min-h-[44px] w-full sm:w-auto px-6 py-4 text-base rounded-xl border border-surface-50/20 hover:border-surface-50/40 hover:bg-surface-50/5 transition-transform hover:scale-105 backdrop-blur-xl text-white font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+             <Link to="/register-tenant">
+               Early Access <ArrowRight className="w-4 h-4" aria-hidden="true" />
+             </Link>
+           </Button>
         </motion.div>
 
         {/* Active inspect-point data card (from TerrainHeroMap selection) */}
@@ -209,7 +214,12 @@ export const HeroSection: React.FC = () => {
                 {activePoint.stat}
               </div>
               <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
+              <div className="mt-1 text-[11px] text-surface-400 italic">
+                Illustrative figures from CoCT GV2025 / MPBL observatory fixtures.
+              </div>
             </div>
+            {/* Hybrid live data action (static default; opt-in live query) */}
+            <LiveFiguresButton pointId={activePoint.id} />
           </motion.aside>
         )}
 
@@ -238,5 +248,77 @@ export const HeroSection: React.FC = () => {
         </motion.div>
       </div>
     </section>
+  );
+};
+
+/**
+ * Hybrid live data action (Phase 8): a deterministic static inspect card by
+ * default; the user can opt into a live CoCT catalog query routed through
+ * /api/proxy, with graceful inline failure states (no alerts, no toasts in
+ * fallback copy).
+ */
+const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
+  const [state, setState] = React.useState<
+    | { kind: "idle" }
+    | { kind: "loading" }
+    | { kind: "ok"; layerCount: number; ms: number }
+    | { kind: "error" }
+  >({ kind: "idle" });
+
+  const loadLive = React.useCallback(async () => {
+    setState({ kind: "loading" });
+    const t0 = performance.now();
+    try {
+      const url = new URL("/api/proxy", window.location.origin);
+      url.searchParams.set(
+        "url",
+        "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/ArcGIS/rest/services?f=json"
+      );
+      const res = await fetch(url.toString());
+      if (!res.ok) throw new Error(`proxy ${res.status}`);
+      const data = (await res.json()) as { services?: unknown[] };
+      const layerCount = Array.isArray(data.services) ? data.services.length : 0;
+      setState({ kind: "ok", layerCount, ms: Math.round(performance.now() - t0) });
+    } catch {
+      setState({ kind: "error" });
+    }
+  }, []);
+
+  if (state.kind === "idle") {
+    return (
+      <button
+        type="button"
+        onClick={loadLive}
+        aria-label={`Load live figures for ${pointId}`}
+        className="mt-3 min-h-[44px] rounded-xl border border-primary-500/40 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-primary-300 hover:bg-primary-500/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      >
+        Load live figures
+      </button>
+    );
+  }
+  if (state.kind === "loading") {
+    return (
+      <div className="mt-3 flex items-center gap-2 rounded-xl border border-surface-50/10 bg-surface-900/60 px-4 py-3 text-sm text-surface-200">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-500/30 border-t-primary-500" />
+        Querying CoCT Open Data catalog via /api/proxy…
+      </div>
+    );
+  }
+  if (state.kind === "error") {
+    return (
+      <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-surface-200">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-state-warning" aria-hidden="true" />
+        <span>
+          Live figures temporarily unavailable (CoCT ODP proxy). The illustrative figures
+          above remain shown.
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 rounded-xl border border-state-success/40 bg-state-success/10 px-4 py-3 text-sm text-surface-200">
+      <span className="font-semibold text-state-success">Live check OK.</span>{" "}
+      CoCT ArcGIS catalog reachable: {state.layerCount} FeatureServers discoverable ({state.ms} ms round-trip via /api/proxy).
+    </div>
   );
 };

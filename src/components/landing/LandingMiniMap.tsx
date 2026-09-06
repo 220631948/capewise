@@ -47,6 +47,9 @@
  *   - P2 keyless basemap lock-in documented on MINI_MAP_STYLE (CARTO + Esri, no keys)
  *   - 2026-09-03: Added layerMode ('buffer' | 'hotspots') and hotspotsGeoJSON support
  *     to render C3 municipal maintenance failure clusters directly on the mini-map.
+ *   - 2026-09-05 a11y: maplibre container/canvas tabindex stripped + keyboard handler
+ *     disabled; fixes axe nested-interactive / aria-hidden-focus inside role=img
+ *     wrapper (Phase 11).
  *
  * AI AGENT NOTES:
  *   - Keep tokens surface-*, primary-*, state-* only; never raw hex or slate
@@ -205,6 +208,15 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
     });
 
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    // a11y (Phase 11): static preview wrapper has role="img" semantics; the
+    // MapLibre container defaults to tabindex=0 which violates
+    // aria-hidden-focus / nested-interactive inside it — remove focusability.
+    map.keyboard.disable();
+    map.getContainer().setAttribute("tabindex", "-1");
+    {
+      const cv = map.getCanvasContainer().querySelector("canvas");
+      if (cv) cv.setAttribute("tabindex", "-1");
+    }
 
     map.on("load", () => {
       setIsMapLoaded(true);
@@ -356,7 +368,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
       className="relative w-full overflow-hidden rounded-xl border border-surface-700/60 bg-surface-900 shadow-inner"
       style={{ height: `${height}px` }}
       aria-label={`Mini map centered at ${lng.toFixed(4)}, ${lat.toFixed(4)} showing ${erfNumber} and 500m buffer`}
-      role="img"
+role="region"
     >
       <div ref={containerRef} className="absolute inset-0 h-full w-full" style={{ minHeight: `${height}px` }} />
 

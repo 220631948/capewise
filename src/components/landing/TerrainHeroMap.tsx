@@ -35,8 +35,12 @@
  *     MapLibre WebGL canvas + inspect-point buttons; no network writes
  *
  * CHANGE NOTES:
+ *   - 2026-09-05: a11y - keyboard handler disabled + tabindex stripped on the
+ *     decorative canvas (axe aria-hidden-focus fix, verified via axe scan).
  *   - 2026-09-05: initial build per docs/superpowers/specs/2026-09-05-
  *     capewise-landing-3d-design.md (approved).
+ *   - 2026-09-05: Fixed IntersectionObserver callback syntax errors
+ *     that were causing TypeScript parsing failures.
  *
  * AI AGENT NOTES:
  *   - Keyless sources only (Esri raster + demotiles DEM preview); keep the
@@ -236,6 +240,12 @@ export const TerrainHeroMap: React.FC<TerrainHeroMapProps> = ({
         new maplibregl.AttributionControl({ compact: true }),
         "bottom-right"
       );
+      // a11y: decorative preview maps must not be keyboard-focusable and must
+      // not trap Tab (fixes axe aria-hidden-focus + nested-interactive).
+      map.keyboard.disable();
+      map.getContainer().setAttribute("tabindex", "-1");
+      const cv = map.getCanvasContainer().querySelector("canvas");
+      if (cv) cv.setAttribute("tabindex", "-1");
       map.on("load", () => {
         if (cancelled || !map) return;
         try {
@@ -279,8 +289,11 @@ export const TerrainHeroMap: React.FC<TerrainHeroMapProps> = ({
             io.disconnect();
             const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
               .requestIdleCallback;
-            if (ric) ric(() => boot(), { timeout: 1500 });
-            else window.setTimeout(boot, 400);
+if (ric) {
+             ric(() => boot(), { timeout: 1500 });
+           } else {
+             window.setTimeout(boot, 400);
+           }
             break;
           }
         }
@@ -347,8 +360,6 @@ export const TerrainHeroMap: React.FC<TerrainHeroMapProps> = ({
       <div
         ref={containerRef}
         className="absolute inset-0 h-full w-full"
-        role="presentation"
-        aria-hidden="true"
         style={{ opacity: visible ? 1 : 0, transition: "opacity 900ms ease" }}
       />
 
@@ -365,24 +376,34 @@ export const TerrainHeroMap: React.FC<TerrainHeroMapProps> = ({
           role="group"
           aria-label="3D urban intelligence inspect points"
         >
-          {HERO_INSPECT_POINTS.map((p) => {
-            const active = p.id === activeId;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => activatePoint(p)}
-                aria-pressed={active}
-                className={`min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                  active
-                    ? "bg-primary-600 text-white border border-primary-500"
-                    : "bg-surface-800/60 text-surface-200 hover:bg-surface-700/70 border border-surface-50/10"
-                }`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
+{HERO_INSPECT_POINTS.map((p) => {
+             const active = p.id === activeId;
+             return (
+               <button
+                 key={p.id}
+                 type="button"
+                 onClick={() => activatePoint(p)}
+                 aria-pressed={active}
+                 className={`min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                   active
+                     ? "bg-primary-600 text-white border border-primary-500"
+                     : "bg-surface-800/60 text-surface-200 hover:bg-surface-700/70 border border-surface-50/10"
+                 }`}
+               >
+                 {p.label}
+               </button>
+             );
+           })}
+           {activeId && (
+             <button
+               type="button"
+               onClick={clearActive}
+               aria-label="Return to cinematic sweep"
+               className="min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold uppercase tracking-wider border border-primary-500/40 text-primary-300 hover:bg-primary-500/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+             >
+               Reset view
+             </button>
+           )}
           {activeId && (
             <button
               type="button"

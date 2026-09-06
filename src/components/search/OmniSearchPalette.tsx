@@ -623,22 +623,24 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     <>
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
       <div
-        role="button"
-        tabIndex={0}
-        // Explicit name (WCAG 2.5.3: contains the full visible label text).
-        aria-label="Search address, erf, AI spatial query, layers... (open command palette)"
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsOpen(true); } }}
         onClick={() => setIsOpen(true)}
         className={cn(
           "relative flex items-center w-full max-w-md bg-surface-100/90 dark:bg-surface-900/90 hover:bg-surface-200/80 dark:hover:bg-surface-800/80 border border-surface-200 dark:border-surface-800 rounded-xl px-3 py-1.5 cursor-pointer transition-all duration-200 shadow-xs group",
           className
         )}
       >
-        <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2.5" />
-        <span className="text-xs text-surface-600 dark:text-surface-300 select-none truncate flex-1 font-medium">
-          Search address, erf, AI spatial query, layers...
-        </span>
-        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+        <button
+          type="button"
+          aria-label="Search address, erf, AI spatial query, layers..."
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsOpen(true); } }}
+          className="flex items-center flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
+        >
+          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2.5" />
+          <span className="text-xs text-surface-600 dark:text-surface-300 select-none truncate flex-1 font-medium">
+            Search address, erf, AI spatial query, layers...
+          </span>
+        </button>
+        <div className="flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
           <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-600 dark:text-surface-300 bg-surface-200/60 dark:bg-surface-800/60 border border-surface-300/60 dark:border-surface-700/60 rounded shadow-2xs">
             <span>⌘</span>
             <span>K</span>
