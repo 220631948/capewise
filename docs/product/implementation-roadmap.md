@@ -1,0 +1,107 @@
+# Implementation Roadmap — CapeWise AI-Spatial Intelligence
+
+> **Generated:** 2026-09-06 | **Goal:** Evidence-backed NL GIS query demo (POC 6) + governed agent architecture within 1–3 months.
+
+## Phase 0 — Research & Inventory (DONE)
+
+| # | Artifact | Status |
+|---|---|---|
+| 0.1 | Deep repository discovery | ✅ |
+| 0.2 | Stakeholder interview (26 answers) | ✅ |
+| 0.3 | CARTO MCP research | ✅ |
+| 0.4 | GEE access research | ✅ |
+| 0.5 | research-decisions.md (D1–D14) | ✅ |
+| 0.6 | data-source-inventory.md | ✅ |
+| 0.7 | mcp-tool-inventory.md | ✅ |
+| 0.8 | carto-capability-map.md | ✅ |
+| 0.9 | gee-architecture.md | ✅ |
+| 0.10 | osint-capability-map.md | ✅ |
+| 0.11 | open-data-strategy.md | ✅ |
+| 0.12 | PostGIS presence verification | ⏳ PENDING |
+| 0.13 | GEE registration decision (STAC hedge documented) | ⛔ Deferred |
+
+## Phase 1 — Agent-Core Skeleton + POC 6 (CURRENT)
+
+**Duration:** ~1 week | **Deliverable:** evidence-backed NL GIS query demo
+
+| # | Task | Status |
+|---|---|---|
+| 1.1 | Scaffold `src/agent-core/` (types, gateway, tools, loop, planner) | ✅ |
+| 1.2 | Implement `Tool[]` registry + 5 must-have tools | ✅ |
+| 1.3 | Wire `POST /api/agent/run` in server.ts | ✅ |
+| 1.4 | Create `scripts/poc6-demo.ts` smoke test | ✅ |
+| 1.5 | Run lint + tsc verification | ✅ |
+| 1.6 | Update AGENTS.md (agent-core contracts) | ✅ |
+
+### POC 6 Demo (1.4):
+```
+NL Query: "parcels within 500m of rail stations in Cape Town CBD"
+→ parse → planner → execute tools (buffer + parcels) → observe
+→ EvidenceItem[] (source=CoCT ODP, geometry-only)
+→ Answer with citations
+```
+
+## Phase 2 — Evidence + Multi-Source Queries
+
+| # | Task | Priority |
+|---|---|---|
+| 2.1 | OSM Overpass tool (`osm_query`) | ✅ |
+| 2.2 | OSM Nominatim geocoder tool (`osm_geocoder`) | ✅ |
+| 2.3 | EvidenceEngine (Tier 0/1/2 persistence to Firestore) | High |
+| 2.4 | Per-tenant budget estimator + guardrails (D10) | High |
+| 2.5 | CARTO MCP client + execute_query tool | Medium |
+| 2.6 | CARTO Workflow publish-as-tool integration | Medium |
+
+## Phase 3 — Remote Sensing (STAC/COG)
+
+| # | Task | Priority |
+|---|---|---|
+| 3.1 | Sentinel-2 NDVI tool (`stac_ndvi`) | High |
+| 3.2 | ESA WorldCover land cover tool | Medium |
+| 3.3 | MODIS heat island tool | Medium |
+| 3.4 | COG tile pipeline for MapLibre raster overlay | High |
+
+## Phase 4 — Production Agent Service
+
+| # | Task | Priority |
+|---|---|---|
+| 4.1 | Cloud Run agent service (independent deploy) | High |
+| 4.2 | Shared `agent-core` package (npm workspaces or git submodule) | High |
+| 4.3 | MCP server export from agent-core | Medium |
+| 4.4 | Streaming execution model (SSE/WebSocket) | Medium |
+| 4.5 | Full observability (GCP-native) | Medium |
+
+## Phase 5+ — Advanced Intelligence
+
+| # | Task | Priority |
+|---|---|---|
+| 5.1 | Property potential scoring | Medium |
+| 5.2 | Comparable sales model | Medium |
+| 5.3 | Dossier generation / verification (ADR-0008) | Medium |
+| 5.4 | Planning Intelligence domain rollout | Low |
+
+## Dependencies
+
+```
+P0 [research-decisions.md (DONE)]
+ │
+P1 [agent-core skeleton] ←── needs P0
+ │
+ ├── P2 [evidence + OSM] ←── needs P1
+ ├── P3 [STAC NDVI] ←─────── needs P1 (independent)
+ │
+ ├── P4 [Cloud Run] ←─────── needs P1 + P2
+ │
+ └── P5 [advanced] ←──────── needs P2 + P3 + P4
+```
+
+## Risks & Mitigations
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| CARTO M2M auth fails | Low | Test one tool; fallback to direct BQ API |
+| GEE never enabled | High | STAC-first path validated (no dependency) |
+| PostGIS not present | Medium | Use Firestore + Turf.js; P0.12 verify |
+| Subagent infra broken | High | Write all artifacts directly (this session) |
+| Budget overrun (Per-tenant) | Medium | D10 estimator + guardrails from Phase 2 |
+| API no prod host (AGENTS.md §8) | Certain | Phase 4 Cloud Run is the fix; don't claim otherwise |

@@ -18,7 +18,7 @@ points, presented as a continuous spatial story across the landing page.
   modules → CTA arc), executed incrementally (hero first).
 - Perf bar: **Hard 100s on A11y/BP/SEO + honest Perf with documented
   blockers** — no gaming, all Perf blockers written into
-  `.omg/state/lighthouse-baseline.md`.
+  `docs/qa/lighthouse-baseline.md`.
 - Interactivity: **Cinematic camera + 2-3 inspect points** (auto sweep +
   user-triggered fly-to + progressive data cards).
 

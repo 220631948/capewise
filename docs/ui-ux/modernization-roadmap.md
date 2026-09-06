@@ -1,6 +1,6 @@
 # CapeWise — Phased Modernization Roadmap
 
-Date: 2026-08-04 · Companion doc: `UI_UX_AUDIT.md` (all findings + evidence).
+Date: 2026-08-04 · Companion doc: `audit.md` in the same folder (all findings + evidence).
 
 Guiding principles: preserve business logic; token-clean, a11y-correct, mobile-capable,
 perf-sane UI; validate every phase in the Firebase Emulator before deploying; **each phase is

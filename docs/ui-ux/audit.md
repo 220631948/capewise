@@ -239,7 +239,7 @@ across passes to remove false positives and to attach concrete `file:line` evide
 6. **Phase 5 — Component library & consistency (M1-M8, M11-M15).**
 
 Full sequencing, complexity/impact estimates, dependencies, and risks are in
-`MODERNIZATION_ROADMAP.md`.
+`modernization-roadmap.md`.
 
 ---
 
