@@ -9,6 +9,7 @@
  * RESPONSIBILITIES:
  *   - Render the 5-step spatial due diligence pipeline
  *   - Animate step cards into view on scroll
+ *   - Display data source provenance chip showing CoCT open data/ArcGIS FeatureServer
  *
  * ARCHITECTURE ROLE:
  *   Marketing landing-page section under / (ADR-0007).
@@ -16,6 +17,7 @@
  * KEY ELEMENTS:
  *   - WorkflowSection (exported React.FC)
  *   - STEPS array representing the validated project sequence
+ *   - DataSourceChip component showing provenance
  *
  * DEPENDENCIES:
  *   - motion/react (motion); lucide-react icons
@@ -29,10 +31,10 @@
  * CHANGE NOTES:
  *   - Cleaned duplicate header block
  *   - Upgraded to reflect the authentic 5-stage project lifecycle
+ *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
  *
  * AI AGENT NOTES:
  *   - Adheres to Tailwind CSS v4 tokens and semantic HTML hierarchy
- * ============================================================
  */
 
 import React from 'react';
@@ -73,6 +75,17 @@ const STEPS = [
   }
 ];
 
+// Data source provenance chip component
+const DataSourceChip: React.FC = () => {
+  return (
+    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
+      <span className="text-primary-400">CoCT Open Data</span>
+      <span className="text-surface-400">/</span>
+      <span className="text-primary-400">ArcGIS FeatureServer</span>
+    </div>
+  );
+};
+
 export const WorkflowSection: React.FC = () => {
   return (
     <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 border-t border-surface-900 bg-surface-950/60">
@@ -87,6 +100,11 @@ export const WorkflowSection: React.FC = () => {
           <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
             Every step is traceable from official source extracts to cryptographic SHA-256 sealed delivery.
           </p>
+          
+          {/* Data source provenance chip */}
+          <div className="mt-4 flex justify-center">
+            <DataSourceChip />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6">

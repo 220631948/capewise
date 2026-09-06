@@ -11,6 +11,7 @@
  *   - Render feature cards with authentic South African spatial intelligence copy
  *   - Provide direct 1-click CTA links into live map and deal CRM workflows
  *   - Animate scroll-triggered entrance and hover effects with Framer Motion
+ *   - Display data source provenance chip showing CoCT open data/ArcGIS FeatureServer
  *
  * ARCHITECTURE ROLE:
  *   Marketing landing-page section under / (ADR-0007).
@@ -18,6 +19,7 @@
  * KEY ELEMENTS:
  *   - FeatureCards (exported React.FC)
  *   - FEATURES array with 6 verified platform capabilities
+ *   - DataSourceChip component showing provenance
  *
  * DEPENDENCIES:
  *   - motion/react (motion); lucide-react icons; react-router (Link)
@@ -25,7 +27,7 @@
  * DATA FLOW:
  *   Input:
  *     None (static marketing copy with direct app navigation)
- *   Output:
+*   Output:
  *     Rendered feature card grid with interactive CTAs
  *
  * CHANGE NOTES:
@@ -36,10 +38,10 @@
  *   - Adheres to Section 10 documentation rules and Tailwind 4 valid tokens
  *   - 2026-09-05 a11y: decorative icons aria-hidden; card CTAs meet 44px
  *     target; arrow transition gated with motion-reduce.
+ *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens strictly
- * ============================================================
  */
 
 import React from 'react';
@@ -115,6 +117,17 @@ const FEATURES: FeatureItem[] = [
   }
 ];
 
+// Data source provenance chip component
+const DataSourceChip: React.FC = () => {
+  return (
+    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
+      <span className="text-primary-400">CoCT Open Data</span>
+      <span className="text-surface-400">/</span>
+      <span className="text-primary-400">ArcGIS FeatureServer</span>
+    </div>
+  );
+};
+
 export const FeatureCards: React.FC = () => {
   return (
     <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10">
@@ -129,6 +142,11 @@ export const FeatureCards: React.FC = () => {
           <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
             A deterministic spatial intelligence platform purpose-built for property acquisitions, municipal planning, and statutory due diligence across Cape Town and the Western Cape.
           </p>
+          
+          {/* Data source provenance chip */}
+          <div className="mt-4 flex justify-center">
+            <DataSourceChip />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">

@@ -10,6 +10,7 @@
  *   - Render interactive customer persona selector
  *   - Detail specific workflows, statutory tools, and ROI impacts per persona
  *   - Provide direct onboarding CTAs tailored to each enterprise industry
+ *   - Display data source provenance chip showing CoCT open data/ArcGIS FeatureServer
  *
  * ARCHITECTURE ROLE:
  *   Marketing landing-page section mounted on Landing.tsx.
@@ -18,6 +19,7 @@
  *   - CustomerSolutionsSection (exported React.FC)
  *   - PERSONAS array with verified industry use cases (now includes center/erf/zoning for mini-map)
  *   - Per-persona LandingMiniMap (180px, 500m buffer, erf polygon)
+ *   - DataSourceChip component showing provenance
  *
  * DEPENDENCIES:
  *   - React (useState)
@@ -40,12 +42,13 @@
  *   - 2026-09-05 a11y/responsive: tabs wired to tabpanel via aria-controls/
  *     aria-labelledby; decorative icons aria-hidden; CTA row wraps at 320px.
  *   - P2 keyless: preview basemap CARTO dark_all (keyless, (c) OSM contributors (c) CARTO); satellite path Esri World_Imagery
+ *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
  *
  * AI AGENT NOTES:
  *   - Uses surface-*, primary-*, state-* tokens exclusively; no white/slate
  *   - Mini-map validates EPSG:4326 and Null-Island guard per AGENTS.md Sec.2
  *   - Mini-map is static preview (interactive:false + role=img); full GIS via Open link
- * ============================================================
+ *   - Data source chip reinforces trust and documents third-party data dependencies honestly
  */
 
 import React, { useState } from 'react';
@@ -174,6 +177,17 @@ const PERSONAS: PersonaSolution[] = [
   }
 ];
 
+// Data source provenance chip component
+const DataSourceChip: React.FC = () => {
+  return (
+    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
+      <span className="text-primary-400">CoCT Open Data</span>
+      <span className="text-surface-400">/</span>
+      <span className="text-primary-400">ArcGIS FeatureServer</span>
+    </div>
+  );
+};
+
 export const CustomerSolutionsSection: React.FC = () => {
   const [activePersona, setActivePersona] = useState(PERSONAS[0].id);
 
@@ -193,6 +207,11 @@ export const CustomerSolutionsSection: React.FC = () => {
           <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
             Whether you are scoping land development, reviewing statutory municipal rates, or sealing due diligence packages.
           </p>
+          
+          {/* Data source provenance chip */}
+          <div className="mt-4 flex justify-center">
+            <DataSourceChip />
+          </div>
         </div>
 
         {/* Persona Selector Tabs */}
@@ -242,7 +261,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                   <span className="p-2.5 rounded-xl bg-primary-500/10 text-primary-400 border border-primary-500/30">
                     <Icon className="w-6 h-6" aria-hidden="true" />
                   </span>
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-primary-400 bg-primary-500/10 px-2.5 py-1 rounded-md">
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-primary-300 px-2.5 py-1 rounded-md">
                     {current.badge}
                   </span>
                 </div>
@@ -302,28 +321,28 @@ export const CustomerSolutionsSection: React.FC = () => {
                     Open {">"}
                   </Link>
                 </div>
-              </div>
-              <div className="bg-surface-950/80 rounded-2xl border border-surface-800 p-6 flex flex-col justify-center items-center text-center">
-                <div className="text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-primary-400 via-state-info to-state-success font-mono mb-2">
-                  {current.statMetric}
-                </div>
-                <div className="text-sm font-bold text-white uppercase tracking-wider font-mono mb-4">
-                  {current.statLabel}
-                </div>
-                <div className="w-full pt-4 border-t border-surface-800/80 text-left space-y-2 text-xs text-surface-300">
-                  <div className="flex justify-between items-center">
-                    <span>Data Jurisdiction:</span>
-                    <span className="font-mono text-surface-100 font-semibold">City of Cape Town</span>
+                <div className="bg-surface-950/80 rounded-2xl border border-surface-800 p-6 flex flex-col justify-center items-center text-center">
+                  <div className="text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-primary-400 via-state-info to-state-success font-mono mb-2">
+                    {current.statMetric}
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span>Spatial Standard:</span>
-                    <span className="font-mono text-surface-100 font-semibold">EPSG:4326 / EPSG:3857</span>
+                  <div className="text-sm font-bold text-white uppercase tracking-wider font-mono mb-4">
+                    {current.statLabel}
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span>Audit Assurance:</span>
-                    <span className="font-mono text-state-success font-semibold flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5" /> Cryptographically Sealed
-                    </span>
+                  <div className="w-full pt-4 border-t border-surface-800/80 text-left space-y-2 text-xs text-surface-300">
+                    <div className="flex justify-between items-center">
+                      <span>Data Jurisdiction:</span>
+                      <span className="font-mono text-surface-100 font-semibold">City of Cape Town</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span>Spatial Standard:</span>
+                      <span className="font-mono text-surface-100 font-semibold">EPSG:4326 / EPSG:3857</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span>Audit Assurance:</span>
+                      <span className="font-mono text-state-success font-semibold flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5" /> Cryptographically Sealed
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>

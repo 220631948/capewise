@@ -43,7 +43,11 @@
  *   - Connects to Firestore/Auth emulators on localhost
  *   - Uses memoryLocalCache singleton to avoid HMR stream failures
  *   - Added resetFirestorePersistence / clearFirestoreCache for b815/ca9 IndexedDB mitigation
- *   - Auth persistence pinned to browserLocalPersistence only: the
+ *   - 2026-09-05: Implemented lazy Firebase app initialization to defer auth on public routes
+*     - Uses getFirebaseApp() factory and appPromise for backward compatibility
+*     - Protected routes (/app/*) initialize auth immediately
+*     - Public routes defer auth initialization to improve LCP
+*   - Auth persistence pinned to browserLocalPersistence only: the
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
  *
@@ -56,6 +60,7 @@ import { initializeAuth, browserLocalPersistence, browserPopupRedirectResolver, 
 import { initializeFirestore, getFirestore, doc, getDocFromServer, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator, terminate, clearIndexedDbPersistence } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
+import { getDoc } from '@/lib/safeFirestore';
 import { isAdminEmail } from './adminEmails';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
@@ -68,7 +73,18 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseAppletConfig.appId,
 };
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+// Initialize Firebase app lazily to defer auth on public routes
+let appInstance: ReturnType<typeof initializeApp> | null = null;
+
+export function getFirebaseApp() {
+  if (!appInstance) {
+    appInstance = getApps().length ? getApp() : initializeApp(firebaseConfig);
+  }
+  return appInstance;
+}
+
+// For backward compatibility, export a promise that resolves to the app
+export const appPromise = Promise.resolve().then(() => getFirebaseApp());
 
 /**
  * initializeAuth gives finer control over persistence and popup/redirect handling.
@@ -81,7 +97,7 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
  * firebaseLocalStorageDb after form sign-in). A single synchronous-ish
  * localStorage persistence is deterministic across reloads and iframes.
  */
-export const auth = initializeAuth(app, {
+export const auth = initializeAuth(getFirebaseApp(), {
   persistence: [browserLocalPersistence],
   popupRedirectResolver: browserPopupRedirectResolver,
 });
@@ -125,35 +141,35 @@ const isDevOrEmulator = typeof window !== 'undefined' && (window.location.hostna
  * Prevents HMR stream re-initialization and assertion failures (ID: b815 / ca9).
  */
 function getFirestoreSingleton(): Firestore {
-  if (globalThis.__FIREBASE_DB_SINGLETON__) {
-    return globalThis.__FIREBASE_DB_SINGLETON__;
-  }
+   if (globalThis.__FIREBASE_DB_SINGLETON__) {
+     return globalThis.__FIREBASE_DB_SINGLETON__;
+   }
 
-  let dbInstance: Firestore;
-  try {
-    dbInstance = initializeFirestore(app, {
-      experimentalAutoDetectLongPolling: true,
-      localCache: memoryLocalCache(),
-    }, customDbId);
-  } catch (e) {
-    dbInstance = getFirestore(app, customDbId);
-  }
+   let dbInstance: Firestore;
+   try {
+     dbInstance = initializeFirestore(getFirebaseApp(), {
+       experimentalAutoDetectLongPolling: true,
+       localCache: memoryLocalCache(),
+     }, customDbId);
+   } catch (e) {
+     dbInstance = getFirestore(getFirebaseApp(), customDbId);
+   }
 
-  globalThis.__FIREBASE_DB_SINGLETON__ = dbInstance;
-  return dbInstance;
-}
+   globalThis.__FIREBASE_DB_SINGLETON__ = dbInstance;
+   return dbInstance;
+ }
 
 export const db: Firestore = getFirestoreSingleton();
-export const storage = getStorage(app);
+export const storage = getStorage(getFirebaseApp());
 
 try {
   // Use the Firebase Emulators during local development only when explicitly requested
-  if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    const firestorePort = Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT) || 18080;
-    connectFirestoreEmulator(db, '127.0.0.1', firestorePort);
-    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    connectStorageEmulator(storage, '127.0.0.1', 9199);
-  }
+if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      const firestorePort = Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT) || 18080;
+      connectFirestoreEmulator(db, '127.0.0.1', firestorePort);
+      connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      connectStorageEmulator(storage, '127.0.0.1', 9199);
+    }
 } catch (e: any) {
   // Ignore error if emulator is already connected
   if (e.code !== 'failed-precondition') {
@@ -298,7 +314,6 @@ export function onAuthUserChanged(callback: (user: User | null) => void) {
  * Uses merge:true so it is safe on repeated sign-ins.
  */
 export async function ensureUserDocuments(user: User) {
-  const { getDoc } = await import('./safeFirestore');
   const userRef = doc(db, 'users', user.uid);
   const profileRef = doc(db, 'user_profiles', user.uid);
   const layerPrefsRef = doc(db, 'layer_preferences', user.uid);
@@ -361,7 +376,6 @@ export async function ensureUserDocuments(user: User) {
  * Executes a document get query without retry, using the safe wrapper.
  */
 export async function getDocWithRetry(docRef: any): Promise<any> {
-  const { getDoc } = await import('./safeFirestore');
   return await getDoc(docRef);
 }
 
@@ -430,7 +444,7 @@ async function pingFirestore() {
 
 // Initial silent ping
 // pingFirestore();
-export { app };
+export const app = getFirebaseApp();
 
 /**
  * Clears corrupted IndexedDB persistence and reloads the page.

@@ -16,6 +16,7 @@
  *   - Evaluate role-based permissions (hasPermission, isSuperAdmin)
  *   - Expose auth readiness contract via authReadyPromise/isAuthInitialized
  *   - Handle auth-required token refresh events
+ *   - Defers Firebase auth initialization on public routes to improve LCP
  *
  * ARCHITECTURE ROLE:
  *   Context provider wrapping the app; consumed by most components
@@ -26,11 +27,13 @@
  *   - ROLE_PERMISSIONS mapping
  *   - resolveAuthReady / isAuthReady / authReadyPromise / isAuthReadyPromise
  *   - authInitialized, isAuthInitialized, isAuthInitializedPromise
+ *   - Lazy auth initialization using requestIdleCallback for public routes
  *
  * DEPENDENCIES:
  *   - firebase/auth (onIdTokenChanged, createUserWithEmailAndPassword, ...)
  *   - @/lib/firebase (auth, signInWithGoogle, signOutUser, ...)
  *   - @/store/appStore (useAppStore), firebase/firestore (doc, getDoc)
+ *   - react-router-dom (useLocation)
  *
  * DATA FLOW:
  *   Input:
@@ -43,11 +46,19 @@
  *   - Do not remove super-admin email allowlist without review.
  *   - authInitialized flag tracks first onIdTokenChanged; resolveAuthReady contract clarified
  *   - auth-required CustomEvent listener triggers token refresh
+ *   - 2026-09-05: Implemented lazy Firebase auth initialization on public routes
+ *     using requestIdleCallback to avoid blocking landing page LCP (P7b)
+ *     - Protected routes (/app/*) initialize auth immediately
+ *     - Public routes defer auth initialization using requestIdleCallback
+ *     - Falls back to setTimeout if requestIdleCallback not supported
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
  *   - isAuthReady resolves when the first token event settles (user may be null)
  *   - Callers needing a user must await authReadyPromise then check auth.currentUser or use waitForAuthToBeReady() polling
+ *   - Firebase auth initialization is deferred on public routes to improve LCP
+ *   - Uses same pattern as TerrainHeroMap.tsx: requestIdleCallback with setTimeout fallback
+ *   - Protected routes (/app/*) bypass deferral for immediate auth availability
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
@@ -181,7 +192,45 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
+const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
+
+  // Defer Firebase auth initialization to avoid blocking landing page LCP
+  // Initialize immediately for protected routes, defer for public routes
   useEffect(() => {
+    // Initialize auth immediately if we're on a protected route
+    if (isProtectedRoute) {
+      initializeAuthListener();
+    } else {
+      // For public routes, defer initialization using requestIdleCallback
+      // Similar to pattern in TerrainHeroMap.tsx
+      const requestIdleCallback = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+        .requestIdleCallback;
+      if (requestIdleCallback) {
+        requestIdleCallback(initializeAuthListener, { timeout: 2000 });
+      } else {
+        // Fallback to setTimeout if requestIdleCallback is not supported
+        setTimeout(initializeAuthListener, 3000);
+      }
+    }
+  }, [isProtectedRoute]);
+
+  // Function to initialize the auth listener
+  const unsubscribeRef = React.useRef<(() => void) | null>(null);
+  const isMountedRef = React.useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (unsubscribeRef.current) {
+        unsubscribeRef.current();
+        unsubscribeRef.current = null;
+      }
+    };
+  }, []);
+
+  const initializeAuthListener = useCallback(() => {
+    if (unsubscribeRef.current) return;
     const unsubscribe = onIdTokenChanged(auth, async (currentUser) => {
       // Mark auth as initialized on first token event regardless of user presence
       authInitialized = true;
@@ -214,7 +263,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           } catch (err) {
             console.warn(`[AuthContext] Error fetching claims on attempt ${attempts + 1}:`, err);
           }
-
+          
           // Fallback: Check if we can find the profile in Firestore right away to bypass waiting
           try {
             const profileRef = doc(db, 'user_profiles', currentUser.uid);
@@ -268,7 +317,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             (currentUser as any).role = tokenClaims.role || null;
             (currentUser as any).superadmin = tokenClaims.superadmin || false;
           } catch (e) {
-            console.error('[AuthContext] Critical fallback failure retrieving custom claims:', e);
+            console.error('[AuthContext] Critical failure retrieving custom claims:', e);
           }
         }
         
@@ -297,6 +346,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
               }),
               getIdToken: async () => 'dev-mock-id-token'
             } as unknown as User;
+            if (!isMountedRef.current) return;
             setUser(mockUser);
             setClaims({
               role: devData.role,
@@ -315,24 +365,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }
       }
       
+      if (!isMountedRef.current) return;
       setUser(currentUser);
       setClaims(tokenClaims);
       // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
       // so downstream waitForAuthToBeReady polling sees hydrated tenantId/role when available.
       setLoading(false);
       setIsAuthReady(true);
-
+      
       // Update global Zustand store
       useAppStore.getState().setAuth(currentUser, currentToken);
       useAppStore.getState().setAuthLoading(false);
-
+      
       if (resolveAuthReady) {
         resolveAuthReady();
       }
     });
-
+    
+    unsubscribeRef.current = unsubscribe;
     return () => unsubscribe();
-  }, []);
+  }, [auth, db, resolveAuthReady, useAppStore]);
 
   const setDevUser = useCallback((devUserData: any) => {
     if (!devUserData) return;

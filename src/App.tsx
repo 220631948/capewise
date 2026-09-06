@@ -135,7 +135,9 @@ import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { Toaster } from '@/components/ui/Toaster';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
 import { initializeMapsDiagnosticMonitor } from '@/utils/mapsDiagnostics';
-import '@/utils/firestoreDiagnostics';
+// P7b (2026-09-05): do NOT statically import '@/utils/firestoreDiagnostics' here —
+// it pulls firebase/auth+firestore into the public landing chunk. It is loaded
+// dynamically below only for /app routes.
 
 import { useProfile } from '@/contexts/useProfile';
 
@@ -168,6 +170,9 @@ export default function App() {
     } catch (e) {
       console.error("Failed to initialize maps diagnostic monitor:", e);
     }
+    // Firestore diagnostics: /app-only dynamic import (keeps vendor-firebase
+    // out of the public landing chunk graph).
+    void import('@/utils/firestoreDiagnostics').catch(() => { /* dev-only tool */ });
 
     // System Bootstrapping - Seed data if it's a fresh environment
     // In production, this would be guarded by a more robust check
