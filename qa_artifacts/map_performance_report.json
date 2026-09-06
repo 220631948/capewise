@@ -1,28 +1,28 @@
 {
-  "timestamp": "2026-09-02T11:09:03.779Z",
+  "timestamp": "2026-09-06T10:07:32.195Z",
   "route": "/app/map",
   "status": 200,
-  "loadDurationMs": 1169,
+  "loadDurationMs": 1280,
   "scores": {
-    "performance": 81,
+    "performance": 91,
     "accessibility": 100,
     "bestPractices": 100,
     "seo": 100
   },
   "webVitals": {
-    "ttfb": "12 ms",
-    "firstPaint": "928 ms",
-    "firstContentfulPaint": "928 ms",
-    "domContentLoaded": "1160 ms",
-    "completeLoad": "1191 ms"
+    "ttfb": "24 ms",
+    "firstPaint": "444 ms",
+    "firstContentfulPaint": "444 ms",
+    "domContentLoaded": "1270 ms",
+    "completeLoad": "1302 ms"
   },
   "domAndMemory": {
-    "domNodeCount": 157,
-    "jsHeapUsedMB": 35,
-    "totalJSHeapMB": 40,
-    "jsEventListeners": 251,
+    "domNodeCount": 167,
+    "jsHeapUsedMB": 49,
+    "totalJSHeapMB": 57,
+    "jsEventListeners": 193,
     "layoutCount": 8,
-    "recalcStyleCount": 41
+    "recalcStyleCount": 36
   },
   "accessibility": {
     "totalButtons": 7,
@@ -38,11 +38,11 @@
     "zoomControlWorked": false
   },
   "network": {
-    "totalRequests": 193,
+    "totalRequests": 117,
     "failedRequests": 0
   },
   "consoleDiagnostics": {
-    "totalMessages": 11,
+    "totalMessages": 9,
     "errors": 0,
     "warnings": 0
   }
