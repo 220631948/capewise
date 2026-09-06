@@ -44,10 +44,12 @@
  *   - Uses memoryLocalCache singleton to avoid HMR stream failures
  *   - Added resetFirestorePersistence / clearFirestoreCache for b815/ca9 IndexedDB mitigation
  *   - 2026-09-05: Implemented lazy Firebase app initialization to defer auth on public routes
-*     - Uses getFirebaseApp() factory and appPromise for backward compatibility
-*     - Protected routes (/app/*) initialize auth immediately
-*     - Public routes defer auth initialization to improve LCP
-*   - Auth persistence pinned to browserLocalPersistence only: the
+ *     - Uses getFirebaseApp() factory and appPromise for backward compatibility
+ *     - Protected routes (/app/*) initialize auth immediately
+ *     - Public routes defer auth initialization to improve LCP
+ *   - 2026-09-06: Enabled experimentalForceLongPolling to eliminate 10s WebSocket
+ *     discovery delay and ensure instant Firestore connection in web browsers.
+ *   - Auth persistence pinned to browserLocalPersistence only: the
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
  *
@@ -148,7 +150,7 @@ function getFirestoreSingleton(): Firestore {
    let dbInstance: Firestore;
    try {
      dbInstance = initializeFirestore(getFirebaseApp(), {
-       experimentalAutoDetectLongPolling: true,
+       experimentalForceLongPolling: true,
        localCache: memoryLocalCache(),
      }, customDbId);
    } catch (e) {

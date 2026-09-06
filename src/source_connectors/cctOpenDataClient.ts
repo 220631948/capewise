@@ -40,6 +40,7 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-09-06: Integrated getApiBaseUrl from @/utils/apiConfig for cross-origin Azure API routing
  *   - Implemented 3-Tier cadastre architecture per Requirement R3
  *   - Added Lo19/Lo27 coordinate reprojection & zero [0,0] Null Island rejection
  *   - Calibrated 5 Retreat Road, Cafda Village primary test fixture
@@ -64,6 +65,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
 import * as turf from '@turf/turf';
 import { fetchJson } from '../lib/robustFetch';
+import { getApiBaseUrl } from '../utils/apiConfig';
 
 // ============================================================
 // TIER 1: FAST LRU MEMORY CACHE (<10ms)
@@ -419,7 +421,7 @@ export const CCT_OPEN_DATA_CONFIG = {
 };
 
 async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+  const origin = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
   let targetUrl: string;
   if (url.startsWith('/')) {
     targetUrl = `${origin}${url}`;
