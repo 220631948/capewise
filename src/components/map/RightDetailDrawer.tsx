@@ -131,7 +131,7 @@ import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen } from 'lucide
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
-import { SiteAssemblyStudio } from './SiteAssemblyStudio';
+const SiteAssemblyStudio = React.lazy(() => import('./SiteAssemblyStudio').then(m => ({ default: m.SiteAssemblyStudio })));
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';

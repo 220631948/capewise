@@ -83,7 +83,7 @@ export function CoreMapViewer({ mapState, onMapStateChange, geoJsonData }: CoreM
   if (mapState.is3D && webglAvailable) {
     return (
       <Map3D
-        center={mapState.center}
+        center={mapState.center ? { lat: mapState.center.lat, lng: mapState.center.lng, altitude: (mapState.center as any).altitude ?? 0 } : undefined}
         tilt={mapState.pitch || 45}
         heading={mapState.bearing}
         range={1000} // Approximate distance from camera
