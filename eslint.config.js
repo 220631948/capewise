@@ -98,6 +98,7 @@ import tseslint from 'typescript-eslint';
 import localRules from './eslint-rules/index.cjs';
 import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 import unusedImports from 'eslint-plugin-unused-imports';
+import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
   { ignores: ['dist'] },
@@ -114,6 +115,7 @@ export default tseslint.config(
         rules: localRules.rules,
       },
       'unused-imports': unusedImports,
+       'react-hooks': reactHooks,
     },
     rules: {
       'no-unused-vars': 'off',

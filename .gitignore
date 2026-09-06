@@ -57,6 +57,8 @@ test-results/
 .ai-memory/
 *.png
 *.yml
+!.github/**/*.yml
+!.github/*.yml
 *.md
 !.env.example
 !AGENTS.md
