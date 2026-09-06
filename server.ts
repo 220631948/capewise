@@ -130,6 +130,7 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
+import { createEngine } from './src/agent-core/index.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -358,6 +359,8 @@ async function startServer() {
         'opendata.arcgis.com',
         'arcgis.com',
         'nominatim.openstreetmap.org',
+        'overpass-api.de',
+        'overpass.kumi.systems',
         'api.opencagedata.com'
       ];
       
@@ -2634,6 +2637,59 @@ Your answers MUST adhere to the following rules:
          });
        }
     })();
+  });
+
+  app.post('/api/agent/run', async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const query = body.query;
+      if (!query || typeof query !== 'string' || query.trim().length === 0) {
+        return res.status(400).json({ error: 'Query is required as a non-empty string', code: 'INVALID_QUERY' });
+      }
+      if (query.length > 2000) {
+        return res.status(413).json({ error: 'Query too long (max 2000 chars)', code: 'PAYLOAD_TOO_LARGE' });
+      }
+      const safeQuery = String(query).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 2000);
+
+      let safeCenter: [number, number] | undefined;
+      if (body.center && typeof body.center === 'object') {
+        const lng = Number(body.center.lng ?? body.center.longitude);
+        const lat = Number(body.center.lat ?? body.center.latitude);
+        if (Number.isFinite(lng) && Number.isFinite(lat)) {
+          safeCenter = [lng, lat];
+        }
+      }
+
+      const engine = createEngine({
+        fetch: globalThis.fetch.bind(globalThis),
+        now: () => new Date(),
+        newId: () => crypto.randomUUID(),
+      });
+
+      const run = await engine.run(
+        {
+          query: safeQuery,
+          center: safeCenter,
+          radiusMeters:
+            typeof body.radiusMeters === 'number' && body.radiusMeters > 0
+              ? body.radiusMeters
+              : undefined,
+          erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+        },
+        {
+          userId: String(typeof body.userId === 'string' ? body.userId : 'anonymous').slice(0, 128),
+          tenantId: String(typeof body.tenantId === 'string' ? body.tenantId : 'default').slice(0, 64),
+          sessionId: String(typeof body.sessionId === 'string' ? body.sessionId : 'cli').slice(0, 64),
+          traceId: crypto.randomUUID(),
+          budgetRemainingCent: 200,
+        }
+      );
+
+      res.json({ run });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: 'Agent run failed', code: 'AGENT_RUN_ERROR', message });
+    }
   });
 
   app.post('/api/seed', async (req, res) => {

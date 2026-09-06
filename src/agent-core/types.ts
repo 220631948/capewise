@@ -1,0 +1,174 @@
+/**
+ * ============================================================
+ * FILE: src/agent-core/types.ts
+ * PURPOSE:
+ *   Canonical contracts for the CapeWise agent-core runtime: tools,
+ *   evidence items, plans, execution results, and engine dependencies.
+ *   These types are shared by the deterministic planner, tool registry,
+ *   and execution loop so the whole subsystem speaks one vocabulary.
+ *
+ * RESPONSIBILITIES:
+ *   - Define CapeWiseTool (name, schema, tier, cost, auth, handler).
+ *   - Define ToolResult / EvidenceItem for evidence-grounded output
+ *     (Tier 0 ephemeral, Tier 1 analysis objects, Tier 2 sealed).
+ *   - Define AgentPlan / AgentPlanStep / AgentStepResult / AgentRunResult
+ *     for the plan -> execute -> observe -> reflect loop.
+ *   - Define AgentToolContext (tenancy, auth, budget, trace) and the
+ *     AgentEngineDeps injection surface used to keep agent-core
+ *     standalone-buildable without server-only imports.
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by every module under src/agent-core (tools, planner,
+ *   loop, gateway) and by the Express /api/agent/run adapter in
+ *   server.ts. Intentionally free of Firebase and Express imports so the
+ *   package can be extracted for Cloud Run in Phase 4.
+ *
+ * KEY ELEMENTS:
+ *   - LngLat, EvidenceItem, ToolResult, CapeWiseTool
+ *   - AgentPlanStep, AgentPlan, AgentIntent, AgentStepResult, AgentRunResult
+ *   - AgentToolContext, AgentEngineDeps, AgentBadge
+ *
+ * DEPENDENCIES:
+ *   - geojson (Feature, Polygon, MultiPolygon, FeatureCollection, Position)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Nothing at runtime; import-time type graph only.
+ *   Output:
+ *     Structural types consumed by planner, tools, loop, and server wiring.
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-06: Initial agent-core contracts matching the architecture
+ *     recorded in docs/agent/agent-architecture.md and the tool inventory
+ *     in docs/agent/mcp-tool-inventory.md.
+ *
+ * AI AGENT NOTES:
+ *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
+ *   - Evidence discipline (D14): an answer is either grounded in
+ *     EvidenceItem[] or explicitly labeled general knowledge.
+ *   - costEstimate is in ZAR cents so per-tenant budgets can be summed
+ *     with integers, no float drift.
+ *   - Keep this file import-light: never import server/firebase modules.
+ * ============================================================
+ */
+import type {
+  Feature,
+  FeatureCollection,
+  MultiPolygon,
+  Polygon,
+  Position,
+} from 'geojson';
+
+export type LngLat = [number, number];
+
+export type PolygonGeometry = Feature<Polygon | MultiPolygon>;
+
+export type AgentRole =
+  | 'orchestrator'
+  | 'analyst'
+  | 'evidence-guardian';
+
+export type AgentIntent =
+  | 'parcels_in_buffer'
+  | 'zoning_at_point'
+  | 'valuation_lookup'
+  | 'unknown';
+
+export type AgentBadge =
+  | 'budget-limited'
+  | 'partial'
+  | 'general-knowledge';
+
+export interface EvidenceItem {
+  id: string;
+  source: string;
+  sourceUrl: string;
+  toolName: string;
+  capturedAt: string;
+  geometryType: 'point' | 'polygon' | 'multipolygon' | 'none';
+  confidence: 'high' | 'medium' | 'low';
+  tier: 0 | 1 | 2;
+  assertions: string[];
+}
+
+export interface ToolResult {
+  content: Array<
+    | { type: 'text'; text: string }
+    | { type: 'json'; data: unknown }
+  >;
+  evidence: EvidenceItem[];
+  annotations?: Record<string, unknown>;
+}
+
+export interface AgentToolContext {
+  userId: string;
+  tenantId: string;
+  sessionId: string;
+  traceId: string;
+  budgetRemainingCent: number;
+}
+
+export interface CapeWiseTool<TSchema = Record<string, unknown>> {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  tier: 'spatial' | 'planning' | 'evidence' | 'analytics';
+  costEstimateCent: number;
+  requiresAuth: boolean;
+  egress: string[];
+  handler: (
+    input: TSchema,
+    ctx: AgentToolContext
+  ) => Promise<ToolResult> | ToolResult;
+}
+
+export interface AgentPlanStep {
+  stepId: string;
+  toolName: string;
+  input: Record<string, unknown>;
+  rationale: string;
+}
+
+export interface AgentPlan {
+  intent: AgentIntent;
+  query: string;
+  steps: AgentPlanStep[];
+}
+
+export interface AgentStepResult {
+  stepId: string;
+  toolName: string;
+  ok: boolean;
+  error?: string;
+  result?: ToolResult;
+}
+
+export interface AgentRunResult {
+  traceId: string;
+  plan: AgentPlan;
+  stepResults: AgentStepResult[];
+  answer: string;
+  evidence: EvidenceItem[];
+  totalCostCent: number;
+  converged: boolean;
+  badges: AgentBadge[];
+}
+
+export interface AgentEngineDeps {
+  fetch: typeof fetch;
+  now: () => Date;
+  newId: () => string;
+  parcelLookup?: (
+    input: { erfNo?: string; lngLat?: LngLat },
+    ctx: AgentToolContext
+  ) => Promise<Feature | FeatureCollection | null>;
+}
+
+export interface RunRequest {
+  query: string;
+  center?: LngLat;
+  radiusMeters?: number;
+  erfNo?: string;
+}
+
+export type { Feature, FeatureCollection, MultiPolygon, Polygon, Position };
