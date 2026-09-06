@@ -1,0 +1,140 @@
+/**
+ * ============================================================
+ * FILE: src/agent-core/tools/arcGisQuery.ts
+ * PURPOSE:
+ *   Shared helper for issuing FeatureServer (ArcGIS REST) queries from
+ *   agent tools against City of Cape Town (CoCT) Open Data Portal
+ *   endpoints, always requesting WGS84 (outSR=4326) GeoJSON output.
+ *   Encapsulates URL construction, query parameter encoding, and the
+ *   null-island / range guardrails mandated by AGENTS.md section 2.
+ *
+ * RESPONSIBILITIES:
+ *   - Build ArcGIS REST FeatureServer query URLs with geometry filters.
+ *   - Enforce EPSG:4326 output (outSR=4326, f=geojson, geometryType).
+ *   - Provide a curated CoCT endpoint map for the agent tool registry.
+ *   - Validate [lng,lat] centers against [-180,180] x [-90,90] and
+ *     reject the Null-Island [0,0] degenerate center.
+ *
+ * ARCHITECTURE ROLE:
+ *   Imported only by src/agent-core/tools/* that talk to CoCT ODP.
+ *   Uses the injected fetch from AgentEngineDeps so no global/fetch
+ *   assumptions leak into the shared package. Egress hosts are declared
+ *   in the egress field of each tool (CapeWise egress allowlist).
+ *
+ * KEY ELEMENTS:
+ *   - COCT_FEATURE_ENDPOINTS: canonical Property/Zoning layer URLs.
+ *   - assertValidCenter(): EPSG:4326 + Null-Island guardrails.
+ *   - queryFeatureServer(): generic GET query returning GeoJSON.
+ *
+ * DEPENDENCIES:
+ *   - geojson types
+ *   - ../types (LngLat, AgentEngineDeps)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     endpoint string, query params (geometry, outFields, limit), deps.fetch
+ *   Output:
+ *     Parsed GeoJSON FeatureCollection JSON (raw unknown, typed at call site)
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-06: Initial extraction for the agent-core tool skeleton.
+ *     Uses direct FeatureServer URLs (public, CORS-open) rather than the
+ *     /api/proxy contract, which is not yet documented for agent use.
+ *
+ * AI AGENT NOTES:
+ *   - ArcGIS REST returns [x, y] = [lng, lat] when outSR=4326; never
+ *     transpose.
+ *   - resultRecordCount is capped here to protect demo budgets; raise the
+ *     caller-supplied limit, not this floor.
+ *   - geometryType=esriGeometryPolygon requires an esri polygon ({rings,
+ *     spatialReference:{wkid:4326}}); toEsriPolygonGeometry converts GeoJSON
+ *     coordinates. ArcGIS also requires a where clause (1=1 is emitted).
+ * ============================================================
+ */
+import type { FeatureCollection, Position } from 'geojson';
+import type { LngLat } from '../types';
+
+export const COCT_FEATURE_ENDPOINTS = {
+  parcels:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
+  zoning:
+    'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
+} as const;
+
+function assertValidCenter(lngLat: LngLat): void {
+  const [lng, lat] = lngLat;
+  if (lng === 0 && lat === 0) {
+    throw new Error(
+      'Null-Island guardrail: refusing to run spatial analysis centered on [0,0]'
+    );
+  }
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+    throw new Error('center must contain finite numbers');
+  }
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+    throw new Error(
+      `center out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`
+    );
+  }
+}
+
+function toEsriPolygonGeometry(polygonJson: unknown): string {
+  if (!polygonJson || typeof polygonJson !== 'object') {
+    throw new Error('polygonJson must be a polygon geometry object');
+  }
+  const poly = polygonJson as {
+    rings?: Position[][];
+    coordinates?: Position[][];
+  };
+  const rings = poly.rings ?? poly.coordinates;
+  if (!Array.isArray(rings) || rings.length === 0) {
+    throw new Error('polygon geometry must contain non-empty rings');
+  }
+  return JSON.stringify({ rings, spatialReference: { wkid: 4326 } });
+}
+
+export interface FeatureQueryParams {
+  center?: LngLat;
+  polygonJson?: unknown;
+  outFields?: string[];
+  maxFeatures?: number;
+}
+
+export async function queryFeatureServer(
+  endpoint: string,
+  params: FeatureQueryParams,
+  fetcher: typeof fetch
+): Promise<FeatureCollection> {
+  const query = new URLSearchParams();
+  query.set('where', '1=1');
+  query.set('f', 'geojson');
+  query.set('outSR', '4326');
+  query.set('inSR', '4326');
+  query.set('outFields', params.outFields?.join(',') ?? '*');
+  query.set(
+    'resultRecordCount',
+    String(Math.min(params.maxFeatures ?? 50, 200))
+  );
+
+  if (params.polygonJson !== undefined) {
+    query.set('geometryType', 'esriGeometryPolygon');
+    query.set('spatialRel', 'esriSpatialRelIntersects');
+    query.set('geometry', toEsriPolygonGeometry(params.polygonJson));
+  } else if (params.center !== undefined) {
+    assertValidCenter(params.center);
+    query.set('geometryType', 'esriGeometryPoint');
+    query.set('geometry', `{"x":${params.center[0]},"y":${params.center[1]}}`);
+  }
+
+  const response = await fetcher(`${endpoint}/query?${query.toString()}`, {
+    headers: { Accept: 'application/geo+json, application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(
+      `FeatureServer query failed (${response.status}): ${response.statusText}`
+    );
+  }
+  return (await response.json()) as FeatureCollection;
+}
+
+export { assertValidCenter };
