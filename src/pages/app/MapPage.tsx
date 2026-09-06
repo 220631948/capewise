@@ -127,6 +127,9 @@
  *     aligned search button accessible name to eliminate label-content mismatch.
  *   - 2026-09-04 Console zero-error: Conditionally mount ArcGisSpatialGeoprocessingHUD only when
  *     showGeoprocessing is active to eliminate background geodesic buffer re-render loops.
+ *   - 2026-09-06 Track B & Zero-Occlusion: Mounted SuburbScanLayer with interactive anomaly clusters
+ *     linking to MPRA Section 49 Appeal Drawer; implemented zero-occlusion docked auto-collapse layout
+ *     during active spatial drawing; aligned search button accessible name with Command K shortcut.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -160,6 +163,7 @@ import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SourceManager } from "@/components/map/SourceManager";
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { ProjectPulseLayer } from "@/components/map/ProjectPulseLayer";
+import { SuburbScanLayer } from "@/components/map/SuburbScanLayer";
 import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
@@ -1196,26 +1200,29 @@ export const MapPage = () => {
             try {
                const buffered = turf.buffer(drawingCode.geometry, radius, { units: 'meters' });
                if (buffered) {
-                 const newId = await createDrawing({
-                    title: `${drawingCode.title} (${radius}m Buffer)`,
-                    geometryType: buffered.geometry.type as any,
-                    geometry: buffered.geometry,
-                    privacy: 'private',
-                    sourceRefs: [],
-                    style: {
-                       fillColor: '#818cf8',
-                       fillOpacity: 0.2,
-                       strokeColor: '#6366f1',
-                       strokeWidth: 2,
-                    }
-                 });
-                 if (newId) {
-                   drawRef.current.add({
-                      id: newId,
-                      type: 'Feature',
-                      properties: {},
-                      geometry: buffered.geometry
+                 const bufferedGeom = buffered.type === 'FeatureCollection' ? buffered.features[0]?.geometry : buffered.geometry;
+                 if (bufferedGeom) {
+                   const newId = await createDrawing({
+                      title: `${drawingCode.title} (${radius}m Buffer)`,
+                      geometryType: bufferedGeom.type as any,
+                      geometry: bufferedGeom,
+                      privacy: 'private',
+                      sourceRefs: [],
+                      style: {
+                         fillColor: '#818cf8',
+                         fillOpacity: 0.2,
+                         strokeColor: '#6366f1',
+                         strokeWidth: 2,
+                      }
                    });
+                   if (newId) {
+                     drawRef.current.add({
+                        id: newId,
+                        type: 'Feature',
+                        properties: {},
+                        geometry: bufferedGeom
+                     });
+                   }
                  }
                }
             } catch (err) {
@@ -1229,6 +1236,7 @@ export const MapPage = () => {
 
   const [showPriceHeatmap, setShowPriceHeatmap] = useState(false);
   const [showProjectPulse, setShowProjectPulse] = useState(true);
+  const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
   const [webglAvailable] = useState(() => isWebGLAvailable());
 
@@ -1964,8 +1972,11 @@ export const MapPage = () => {
           const map = mapRef.current?.getMap();
           if (map) {
             const features = map.queryRenderedFeatures();
-            const results = queryFeaturesInPolygon(buffered, features);
-            setBufferResults(results);
+            const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+            if (targetPolygon) {
+              const results = queryFeaturesInPolygon(targetPolygon, features);
+              setBufferResults(results);
+            }
           }
           setIsAnalyzingBuffer(false);
         }, 500);
@@ -2827,6 +2838,18 @@ export const MapPage = () => {
   const [showGisAgent, setShowGisAgent] = useState(false);
   const [gisAgentState, setGisAgentState] = useState<any>(null);
 
+  // Auto-collapse docked drawer/panels during active spatial drawing (Zero Viewport Occlusion)
+  useEffect(() => {
+    if (drawMode !== 'select') {
+      if (layerPanelOpen) setLayerPanelOpen(false);
+      if (filterPanelOpen) setFilterPanelOpen(false);
+      if (drawerOpen) setDrawerOpen(false);
+      if (isBufferPanelOpen) setIsBufferPanelOpen(false);
+      if (showMarketChat) setShowMarketChat(false);
+      if (showGisAgent) setShowGisAgent(false);
+    }
+  }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
+
   const handleSpatialFiltersApplied = (filters: any) => {
     if (filters.withinProject) {
       if (drawings && drawings.length > 0) {
@@ -3136,16 +3159,22 @@ export const MapPage = () => {
                       </button>
                     </div>
                   </div>
-                  <button 
+                  <div 
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl text-surface-400 hover:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl text-surface-400 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer"
                   >
-                    <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors" />
-                    <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium">Search addresses, erven, layers...</span>
-                    <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 bg-surface-200/50 dark:bg-surface-800 text-[10px] font-mono font-medium text-surface-500 shadow-2xs">
+                    <button
+                      type="button"
+                      aria-label="Search addresses, erven, layers..."
+                      className="flex items-center gap-3 flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
+                    >
+                      <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
+                      <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium">Search addresses, erven, layers...</span>
+                    </button>
+                    <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 bg-surface-200/50 dark:bg-surface-800 text-[10px] font-mono font-medium text-surface-500 shadow-2xs pointer-events-none shrink-0">
                       <span className="text-xs leading-none">⌘</span>K
                     </kbd>
-                  </button>
+                  </div>
                 </div>
 
                 {/* Collapsible Accordion Components */}
@@ -3815,7 +3844,9 @@ export const MapPage = () => {
                   ...activeLayers.map(id => `layer-${id}-cluster-count`),
                   ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
                     .flatMap(s => s.mapLibreLayers.map(l => l.id)),
-                  "drawing-annotation-images"
+                  "drawing-annotation-images",
+                  "suburb-anomaly-fill",
+                  "suburb-anomaly-symbol"
                 ]
               }
               onMouseOut={() => {
@@ -3824,6 +3855,29 @@ export const MapPage = () => {
               onClick={async (evt) => {
                 if (contextMenu) {
                   setContextMenu(null);
+                  return;
+                }
+
+                // Check if clicking on Track B Suburb Scan anomaly cluster
+                const anomalyClusterFeature = evt.features?.find(f => f.layer.id === 'suburb-anomaly-fill' || f.layer.id === 'suburb-anomaly-symbol');
+                if (anomalyClusterFeature && anomalyClusterFeature.properties) {
+                  const props = anomalyClusterFeature.properties;
+                  window.dispatchEvent(new CustomEvent('capewise:open-valuation-appeal', {
+                    detail: {
+                      selectedParcel: {
+                        erfNumber: props.erfNumber || props.id,
+                        suburb: props.suburb || props.name,
+                        address: props.address,
+                        allotmentArea: props.subCouncil,
+                        zoningCode: props.zoning || 'SR1',
+                        extentM2: Number(props.extentM2 || 1000),
+                        valuationZar: Number(props.currentValuation || 5000000),
+                        lastValuation: Number(props.previousValuation || 3500000),
+                        historicValuations: { '2022': Number(props.previousValuation || 3500000), '2025': Number(props.currentValuation || 5000000) }
+                      },
+                      coordinates: [Number(props.lng || evt.lngLat.lng), Number(props.lat || evt.lngLat.lat)]
+                    }
+                  }));
                   return;
                 }
                 if (drawMode === "radius") {
@@ -4308,6 +4362,7 @@ export const MapPage = () => {
         ))}
 
         <ProjectPulseLayer visible={showProjectPulse} />
+        <SuburbScanLayer visible={showSuburbScan} />
         
         {/* Dynamic Property Price Heatmap Layer */}
         {showPriceHeatmap && (

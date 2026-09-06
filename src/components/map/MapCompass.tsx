@@ -101,48 +101,51 @@ export const MapCompass: React.FC<MapCompassProps> = ({
       {/* Top Header Row with Dial & Reset */}
       <div className="flex items-center gap-2.5 w-full justify-between">
         {/* Interactive 3D Compass Dial */}
-        <button
-          type="button"
-          onClick={onResetNorth}
-          className="relative w-11 h-11 rounded-full bg-surface-900 border border-surface-700/80 hover:border-rose-500/60 flex items-center justify-center shrink-0 transition-all hover:scale-105 active:scale-95 group/dial shadow-inner"
-          title="Click to Reset North (bearing: 0°, pitch: 0°)"
-          aria-label="Reset map orientation to true north"
-        >
-          {/* Outer Degree Ticks Ring */}
+        <div className="relative w-11 h-11 flex items-center justify-center shrink-0">
+          <button
+            type="button"
+            onClick={onResetNorth}
+            className="relative w-11 h-11 rounded-full bg-surface-900 border border-surface-700/80 hover:border-rose-500/60 flex items-center justify-center shrink-0 transition-all hover:scale-105 active:scale-95 group/dial shadow-inner"
+            title="Click to Reset North (bearing: 0°, pitch: 0°)"
+            aria-label="Reset map orientation to true north"
+          >
+            {/* Rotatable Compass Needle */}
+            <div
+              className="relative w-7 h-7 flex items-center justify-center transition-transform duration-200 ease-out"
+              style={{
+                transform: `rotate(${-bearing}deg) rotateX(${pitch * 0.5}deg)`,
+                transformStyle: 'preserve-3d'
+              }}
+            >
+              {/* North Red Arrowhead */}
+              <div className="absolute top-0 w-0 h-0 border-x-[4px] border-x-transparent border-b-[12px] border-b-rose-500 drop-shadow-[0_0_6px_rgba(244,63,94,0.8)]" />
+              {/* South Silver Arrowhead */}
+              <div className="absolute bottom-0 w-0 h-0 border-x-[4px] border-x-transparent border-t-[12px] border-t-surface-300" />
+              {/* Center Pivot Pin */}
+              <div className="w-1.5 h-1.5 rounded-full bg-surface-50 shadow-md z-10 border border-surface-900" />
+            </div>
+
+            {/* Reset North Glow Indicator if non-zero */}
+            {isRotatedOrTilted && (
+              <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
+              </span>
+            )}
+          </button>
+
+          {/* Outer Degree Ticks Ring (Overlay placed outside button for WCAG 2.5.3 compliance) */}
           <div
-            className="absolute inset-0 rounded-full border border-dashed border-surface-700/60 transition-transform duration-300"
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full border border-dashed border-surface-700/60 transition-transform duration-300 pointer-events-none"
             style={{ transform: `rotate(${-bearing}deg)` }}
           >
-            <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[7px] font-bold text-rose-500 font-mono">N</span>
-            <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[7px] font-bold text-surface-400 font-mono">S</span>
-            <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[7px] font-bold text-surface-400 font-mono">E</span>
-            <span className="absolute left-0.5 top-1/2 -translate-y-1/2 text-[7px] font-bold text-surface-400 font-mono">W</span>
+            <span aria-hidden="true" className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[7px] font-bold text-rose-500 font-mono">N</span>
+            <span aria-hidden="true" className="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[7px] font-bold text-surface-400 font-mono">S</span>
+            <span aria-hidden="true" className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[7px] font-bold text-surface-400 font-mono">E</span>
+            <span aria-hidden="true" className="absolute left-0.5 top-1/2 -translate-y-1/2 text-[7px] font-bold text-surface-400 font-mono">W</span>
           </div>
-
-          {/* Rotatable Compass Needle */}
-          <div
-            className="relative w-7 h-7 flex items-center justify-center transition-transform duration-200 ease-out"
-            style={{
-              transform: `rotate(${-bearing}deg) rotateX(${pitch * 0.5}deg)`,
-              transformStyle: 'preserve-3d'
-            }}
-          >
-            {/* North Red Arrowhead */}
-            <div className="absolute top-0 w-0 h-0 border-x-[4px] border-x-transparent border-b-[12px] border-b-rose-500 drop-shadow-[0_0_6px_rgba(244,63,94,0.8)]" />
-            {/* South Silver Arrowhead */}
-            <div className="absolute bottom-0 w-0 h-0 border-x-[4px] border-x-transparent border-t-[12px] border-t-surface-300" />
-            {/* Center Pivot Pin */}
-            <div className="w-1.5 h-1.5 rounded-full bg-surface-50 shadow-md z-10 border border-surface-900" />
-          </div>
-
-          {/* Reset North Glow Indicator if non-zero */}
-          {isRotatedOrTilted && (
-            <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
-            </span>
-          )}
-        </button>
+        </div>
 
         {/* Orientation Status Summary */}
         <div
@@ -151,7 +154,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
           role="button"
           tabIndex={0}
           aria-expanded={isExpanded}
-          aria-label={isExpanded ? "Collapse orientation details" : "Expand orientation details"}
+          title={isExpanded ? "Collapse orientation details" : "Expand orientation details"}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
