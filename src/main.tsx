@@ -33,6 +33,7 @@
  *     Mounted React tree, service worker registration, warning banner
  *
  * CHANGE NOTES:
+ *   - Installed cross-origin API fetch interceptor from @/utils/apiConfig
  *   - Warnings rendered via UI banner, not native alerts
  *
  * AI AGENT NOTES:
@@ -43,6 +44,10 @@ import React, {StrictMode, ErrorInfo, ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { installApiFetchInterceptor } from './utils/apiConfig';
+
+// Install cross-origin API fetch interceptor for production Azure backend
+installApiFetchInterceptor();
 
 // Intercept and handle Vite HMR websocket failed connections gracefully to avoid console crash logs
 window.addEventListener('unhandledrejection', (event) => {

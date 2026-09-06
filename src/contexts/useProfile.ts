@@ -34,6 +34,7 @@
  * CHANGE NOTES:
  *   - Known admin emails may be auto-promoted to super_admin.
  *   - Prevented infinite re-render loop on admin role promotion by keying on profile?.role and guarding execution with attemptedRolePromotionRef.
+ *   - 2026-09-06: Added resilience timeout to onSnapshot listener to resolve fallback profile after 2.5s and prevent hanging TenantAuthGuard loading states during initial network negotiation.
  *
  * AI AGENT NOTES:
  *   - Browse mode is persisted under localStorage 'capewise_browse_mode'.
@@ -95,8 +96,18 @@ export function useProfile() {
     };
 
     const profileRef = doc(db, 'user_profiles', user.uid);
+    let resolved = false;
+
+    const timeoutId = setTimeout(() => {
+      if (!resolved) {
+        setProfile(fallbackProfile);
+        setLoading(false);
+      }
+    }, 2500);
     
     const unsubscribe = onSnapshot(profileRef, (snap) => {
+      resolved = true;
+      clearTimeout(timeoutId);
       if (snap.exists()) {
         setProfile({ ...fallbackProfile, ...snap.data() } as UserProfile);
       } else {
@@ -104,12 +115,17 @@ export function useProfile() {
       }
       setLoading(false);
     }, (_err) => {
+      resolved = true;
+      clearTimeout(timeoutId);
       setProfile(fallbackProfile);
       setError(null);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, [user]);
 
   const updateProfile = async (updates: Partial<UserProfile>) => {

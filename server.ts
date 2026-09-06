@@ -75,6 +75,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     write/read SAS, users/{uid}/ confined, Firebase ID-token gated) and
  *     /api/storage/azure/blob delete; 503 with setup guide when
  *     AZURE_STORAGE_CONNECTION_STRING is unset. No existing route touched.
+ *   - 2026-09-06: Extended CORS allowlist globally across all /api/* routes for Firebase-hosted SPA
+ *     cross-origin backend access.
  *   - 2026-09-05 Azure deploy: scoped CORS middleware on /api/storage/ for
  *     the Firebase-hosted SPA (allowlist + CORS_ORIGINS), cors dependency.
  *
@@ -316,23 +318,26 @@ async function startServer() {
     }
   }, 1000);
 
-  // CORS for the Firebase-hosted SPA calling this backend cross-origin.
-  // Scoped to /api/storage/ only; same-origin behavior elsewhere is untouched.
+  // CORS for the Firebase-hosted SPA and dev origins calling this backend cross-origin.
   // Allowlist = production Hosting origins + local dev + optional CORS_ORIGINS.
-  const azureCorsOrigins = [
+  const allowedCorsOrigins = [
     'https://capewise-fd-dev.web.app',
     'https://capewise-fd-dev.firebaseapp.com',
     'http://localhost:5173',
     'http://localhost:5000',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:5173',
     ...(process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
   ];
-  app.use('/api/storage/', cors({
+  app.use('/api', cors({
     origin: (origin, callback) => {
-      if (!origin || azureCorsOrigins.includes(origin)) callback(null, true);
-      else callback(new Error('CORS origin blocked.'));
+      if (!origin || allowedCorsOrigins.includes(origin)) callback(null, true);
+      else callback(new Error(`CORS origin blocked: ${origin}`));
     },
-    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id', 'x-user-role', 'x-user-id', 'x-requested-with'],
+    credentials: true,
     maxAge: 3600,
   }));
   app.use(express.json());
