@@ -13,11 +13,11 @@
  *   - Registers @vitejs/plugin-react and @tailwindcss/vite.
  *   - Builds to dist/ with esbuild minification (sourcemaps off).
  *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
- *       vendor-map  : maplibre-gl, mapbox-gl-draw*, @mapbox/*
- *       vendor-geo  : @turf/turf, geojson-vt, supercluster, vt-pbf
+ *       vendor-react : react, react-dom, react-router, scheduler
+ *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, supercluster, vt-pbf
  *       vendor-charts: recharts, d3, @react-spring
- *       vendor-firebase: firebase, firebase-admin, firebase-functions
- *       vendor-ui   : react, react-dom, react-router, @radix-ui, framer-motion, motion
+ *       vendor-firebase: firebase, @firebase/*
+ *       vendor-ui    : @radix-ui, framer-motion, motion, lucide-react, styling utils
  *       vendor-algolia: algoliasearch, react-instantsearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
@@ -55,6 +55,8 @@
  *   - PERF TRACK 2026-09-03: Implemented vendor-map / vendor-geo / vendor-charts /
  *     vendor-firebase / vendor-ui / vendor-algolia chunk split to eliminate the
  *     monolithic 2.7 MB index chunk and 735 kB MapPage chunk warnings.
+ *   - 2026-09-06 PERF TRACK: Separated vendor-react from vendor-ui to deduplicate
+ *     React runtime; consolidated vendor-map + vendor-geo into vendor-gis per spec.
  *   - chunkSizeWarningLimit raised to 2500 kB (maplibre-gl itself is ~1 MB
  *     minified and cannot be split further without upstream changes).
  *   - `define` inlines GOOGLE_MAPS_PLATFORM_KEY at build time (empty string
@@ -87,24 +89,30 @@ import {defineConfig, loadEnv} from 'vite';
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
-  // ── Map rendering stack ────────────────────────────────────────────────────
+  // ── React core & router (vendor-react) ─────────────────────────────────────
+  if (
+    id.includes('/node_modules/react/') ||
+    id.includes('/node_modules/react-dom/') ||
+    id.includes('/node_modules/react-router/') ||
+    id.includes('/node_modules/react-router-dom/') ||
+    id.includes('/node_modules/react-is/') ||
+    id.includes('/node_modules/scheduler/')
+  ) {
+    return 'vendor-react';
+  }
+  // ── Map rendering & Geospatial (vendor-gis) ────────────────────────────────
   if (
     id.includes('/maplibre-gl/') ||
     id.includes('/mapbox-gl-draw') ||
     id.includes('/mapbox__mapbox-gl-draw/') ||
-    id.includes('/@mapbox/')
-  ) {
-    return 'vendor-map';
-  }
-  // ── Geospatial / spatial analysis ──────────────────────────────────────────
-  if (
+    id.includes('/@mapbox/') ||
     id.includes('/@turf/') ||
     id.includes('/turf/') ||
     id.includes('/geojson-vt/') ||
     id.includes('/supercluster/') ||
     id.includes('/vt-pbf/')
   ) {
-    return 'vendor-geo';
+    return 'vendor-gis';
   }
   // ── Charts & data visualisation ────────────────────────────────────────────
   if (
@@ -129,12 +137,8 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-algolia';
   }
-  // ── UI framework (React, routing, Radix, animation) ────────────────────────
+  // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────
   if (
-    id.includes('/node_modules/react/') ||
-    id.includes('/node_modules/react-dom/') ||
-    id.includes('/node_modules/react-router/') ||
-    id.includes('/node_modules/react-is/') ||
     id.includes('/@radix-ui/') ||
     id.includes('/framer-motion/') ||
     id.includes('/node_modules/motion/') ||
@@ -149,7 +153,13 @@ function manualChunks(id: string): string | undefined {
 }
 
 export default defineConfig(({mode}) => {
+  // Landing page specific MapLibre optimizations
+  const isLandingBuild = mode === 'development' || !process.env.VITE_BUILDING_APP;
+  
+  // Load environment variables
   const env = loadEnv(mode, '.', '');
+  
+  // Base configuration
   return {
     base: '/',
     plugins: [react(), tailwindcss()],
@@ -172,9 +182,9 @@ export default defineConfig(({mode}) => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
-        'react': path.resolve(__dirname, './node_modules/react'),
-        'react-dom': path.resolve(__dirname, './node_modules/react-dom'),
+        '@': path.resolve(import.meta.dirname, './src'),
+        'react': path.resolve(import.meta.dirname, './node_modules/react'),
+        'react-dom': path.resolve(import.meta.dirname, './node_modules/react-dom'),
       },
     },
     server: { 
