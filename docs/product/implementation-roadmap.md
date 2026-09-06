@@ -104,4 +104,4 @@ P1 [agent-core skeleton] ←── needs P0
 | PostGIS not present | Medium | Use Firestore + Turf.js; P0.12 verified 2026-09-06: Drizzle schema has no geometry columns, `postgres-planning-schema.sql` is not loaded at runtime, all spatial math is Turf.js — PostGIS is not a runtime dependency |
 | Subagent infra broken | High | Write all artifacts directly (this session) |
 | Budget overrun (Per-tenant) | Medium | D10 estimator + guardrails from Phase 2 |
-| API no prod host (AGENTS.md §8) | Certain | Phase 4 Cloud Run is the fix; don't claim otherwise |
+| API has prod host (Azure App Service) | None | `server.ts` live at `capewise-fd-dev-api.azurewebsites.net` (health 200); SPA wired via `apiConfig.ts`; no Firebase App Hosting/Cloud Run planned (no Blaze upgrade) |
