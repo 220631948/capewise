@@ -2,17 +2,19 @@
  * ============================================================
  * FILE: src/hooks/useErfSearch.ts
  * PURPOSE:
- *   Provides ERF (property erf/parcel) search across multiple sources: live
- *   City of Cape Town open-data parcels, Firestore `erfs` fallback, municipal
- *   area/suburb matching, and geocoding suggestions.
+ *   Provides ERF (property erf/parcel) search across multiple sources: offline-first
+ *   IndexedDB cadastre layer, live City of Cape Town open-data parcels, Firestore
+ *   `erfs` fallback, municipal area/suburb matching, and geocoding suggestions.
  *   Canonical parcel types are imported from src/types/domain.ts (FOUNDATION seam).
  *   Also fetches full detailed records for a single ERF with IndexedDB caching.
  *
  * RESPONSIBILITIES:
+ *   - Query offline cadastre caching layer at 0ms latency for instant Erf and address matches
  *   - Search parcels by ERF number (live CCT first, Firestore fallback)
- *   - Generate type-ahead suggestions (ERF patterns, municipal areas, CCT, geocode)
- *   - Fetch full ERF details with local cache read/write
+ *   - Generate type-ahead suggestions (Offline Cadastre, ERF patterns, municipal areas, CCT, geocode)
+ *   - Fetch full ERF details with local cache read/write and geometry resolution
  *   - Sort suggestions by proximity to a map center
+ *   - Trigger progressive background cadastre hydration during browser idle periods
  *
  * ARCHITECTURE ROLE:
  *   Search backbone for the parcel/address lookup experience, combining live
@@ -27,7 +29,8 @@
  *
  * DEPENDENCIES:
  *   - @turf/turf (centroid)
- *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById)
+ *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
+ *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
  *   - @/utils/capeTownMunicipalSearch
  *   - @/lib/safeFirestore, @/lib/firebase
@@ -40,6 +43,9 @@
  *     results: ParcelRecord[] (aliased as ErfRecord[] for compat), isSearching, error
  *
  * CHANGE NOTES:
+ *   - Integrated offline-first cadastre caching layer as primary 0ms type-ahead resolver.
+ *   - Preserved instant cadastre score-based ranking during activeCenter distance sort.
+ *   - Enhanced suggestion deduplication by both ID and erfNumber.
  *   - Record ids are prefixed: 'cct-', 'geocode-', 'erf-direct-', 'area-code-', 'wcgp-'
  *   - Caches property details under the 'properties' cache namespace
  *   - ErfRecord inline interface deprecated in favor of ParcelRecord from
@@ -54,12 +60,18 @@
  * ============================================================
  */
 import { getDocs, getDoc } from '@/lib/safeFirestore';
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import * as turf from '@turf/turf';
 import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
+import {
+  searchOfflineCadastre,
+  getOfflineRecordById,
+  getOfflineGeometry,
+  startProgressiveHydration
+} from '@/services/offlineCadastreService';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord as CanonicalParcelRecord } from '@/types/domain';
 import { isValidLngLat } from '@/types/domain';
@@ -87,6 +99,10 @@ export function useErfSearch() {
   const [error, setError] = useState<string | null>(null);
   const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
 
+  useEffect(() => {
+    startProgressiveHydration();
+  }, []);
+
   /**
    * Fetches the absolute latest full data for a single ERF by its ID with local database caching.
    */
@@ -98,6 +114,59 @@ export function useErfSearch() {
       const cachedProperty = await appCacheService.get<ErfRecord>('properties', erfId);
       if (cachedProperty) {
         return cachedProperty;
+      }
+
+      // 1.5 Try offline cadastre store
+      const offlineRecord = await getOfflineRecordById(erfId);
+      if (offlineRecord) {
+        const offlineGeom = await getOfflineGeometry(offlineRecord.id);
+        const validCenter = toValidGeoPoint(offlineRecord.center.lng, offlineRecord.center.lat);
+        if (validCenter) {
+          const geomType = offlineGeom?.type || 'Polygon';
+          const coordinates = (offlineGeom?.coordinates as any) || [[
+            [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
+            [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat - 0.0003],
+            [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat + 0.0003],
+            [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat + 0.0003],
+            [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003]
+          ]];
+          const resolved: ErfRecord = {
+            id: offlineRecord.id,
+            erfNumber: offlineRecord.erfNumber,
+            allotmentArea: offlineRecord.allotmentArea,
+            suburb: offlineRecord.suburb,
+            municipality: offlineRecord.municipality,
+            address: offlineRecord.address,
+            center: validCenter,
+            status: 'statutory_verified' as const,
+            zoning: offlineRecord.zoningDescription || offlineRecord.zoningCode,
+            lastValuation: offlineRecord.valuationZar,
+            areaSqm: offlineRecord.extentM2,
+            geometry: { type: geomType, coordinates } as any,
+            parcelFeature: {
+              type: 'Feature',
+              id: offlineRecord.objectId || offlineRecord.id,
+              geometry: { type: geomType, coordinates },
+              properties: {
+                OBJECTID: typeof offlineRecord.objectId === 'number' ? offlineRecord.objectId : 0,
+                TAG_VALUE: offlineRecord.erfNumber,
+                Town_name: offlineRecord.suburb,
+                MUNICNAME: offlineRecord.municipality,
+                ZONING: offlineRecord.zoningDescription || offlineRecord.zoningCode,
+                ADRS_STRT_NAME: offlineRecord.address,
+                MARKET_VALUATION: offlineRecord.valuationZar
+              }
+            },
+            properties: {
+              isOfflineCadastre: true,
+              shardKey: offlineRecord.shardKey
+            },
+            _isInstantCadastre: true,
+            isOffline: true
+          } as any;
+          await appCacheService.set('properties', erfId, resolved);
+          return resolved;
+        }
       }
 
       let result: ErfRecord | null = null;
@@ -273,6 +342,41 @@ export function useErfSearch() {
     try {
       let parsed: ErfRecord[] = [];
 
+      // 0. Instant Offline Cadastre Layer lookup (0ms latency, IndexedDB / memory)
+      try {
+        const offlineHits = await searchOfflineCadastre(searchTerm, { mapCenter, limit: 6 });
+        if (offlineHits && offlineHits.length > 0) {
+          const offlineRecords: ErfRecord[] = offlineHits.map(m => {
+            const valid = toValidGeoPoint(m.center.lng, m.center.lat);
+            if (!valid) return null;
+            return {
+              id: m.id,
+              erfNumber: m.erfNumber,
+              allotmentArea: m.allotmentArea || m.suburb,
+              suburb: m.suburb,
+              municipality: m.municipality,
+              address: m.address,
+              center: valid,
+              status: 'statutory_verified' as const,
+              zoning: m.zoningDescription || m.zoningCode,
+              lastValuation: m.valuationZar,
+              areaSqm: m.extentM2,
+              properties: {
+                isOfflineCadastre: true,
+                shardKey: m.shardKey,
+                zoningCode: m.zoningCode
+              },
+              _isInstantCadastre: true,
+              isOffline: true
+            } as any;
+          }).filter(Boolean) as ErfRecord[];
+
+          parsed = [...offlineRecords, ...parsed];
+        }
+      } catch (offlineErr) {
+        console.warn('[useErfSearch] Offline cadastre search fallback error:', offlineErr);
+      }
+
       // 1. Direct ERF pattern check (e.g., "Erf 1234", "ERF 5432 Sea Point", "99401")
       const erfQueryMatch = parseErfQuery(searchTerm);
       if (erfQueryMatch) {
@@ -441,6 +545,17 @@ export function useErfSearch() {
         return isValidLngLat([r.center.lng, r.center.lat] as LngLatTuple);
       });
 
+      // Deduplicate by ID and Erf number preserving highest priority hits
+      const seenIds = new Set<string>();
+      const seenErfs = new Set<string>();
+      parsed = parsed.filter(r => {
+        if (!r.id || seenIds.has(r.id)) return false;
+        if (r.erfNumber && seenErfs.has(r.erfNumber.toLowerCase())) return false;
+        seenIds.add(r.id);
+        if (r.erfNumber) seenErfs.add(r.erfNumber.toLowerCase());
+        return true;
+      });
+
       let activeCenter = mapCenter;
       if (mapCenter) {
         if (lastMapCenterRef.current) {
@@ -458,6 +573,11 @@ export function useErfSearch() {
 
       if (activeCenter) {
         parsed.sort((a, b) => {
+          const aInstant = (a as any)._isInstantCadastre ? 1 : 0;
+          const bInstant = (b as any)._isInstantCadastre ? 1 : 0;
+          if (aInstant !== bInstant) return bInstant - aInstant;
+          // Preserve relative score ranking for instant cadastre records
+          if (aInstant === 1 && bInstant === 1) return 0;
           const da = (a.center.lat - activeCenter.lat) ** 2 + (a.center.lng - activeCenter.lng) ** 2;
           const db = (b.center.lat - activeCenter.lat) ** 2 + (b.center.lng - activeCenter.lng) ** 2;
           return da - db;
