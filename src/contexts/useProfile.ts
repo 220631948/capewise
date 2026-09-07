@@ -35,6 +35,7 @@
  *   - Known admin emails may be auto-promoted to super_admin.
  *   - Prevented infinite re-render loop on admin role promotion by keying on profile?.role and guarding execution with attemptedRolePromotionRef.
  *   - 2026-09-06: Added resilience timeout to onSnapshot listener to resolve fallback profile after 2.5s and prevent hanging TenantAuthGuard loading states during initial network negotiation.
+ *   - 2026-09-07: Updated defaultZoom from 12 to 14 to match City of Cape Town cadastral resolution scale.
  *
  * AI AGENT NOTES:
  *   - Browse mode is persisted under localStorage 'capewise_browse_mode'.
@@ -90,7 +91,7 @@ export function useProfile() {
       tenantId: (user as any).tenantId || 'tenant_companya',
       tenantName: 'Company A',
       defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-      defaultZoom: 12,
+      defaultZoom: 14,
       defaultBasemap: 'hybrid',
       theme: 'dark-intelligence',
     };
@@ -141,7 +142,7 @@ export function useProfile() {
       uid: user.uid,
       fullName: user.displayName || null,
       defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-      defaultZoom: 12,
+      defaultZoom: 14,
       defaultBasemap: 'hybrid',
       theme: 'analyst-neutral',
       ...updates

@@ -54,6 +54,13 @@
  *     Data Portal FeatureServers (services6.arcgis.com, outSR=4326);
  *     '/query' suffix construction unchanged, absolute URLs route via
  *     /api/proxy (see server.ts allowlist).
+ *   - 2026-09-07: getLiveErfRecord both paths: removed hardcoded R2.1M
+ *     marketValuation fallback (CoCT Property FeatureServer has no valuation
+ *     fields — AGENTS.md §12 P0 rule); set marketValuation: null so
+ *     RightDetailDrawer renders 'Valuation data not in public register'.
+ *     allotmentArea corrected to use Shape__Area (m²) not OFC_SBRB_NAME.
+ *     suburb added as separate field. provenance sourceId corrected to
+ *     'cct-property-featureserver'.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
@@ -811,23 +818,27 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
         erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Town_name || props.MUNICNAME || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || 'Western Cape',
+        // allotmentArea = actual erf area in m² from FeatureServer geometry field; suburb stored separately
+        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        suburb: props.OFC_SBRB_NAME || null,
         municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
         address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
                  props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
         center: { lat: queryLat, lng: queryLng },
         status: 'live',
-        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || 'Single Residential 1 (SR1)',
+        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || null,
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
         zoningScheme: 'DMS 2015',
-        marketValuation: props.MARKET_VALUATION || props.VALUATION || 2100000,
+        // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
+        // Do NOT set a hardcoded fallback. RightDetailDrawer must show 'Valuation data not in public register'.
+        marketValuation: null,
         geometry: feature.geometry,
         parcelFeature: feature,
         zoningFeature: zoningFeature,
         properties: props,
         provenance: {
-           sourceId: 'wcgp-sg-cadastre',
-           sourceName: 'Western Cape SG Cadastre (Erven)',
+           sourceId: 'cct-property-featureserver',
+           sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
            recordId: props.OBJECTID?.toString(),
            geometryType: feature.geometry?.type || 'Polygon',
            fetchedAt: new Date().toISOString(),
@@ -844,22 +855,24 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
         id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).substr(2, 9)}`,
         objectId: props.OBJECTID || 1000,
         erfNumber: props.TAG_VALUE || props.erf_number || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Town_name || props.MUNICNAME || props.municipality || 'Western Cape',
+        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        suburb: props.OFC_SBRB_NAME || null,
         municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
         address: props.address || (props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : null),
         center: { lat: queryLat, lng: queryLng },
         status: 'live',
-        zoning: props.INT_ZONE_DESC || props.CODE_DESC || props.zoning || props.ZONING || 'Single Residential 1 (SR1)',
+        zoning: props.INT_ZONE_DESC || props.CODE_DESC || props.zoning || props.ZONING || null,
         zoningCategory: props.CAT_DESC || props.zoning || 'Residential',
         zoningScheme: 'DMS 2015',
-        marketValuation: props.MARKET_VALUATION || props.VALUATION || 2100000,
+        // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
+        marketValuation: null,
         geometry: mapFeature.geometry || { type: "Point", coordinates: [queryLng, queryLat] },
         parcelFeature: mapFeature,
         zoningFeature: null,
         properties: props,
         provenance: {
-           sourceId: mapFeature.layer?.id || 'wcgp-cadastre-vector',
-           sourceName: 'Western Cape Spatial Data Warehouse',
+           sourceId: mapFeature.layer?.id || 'cct-property-featureserver',
+           sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
            recordId: (props.OBJECTID || props.id)?.toString() || 'unknown',
            geometryType: mapFeature.geometry?.type || 'Polygon',
            fetchedAt: new Date().toISOString(),

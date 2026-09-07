@@ -1,0 +1,1742 @@
+[
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/app/map"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/@vite/client"
+  },
+  {
+    "method": "GET",
+    "url": "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/main.tsx?t=1788790338089"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/@react-refresh"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react.js?v=1c94a978"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=823db31d"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/App.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/index.css?t=1788790338089"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/apiConfig.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=1c94a978"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/vite/dist/client/env.mjs"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/rolldown-runtime-7_rZTKki.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/motion_react.js?v=0359a40c"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react-router.js?v=395caf05"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/layouts/PublicLayout.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/pages/Landing.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/AuthContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/RequireAuth.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/EnvironmentalContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/ConnectionHealthContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/ImpersonationContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/CompareContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/TenantAuthGuard.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/ThemeContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/OverlayRegistryContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Toaster.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/WorkspaceContext.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/mapsDiagnostics.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/useProfile.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/AnnouncementBanner.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/HeroSection.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/CustomerSolutionsSection.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/FeatureCards.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/PricingSection.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/SpatialStorySection.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/WorkflowSection.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/CTASection.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/lucide-react.js?v=e10555ef"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Button.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/es-cWKuHFZZ.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Skeleton.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/firebase_auth.js?v=441c3292"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/firebase.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/store/appStore.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/firebase_firestore.js?v=8f6baadd"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/adminEmails.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react-dom.js?v=1c94a978"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useEnvironmentalLayers.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/contexts/useLayerPreferences.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/AuditService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/safeFirestore.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/source_connectors/cctOpenDataClient.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useProjects.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/dataSeeding.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Toast.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/useToast.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/SkeletonBlock.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/HeroSceneFallback.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/landing/heroInspectPoints.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react-router-dom.js?v=b2b55a09"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-slot.js?v=b8535021"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/utils.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/zustand.js?v=f18dcfed"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/firebase_app.js?v=86fdb478"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/firebase_storage.js?v=ac19d822"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/firebase-applet-config.json?import"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/index.esm-YoKUvZpS.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react_jsx-runtime.js?v=1c94a978"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/preferencesIndexedDB.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/firestoreUtils.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/firestoreRetry.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@turf_turf.js?v=2ec868d9"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/robustFetch.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-toast.js?v=f1ff236b"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/class-variance-authority.js?v=94be0fde"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-DmnL2m6E.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/clsx.js?v=ffb83b7b"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/tailwind-merge.js?v=f729aa16"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-Cdn59WDr.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-C4SeXpUf.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-DVNcJZ_N.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-Dt_n5-V_.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-D8x7n-V3.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-CrW-Jhd0.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-CaC-ApvH.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/fast-deep-equal-Bpj1CdIS.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0?f=json"
+  },
+  {
+    "method": "GET",
+    "url": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0?f=json"
+  },
+  {
+    "method": "GET",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/health"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/auth/seed-if-empty"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/firestoreDiagnostics.ts"
+  },
+  {
+    "method": "GET",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/health"
+  },
+  {
+    "method": "GET",
+    "url": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0?f=json"
+  },
+  {
+    "method": "GET",
+    "url": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0?f=json"
+  },
+  {
+    "method": "GET",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/health"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/auth/seed-if-empty"
+  },
+  {
+    "method": "GET",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/health"
+  },
+  {
+    "method": "GET",
+    "url": "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=19065&CVER=22&X-HTTP-Session-Id=gsessionid&zx=f85stbk484lu&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/icon.svg"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=Gw4g35MkJioB_3bg6_67_u-3dRJnKLgcA67PiSxbAI1_sfSGoT0NSA&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=3c1t65MI52kuW3vq3Rxp3w&AID=0&CI=1&TYPE=xmlhttp&zx=lhfq52ygb2n2&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=Gw4g35MkJioB_3bg6_67_u-3dRJnKLgcA67PiSxbAI1_sfSGoT0NSA&SID=3c1t65MI52kuW3vq3Rxp3w&RID=19066&AID=0&zx=pudndg7ksyqh&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=Gw4g35MkJioB_3bg6_67_u-3dRJnKLgcA67PiSxbAI1_sfSGoT0NSA&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=3c1t65MI52kuW3vq3Rxp3w&AID=8&CI=1&TYPE=xmlhttp&zx=m67yaln39r9m&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=Gw4g35MkJioB_3bg6_67_u-3dRJnKLgcA67PiSxbAI1_sfSGoT0NSA&SID=3c1t65MI52kuW3vq3Rxp3w&RID=19067&AID=8&zx=knf4ah52bvdo&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=Gw4g35MkJioB_3bg6_67_u-3dRJnKLgcA67PiSxbAI1_sfSGoT0NSA&SID=3c1t65MI52kuW3vq3Rxp3w&RID=19068&TYPE=terminate&zx=rkk92z8sdbl7"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=98240&CVER=22&X-HTTP-Session-Id=gsessionid&zx=f4wupcyn3clx&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=0&CI=1&TYPE=xmlhttp&zx=52jf7dsbqmzr&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/layouts/AppLayout.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=6&CI=1&TYPE=xmlhttp&zx=rbv3mcp0c1c&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/compare/CompareTray.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useNetworkStatus.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useNotifications.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/search/OmniSearchPalette.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/layout/CollapsibleSidebar.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/layout/OnboardingModal.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/admin/ImpersonationBanner.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ThemeToggle.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/layout/TenantSwitcher.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/auth/SignOutButton.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/algolia.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/offlineCadastreService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useRecentSearches.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useVectorLayer.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/geminiService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useErfSearch.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/types/domain.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/TenantSwitcher.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/index.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/algoliasearch_lite.js?v=40256531"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/react-map-gl_maplibre.js?v=909ae3c2"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/arcgis.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useVerifiedLocations.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/getViewportBBox.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/registry/mapLayerRegistry.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/lib/firebaseAi.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/appCacheService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/capeTownMunicipalSearch.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/ScrollScene.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/MapFlythrough.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/WebGLBackground.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Card.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Input.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Dialog.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/ErrorState.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Badge.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/DataStatusBanner.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/ProvenanceCard.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/EmptyState.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Tabs.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Sheet.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Drawer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/SourceBadge.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/AnimatedSection.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/FloatingElement.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/ConnectionDashboard.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/DataFreshnessPill.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/DepthCard.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/TiltCard.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Textarea.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/PermissionToggle.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/AlertDialog.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/ConfirmDialog.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Label.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Separator.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Switch.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Checkbox.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Tooltip.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/DropdownMenu.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Spinner.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Breadcrumb.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/Table.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/firebase_ai.js?v=7fe54586"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/maplibre-gl/dist/maplibre-gl.css"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-dialog.js?v=2894780a"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/index.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-tabs.js?v=d857c095"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-alert-dialog.js?v=be62db01"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-label.js?v=a4fcc5cc"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-separator.js?v=37b7f9ce"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-checkbox.js?v=f4a4c247"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-switch.js?v=fabf7550"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-tooltip.js?v=719592e6"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@radix-ui_react-dropdown-menu.js?v=2aa45b91"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-fKmNnBuh.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/es2015-Bfgaxh5A.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/GoogleMapsSource.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/DataSources.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/CctSources.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/OdpAmenitySources.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/EnvironmentalSources.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/WcgpSources.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/sources/RiskSources.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-CPzVJW0Y.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-D_sPhsuP.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/dist-i9BxnPN7.js?v=7825c954"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98241&AID=7&zx=8uycryjuoajk&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/pages/app/MapPage.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPbF4Cw.woff2"
+  },
+  {
+    "method": "GET",
+    "url": "https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/LayerPanel.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/ViewportStatusBar.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/MapController.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/MapCompass.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/MapPresetSelector.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/OverviewMiniMap.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/SourceManager.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/ProjectPulseLayer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/SuburbScanLayer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/MapCanvas.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/DrawControl.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/DrawToolbar.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useAddressValidation.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useDrawings.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useAnnotations.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useSavedMaps.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/d3-scale.js?v=60ad4473"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/d3-scale-chromatic.js?v=b7ee4644"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/FeaturePopup.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/siteAssemblyService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useOSINTVerification.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useImportedGeoJsonLayers.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/webgl.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ai/SpatialCommandBar.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useBookmarks.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/SpatialDiagnosticsOverlay.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useCoordinateThrottling.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/AgentScratchpadLayers.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/ActiveVectorLayer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/annotations/AnnotationCard.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/spatialAnalysisBus.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/MapLegend.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/spatialFilter.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useSpatialSelection.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useParametricBuffer.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/selection/SelectionToolbar.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/selection/SelectionHighlightLayers.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/buffer/ParametricBufferPanel.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/buffer/ParametricBufferLayers.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/intersection/IntersectionResultsPanel.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/workspace/saveViewPayload.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/workspace/tableMapSync.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/LayerAttributionBar.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/CoreMapViewer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/UnifiedMapContainer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useAutoSaveProjectMap.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useMapSessionPersistence.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/TimeSeriesSliderHUD.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/FloatingMapFAB.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/OnboardingFlow.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/ParcelHoverTooltip.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useDeals.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/planning/FifteenMinuteCityService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/planning/ClimateResilienceService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/planning/ServiceHotspotService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/workers/cadastreHydrationWorker.ts?worker_file&type=module"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useQuotaMonitor.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/AddLayerDialog.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/MunicipalitySelector.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/registry/layerCapabilityRegistry.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useTenantData.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@dnd-kit_core.js?v=1f09bf10"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@dnd-kit_sortable.js?v=e6896948"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@dnd-kit_utilities.js?v=5167f6bd"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/ThematicStyles.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useProjectHeatmap.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@mapbox_mapbox-gl-draw.js?v=8ed20d89"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/mapbox-gl-draw-rectangle-mode.js?v=c7f9b1e0"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/mapbox-gl-draw-snap-mode.js?v=bd5f105b"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useSafeFirestoreListener.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/src-BlFABPfP.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/rgb-2h5qXSN9.js?v=7825c954"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98242&AID=7&zx=5j9rey06ppz&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=8&CI=1&TYPE=xmlhttp&zx=tp7aw2dq4ag7&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/zoningLookup.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/pdfGenerator.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/recharts.js?v=242ba7c0"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/store/agentScratchpadStore.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useVectorSchemaValidation.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/date-fns.js?v=fcf375d4"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/SpatialComputationService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/@vis__gl_react-google-maps.js?v=d86d3764"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/use-debounce.js?v=e2e11465"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/planning/DatasetAdapterService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useMunicipalityFilter.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/hooks/useOGCAutoDetection.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/core.esm-l8l_A5vf.js?v=7825c954"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/FirestoreListenerManager.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/pdf-lib.js?v=829097eb"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/validateVectorTileSchema.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/types/dataset-registry.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/types/evidence-model.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/detectOGCService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/store/mapFilterStore.ts"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=23&CI=1&TYPE=xmlhttp&zx=n2uxks4l2vkb&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98243&AID=23&zx=xre46kn4sbja&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/vite/dist/client/env.mjs"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98244&AID=23&zx=953et0iuoel5&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=25&CI=1&TYPE=xmlhttp&zx=j45ogyi8gxlj&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/ExportDataModal.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/CadastreDataTableModal.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/OpenDataPortalExplorerModal.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/SpatialSuitabilityStudioDrawer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/valuation/ValuationAppealStudioDrawer.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/ui/GuidedTour.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/compare/PropertyComparisonModal.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/maplibre-gl.js?v=459e41a7"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98245&AID=25&zx=51db26cpjkd4&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=29&CI=1&TYPE=xmlhttp&zx=pmp6xivc4nr0&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/utils/geoExport.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/deals/AddDealDialog.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/export/ExportChoiceDialog.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/cadastreExportService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/openDataCatalogService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/geospatialProviders/GeospatialProviderRegistry.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/suitabilityDossierService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/planning/HousingSuitabilityService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/valuationAppealService.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/charts/ValuationTrendChart.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/node_modules/.vite/deps/maplibre-gl-worker.mjs"
+  },
+  {
+    "method": "GET",
+    "url": "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite.json"
+  },
+  {
+    "method": "GET",
+    "url": "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite.png"
+  },
+  {
+    "method": "GET",
+    "url": "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite.json"
+  },
+  {
+    "method": "GET",
+    "url": "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite.png"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FProperty%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FZoning%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/geospatialProviders/CityOfCapeTownProvider.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/geospatialProviders/WesternCapeProvider.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/geospatialProviders/EarthEngineProvider.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/geospatialProviders/OpenGeoJsonProvider.ts"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/services/geospatialProviders/StacSentinelProvider.ts"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98246&AID=29&zx=mgiabqpccrbs&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=31&CI=1&TYPE=xmlhttp&zx=11ww4dkm8xxd&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78679/72244"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78679/72243"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78680/72244"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78680/72243"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78678/72244"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78678/72243"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78679/72245"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78679/72242"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78680/72245"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78680/72242"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78681/72244"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78681/72243"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78678/72245"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78678/72242"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78681/72245"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/78681/72242"
+  },
+  {
+    "method": "GET",
+    "url": "http://localhost:3000/src/components/map/RecentActivityPanel.tsx"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=60&CI=1&TYPE=xmlhttp&zx=y5gn9pv80hrf&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98247&AID=60&zx=zdzhnwnpphg&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19669/18061"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19669/18060"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19670/18061"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19670/18060"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19668/18061"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19668/18060"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19669/18062"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19669/18059"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19670/18062"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19670/18059"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19671/18061"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19671/18060"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19668/18062"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19668/18059"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19671/18062"
+  },
+  {
+    "method": "GET",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/15/19671/18059"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98248&AID=60&zx=ru1bjh19zz89&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=61&CI=1&TYPE=xmlhttp&zx=gcinhirltw4o&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98249&AID=61&zx=s0g6qknype2m&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=63&CI=1&TYPE=xmlhttp&zx=o96002m67kh6&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FProperty%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FZoning%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98250&AID=63&zx=t8gvaujxkjv8&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=67&CI=1&TYPE=xmlhttp&zx=4aesiwnfd4yg&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=76&CI=1&TYPE=xmlhttp&zx=5u4njfrbcb63&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=81&CI=1&TYPE=xmlhttp&zx=hh26ez81bsft&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FZoning%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98251&AID=81&zx=bqc3hpycoujj&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FProperty%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=83&CI=1&TYPE=xmlhttp&zx=sgp0rjc711ya&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98252&AID=83&zx=5ohzukfi97v5&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=85&CI=1&TYPE=xmlhttp&zx=ndnzvo7trk57&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98253&AID=85&zx=hdqc1lpn4nme&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=86&CI=1&TYPE=xmlhttp&zx=aaf0nqqaxxhc&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98254&AID=86&zx=hdmyj2jno02m&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=88&CI=1&TYPE=xmlhttp&zx=eb2vofvrhzkq&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FZoning%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=94&CI=1&TYPE=xmlhttp&zx=6xseamr35afc&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FProperty%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98255&AID=95&zx=m7u0jgd8aysi&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=96&CI=1&TYPE=xmlhttp&zx=865ljczbyfrs&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FZoning%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98256&AID=96&zx=1urn6962wk9x&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=97&CI=1&TYPE=xmlhttp&zx=ipgopmbxls63&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FZoning%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FProperty%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=105&CI=1&TYPE=xmlhttp&zx=fdly633blu7d&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FZoning%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FProperty%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98257&AID=106&zx=bque49thrb4e&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=107&CI=1&TYPE=xmlhttp&zx=ld5jzy8jzbww&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://capewise-fd-dev-api.azurewebsites.net/api/proxy?url=https%3A%2F%2Fservices6.arcgis.com%2FnyYfO9SxHU2ChQd9%2Farcgis%2Frest%2Fservices%2FProperty%2FFeatureServer%2F0%2Fquery"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98258&AID=107&zx=fmcug5nd3cmy&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=108&CI=1&TYPE=xmlhttp&zx=a0us5n1mt1hh&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=110&CI=1&TYPE=xmlhttp&zx=plhxu9y3sp0d&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98259&AID=110&zx=k5oivra4b41h&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=112&CI=1&TYPE=xmlhttp&zx=9gn5eqgnv9nc&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=113&CI=1&TYPE=xmlhttp&zx=3gzuhpv744h&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98260&AID=114&zx=29g0hyz1ptzg&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=115&CI=1&TYPE=xmlhttp&zx=g74s8i9v1dnl&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98261&AID=115&zx=80rlzogqwkf2&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=116&CI=1&TYPE=xmlhttp&zx=7arfh5s2lnxd&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98262&AID=116&zx=sjma7fu55ow5&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=117&CI=1&TYPE=xmlhttp&zx=n7mn0dsl5j3z&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98263&AID=117&zx=ejavdqmhrbm4&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=124&CI=1&TYPE=xmlhttp&zx=augs40piujdk&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=126&CI=1&TYPE=xmlhttp&zx=g10s2j8snscw&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98264&AID=126&zx=7eg96ar7gfv&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98265&AID=128&zx=8u9ecjfh7h66&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=128&CI=1&TYPE=xmlhttp&zx=9k450iqi0y9v&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=130&CI=1&TYPE=xmlhttp&zx=ogsy1m5miqyq&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98266&AID=130&zx=6snh9qbfnxl8&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=131&CI=1&TYPE=xmlhttp&zx=tqtsyzp7rdor&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=132&CI=1&TYPE=xmlhttp&zx=uldf81fg53c1&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98267&AID=132&zx=61csqshpn91h&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=133&CI=1&TYPE=xmlhttp&zx=w0ig5l785vma&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98268&AID=133&zx=7li6xhfdr3xn&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=135&CI=1&TYPE=xmlhttp&zx=ykj51pd80w3g&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=136&CI=1&TYPE=xmlhttp&zx=e998yzjufxos&t=1"
+  },
+  {
+    "method": "GET",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&RID=rpc&SID=Ubk_j6jWRusCAj0unglsdA&AID=137&CI=1&TYPE=xmlhttp&zx=bs1ojmu1nqo8&t=1"
+  },
+  {
+    "method": "POST",
+    "url": "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8&database=projects%2Fcapewise-fd-dev%2Fdatabases%2F(default)&gsessionid=nYBW04hU9hVmcdai9UgoVUiVP4neGIZALwiyq4FJ3Huu-RdynoavVg&SID=Ubk_j6jWRusCAj0unglsdA&RID=98269&AID=138&zx=bs1mvlcovmw2&t=1"
+  }
+]

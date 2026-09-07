@@ -62,6 +62,8 @@
  *   - Controls use surface-50 / surface-900 tokens so light/dark contrast
  *     passes WCAG AA (no raw white/black).
  *   - Empty state triggers only when activeLayers.length === 0 and not loading.
+ *   - 2026-09-07: MapCanvasStatusOverlay coordinates zoomGated layer status, displaying
+ *     a single, unified top-center pill when active layers are below minzoom threshold.
  *
  * AI AGENT NOTES:
  *   - Add new layers via registry — do not hard-code paint here beyond
@@ -76,6 +78,7 @@ import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { getLayer } from '@/registry/mapLayerRegistry';
 
 // ============================================================
 // Hierarchy constants — document the expected mount order
@@ -223,6 +226,8 @@ export interface LayerFetchStatus {
   error: string | null;
   loaded?: number;
   total?: number | null;
+  zoomGated?: boolean;
+  minzoom?: number;
 }
 
 export const MapCanvasStatusOverlay: React.FC<{
@@ -240,10 +245,10 @@ export const MapCanvasStatusOverlay: React.FC<{
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const { id, loading, error, loaded, total } = (e as CustomEvent).detail;
+      const { id, loading, error, loaded, total, zoomGated, minzoom } = (e as CustomEvent).detail;
       setStatusByLayer(prev => ({
         ...prev,
-        [id]: { loading: !!loading, error: error ?? null, loaded, total },
+        [id]: { loading: !!loading, error: error ?? null, loaded, total, zoomGated: !!zoomGated, minzoom },
       }));
     };
     window.addEventListener('vector-layer-status', handler as EventListener);
@@ -257,6 +262,10 @@ export const MapCanvasStatusOverlay: React.FC<{
   const errorLayers = useMemo(
     () => Object.entries(statusByLayer).filter(([, s]) => !!s.error),
     [statusByLayer]
+  );
+  const zoomGatedLayers = useMemo(
+    () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
+    [statusByLayer, activeLayers]
   );
   const hasActiveLayers = activeLayers.length > 0;
   const isAnyLoading = loadingLayers.length > 0 || isInitialMapLoading;
@@ -322,6 +331,19 @@ export const MapCanvasStatusOverlay: React.FC<{
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
           </Button>
+        </div>
+      )}
+
+      {/* Zoom-gated pill — surfaced when active layers require zooming in, without errors or loading */}
+      {zoomGatedLayers.length > 0 && !isAnyLoading && !activeError && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+        >
+          <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
+            Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
+          </span>
         </div>
       )}
 

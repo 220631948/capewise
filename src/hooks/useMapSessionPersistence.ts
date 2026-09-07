@@ -38,7 +38,7 @@
  * CHANGE NOTES:
  *   - Storage key: 'capewise_map_session_state'
  *   - Skips the first render so restored state is not immediately overwritten
- *   - Default viewport is a South African national view (lat -33.5, lng 19, zoom 6)
+ *   - Default viewport is City of Cape Town urban center (lat -33.9249, lng 18.4241, zoom 14)
  *   - Default layers are canonical ids erf_boundaries/zoning_dms (P2);
  *     legacy wcgp-cadastre-vector/wcgp-zoning(-raster) ids migrate on read
  *   - Conflict winner: Firestore userPreferences/{uid} (useLayerPreferences)
@@ -76,8 +76,8 @@ const STORAGE_KEY = 'capewise_map_session_state';
 // userPreferences/{uid} remains the conflict winner over this snapshot:
 // MapPage seeds from here, then useLayerPreferences overwrites on load.
 const DEFAULT_SESSION_STATE: MapSessionState = {
-  center: { lat: -33.5, lng: 19.0 },
-  zoom: 6,
+  center: { lat: -33.9249, lng: 18.4241 },
+  zoom: 14,
   pitch: 0,
   bearing: 0,
   activeLayers: ['erf_boundaries', 'zoning_dms'],

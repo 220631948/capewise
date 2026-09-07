@@ -26,15 +26,14 @@
  *
  * CHANGE NOTES:
  *   - Keep sorted/grouped by source module for readability
+ *   - 2026-09-07 perf: Removed heavy 3D landing modules (ScrollScene, MapFlythrough,
+ *     WebGLBackground) from the barrel to prevent transitive evaluation in /app/map.
  *
  * AI AGENT NOTES:
- *   - Add any new UI component here so it is available app-wide
+ *   - Add standard UI components here; heavy 3D modules must be imported directly
  * ============================================================
  */
-export { ScrollScene, SceneSection } from './ScrollScene';
-export { MapFlythrough } from './MapFlythrough';
 export { SkeletonBlock } from './SkeletonBlock';
-export { WebGLBackground } from './WebGLBackground';
 export { Button } from './Button';
 export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent } from './Card';
 export { Input } from './Input';

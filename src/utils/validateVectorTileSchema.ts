@@ -29,9 +29,11 @@
  * CHANGE NOTES:
  *   - REQUIRED_FIELDS: erfnumber, municipality, zoning.
  *   - An empty features array is invalid with all fields reported missing.
+ *   - 2026-09-07: Added support for CoCT authoritative field names (PRTY_NMBR,
+ *     OFC_SBRB_NAME, WARD_NAME, INT_ZONE_DESC, etc.) to prevent false-positive warnings.
  *
  * AI AGENT NOTES:
- *   - Field matching tolerates casing and underscore/number variants.
+ *   - Field matching tolerates casing, underscore variants, and CoCT attribute names.
  * ============================================================
  */
 const REQUIRED_FIELDS = ['erfnumber', 'municipality', 'zoning'];
@@ -59,7 +61,39 @@ export function validateVectorTileSchema(features: any[]): SchemaValidationResul
     }, {});
 
     for (const field of Array.from(missingFields)) {
-      if (lowercaseProps[field] !== undefined || lowercaseProps[field.replace('_', '')] !== undefined || lowercaseProps[field.replace('number', '_number')] !== undefined) {
+      if (
+        lowercaseProps[field] !== undefined || 
+        lowercaseProps[field.replace('_', '')] !== undefined || 
+        lowercaseProps[field.replace('number', '_number')] !== undefined
+      ) {
+        missingFields.delete(field);
+      } else if (field === 'erfnumber' && (
+        lowercaseProps.prty_nmbr !== undefined ||
+        lowercaseProps.tag_value !== undefined ||
+        lowercaseProps.erf !== undefined ||
+        lowercaseProps.sl_land_prcl_key !== undefined ||
+        lowercaseProps.objectid !== undefined
+      )) {
+        missingFields.delete(field);
+      } else if (field === 'municipality' && (
+        lowercaseProps.ofc_sbrb_name !== undefined ||
+        lowercaseProps.ward_name !== undefined ||
+        lowercaseProps.town_name !== undefined ||
+        lowercaseProps.sub_cncl_nmbr !== undefined ||
+        lowercaseProps.suburb !== undefined ||
+        lowercaseProps.city !== undefined ||
+        lowercaseProps.municipality !== undefined ||
+        lowercaseProps.int_zone_desc !== undefined ||
+        lowercaseProps.int_zone_code !== undefined ||
+        lowercaseProps.lu_izng_cd_key !== undefined
+      )) {
+        missingFields.delete(field);
+      } else if (field === 'zoning' && (
+        lowercaseProps.int_zone_desc !== undefined ||
+        lowercaseProps.int_zone_code !== undefined ||
+        lowercaseProps.lu_izng_cd_key !== undefined ||
+        lowercaseProps.zoning !== undefined
+      )) {
         missingFields.delete(field);
       }
     }

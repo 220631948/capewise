@@ -55,6 +55,10 @@
  *     of CODE coalesce (descriptions never match palette keys).
  *   - Overlap opacity is capped at 0.45 for zoning fills so stacked
  *     zoning + land-use overlays never hit >0.75 combined.
+ *   - 2026-09-07: cadastreFill raised from 0.06 to 0.12 (design decision):
+ *     ERF boundaries should visually 'own' their parcel area over underlying
+ *     zoning fills. Combined effective opacity with zoning (0.42 + 0.12 = 0.54)
+ *     remains well under the 0.75 readability threshold.
  *
  * AI AGENT NOTES:
  *   - To add a new zone, add it to ZONING_PALETTE and the match builder
@@ -132,15 +136,18 @@ export const ZONING_OPACITY = {
   fill: 0.42,           // default fill when opacity slider at 1.0 — keeps basemap readable
   fillMaxWithSlider: 0.52, // hard cap even when slider is 1.0 (avoid 1.0 opaque walls)
   outline: 1.0,
-  cadastreFill: 0.06,   // erf boundaries: near-transparent fill so underlying zoning shows
+  cadastreFill: 0.12,   // erf boundaries: subtle fill so the parcel visually 'owns' its area
+                         // over underlying zoning; 0.12 is the design decision (2026-09-07).
+                         // At this opacity the zoning color remains readable underneath while
+                         // the cadastral boundary area is clearly distinguished in dense zones.
   cadastreLine: 1.0,
-  // When two themed polygon layers overlap, effective combined fill ≈ 0.62 at most
+  // When two themed polygon layers overlap, effective combined fill ≈ 0.54 at most (zoning 0.42 + cadastre 0.12)
 } as const;
 
-// Erf / cadastre boundary paint — outlines only, transparent fill (AGENTS.md §3F)
+// Erf / cadastre boundary paint — subtle fill so the parcel visually 'owns' its area (AGENTS.md §3F)
 export const ERF_BOUNDARY_STYLE = {
   fillColor: 'transparent',
-  fillOpacity: 0.06,
+  fillOpacity: 0.12,
   lineColorLight: '#e11d48', // rose-600 for light basemap
   lineColorDark: '#38bdf8',  // sky-400 for dark-intelligence
   lineWidth: 1.4,
