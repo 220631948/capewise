@@ -41,6 +41,9 @@
  *   - 2026-09-06: Initial agent-core contracts matching the architecture
  *     recorded in docs/agent/agent-architecture.md and the tool inventory
  *     in docs/agent/mcp-tool-inventory.md.
+ *   - 2026-09-07: Added AgentStreamEvent contracts for SSE streaming and
+ *     real-time lifecycle callbacks (run_start, step_start, step_complete,
+ *     evidence_captured, reasoning_token, done, error).
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -170,5 +173,65 @@ export interface RunRequest {
   radiusMeters?: number;
   erfNo?: string;
 }
+
+export type AgentStreamEvent =
+  | {
+      type: 'run_start';
+      runId: string;
+      traceId: string;
+      plan: AgentPlan;
+      timestamp: string;
+    }
+  | {
+      type: 'step_start';
+      runId: string;
+      stepId: string;
+      toolName: string;
+      input: unknown;
+      rationale: string;
+      timestamp: string;
+    }
+  | {
+      type: 'step_complete';
+      runId: string;
+      stepId: string;
+      toolName: string;
+      ok: boolean;
+      durationMs: number;
+      result?: ToolResult;
+      error?: string;
+      evidenceCount: number;
+      timestamp: string;
+    }
+  | {
+      type: 'evidence_captured';
+      runId: string;
+      stepId: string;
+      evidence: EvidenceItem;
+      timestamp: string;
+    }
+  | {
+      type: 'reasoning_token';
+      runId: string;
+      token: string;
+      timestamp: string;
+    }
+  | {
+      type: 'done';
+      runId: string;
+      result: AgentRunResult;
+      timestamp: string;
+    }
+  | {
+      type: 'error';
+      runId: string;
+      message: string;
+      code?: string;
+      timestamp: string;
+    };
+
+export type AgentStreamCallback = (
+  event: AgentStreamEvent
+) => void | Promise<void>;
 
 export type { Feature, FeatureCollection, MultiPolygon, Polygon, Position };

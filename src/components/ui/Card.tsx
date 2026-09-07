@@ -27,7 +27,9 @@
  *
  * CHANGE NOTES:
  *   - Uses surface-* tokens so it flips correctly in dark mode
- *   - CardDescription AA surface-600/300; focus-within ring for composite cards (2026-09)
+ *   - CardDescription AA surface-600; focus-within ring for composite cards
+ *   - 2026-09-07: Removed conflicting dark: overrides (dark:bg-surface-900,
+ *     dark:text-surface-50) so surface-* flips cleanly as designed in index.css.
  *
  * AI AGENT NOTES:
  *   - All parts must be exported together in the named export block
@@ -40,7 +42,7 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
   ({ className = "", ...props }, ref) => (
     <div
       ref={ref}
-      className={`rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50 shadow-sm transition-colors focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-0 ${className}`}
+      className={`rounded-xl border border-surface-200 bg-surface-50 text-surface-900 shadow-sm transition-colors focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-0 ${className}`}
       {...props}
     />
   )
@@ -62,7 +64,7 @@ const CardTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HT
   ({ className = "", ...props }, ref) => (
     <h2
       ref={ref}
-      className={`font-semibold leading-none tracking-tight text-surface-900 dark:text-surface-50 ${className}`}
+      className={`font-semibold leading-none tracking-tight text-surface-900 ${className}`}
       {...props}
     />
   )
@@ -73,7 +75,7 @@ const CardDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttribu
   ({ className = "", ...props }, ref) => (
     <p
       ref={ref}
-      className={`text-sm text-surface-600 dark:text-surface-300 ${className}`}
+      className={`text-sm text-surface-600 ${className}`}
       {...props}
     />
   )

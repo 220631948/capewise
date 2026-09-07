@@ -54,22 +54,23 @@ NL Query: "parcels within 500m of rail stations in Cape Town CBD"
 
 ## Phase 3 — Remote Sensing (STAC/COG)
 
-| # | Task | Priority |
-|---|---|---|
-| 3.1 | Sentinel-2 NDVI tool (`stac_ndvi`) | High |
-| 3.2 | ESA WorldCover land cover tool | Medium |
-| 3.3 | MODIS heat island tool | Medium |
-| 3.4 | COG tile pipeline for MapLibre raster overlay | High |
+| # | Task | Priority | Status |
+|---|---|---|---|
+| 3.1 | Sentinel-2 NDVI tool (`stac_sentinel_ndvi`) | High | ✅ |
+| 3.2 | ESA WorldCover land cover tool | Medium | Planned |
+| 3.3 | MODIS heat island tool | Medium | Planned |
+| 3.4 | COG tile pipeline for MapLibre raster overlay | High | In Progress |
 
-## Phase 4 — Production Agent Service
+## Phase 4 — Production Agent Service & Streaming Intelligence
 
-| # | Task | Priority |
-|---|---|---|
-| 4.1 | Cloud Run agent service (independent deploy) | High |
-| 4.2 | Shared `agent-core` package (npm workspaces or git submodule) | High |
-| 4.3 | MCP server export from agent-core | Medium |
-| 4.4 | Streaming execution model (SSE/WebSocket) | Medium |
-| 4.5 | Full observability (GCP-native) | Medium |
+| # | Task | Priority | Status |
+|---|---|---|---|
+| 4.1 | Production Express Agent Runtime (Azure App Service) | High | ✅ |
+| 4.2 | Dual-Mode Hybrid Planner & DAG Validator | High | ✅ |
+| 4.3 | Outbound MCP server (stdio CLI + remote SSE) | High | ✅ |
+| 4.4 | Real-time Streaming Model (`POST /api/agent/stream`) | High | ✅ |
+| 4.5 | Unified Intelligence Rail UI & MapLibre Scratchpad | High | ✅ |
+| 4.6 | Shared `agent-core` package extraction | Medium | Backlog |
 
 ## Phase 5+ — Advanced Intelligence
 

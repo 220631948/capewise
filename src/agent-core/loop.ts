@@ -3,62 +3,66 @@
  * FILE: src/agent-core/loop.ts
  * PURPOSE:
  *   The AgentEngine execution loop: plan -> execute -> observe -> reflect.
- *   It runs an AgentPlan's steps against the tool registry, captures per-step
- *   results and evidence, tracks cost against the tenant budget (D10), and
- *   produces a bounded, badge-tagged AgentRunResult for the caller. This is
- *   the observable heart of agent-core.
+ *   Runs an AgentPlan's steps against the tool registry, captures per-step
+ *   results and evidence, tracks cost against tenant budget (D10), and
+ *   produces a bounded, badge-tagged AgentRunResult with real-time SSE
+ *   streaming event dispatch (run_start, step_start, evidence_captured,
+ *   step_complete, done, error).
  *
  * RESPONSIBILITIES:
- *   - Execute plan steps sequentially with a per-run step cap.
- *   - Resolve step inputs against prior results (JSON references like
- *     { $step: "n", field?: "..." }) so tool outputs can feed later tools.
- *   - Merge each step's evidence into the run evidence block (de-duped).
+ *   - Formulate plan using Dual-Mode Hybrid Planner (deterministic fast-path
+ *     or gemini-3-flash-preview JSON DAG fallback).
+ *   - Execute plan steps sequentially with a per-run step cap (MAX_STEPS = 8).
+ *   - Resolve step inputs against prior results ($step references).
+ *   - Emit granular AgentStreamEvent callbacks at every phase boundary.
+ *   - Track step durations in milliseconds.
+ *   - Merge and de-duplicate evidence into run evidence block.
  *   - Apply budget guard: stop and badge 'budget-limited' when total cost
  *     exceeds ctx.budgetRemainingCent.
- *   - Collapse plan steps to a final text answer summarizing evidence count
- *     and emit partial/general-knowledge badges per D14/D15.
  *
  * ARCHITECTURE ROLE:
- *   Instantiated by the server adapter (or a future Cloud Run entry point)
- *   with a concrete registry and deps. Pure TS; no Firebase/Express imports.
+ *   The core execution kernel of agent-core. Consumed by the Express server
+ *   POST /api/agent/run and POST /api/agent/stream adapters, and by the
+ *   standalone CLI / demo scripts.
  *
  * KEY ELEMENTS:
  *   - AgentEngine class
- *   - run(request, ctx): Promise<AgentRunResult>
- *   - answerFromSteps(steps): string (mirror of the Evidence Guardian output)
+ *   - run(request, ctx, onEvent?): Promise<AgentRunResult>
+ *   - answerFromSteps(steps, plannedSteps, badges): string
  *
  * DEPENDENCIES:
- *   - ./planner/deterministicPlanner (plan)
+ *   - ./planner (planHybrid, planSync)
  *   - ./tools/registry (findTool)
- *   - ./types (all run/plan/tool types)
+ *   - ./types (all run, plan, tool, and streaming types)
  *
  * DATA FLOW:
  *   Input:
- *     RunRequest { query, center?, radiusMeters?, erfNo? }, AgentToolContext
+ *     RunRequest { query, center?, radiusMeters?, erfNo? }, AgentToolContext,
+ *     optional onEvent callback.
  *   Output:
  *     AgentRunResult { traceId, plan, stepResults, answer, evidence, badges }
+ *     and live streaming event dispatches.
  *
  * CHANGE NOTES:
- *   - 2026-09-06: V0 sequential loop; parallelizable intents (zoning +
- *     valuation when co-located) are an explicit Phase 2 optimization.
+ *   - 2026-09-06: V0 sequential loop with deterministic planner.
+ *   - 2026-09-07: Added AgentStreamCallback support for live SSE streaming,
+ *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *
  * AI AGENT NOTES:
- *   - The $step input resolver must fail fast on unknown references; do not
- *     silently substitute empty data for a missing step result.
- *   - Keep answer generation evidence-aware: never claim a fact that the
- *     evidence block does not support; append a general-knowledge badge
- *     otherwise.
- *   - Total cost is reported in ZAR cents and compared against a budget that
- *     is also in cents; both should match the D10 accounting units.
+ *   - The $step input resolver must fail fast on missing references.
+ *   - Never claim evidence that was not captured in the evidence block.
+ *   - Costs are tracked as integer ZAR cents to prevent float drift.
  * ============================================================
  */
-import { plan } from './planner/deterministicPlanner';
+
+import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
 import type {
   AgentBadge,
   AgentPlanStep,
   AgentRunResult,
   AgentStepResult,
+  AgentStreamCallback,
   AgentToolContext,
   AgentEngineDeps,
   CapeWiseTool,
@@ -77,71 +81,138 @@ export class AgentEngine {
     this.deps = deps;
   }
 
-  async run(request: RunRequest, ctx: AgentToolContext): Promise<AgentRunResult> {
-    const planned = plan(request);
+  async run(
+    request: RunRequest,
+    ctx: AgentToolContext,
+    onEvent?: AgentStreamCallback
+  ): Promise<AgentRunResult> {
     const traceId = ctx.traceId || `${this.deps.newId()}`;
+    const runId = ctx.sessionId ? `${ctx.sessionId}-${traceId.slice(0, 8)}` : traceId;
+
+    let planned;
+    try {
+      planned = await planHybrid(request);
+    } catch {
+      planned = planSync(request);
+    }
+
     const stepResults: AgentStepResult[] = [];
     const collectedEvidence: EvidenceItem[] = [];
     const badges: AgentBadge[] = [];
     let totalCostCent = 0;
-    let budgetHit = false;
 
-    for (const step of planned.steps.slice(0, MAX_STEPS)) {
-      const toolName = step.toolName;
-      let ok = false;
-      let error: string | undefined;
-      let result;
+    await onEvent?.({
+      type: 'run_start',
+      runId,
+      traceId,
+      plan: planned,
+      timestamp: this.deps.now().toISOString(),
+    });
 
-      try {
-        const resolvedInput = this.resolveInput(step, stepResults);
-        const tool = findTool(this.registry, toolName);
-        const handlerInput = resolvedInput as Record<string, unknown>;
-        result = await tool.handler(
-          handlerInput,
-          { ...ctx, traceId }
-        );
-        ok = true;
-        totalCostCent += tool.costEstimateCent;
+    try {
+      for (const step of planned.steps.slice(0, MAX_STEPS)) {
+        const toolName = step.toolName;
+        let ok = false;
+        let error: string | undefined;
+        let result;
+        const startTime = Date.now();
 
-        for (const item of result.evidence ?? []) {
-          if (!collectedEvidence.find((e) => e.id === item.id)) {
-            collectedEvidence.push(item);
+        await onEvent?.({
+          type: 'step_start',
+          runId,
+          stepId: step.stepId,
+          toolName,
+          input: step.input,
+          rationale: step.rationale,
+          timestamp: this.deps.now().toISOString(),
+        });
+
+        try {
+          const resolvedInput = this.resolveInput(step, stepResults);
+          const tool = findTool(this.registry, toolName);
+          const handlerInput = resolvedInput as Record<string, unknown>;
+          result = await tool.handler(
+            handlerInput,
+            { ...ctx, traceId }
+          );
+          ok = true;
+          totalCostCent += tool.costEstimateCent;
+
+          for (const item of result.evidence ?? []) {
+            if (!collectedEvidence.find((e) => e.id === item.id)) {
+              collectedEvidence.push(item);
+              await onEvent?.({
+                type: 'evidence_captured',
+                runId,
+                stepId: step.stepId,
+                evidence: item,
+                timestamp: this.deps.now().toISOString(),
+              });
+            }
           }
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+          badges.push('partial');
         }
-      } catch (err) {
-        error = err instanceof Error ? err.message : String(err);
+
+        const durationMs = Date.now() - startTime;
+        stepResults.push({ stepId: step.stepId, toolName, ok, error, result });
+
+        await onEvent?.({
+          type: 'step_complete',
+          runId,
+          stepId: step.stepId,
+          toolName,
+          ok,
+          durationMs,
+          result,
+          error,
+          evidenceCount: result?.evidence?.length ?? 0,
+          timestamp: this.deps.now().toISOString(),
+        });
+
+        if (totalCostCent > ctx.budgetRemainingCent) {
+          badges.push('budget-limited');
+          break;
+        }
+      }
+
+      if (planned.steps.length > MAX_STEPS) {
         badges.push('partial');
       }
 
-      stepResults.push({ stepId: step.stepId, toolName, ok, error, result });
+      const answer = this.answerFromSteps(stepResults, planned.steps, badges);
 
-      if (!ok && error) {
-        // Non-recoverable for this step; still let evidence_compile run.
-      }
+      const runResult: AgentRunResult = {
+        traceId,
+        plan: planned,
+        stepResults,
+        answer,
+        evidence: collectedEvidence,
+        totalCostCent,
+        converged: stepResults.length > 0 && stepResults.every((s) => s.ok),
+        badges,
+      };
 
-      if (totalCostCent > ctx.budgetRemainingCent) {
-        budgetHit = true;
-        badges.push('budget-limited');
-        break;
-      }
+      await onEvent?.({
+        type: 'done',
+        runId,
+        result: runResult,
+        timestamp: this.deps.now().toISOString(),
+      });
+
+      return runResult;
+    } catch (loopErr) {
+      const message = loopErr instanceof Error ? loopErr.message : String(loopErr);
+      await onEvent?.({
+        type: 'error',
+        runId,
+        message,
+        code: 'LOOP_EXECUTION_FAILURE',
+        timestamp: this.deps.now().toISOString(),
+      });
+      throw loopErr;
     }
-
-    if (planned.steps.length > MAX_STEPS) {
-      badges.push('partial');
-    }
-
-    const answer = this.answerFromSteps(stepResults, planned.steps, badges);
-
-    return {
-      traceId,
-      plan: planned,
-      stepResults,
-      answer,
-      evidence: collectedEvidence,
-      totalCostCent,
-      converged: stepResults.length > 0 && stepResults.every((s) => s.ok),
-      badges,
-    };
   }
 
   private resolveInput(
@@ -188,7 +259,7 @@ export class AgentEngine {
 
   private answerFromSteps(
     steps: AgentStepResult[],
-    plannedSteps: AgentPlanStep[],
+    _plannedSteps: AgentPlanStep[],
     badges: AgentBadge[]
   ): string {
     const successes = steps.filter((s) => s.ok);
@@ -209,4 +280,4 @@ export class AgentEngine {
   }
 }
 
-export { plan };
+export { planSync as plan };

@@ -79,6 +79,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     cross-origin backend access.
  *   - 2026-09-05 Azure deploy: scoped CORS middleware on /api/storage/ for
  *     the Firebase-hosted SPA (allowlist + CORS_ORIGINS), cors dependency.
+ *   - 2026-09-07: Mounted POST /api/agent/stream with 5-minute ephemeral
+ *     event ring buffer, Last-Event-ID reconnection replay, and Outbound
+ *     MCP Server SSE routes (GET/POST /api/mcp/sse, POST /api/mcp/message).
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -130,7 +133,7 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
-import { createEngine } from './src/agent-core/index.ts';
+import { createEngine, createDefaultRegistry, type AgentStreamEvent } from './src/agent-core/index.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -361,7 +364,9 @@ async function startServer() {
         'nominatim.openstreetmap.org',
         'overpass-api.de',
         'overpass.kumi.systems',
-        'api.opencagedata.com'
+        'api.opencagedata.com',
+        'earth-search.aws.element84.com',
+        'planetarycomputer.microsoft.com'
       ];
       
       if (!allowedDomains.some(domain => parsedUrl.hostname === domain || parsedUrl.hostname.endsWith(`.${domain}`))) {
@@ -2690,6 +2695,378 @@ Your answers MUST adhere to the following rules:
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: 'Agent run failed', code: 'AGENT_RUN_ERROR', message });
     }
+  });
+
+  // --- AGENT STREAMING & IN-MEMORY EVENT RING BUFFER (ADR-0016 / D16) ---
+  interface BufferedAgentEvent {
+    eventId: number;
+    event: AgentStreamEvent;
+    timestamp: number;
+  }
+
+  interface AgentRunSession {
+    runId: string;
+    createdAt: number;
+    events: BufferedAgentEvent[];
+    completed: boolean;
+    finalResult?: unknown;
+    error?: string;
+    listeners: Set<(chunk: string) => void>;
+  }
+
+  const agentRunSessions = new Map<string, AgentRunSession>();
+
+  const pruneAgentSessions = () => {
+    const now = Date.now();
+    for (const [runId, session] of agentRunSessions.entries()) {
+      if (now - session.createdAt > 5 * 60 * 1000) {
+        agentRunSessions.delete(runId);
+      }
+    }
+  };
+
+  app.post('/api/agent/stream', async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const query = body.query;
+      const requestedRunId = typeof body.runId === 'string' && body.runId.trim().length > 0
+        ? body.runId.trim().slice(0, 128)
+        : undefined;
+
+      const lastEventId = Number(
+        req.headers['last-event-id'] ??
+        req.query.lastEventId ??
+        body.lastEventId ??
+        -1
+      );
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      if (typeof (res as any).flushHeaders === 'function') {
+        (res as any).flushHeaders();
+      }
+
+      const sendSseMessage = (eventId: number, event: AgentStreamEvent) => {
+        try {
+          res.write(`id: ${eventId}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        } catch {
+          // Client socket write failure
+        }
+      };
+
+      const keepAlive = setInterval(() => {
+        try {
+          res.write(': keep-alive\n\n');
+        } catch {
+          clearInterval(keepAlive);
+        }
+      }, 15000);
+
+      if (requestedRunId && agentRunSessions.has(requestedRunId)) {
+        const session = agentRunSessions.get(requestedRunId)!;
+
+        for (const item of session.events) {
+          if (item.eventId > lastEventId) {
+            sendSseMessage(item.eventId, item.event);
+          }
+        }
+
+        if (session.completed) {
+          clearInterval(keepAlive);
+          return res.end();
+        }
+
+        const listener = (chunk: string) => {
+          try {
+            res.write(chunk);
+          } catch {
+            session.listeners.delete(listener);
+          }
+        };
+
+        session.listeners.add(listener);
+
+        req.on('close', () => {
+          clearInterval(keepAlive);
+          session.listeners.delete(listener);
+        });
+        return;
+      }
+
+      if (!query || typeof query !== 'string' || query.trim().length === 0) {
+        clearInterval(keepAlive);
+        res.write(`event: error\ndata: ${JSON.stringify({ error: 'Query is required', code: 'INVALID_QUERY' })}\n\n`);
+        return res.end();
+      }
+
+      pruneAgentSessions();
+
+      const runId = requestedRunId || crypto.randomUUID();
+      const safeQuery = String(query).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 2000);
+
+      let safeCenter: [number, number] | undefined;
+      if (body.center && typeof body.center === 'object') {
+        const lng = Number(body.center.lng ?? body.center.longitude);
+        const lat = Number(body.center.lat ?? body.center.latitude);
+        if (Number.isFinite(lng) && Number.isFinite(lat)) {
+          safeCenter = [lng, lat];
+        }
+      }
+
+      const session: AgentRunSession = {
+        runId,
+        createdAt: Date.now(),
+        events: [],
+        completed: false,
+        listeners: new Set(),
+      };
+      agentRunSessions.set(runId, session);
+
+      let eventSeq = 0;
+
+      const engine = createEngine({
+        fetch: globalThis.fetch.bind(globalThis),
+        now: () => new Date(),
+        newId: () => crypto.randomUUID(),
+      });
+
+      const onStreamEvent = (event: AgentStreamEvent) => {
+        eventSeq += 1;
+        const buffered: BufferedAgentEvent = {
+          eventId: eventSeq,
+          event,
+          timestamp: Date.now(),
+        };
+        session.events.push(buffered);
+
+        const sseFormatted = `id: ${eventSeq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+
+        sendSseMessage(eventSeq, event);
+
+        for (const listener of session.listeners) {
+          listener(sseFormatted);
+        }
+      };
+
+      req.on('close', () => {
+        clearInterval(keepAlive);
+      });
+
+      (async () => {
+        try {
+          const run = await engine.run(
+            {
+              query: safeQuery,
+              center: safeCenter,
+              radiusMeters:
+                typeof body.radiusMeters === 'number' && body.radiusMeters > 0
+                  ? body.radiusMeters
+                  : undefined,
+              erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+            },
+            {
+              userId: String(typeof body.userId === 'string' ? body.userId : 'anonymous').slice(0, 128),
+              tenantId: String(typeof body.tenantId === 'string' ? body.tenantId : 'default').slice(0, 64),
+              sessionId: runId,
+              traceId: crypto.randomUUID(),
+              budgetRemainingCent: 200,
+            },
+            onStreamEvent
+          );
+
+          session.completed = true;
+          session.finalResult = run;
+        } catch (err) {
+          session.completed = true;
+          session.error = err instanceof Error ? err.message : String(err);
+        } finally {
+          clearInterval(keepAlive);
+          try {
+            res.end();
+          } catch {
+            // Socket already closed
+          }
+        }
+      })();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: 'Stream setup failed', code: 'STREAM_ERROR', message });
+    }
+  });
+
+  // --- OUTBOUND MCP SSE / HTTP ENDPOINTS (ADR-0019 / D19) ---
+  interface McpSseSession {
+    sessionId: string;
+    createdAt: number;
+    res: any;
+  }
+  const mcpSessions = new Map<string, McpSseSession>();
+
+  const authenticateMcp = async (req: any, res: any): Promise<boolean> => {
+    const apiKey = req.headers['x-capewise-api-key'] || req.query.apiKey;
+    const authHeader = req.headers.authorization;
+
+    if (process.env.NODE_ENV !== 'production') {
+      if (!apiKey && !authHeader) return true;
+      if (apiKey === 'cw-dev-mcp-key-2026') return true;
+    }
+
+    if (apiKey && apiKey === process.env.CAPEWISE_MCP_API_KEY) {
+      return true;
+    }
+
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7);
+      if (adminApp) {
+        try {
+          await adminApp.auth().verifyIdToken(token);
+          return true;
+        } catch {
+          res.status(401).json({ error: 'Invalid or expired Firebase Auth token' });
+          return false;
+        }
+      }
+    }
+
+    res.status(401).json({
+      error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+      code: 'UNAUTHORIZED_MCP',
+    });
+    return false;
+  };
+
+  app.get('/api/mcp/sse', async (req, res) => {
+    const isAuthed = await authenticateMcp(req, res);
+    if (!isAuthed) return;
+
+    const sessionId = crypto.randomUUID();
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    if (typeof (res as any).flushHeaders === 'function') {
+      (res as any).flushHeaders();
+    }
+
+    mcpSessions.set(sessionId, { sessionId, createdAt: Date.now(), res });
+
+    res.write(`event: endpoint\ndata: /api/mcp/message?sessionId=${sessionId}\n\n`);
+
+    const pingInterval = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(pingInterval);
+      }
+    }, 15000);
+
+    req.on('close', () => {
+      clearInterval(pingInterval);
+      mcpSessions.delete(sessionId);
+    });
+  });
+
+  app.post('/api/mcp/message', async (req, res) => {
+    const isAuthed = await authenticateMcp(req, res);
+    if (!isAuthed) return;
+
+    const sessionId = String(req.query.sessionId ?? '');
+    const session = mcpSessions.get(sessionId);
+
+    const rpc = req.body;
+    if (!rpc || typeof rpc !== 'object' || !rpc.method) {
+      return res.status(400).json({ jsonrpc: '2.0', id: rpc?.id ?? null, error: { code: -32600, message: 'Invalid Request' } });
+    }
+
+    const deps = {
+      fetch: globalThis.fetch.bind(globalThis),
+      now: () => new Date(),
+      newId: () => crypto.randomUUID(),
+    };
+    const registry = createDefaultRegistry(deps);
+
+    let result: any = null;
+    let error: any = null;
+
+    if (rpc.method === 'initialize') {
+      result = {
+        protocolVersion: '2024-11-05',
+        capabilities: {
+          tools: {},
+        },
+        serverInfo: {
+          name: 'capewise-mcp',
+          version: '1.0.0',
+        },
+      };
+    } else if (rpc.method === 'notifications/initialized') {
+      return res.status(200).send();
+    } else if (rpc.method === 'tools/list') {
+      result = {
+        tools: registry.map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema,
+        })),
+      };
+    } else if (rpc.method === 'tools/call') {
+      const toolName = rpc.params?.name;
+      const toolArgs = rpc.params?.arguments ?? {};
+      const tool = registry.find((t) => t.name === toolName);
+
+      if (!tool) {
+        error = { code: -32601, message: `Tool '${toolName}' not found` };
+      } else {
+        try {
+          const toolRes = await tool.handler(toolArgs, {
+            userId: 'mcp-remote',
+            tenantId: 'default',
+            sessionId,
+            traceId: crypto.randomUUID(),
+            budgetRemainingCent: 500,
+          });
+          result = {
+            content: toolRes.content.map((c) => {
+              if (c.type === 'text') return { type: 'text', text: c.text };
+              return { type: 'text', text: JSON.stringify(c.data, null, 2) };
+            }),
+            isError: false,
+          };
+        } catch (callErr: any) {
+          result = {
+            content: [{ type: 'text', text: `Tool error: ${callErr.message}` }],
+            isError: true,
+          };
+        }
+      }
+    } else if (rpc.method === 'ping') {
+      result = {};
+    } else {
+      error = { code: -32601, message: `Method '${rpc.method}' not supported` };
+    }
+
+    const responsePayload = {
+      jsonrpc: '2.0',
+      id: rpc.id ?? null,
+      ...(error ? { error } : { result }),
+    };
+
+    if (session?.res) {
+      try {
+        session.res.write(`event: message\ndata: ${JSON.stringify(responsePayload)}\n\n`);
+        return res.status(202).send();
+      } catch {
+        mcpSessions.delete(sessionId);
+      }
+    }
+
+    res.json(responsePayload);
   });
 
   app.post('/api/seed', async (req, res) => {

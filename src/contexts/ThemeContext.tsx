@@ -34,6 +34,8 @@
  *
  * CHANGE NOTES:
  *   - Storage key defaults to 'vite-ui-theme'.
+ *   - 2026-09-07: Added live prefers-color-scheme media listener for reactive
+ *     OS theme changes when set to 'system'.
  *
  * AI AGENT NOTES:
  *   - Firestore theme is only pulled when present in user_profiles.
@@ -113,13 +115,15 @@ export function ThemeProvider({
     root.classList.remove('light', 'dark');
 
     if (theme === 'system') {
-      const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
-        .matches
-        ? 'dark'
-        : 'light';
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      const applySystemTheme = () => {
+        root.classList.remove('light', 'dark');
+        root.classList.add(mediaQuery.matches ? 'dark' : 'light');
+      };
 
-      root.classList.add(systemTheme);
-      return;
+      applySystemTheme();
+      mediaQuery.addEventListener('change', applySystemTheme);
+      return () => mediaQuery.removeEventListener('change', applySystemTheme);
     }
 
     root.classList.add(theme);

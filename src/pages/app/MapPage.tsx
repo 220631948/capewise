@@ -201,11 +201,14 @@ import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOv
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
+import { AgentScratchpadLayers } from "@/components/map/AgentScratchpadLayers";
+
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
 const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
 const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
 const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
+const UnifiedIntelligenceRail = lazy(() => import("@/components/agent/UnifiedIntelligenceRail").then(m => ({ default: m.UnifiedIntelligenceRail })));
 const MarketChatPanel = lazy(() => import("@/components/ai/MarketChatPanel").then(m => ({ default: m.MarketChatPanel })));
 const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
 const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
@@ -4903,6 +4906,9 @@ export const MapPage = () => {
               {/* === Parametric Buffer (EPSG:4326 Turf buffer steps 64) — under selection, above vectors === */}
               <ParametricBufferLayers bufferFeature={parametricBuffer.bufferFeature as any} />
 
+              {/* === Agent Scratchpad (Live Streaming Intelligence Vector Overlay) === */}
+              <AgentScratchpadLayers />
+
               {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
               <SelectionHighlightLayers selectionCollection={spatialSelection.selectionCollection as any} />
 
@@ -5991,11 +5997,17 @@ export const MapPage = () => {
              )}
 
               {showGisAgent && (
-                <div className="absolute top-16 md:top-20 inset-x-4 md:inset-x-auto md:right-4 z-50 w-auto md:w-[480px] h-[80vh] shadow-2xl rounded-2xl overflow-hidden border border-surface-200 animate-in fade-in slide-in-from-right-4 bg-surface-50 pointer-events-auto">
-                   <Suspense fallback={null}>
-                     <GisAgentPanel onClose={() => setShowGisAgent(false)} />
-                   </Suspense>
-                </div>
+                <Suspense fallback={null}>
+                  <UnifiedIntelligenceRail
+                    isOpen={showGisAgent}
+                    onClose={() => setShowGisAgent(false)}
+                    viewportCenter={
+                      mapRef.current?.getCenter()
+                        ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
+                        : undefined
+                    }
+                  />
+                </Suspense>
               )}
 
               {/* Market Chat Panel Overlay */}

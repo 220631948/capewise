@@ -41,7 +41,7 @@ Model strings below are the ones actually invoked in `server.ts` / `src/lib/fire
     *   *Recommended for:* Real-time geocoding extraction, street address parsing, metadata tokenization, and streaming comparable-sales commentary.
     *   *Verified usage:* default for `/api/spatial-analyze` and the Firebase AI Logic path (`firebaseAi.ts` default; `gemini-2.5-flash-lite` is the lite alternate).
 2.  **`gemini-3-flash-preview` (Query-parsing Tier):**
-    *   *Verified usage:* `server.ts` `parseQuery` action (natural-language spatial-filter parsing). Prefer this over `2.5-flash` for NL-to-JSON filter parsing to match the server contract.
+    *   *Verified usage:* `server.ts` `parseQuery` action (natural-language spatial-filter parsing) and `src/agent-core/planner/` Dual-Mode Hybrid Planner (Decision D17) for dynamic JSON DAG execution plan formulation. Prefer this over `2.5-flash` for NL-to-JSON filter parsing and agent plan DAG generation.
 3.  **`gemini-3.5-flash` (Search-Grounded Tier):**
     *   *Verified usage:* `server.ts` chat/insights with `enableSearch` (Google Search grounding via `tools: [{ googleSearch: {} }]`).
 4.  **`gemini-2.5-pro` (Reasoning Tier, documented option):**

@@ -42,6 +42,7 @@
  * CHANGE NOTES:
  *   - Upgraded for Antigravity 3.0 Project-Centric Spatial Workbench (ADR-0005)
  *   - 2026-09-04 UI/UX: card actions meet 44px; type badge minimum 11px.
+ *   - 2026-09-07: Replaced hardcoded bg-white with canonical bg-surface-50 token.
  *
  * AI AGENT NOTES:
  *   - Conforms strictly to Tailwind CSS v4 design tokens and EPSG invariants
@@ -585,7 +586,7 @@ export const ProjectDetailPage: React.FC = () => {
                   )}
 
                   {/* Printable Report Preview */}
-                  <div className="border border-surface-200 dark:border-surface-800 rounded-xl overflow-hidden shadow-sm bg-white dark:bg-surface-900">
+                  <div className="border border-surface-200 rounded-xl overflow-hidden shadow-sm bg-surface-50">
                      <PropertyPDFReport 
                         properties={propertySampleProps}
                         lngLat={[18.4721, -34.0531]}

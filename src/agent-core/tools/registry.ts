@@ -61,6 +61,7 @@ import { createParcelLookupTool } from './parcelLookup';
 import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
+import { stacSentinelNdviTool } from './stacSentinelNdvi';
 
 export type {
   CapeWiseTool,
@@ -83,6 +84,7 @@ export function createDefaultRegistry(
     widen(createParcelLookupTool(deps)),
     widen(createOsmQueryTool(deps)),
     widen(createOsmGeocoderTool(deps)),
+    widen(stacSentinelNdviTool),
     widen(evidenceCompileTool),
   ];
 }

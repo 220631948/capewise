@@ -33,7 +33,9 @@
  *
  * CHANGE NOTES:
  *   - Content is centered with slide/zoom enter-exit animations
- *   - Close button 44px + focus-visible:ring-2 focus-ring; Description AA surface-600/300 (2026-09)
+ *   - Close button 44px + focus-visible:ring-2 focus-ring; Description AA surface-600
+ *   - 2026-09-07: Removed conflicting dark: text overrides from DialogTitle and
+ *     DialogDescription so text color flips properly to crisp white/light in dark mode.
  *
  * AI AGENT NOTES:
  *   - Keep Radix subcomponents re-exported alongside styled wrappers
@@ -103,7 +105,7 @@ export const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-bold leading-none tracking-tight text-surface-900 dark:text-surface-50", className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-bold leading-none tracking-tight text-surface-900", className)} {...props} />
 ));
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 
@@ -111,6 +113,6 @@ export const DialogDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600 dark:text-surface-300", className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-surface-600", className)} {...props} />
 ));
 DialogDescription.displayName = DialogPrimitive.Description.displayName;
