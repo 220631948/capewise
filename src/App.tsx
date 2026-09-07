@@ -51,6 +51,8 @@
  *   - 2026-09-05 perf: AppLayout + 6 non-landing public pages converted to
  *     React.lazy (landing initial chunk); maps diagnostics + /api/health ping
  *     gated to /app/* so public routes paint without that cost.
+ *   - 2026-09-07 perf: Removed redundant /api/health probe on /app/* navigation
+ *     to prevent duplicate network contention during initial route paint.
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -173,21 +175,6 @@ export default function App() {
     // Firestore diagnostics: /app-only dynamic import (keeps vendor-firebase
     // out of the public landing chunk graph).
     void import('@/utils/firestoreDiagnostics').catch(() => { /* dev-only tool */ });
-
-    // System Bootstrapping - Seed data if it's a fresh environment
-    // In production, this would be guarded by a more robust check
-    const checkSystemSeeded = async () => {
-      try {
-        const res = await fetch('/api/health'); // Just to see if backend is up
-        if (res.ok) {
-           // We could add a more specific check here, but for now we'll rely on human trigger or auto-run once
-           console.log("System Health: OK. Workspace Ready.");
-        }
-      } catch (e) {
-        console.warn("Backend not ready yet for seeding check.");
-      }
-    };
-    checkSystemSeeded();
 
     return () => {
       // Keep it stable to capture asynchronous map loads

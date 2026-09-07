@@ -29,10 +29,9 @@
  *   - useVectorSchemaValidation hook (GeoJSON schema guard)
  *
  * DEPENDENCIES:
- *   - react-map-gl / maplibre-gl (Source, Layer)
+ *   - react-map-gl / maplibre-gl (Source, Layer, useMap)
  *   - ./ThematicStyles (thematic palette, match builders, opacity caps)
  *   - Vector layer registry and hooks (useVectorLayer, useVectorSchemaValidation)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE DEMO fallback)
  *   - lucide-react (Loader2, AlertCircle, ShieldAlert, RefreshCw)
  *
  * DATA FLOW:
@@ -48,13 +47,10 @@
  *     single_residential / general_business / mixed_land_use etc. use
  *     solid palette colors with capped opacities so overlapping fills
  *     remain readable.
- *   - Renders nothing when no active vector layer is configured.
- *   - Layer paint properties driven by registry + thematic caps, not hard-coded.
- *   - 2026-09-04: Keep geometry-valid features even when attrs sparse; surface
- *     CoCT EGISViewer outages with retryable banner plus DEMO cadastre fallback
- *     (dashed rose outlines, honestly badged) so erf toggle always shows context.
- *   - 2026-09-04 review: hoisted all hooks above early returns (Rules of Hooks)
- *     with config-guarded paints; error banner carries explicit DEMO chip.
+ *   - 2026-09-07: Strictly enforced Real-Data / No-Mock Gate: removed synthetic DEMO
+ *     cadastre fallback so only verified public registers render. Delegated status
+ *     overlays (loading, zoom-gating) to MapCanvasStatusOverlay to prevent overlapping pills.
+ *     Fixed useVectorTiles branch evaluation and source-layer mapping ('properties' for cadastre).
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -65,10 +61,9 @@
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
-import { Loader2, AlertCircle, ShieldAlert, RefreshCw } from 'lucide-react';
+import { AlertCircle, ShieldAlert, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
@@ -88,6 +83,7 @@ export const ActiveVectorLayer: React.FC<{
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
   const { data, loading, error } = useVectorLayer(config, !useVectorTiles);
   const { validationResult, validate } = useVectorSchemaValidation();
+
 
   useEffect(() => {
     if (!useVectorTiles && data && data.features && data.features.length > 0) {
@@ -144,20 +140,6 @@ export const ActiveVectorLayer: React.FC<{
     return Math.min(base, ZONING_OPACITY.fillMaxWithSlider) * opacity;
   }, [isCadastre, isThematic, config, opacity]);
   const thematicOutline = useMemo(() => buildZoningOutlineExpression(!!themeConfig?.highContrast), [themeConfig?.highContrast]);
-  const isUpstreamOutage = !!error && (error.includes('EGISViewer unavailable') || error.includes('Token Required') || error.includes('not started'));
-  const erfFallbackGeoJSON = useMemo(() => {
-    if (layerId !== 'erf_boundaries' && !layerId.includes('cadastre')) return null;
-    return {
-      type: 'FeatureCollection' as const,
-      features: CADASTRE_PARCELS_STORE.map((p) => ({
-        type: 'Feature' as const,
-        id: p.objectId,
-        geometry: { type: 'Polygon' as const, coordinates: p.coordinates as unknown as number[][][] },
-        properties: { OBJECTID: p.objectId, TAG_VALUE: p.erfNumber, Town_name: p.suburb, ZONING: p.zoningDescription, DEMO: true },
-      })),
-    };
-  }, [layerId]);
-
   const processedData = useMemo(() => ({
     ...data,
     features: validFeatures
@@ -180,89 +162,42 @@ export const ActiveVectorLayer: React.FC<{
 
   if (!config) return null;
 
-  if (loading && (!data || !data.features || data.features.length === 0)) {
+  if (error) {
     return (
       <div
-        role="status"
-        aria-live="polite"
-        className="pointer-events-none absolute top-8 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+        role="alert"
+        className="pointer-events-auto absolute top-14 left-1/2 z-30 flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50 dark:bg-surface-900 px-3.5 py-2 shadow-xl"
       >
-        <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
-        <span className="text-xs font-medium text-surface-700 dark:text-surface-200">Loading {config.name}…</span>
+        <AlertCircle className="h-5 w-5 shrink-0 text-state-error" />
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-surface-700 dark:text-surface-200">
+          Failed to load {config.name}: {error}
+        </span>
+        {onRetry && (
+          <button
+            onClick={onRetry}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2 py-1 text-[11px] font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800"
+          >
+            <RefreshCw className="h-3 w-3" /> Retry
+          </button>
+        )}
       </div>
     );
   }
 
-  if (error) {
-    const showErfFallback = isUpstreamOutage && !!erfFallbackGeoJSON;
-    return (
-      <>
-        <div
-          role="alert"
-          className="pointer-events-auto absolute top-14 left-1/2 z-30 flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50 dark:bg-surface-900 px-3.5 py-2 shadow-xl"
-        >
-          <AlertCircle className="h-5 w-5 shrink-0 text-state-error" />
-          <span className="min-w-0 flex-1 truncate text-xs font-medium text-surface-700 dark:text-surface-200">
-            Failed to load {config.name}: {error}
-            {showErfFallback && (
-              <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                Showing demo parcels — not live
-              </span>
-            )}
-          </span>
-          {onRetry && (
-            <button
-              onClick={onRetry}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 px-2 py-1 text-[11px] font-semibold text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800"
-            >
-              <RefreshCw className="h-3 w-3" /> Retry
-            </button>
-          )}
-        </div>
-        {showErfFallback && erfFallbackGeoJSON && (
-          <Source id={`src-${layerId}-demo-fallback`} type="geojson" data={erfFallbackGeoJSON as any}>
-            <Layer
-              id={`layer-${layerId}-demo-fill`}
-              type="fill"
-              paint={{
-                'fill-color': '#f43f5e',
-                'fill-opacity': 0.12 * opacity,
-                'fill-outline-color': themeConfig?.cadastreColor ?? '#f43f5e',
-              }}
-            />
-            <Layer
-              id={`layer-${layerId}-demo-line`}
-              type="line"
-              paint={{
-                'line-color': themeConfig?.cadastreColor ?? '#f43f5e',
-                'line-width': Math.max(1.5, themeConfig?.cadastreWidth ?? 1.5),
-                'line-opacity': opacity,
-                'line-dasharray': [4, 2],
-              } as any}
-            />
-          </Source>
-        )}
-      </>
-    );
-  }
-
-  if (!validFeatures || validFeatures.length === 0) {
-    return null;
-  }
-
   if (useVectorTiles) {
+    const sourceLayer = (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'properties' : layerId;
     return (
       <Source
         id={`src-${layerId}`}
         type="vector"
-        tiles={[`${window.location.origin}/api/tiles/${layerId}/{z}/{x}/{y}.pbf`]}
+        tiles={[`${window.location.origin}/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`]}
         minzoom={config.minzoom}
         maxzoom={config.maxzoom}
       >
         <Layer
           id={`layer-${layerId}-fill`}
           type="fill"
-          source-layer={layerId}
+          source-layer={sourceLayer}
           paint={{
             'fill-color': isThematic
               ? (thematicFill as any)
@@ -276,7 +211,7 @@ export const ActiveVectorLayer: React.FC<{
           <Layer
             id={`layer-${layerId}-line`}
             type="line"
-            source-layer={layerId}
+            source-layer={sourceLayer}
             paint={{
               'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
               'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
@@ -287,6 +222,10 @@ export const ActiveVectorLayer: React.FC<{
         )}
       </Source>
     );
+  }
+
+  if (!validFeatures || validFeatures.length === 0) {
+    return null;
   }
 
   return (

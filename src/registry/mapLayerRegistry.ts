@@ -76,6 +76,8 @@
  *   - 2026-09-04: Removed defunct gis.westerncape.gov.za raster tileUrls
  *     from zoning_dms and legacy admin/topo entries to eliminate 404 storms.
  *     existing id renamed, erf rose (#f43f5e) untouched
+ *   - 2026-09-07: Standardized minZoom: 13 for erf_boundaries and zoning_dms
+ *     per scale-gated architecture, preventing metro-scale query storms and browser freeze.
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -196,7 +198,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     opacity: 0.85,
     defaultVisible: true,
     visible: true,
-    minZoom: 10,
+    minZoom: 13,
     maxZoom: 22,
     style: { color: 'transparent', fillOpacity: 0, lineWidth: 1.5, outlineColor: '#f43f5e', icon: 'map' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
@@ -270,6 +272,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     opacity: 0.45,
     defaultVisible: false,
     visible: false,
+    minZoom: 13,
+    maxZoom: 22,
     style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     attribution: 'City of Cape Town (DMS)',

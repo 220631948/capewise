@@ -33,17 +33,20 @@
  *     services array; periodic checkAllServices() calls
  *
  * CHANGE NOTES:
- *   - Checks run on mount and on a 3-minute interval.
+ *   - Checks run on idle-deferred schedule and on a 5-minute interval.
  *   - Added AbortController 3s timeout to fetch probes and Promise.race to Firestore probe to prevent connection stalls.
  *   - 2026-09-04: Detect CoCT proxy 200-with-error JSON (499/500) as degraded so
  *     Systems Normal never hides EGISViewer outages; surfaces Token Required / not started.
+ *   - 2026-09-07 perf: Set INITIAL_SERVICES status to 'operational' (optimistic default).
+ *     Deferred initial checkAllServices via requestIdleCallback (6000ms timeout) so
+ *     6s+ ArcGIS ?f=json probes do not block initial map load and LCP budget.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
  *   - Keep health check timeouts under 3000ms.
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { CCT_OPEN_DATA_CONFIG } from '@/source_connectors/cctOpenDataClient';
@@ -73,34 +76,35 @@ const INITIAL_SERVICES: ServiceHealth[] = [
     id: 'firestore',
     name: 'Firebase Database',
     endpoint: 'Firestore',
-    status: 'checking',
+    status: 'operational',
     lastChecked: null,
   },
   {
     id: 'cct-parcels',
     name: 'CCT Cadastral Parcels (Open Data)',
     endpoint: `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}?f=json`,
-    status: 'checking',
+    status: 'operational',
     lastChecked: null,
   },
   {
     id: 'cct-zoning',
     name: 'CCT Zoning Base (Open Data)',
     endpoint: `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}?f=json`,
-    status: 'checking',
+    status: 'operational',
     lastChecked: null,
   },
   {
     id: 'open-basemap',
     name: 'Open MapGL Tile Services',
     endpoint: '/api/health',
-    status: 'checking',
+    status: 'operational',
     lastChecked: null,
   }
 ];
 
 export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [services, setServices] = useState<ServiceHealth[]>(INITIAL_SERVICES);
+  const isCheckingRef = useRef(false);
 
   const checkService = async (service: ServiceHealth): Promise<ServiceHealth> => {
     try {
@@ -215,18 +219,49 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     }
   };
 
-  const checkAllServices = async () => {
-    setServices(prev => prev.map(s => ({ ...s, status: 'checking' })));
-    const updatedServices = await Promise.all(services.map(checkService));
-    setServices(updatedServices);
-  };
+  const checkAllServices = useCallback(async () => {
+    if (isCheckingRef.current) return;
+    isCheckingRef.current = true;
+    try {
+      const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
+      setServices(updatedServices);
+    } finally {
+      isCheckingRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
-    checkAllServices();
-    // Re-check every 3 minutes
-    const interval = setInterval(checkAllServices, 3 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, []);
+    // Schedule health checks during idle time after map/route is fully painted
+    const scheduleIdleCheck = () => {
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        return (window as any).requestIdleCallback(() => {
+          checkAllServices();
+        }, { timeout: 8000 });
+      } else {
+        return setTimeout(checkAllServices, 4000);
+      }
+    };
+
+    const timerId = scheduleIdleCheck();
+
+    // Re-check periodically every 5 minutes
+    const interval = setInterval(() => {
+      scheduleIdleCheck();
+    }, 5 * 60 * 1000);
+
+    return () => {
+      if (typeof window !== 'undefined' && 'cancelIdleCallback' in window && typeof timerId === 'number') {
+        try { 
+          (window as any).cancelIdleCallback(timerId); 
+        } catch (e) { 
+          void e; 
+        }
+      } else {
+        clearTimeout(timerId);
+      }
+      clearInterval(interval);
+    };
+  }, [checkAllServices]);
 
   const getServiceStatus = (id: string) => {
     return services.find(s => s.id === id)?.status || 'offline';

@@ -33,6 +33,7 @@
  * CHANGE NOTES:
  *   - Requires the map instance to be loaded before initialization.
  *   - Mode changes must be applied through the draw API, not directly.
+ *   - 2026-09-07 perf: added onReady callback for deferred/lazy mounting lifecycle synchronization.
  *
  * AI AGENT NOTES:
  *   - Clean up the draw instance on unmount to avoid listeners leaking.
@@ -53,6 +54,7 @@ import {
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css';
 
 interface DrawControlProps {
+  onReady?: (draw: MapboxDraw) => void;
   onCreate?: (evt: any) => void;
   onUpdate?: (evt: any) => void;
   onDelete?: (evt: any) => void;
@@ -240,6 +242,7 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
 
     drawRef.current = draw as unknown as MapboxDraw;
     map.getMap().addControl(drawRef.current as unknown as IControl, 'top-left');
+    props.onReady?.(drawRef.current);
 
     const onCreate = props.onCreate || (() => {});
     const onUpdate = props.onUpdate || (() => {});

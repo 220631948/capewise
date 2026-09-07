@@ -42,25 +42,21 @@
  *     React error #185 (infinite update loop in Recharts inside hidden container). Direct PDF
  *     generation is handled cleanly via generatePropertyPDFReport.
  *   - 2026-09-05 a11y: added accessible names to carousel prev/next/dot controls.
+ *   - 2026-09-07 perf: Converted generatePropertyPDFReport to dynamic import in handleDownloadPdf
+ *     and extracted ValuationTrendMiniChart to lazy component to eliminate recharts/d3 and pdf-lib
+ *     from the initial map bundle.
  *
  * AI AGENT NOTES:
  *   - Popup anchor position is managed by the map's popup API.
  * ============================================================
  */
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Sparkles, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
-import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
-import { 
-  AreaChart, 
-  Area, 
-  XAxis, 
-  YAxis, 
-  Tooltip as ChartTooltip, 
-  ResponsiveContainer 
-} from 'recharts';
+
+const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
 interface FeaturePopupProps {
   popupInfo: { lngLat: [number, number]; feature: any; layerId: string };
@@ -234,6 +230,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
   const handleDownloadPdf = async () => {
     try {
       setIsGeneratingPdf(true);
+      const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
       await generatePropertyPDFReport({
         erfNumber: String(erfNo),
         suburb: String(suburb),
@@ -562,46 +559,18 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 <TrendingUp className="h-3.5 w-3.5 text-emerald-400" /> AVM Valuation Trend (ZAR)
               </span>
               <div className="h-20 w-full mt-1.5" style={{ width: '100%', height: '80px', minHeight: '80px' }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={50} initialDimension={{ width: 280, height: 80 }}>
-                  <AreaChart data={trendData} margin={{ top: 2, right: 3, left: 3, bottom: 2 }}>
-                    <defs>
-                      <linearGradient id="popupTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                      </linearGradient>
-                    </defs>
-                    <XAxis 
-                      dataKey="year" 
-                      axisLine={false} 
-                      tickLine={false} 
-                      tick={{ fontSize: 9, fill: '#64748b', fontWeight: 500 }}
-                    />
-                    <YAxis hide={true} domain={[domainMin, domainMax]} />
-                    <ChartTooltip 
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const p = payload[0].payload;
-                          return (
-                            <div className="bg-surface-900 border border-surface-700 p-1 px-1.5 shadow-md rounded text-[9px] font-mono leading-none text-white">
-                              <p className="font-bold text-surface-300 mb-0.5">{p.year}</p>
-                              <p className="text-emerald-400 font-bold">{formatCurrency(p.value)}</p>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                    <Area 
-                      type="monotone" 
-                      dataKey="value" 
-                      stroke="#10b981" 
-                      strokeWidth={1.5}
-                      fillOpacity={1} 
-                      fill="url(#popupTrendGrad)" 
-                      isAnimationActive={false}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                <Suspense fallback={
+                  <div className="h-full w-full flex items-center justify-center text-[10px] text-surface-500">
+                    Loading chart...
+                  </div>
+                }>
+                  <ValuationTrendMiniChart
+                    trendData={trendData}
+                    domainMin={domainMin}
+                    domainMax={domainMax}
+                    formatCurrency={formatCurrency}
+                  />
+                </Suspense>
               </div>
             </div>
           )}

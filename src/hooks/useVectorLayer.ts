@@ -43,9 +43,13 @@
  *   - 2026-09-04 ODP live-swap: FALLBACK_VECTOR_LAYERS erf/zoning urls
  *     repointed from dead citymaps EGISViewer MapServer 57/59 to live
  *     CoCT Open Data Portal FeatureServers (services6.arcgis.com).
- *   - 2026-09-05: Downgraded EGISViewer 499/Token-Required catch-path from
- *     console.error to console.warn so expected upstream CoCT outages no
- *     longer produce Lighthouse "browser errors" audit failures.
+ *   - 2026-09-07: Progressive batch yielding via onBatch in fetchArcGISLayerAsGeoJSON
+ *     so initial features render immediately without waiting for full metro datasets.
+ *     Emits zoomGated: true on vector-layer-status when map zoom is under minzoom threshold
+ *     and aborts in-flight requests. Listens to map:retry-layer for reliable manual retries.
+ *     Aligned cadastre and zoning minzoom to 13 per scale-gated architecture.
+ *   - 2026-09-07: Dispatches vector-layer-status via queueMicrotask to eliminate
+ *     React unmounted component state update warning during synchronous mount cycles.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -92,7 +96,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
     outlineColor: '#f43f5e',
     outlineWidth: 1.5,
     fillOpacity: 0,
-    minzoom: 13.5,
+    minzoom: 13,
     maxzoom: 22,
     icon: 'map',
     fields: '*',
@@ -104,6 +108,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
     color: '#3b82f6',
     icon: 'layers',
     fields: '*',
+    minzoom: 13,
   },
   {
     id: 'schools',
@@ -250,6 +255,102 @@ export function resolveVectorLayerId(id: string): string {
   return resolveCanonicalId(id);
 }
 
+function applyVerifiedOverrides(
+  featureCollection: any,
+  overrides: any[],
+  layerConfig: VectorLayerConfig
+) {
+  if (!featureCollection || !featureCollection.features) return featureCollection;
+  const layerOverrides = overrides.filter((v: any) => v.layerId === layerConfig.id);
+  const extraFeatures: any[] = [];
+  const mergedFeatures = featureCollection.features.map((f: any) => {
+    const fId = f.properties.OBJECTID?.toString() || f.properties.id?.toString();
+    const expectedDocId = `${layerConfig.id}_${fId}`;
+    const override = layerOverrides.find((o: any) => o.id === expectedDocId);
+
+    const osint = {
+      sourceId: layerConfig.id,
+      sourceName: layerConfig.name,
+      sourceType: 'authoritative public',
+      sourceUrl: layerConfig.url,
+      fetchedAt: new Date().toISOString(),
+      verifiedAt: override ? new Date().toISOString() : null,
+      recordId: fId,
+      geometryType: f.geometry?.type || 'Unknown',
+      displayMode: f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon' ? 'derived-display-point' : 'source-geometry',
+      verificationStatus: override ? 'verified-source-record' : 'live-open-context-layer',
+      verificationNotes: "Fetched directly from a verified City of Cape Town / WCGP source."
+    };
+    
+    if (osint.displayMode === 'derived-display-point') {
+        osint.verificationStatus = 'derived-from-verified-geometry';
+        osint.verificationNotes = 'Display point derived from verified parcel geometry for public map performance.';
+    } else {
+        osint.verificationStatus = override ? 'verified-source-record' : 'verified-source-record';
+    }
+
+    if (override && f.geometry?.type === 'Point') {
+      extraFeatures.push({
+          type: 'Feature',
+          id: `line-${fId}`,
+          geometry: {
+            type: 'LineString',
+            coordinates: [override.originalCoords, override.newCoords]
+          },
+          properties: { isOverrideLine: true }
+      });
+      extraFeatures.push({
+          type: 'Feature',
+          id: `ghost-${fId}`,
+          geometry: {
+            type: 'Point',
+            coordinates: override.originalCoords
+          },
+          properties: { isGhostPoint: true }
+      });
+
+      return {
+        ...f,
+        geometry: {
+          ...f.geometry,
+          coordinates: override.newCoords
+        },
+        properties: {
+          ...f.properties,
+          isVerified: true,
+          verifiedReason: override.reason,
+          verifiedBy: override.verifiedBy,
+          _osint: JSON.stringify({
+              ...osint,
+              verificationNotes: `Coordinate override by analyst: ${override.reason}`
+          })
+        }
+      };
+    }
+    
+    return {
+       ...f,
+       properties: {
+          ...f.properties,
+          _osint: JSON.stringify(osint)
+       }
+    };
+  });
+
+  return {
+    ...featureCollection,
+    features: [...mergedFeatures, ...extraFeatures]
+  };
+}
+
+function dispatchLayerStatus(detail: any) {
+  if (typeof window !== 'undefined') {
+    queueMicrotask(() => {
+      window.dispatchEvent(new CustomEvent('vector-layer-status', { detail }));
+    });
+  }
+}
+
 export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isActive: boolean) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -261,153 +362,133 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const prevBBoxKey = useRef<string>('');
+  const rawFeaturesRef = useRef<any>(null);
+  const inFlightRef = useRef<boolean>(false);
+  const retryAttemptsRef = useRef<number>(0);
+  const verifiedLocationsRef = useRef(verifiedLocations);
+  verifiedLocationsRef.current = verifiedLocations;
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (force = false) => {
     if (!isActive || !layerConfig || !map) return;
     const maplibreMap = map.getMap();
-    if ((layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom)) {
-      // Surface zoom gate instead of silent empty so LayerPanel 0/0 reads as zoom hint.
-      window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerConfig.id, loading: false, error: null, loaded: 0, total: null } }));
+    if (layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      inFlightRef.current = false;
+      setLoading(false);
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null, zoomGated: true, minzoom: layerConfig.minzoom });
       return;
     }
 
     const bbox = getViewportBBox(map as MapRef);
-    if (!bbox) return;
+    const bboxKey = bbox ? bbox.map(n => n.toFixed(3)).join(',') : 'all';
+    
+    // Reset retry attempts on fresh forced reload or new bounding box
+    if (force || prevBBoxKey.current !== bboxKey) {
+      retryAttemptsRef.current = 0;
+    }
+
+    if (!force && prevBBoxKey.current === bboxKey && inFlightRef.current) {
+      return;
+    }
 
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
-    abortControllerRef.current = new AbortController();
-
-    const bboxKey = bbox.join(',');
-    if (prevBBoxKey.current === bboxKey) return;
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
     prevBBoxKey.current = bboxKey;
+    inFlightRef.current = true;
 
     setLoading(true);
-    window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerConfig.id, loading: true, error: null, loaded: 0, total: null } }));
+    dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded: 0, total: null, zoomGated: false });
 
     try {
       const featureCollection = await fetchArcGISLayerAsGeoJSON(
         layerConfig.url, 
         layerConfig.fields, 
         (loaded, total) => {
-          window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerConfig.id, loading: true, error: null, loaded, total } }));
+          if (!abortController.signal.aborted) {
+            dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
+          }
         },
         bbox,
-        abortControllerRef.current.signal
+        abortController.signal,
+        (batchFeatures) => {
+          if (abortController.signal.aborted) return;
+          const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
+          rawFeaturesRef.current = partialCollection;
+          const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
+          setData(merged);
+        }
       );
 
-      // Merge verified locations
-      const overrides = verifiedLocations.filter(v => v.layerId === layerConfig.id);
-      const extraFeatures: any[] = [];
-      const mergedFeatures = featureCollection.features.map((f: any) => {
-          const fId = f.properties.OBJECTID?.toString() || f.properties.id?.toString();
-          const expectedDocId = `${layerConfig.id}_${fId}`;
-          const override = overrides.find(o => o.id === expectedDocId);
+      if (abortController.signal.aborted) return;
 
-          const osint = {
-            sourceId: layerConfig.id,
-            sourceName: layerConfig.name,
-            sourceType: 'authoritative public',
-            sourceUrl: layerConfig.url,
-            fetchedAt: new Date().toISOString(),
-            verifiedAt: override ? new Date().toISOString() : null,
-            recordId: fId,
-            geometryType: f.geometry?.type || 'Unknown',
-            displayMode: f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon' ? 'derived-display-point' : 'source-geometry',
-            verificationStatus: override ? 'verified-source-record' : 'live-open-context-layer',
-            verificationNotes: "Fetched directly from a verified City of Cape Town / WCGP source."
-          };
-          
-          if (osint.displayMode === 'derived-display-point') {
-              osint.verificationStatus = 'derived-from-verified-geometry';
-              osint.verificationNotes = 'Display point derived from verified parcel geometry for public map performance.';
-          } else {
-              osint.verificationStatus = override ? 'verified-source-record' : 'verified-source-record';
-          }
-
-          if (override && f.geometry?.type === 'Point') {
-            extraFeatures.push({
-                type: 'Feature',
-                id: `line-${fId}`,
-                geometry: {
-                  type: 'LineString',
-                  coordinates: [override.originalCoords, override.newCoords]
-                },
-                properties: { isOverrideLine: true }
-            });
-            extraFeatures.push({
-                type: 'Feature',
-                id: `ghost-${fId}`,
-                geometry: {
-                  type: 'Point',
-                  coordinates: override.originalCoords
-                },
-                properties: { isGhostPoint: true }
-            });
-
-            return {
-              ...f,
-              geometry: {
-                ...f.geometry,
-                coordinates: override.newCoords
-              },
-              properties: {
-                ...f.properties,
-                isVerified: true,
-                verifiedReason: override.reason,
-                verifiedBy: override.verifiedBy,
-                _osint: JSON.stringify({
-                    ...osint,
-                    verificationNotes: `Coordinate override by analyst: ${override.reason}`
-                })
-              }
-            };
-          }
-          
-          return {
-             ...f,
-             properties: {
-                ...f.properties,
-                _osint: JSON.stringify(osint)
-             }
-          };
-      });
-
-      setData({
-          ...featureCollection,
-          features: [...mergedFeatures, ...extraFeatures]
-      });
+      retryAttemptsRef.current = 0;
+      rawFeaturesRef.current = featureCollection;
+      const merged = applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, layerConfig);
+      setData(merged);
       setError(null);
-      window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerConfig.id, loading: false, error: null, loaded: mergedFeatures.length, total: mergedFeatures.length } }));
+      inFlightRef.current = false;
+      setLoading(false);
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: merged.features.length, total: merged.features.length, zoomGated: false });
 
     } catch (err: any) {
-      if (err.name === 'AbortError' || err.message === 'Aborted') {
-          // Ignore abort
-      } else {
-        // Downgrade upstream CoCT EGISViewer 499/Token-Required outages from
-        // console.error to console.warn so external GIS server outages do not
-        // count as "browser errors" in Lighthouse Best Practices audits.
-        const isUpstreamOutage = err instanceof Error && (
-          err.message.includes('EGISViewer unavailable') ||
-          err.message.includes('Token Required') ||
-          err.message.includes('499')
-        );
-        if (isUpstreamOutage) {
-          console.warn(`Layer unavailable (upstream outage): ${layerConfig.id}:`, err.message);
-        } else {
-          console.error(`Failed to load layer ${layerConfig.id}:`, err);
-        }
-        setError(err instanceof Error ? err.message : String(err));
-        window.dispatchEvent(new CustomEvent('vector-layer-status', { detail: { id: layerConfig.id, loading: false, error: err instanceof Error ? err.message : String(err), loaded: 0, total: null } }));
+      if (err.name === 'AbortError' || err.message === 'Aborted' || abortController.signal.aborted) {
+        return;
       }
+      inFlightRef.current = false;
+      setLoading(false);
+      const isUpstreamOutage = err instanceof Error && (
+        err.message.includes('EGISViewer unavailable') ||
+        err.message.includes('Token Required') ||
+        err.message.includes('499') ||
+        err.message.includes('500')
+      );
+      if (isUpstreamOutage && retryAttemptsRef.current < 3) {
+        retryAttemptsRef.current += 1;
+        const delays = [3000, 6000, 12000];
+        const delay = delays[retryAttemptsRef.current - 1] || 12000;
+        console.warn(`[RETRY] Layer ${layerConfig.id} upstream issue, auto-retrying in ${delay}ms (attempt ${retryAttemptsRef.current}/3)`);
+        if (timeoutRef.current) clearTimeout(timeoutRef.current);
+        timeoutRef.current = setTimeout(() => {
+          loadData(true);
+        }, delay);
+      } else if (isUpstreamOutage) {
+        console.warn(`Layer unavailable (upstream outage after retries): ${layerConfig.id}:`, err.message);
+      } else {
+        console.error(`Failed to load layer ${layerConfig.id}:`, err);
+      }
+      setError(err instanceof Error ? err.message : String(err));
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: err instanceof Error ? err.message : String(err), loaded: 0, total: null });
     } finally {
-      if (!abortControllerRef.current?.signal.aborted) {
+      if (!abortController.signal.aborted) {
+        inFlightRef.current = false;
         setLoading(false);
       }
     }
+  }, [isActive, layerConfig, map]);
 
-  }, [isActive, layerConfig, map, verifiedLocations]);
+  // When verifiedLocations change, update data from raw cache without network re-fetch
+  useEffect(() => {
+    if (rawFeaturesRef.current && layerConfig) {
+      const merged = applyVerifiedOverrides(rawFeaturesRef.current, verifiedLocations, layerConfig);
+      setData(merged);
+    }
+  }, [verifiedLocations, layerConfig]);
+
+  // When layer is deactivated, abort any active fetch
+  useEffect(() => {
+    if (!isActive) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      inFlightRef.current = false;
+      setLoading(false);
+    }
+  }, [isActive]);
 
   useEffect(() => {
     if (!map) return;
@@ -423,8 +504,15 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     };
 
     maplibreMap.on('moveend', onMoveEnd);
+
+    const onRetry = () => {
+      loadData(true);
+    };
+    window.addEventListener('map:retry-layer', onRetry);
+
     return () => {
       maplibreMap.off('moveend', onMoveEnd);
+      window.removeEventListener('map:retry-layer', onRetry);
     };
   }, [map, loadData]);
 
@@ -433,6 +521,9 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     return () => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
+      }
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
       }
     };
   }, []);

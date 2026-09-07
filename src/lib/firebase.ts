@@ -52,6 +52,7 @@
  *   - Auth persistence pinned to browserLocalPersistence only: the
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
+ *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
  *
  * AI AGENT NOTES:
  *   - Super-admin status is derived from a hardcoded email allow-list
@@ -257,7 +258,7 @@ const defaultProfileFor = (user: User): AppUserProfile => {
     role,
     tenantId: (user as any).tenantId || null,
     defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-    defaultZoom: 11,
+    defaultZoom: 14,
     defaultBasemap: 'maplibre-streets',
     preferredLayers: ['parcels', 'zoning'],
     units: 'metric',

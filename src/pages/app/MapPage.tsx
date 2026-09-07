@@ -130,6 +130,8 @@
  *   - 2026-09-06 Track B & Zero-Occlusion: Mounted SuburbScanLayer with interactive anomaly clusters
  *     linking to MPRA Section 49 Appeal Drawer; implemented zero-occlusion docked auto-collapse layout
  *     during active spatial drawing; aligned search button accessible name with Command K shortcut.
+ *   - 2026-09-07: Guarded profile defaultZoom in viewState initialization to minimum 14 for cadastral resolution.
+ *   - 2026-09-07 perf: eliminated 60fps setViewState re-rendering during map pan/drag with initialViewState and debounced onMove/onMoveEnd; memoized interactiveLayerIds; lazy-loaded secondary GIS modules (FeaturePopup, DrawControl, OverviewMiniMap, SuburbScanLayer, ProjectPulseLayer, SelectionToolbar, SelectionHighlightLayers, ParametricBufferPanel, ParametricBufferLayers, IntersectionResultsPanel, TimeSeriesSliderHUD) reducing initial map bundle and main-thread blocking.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -159,17 +161,13 @@ import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
 import { MapController } from "@/components/map/MapController";
 import { MapCompass } from "@/components/map/MapCompass";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
-import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SourceManager } from "@/components/map/SourceManager";
 import { MapSourceContract } from "@/contracts/MapSourceContract";
-import { ProjectPulseLayer } from "@/components/map/ProjectPulseLayer";
-import { SuburbScanLayer } from "@/components/map/SuburbScanLayer";
 import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
 import { AnimatePresence, motion } from "motion/react";
-import { DrawControl } from "@/components/map/DrawControl";
 import { DrawToolbar, type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
@@ -187,7 +185,6 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
-import { FeaturePopup } from "@/components/map/FeaturePopup";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
@@ -228,6 +225,22 @@ const RecentActivityPanel = lazy(() => import("@/components/map/RecentActivityPa
 const CollaborationPanel = lazy(() => import("@/components/map/CollaborationPanel").then(m => ({ default: m.CollaborationPanel })));
 const RadiusResultsPanel = lazy(() => import("@/components/map/RadiusResultsPanel").then(m => ({ default: m.RadiusResultsPanel })));
 
+// Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
+const FeaturePopup = lazy(() => import("@/components/map/FeaturePopup").then(m => ({ default: m.FeaturePopup })));
+const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => ({ default: m.DrawControl })));
+const OverviewMiniMap = lazy(() => import("@/components/map/OverviewMiniMap").then(m => ({ default: m.OverviewMiniMap })));
+const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPulseLayer").then(m => ({ default: m.ProjectPulseLayer })));
+const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
+const SelectionToolbar = lazy(() => import("@/components/map/selection/SelectionToolbar").then(m => ({ default: m.SelectionToolbar })));
+const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
+const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
+const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
+const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
+const TimeSeriesSliderHUD = lazy(() => import("@/components/map/TimeSeriesSliderHUD").then(m => ({ default: m.TimeSeriesSliderHUD })));
+
+import type MapboxDraw from "@mapbox/mapbox-gl-draw";
+import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
+
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import * as turf from "@turf/turf";
@@ -243,11 +256,6 @@ import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
-import { SelectionToolbar } from "@/components/map/selection/SelectionToolbar";
-import { SelectionHighlightLayers } from "@/components/map/selection/SelectionHighlightLayers";
-import { ParametricBufferPanel } from "@/components/map/buffer/ParametricBufferPanel";
-import { ParametricBufferLayers } from "@/components/map/buffer/ParametricBufferLayers";
-import { IntersectionResultsPanel } from "@/components/map/intersection/IntersectionResultsPanel";
 import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { LayerAttributionBar, type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
@@ -256,7 +264,6 @@ import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
-import { TimeSeriesSliderHUD, TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 import { FloatingMapFAB, MapBaseStyle, HeatmapMode } from "@/components/map/FloatingMapFAB";
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
@@ -268,9 +275,9 @@ import { ClimateResilienceService } from "@/services/planning/ClimateResilienceS
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
 
 const INITIAL_VIEW_STATE = {
-  longitude: 19.0, // Western Cape approximate center
-  latitude: -33.5,
-  zoom: 6,
+  longitude: 18.4241, // City of Cape Town center (City Bowl / Table Bay)
+  latitude: -33.9249,
+  zoom: 14,
   pitch: 0,
   bearing: 0,
 };
@@ -313,6 +320,14 @@ export const MapPage = () => {
   const initialSession = initialSavedSessionRef.current;
 
   // 1. View State & Base Configuration States
+  const initialViewStateRef = useRef({
+    longitude: initialSession.center.lng ?? INITIAL_VIEW_STATE.longitude,
+    latitude: initialSession.center.lat ?? INITIAL_VIEW_STATE.latitude,
+    zoom: initialSession.zoom ?? INITIAL_VIEW_STATE.zoom,
+    pitch: initialSession.pitch ?? 0,
+    bearing: initialSession.bearing ?? 0,
+  });
+
   const [viewState, setViewState] = useState(() => ({
     longitude: initialSession.center.lng ?? INITIAL_VIEW_STATE.longitude,
     latitude: initialSession.center.lat ?? INITIAL_VIEW_STATE.latitude,
@@ -320,6 +335,16 @@ export const MapPage = () => {
     pitch: initialSession.pitch ?? 0,
     bearing: initialSession.bearing ?? 0,
   }));
+
+  const viewStateRef = useRef(viewState);
+  useEffect(() => {
+    viewStateRef.current = viewState;
+  }, [viewState]);
+
+  const [drawEpoch, setDrawEpoch] = useState(0);
+  const handleDrawReady = useCallback((_draw: MapboxDraw) => {
+    setDrawEpoch(prev => prev + 1);
+  }, []);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -1628,7 +1653,7 @@ export const MapPage = () => {
             ...prev,
             latitude: profile.defaultMapCenter.lat,
             longitude: profile.defaultMapCenter.lng,
-            zoom: profile.defaultZoom || 12,
+            zoom: (profile.defaultZoom && profile.defaultZoom >= 13) ? profile.defaultZoom : 14,
           }));
         }
       }
@@ -2221,32 +2246,31 @@ export const MapPage = () => {
         });
       }
     }
-  }, [drawings, activeLayers]);
+  }, [drawings, activeLayers, drawEpoch]);
 
   const onMove = useCallback((evt: any) => {
     setIsMapMoving(true);
+    viewStateRef.current = evt.viewState;
     if (mapMoveTimerRef.current) {
       clearTimeout(mapMoveTimerRef.current);
     }
     mapMoveTimerRef.current = setTimeout(() => {
       setIsMapMoving(false);
-    }, 500);
+      setViewState(viewStateRef.current);
+    }, 200);
+  }, []);
 
-    setViewState(prev => {
-      const latDiff = Math.abs(evt.viewState.latitude - prev.latitude);
-      const lngDiff = Math.abs(evt.viewState.longitude - prev.longitude);
-      const zoomDiff = Math.abs(evt.viewState.zoom - prev.zoom);
-      const pitchDiff = Math.abs((evt.viewState.pitch || 0) - (prev.pitch || 0));
-      const bearingDiff = Math.abs((evt.viewState.bearing || 0) - (prev.bearing || 0));
-
-      if (latDiff < 0.000001 && lngDiff < 0.000001 && zoomDiff < 0.001 && pitchDiff < 0.1 && bearingDiff < 0.1) {
-        return prev;
-      }
-      return evt.viewState;
-    });
+  const onMoveEnd = useCallback((evt: any) => {
+    if (mapMoveTimerRef.current) {
+      clearTimeout(mapMoveTimerRef.current);
+    }
+    setIsMapMoving(false);
+    viewStateRef.current = evt.viewState;
+    setViewState(evt.viewState);
   }, []);
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
+    mapRef.current?.flyTo({ center: [lng, lat], duration: 800 });
     setViewState(prev => ({
       ...prev,
       longitude: lng,
@@ -2998,6 +3022,20 @@ export const MapPage = () => {
       }
     ]
   }), [mapTheme]);
+
+  const memoizedInteractiveLayerIds = useMemo(() => [
+    ...activeLayers.map(id => `layer-${id}`),
+    ...activeLayers.map(id => `layer-${id}-fill`),
+    ...activeLayers.map(id => `layer-${id}-line`),
+    ...activeLayers.map(id => `layer-${id}-circle`),
+    ...activeLayers.map(id => `layer-${id}-clusters`),
+    ...activeLayers.map(id => `layer-${id}-cluster-count`),
+    ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
+      .flatMap(s => s.mapLibreLayers.map(l => l.id)),
+    "drawing-annotation-images",
+    "suburb-anomaly-fill",
+    "suburb-anomaly-symbol"
+  ], [activeLayers]);
 
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
@@ -3811,47 +3849,33 @@ export const MapPage = () => {
               ) : (
                 <UnifiedMapContainer className={cn("w-full h-full relative", isMapMoving && "map-is-moving")} id="unified-map-wrapper">
                   <Map
-                  ref={mapRef}
-                id="map-canvas"
-                attributionControl={false}
-                {...({ preserveDrawingBuffer: true } as any)}
-                {...viewState}
-                onMove={onMove}
-                onMouseMove={handleMapMouseMove}
-                onMouseLeave={() => setHoveredParcel(null)}
-              onLoad={() => {
-                setIsMapLoading(false);
-                setIsMapReady(true);
-              }}
-              terrain={showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined}
-              onContextMenu={(evt) => {
-                evt.preventDefault();
-                const { lng, lat } = evt.lngLat;
-                setContextMenu({
-                  x: evt.point.x,
-                  y: evt.point.y,
-                  lng,
-                  lat
-                });
-              }}
-              onIdle={() => setIsMapLoading(false)}
-              mapStyle={mapStyle}
-              interactiveLayerIds={
-                // Include dynamic layer ids AND exact layer ids defined in sources
-                [
-                  ...activeLayers.map(id => `layer-${id}`),
-                  ...activeLayers.map(id => `layer-${id}-fill`),
-                  ...activeLayers.map(id => `layer-${id}-line`),
-                  ...activeLayers.map(id => `layer-${id}-circle`),
-                  ...activeLayers.map(id => `layer-${id}-clusters`),
-                  ...activeLayers.map(id => `layer-${id}-cluster-count`),
-                  ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
-                    .flatMap(s => s.mapLibreLayers.map(l => l.id)),
-                  "drawing-annotation-images",
-                  "suburb-anomaly-fill",
-                  "suburb-anomaly-symbol"
-                ]
-              }
+                    ref={mapRef}
+                    id="map-canvas"
+                    attributionControl={false}
+                    {...({ preserveDrawingBuffer: true } as any)}
+                    initialViewState={initialViewStateRef.current}
+                    onMove={onMove}
+                    onMoveEnd={onMoveEnd}
+                    onMouseMove={handleMapMouseMove}
+                    onMouseLeave={() => setHoveredParcel(null)}
+                    onLoad={() => {
+                      setIsMapLoading(false);
+                      setIsMapReady(true);
+                    }}
+                    terrain={showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined}
+                    onContextMenu={(evt) => {
+                      evt.preventDefault();
+                      const { lng, lat } = evt.lngLat;
+                      setContextMenu({
+                        x: evt.point.x,
+                        y: evt.point.y,
+                        lng,
+                        lat
+                      });
+                    }}
+                    onIdle={() => setIsMapLoading(false)}
+                    mapStyle={mapStyle}
+                    interactiveLayerIds={memoizedInteractiveLayerIds}
               onMouseOut={() => {
                 if (mousePos) setMousePos(null);
               }}
@@ -4364,8 +4388,16 @@ export const MapPage = () => {
           </Source>
         ))}
 
-        <ProjectPulseLayer visible={showProjectPulse} />
-        <SuburbScanLayer visible={showSuburbScan} />
+        {showProjectPulse && (
+          <Suspense fallback={null}>
+            <ProjectPulseLayer visible={showProjectPulse} />
+          </Suspense>
+        )}
+        {showSuburbScan && (
+          <Suspense fallback={null}>
+            <SuburbScanLayer visible={showSuburbScan} />
+          </Suspense>
+        )}
         
         {/* Dynamic Property Price Heatmap Layer */}
         {showPriceHeatmap && (
@@ -4904,13 +4936,21 @@ export const MapPage = () => {
               ))}
 
               {/* === Parametric Buffer (EPSG:4326 Turf buffer steps 64) — under selection, above vectors === */}
-              <ParametricBufferLayers bufferFeature={parametricBuffer.bufferFeature as any} />
+              {parametricBuffer.bufferFeature && (
+                <Suspense fallback={null}>
+                  <ParametricBufferLayers bufferFeature={parametricBuffer.bufferFeature as any} />
+                </Suspense>
+              )}
 
               {/* === Agent Scratchpad (Live Streaming Intelligence Vector Overlay) === */}
               <AgentScratchpadLayers />
 
               {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
-              <SelectionHighlightLayers selectionCollection={spatialSelection.selectionCollection as any} />
+              {spatialSelection.selectedCount > 0 && (
+                <Suspense fallback={null}>
+                  <SelectionHighlightLayers selectionCollection={spatialSelection.selectionCollection as any} />
+                </Suspense>
+              )}
 
 
 {(selectedErf?.zoningFeature as any)?.geometry && (
@@ -5004,12 +5044,17 @@ export const MapPage = () => {
               )}
 
 
-              <DrawControl
-                ref={drawRef}
-                onCreate={onDrawCreate}
-                onUpdate={onDrawUpdate}
-                onSelectionChange={onSelectionChange}
-              />
+              {isMapReady && (
+                <Suspense fallback={null}>
+                  <DrawControl
+                    ref={drawRef}
+                    onReady={handleDrawReady}
+                    onCreate={onDrawCreate}
+                    onUpdate={onDrawUpdate}
+                    onSelectionChange={onSelectionChange}
+                  />
+                </Suspense>
+              )}
 
               {/* Selected ERF highlight */}
                             {/* Buffer Layer */}
@@ -5328,22 +5373,24 @@ export const MapPage = () => {
               </Source>
 
               {popupInfo && (
-                <FeaturePopup
-                  popupInfo={popupInfo}
-                  onClose={() => setPopupInfo(null)}
-                  onBookmark={() => setBookmarkDialogOpen(true)}
-                  onVerify={() => {
-                    setOsintPending({layerId: popupInfo.layerId, feature: popupInfo.feature});
-                    setPopupInfo(null);
-                  }}
-                  onOpenDrawer={() => {
-                    setDrawerOpen(true);
-                  }}
-                  onStartMeasure={() => {
-                    setIsMeasuringMode(true);
-                  }}
-                  onFindSimilar={handleFindSimilar}
-                />
+                <Suspense fallback={null}>
+                  <FeaturePopup
+                    popupInfo={popupInfo}
+                    onClose={() => setPopupInfo(null)}
+                    onBookmark={() => setBookmarkDialogOpen(true)}
+                    onVerify={() => {
+                      setOsintPending({layerId: popupInfo.layerId, feature: popupInfo.feature});
+                      setPopupInfo(null);
+                    }}
+                    onOpenDrawer={() => {
+                      setDrawerOpen(true);
+                    }}
+                    onStartMeasure={() => {
+                      setIsMeasuringMode(true);
+                    }}
+                    onFindSimilar={handleFindSimilar}
+                  />
+                </Suspense>
               )}
               <MapCanvasControls />
               <ScaleControl position="bottom-left" maxWidth={200} unit="metric" />
@@ -5353,16 +5400,18 @@ export const MapPage = () => {
 
             {/* === Spatial Selection Toolbar (ArcGIS Pro-inspired) === */}
             <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
-              <SelectionToolbar
-                mode={spatialSelection.mode}
-                selectedCount={spatialSelection.selectedCount}
-                onModeChange={handleSelectionModeChange}
-                onClear={() => {
-                  spatialSelection.clear();
-                  setIntersectionError(null);
-                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
-                }}
-              />
+              <Suspense fallback={null}>
+                <SelectionToolbar
+                  mode={spatialSelection.mode}
+                  selectedCount={spatialSelection.selectedCount}
+                  onModeChange={handleSelectionModeChange}
+                  onClear={() => {
+                    spatialSelection.clear();
+                    setIntersectionError(null);
+                    toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
+                  }}
+                />
+              </Suspense>
               {lassoFeedback && (
                 <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
                   {lassoFeedback}
@@ -5399,71 +5448,75 @@ export const MapPage = () => {
               </div>
 
               {isBufferPanelOpen && (
-                <ParametricBufferPanel
-                  hook={parametricBuffer}
-                  selectedCenter={selectedParcelCenter}
-                  onUseSelectedCenter={() => {
-                    if (selectedParcelCenter) {
-                      parametricBuffer.setCenter(selectedParcelCenter);
-                      toast({ title: 'Center set to selection', description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326` });
-                    } else {
-                      toast({ title: 'No selection', description: 'Select a parcel first or pick on map.', variant: 'destructive' });
-                    }
-                  }}
-                  onPickOnMap={() => setIsBufferPicking((v) => !v)}
-                  isPicking={isBufferPicking}
-                  onGenerateWithFeatures={() => {
-                    let centerToUse: [number, number] | null = parametricBuffer.center ?? selectedParcelCenter;
-                    if (!centerToUse && selectedParcelCenter) {
-                      parametricBuffer.setCenter(selectedParcelCenter);
-                      centerToUse = selectedParcelCenter;
-                    }
-                    if (!centerToUse) {
-                      toast({ title: 'No center', description: 'Pick a center via selected parcel or map click.', variant: 'destructive' });
-                      return;
-                    }
-                    const allFeatures = collectAllVectorFeatures({ importedLayers, drawings } as unknown as Parameters<typeof collectAllVectorFeatures>[0]);
-                    try {
-                      const result = parametricBuffer.generate({ center: centerToUse, distance: parametricBuffer.distance, unit: parametricBuffer.unit, allFeatures: allFeatures as unknown[] });
-                      if (result) {
-                        setIntersectionError(null);
-                        toast({ title: 'Buffer generated', description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326` });
-                      } else if (parametricBuffer.error) {
-                        setIntersectionError(parametricBuffer.error);
+                <Suspense fallback={null}>
+                  <ParametricBufferPanel
+                    hook={parametricBuffer}
+                    selectedCenter={selectedParcelCenter}
+                    onUseSelectedCenter={() => {
+                      if (selectedParcelCenter) {
+                        parametricBuffer.setCenter(selectedParcelCenter);
+                        toast({ title: 'Center set to selection', description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326` });
+                      } else {
+                        toast({ title: 'No selection', description: 'Select a parcel first or pick on map.', variant: 'destructive' });
                       }
-                    } catch (e) {
-                      const msg = e instanceof Error ? e.message : String(e);
-                      setIntersectionError(msg);
-                    }
-                  }}
-                  onClose={() => setIsBufferPanelOpen(false)}
-                />
+                    }}
+                    onPickOnMap={() => setIsBufferPicking((v) => !v)}
+                    isPicking={isBufferPicking}
+                    onGenerateWithFeatures={() => {
+                      let centerToUse: [number, number] | null = parametricBuffer.center ?? selectedParcelCenter;
+                      if (!centerToUse && selectedParcelCenter) {
+                        parametricBuffer.setCenter(selectedParcelCenter);
+                        centerToUse = selectedParcelCenter;
+                      }
+                      if (!centerToUse) {
+                        toast({ title: 'No center', description: 'Pick a center via selected parcel or map click.', variant: 'destructive' });
+                        return;
+                      }
+                      const allFeatures = collectAllVectorFeatures({ importedLayers, drawings } as unknown as Parameters<typeof collectAllVectorFeatures>[0]);
+                      try {
+                        const result = parametricBuffer.generate({ center: centerToUse, distance: parametricBuffer.distance, unit: parametricBuffer.unit, allFeatures: allFeatures as unknown[] });
+                        if (result) {
+                          setIntersectionError(null);
+                          toast({ title: 'Buffer generated', description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326` });
+                        } else if (parametricBuffer.error) {
+                          setIntersectionError(parametricBuffer.error);
+                        }
+                      } catch (e) {
+                        const msg = e instanceof Error ? e.message : String(e);
+                        setIntersectionError(msg);
+                      }
+                    }}
+                    onClose={() => setIsBufferPanelOpen(false)}
+                  />
+                </Suspense>
               )}
 
               {(parametricBuffer.bufferFeature || intersectionError) && (
-                <IntersectionResultsPanel
-                  grouped={parametricBuffer.intersectingGrouped as any}
-                  flat={parametricBuffer.intersectingFlat as any}
-                  bufferPresent={!!parametricBuffer.bufferFeature}
-                  error={intersectionError ?? parametricBuffer.error}
-                  onRowClick={(feature) => {
-                    const f = feature as GeoJSON.Feature;
-                    try {
-                      const bbox = turf.bbox(f as any);
-                      mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 80, duration: 900, maxZoom: 18 });
-                    } catch {
-                      const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as [number, number] | undefined;
-                      if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
-                    }
-                    // Also add to selection so table reflects
-                    try { spatialSelection.toggleOne(f); } catch (err) { void err; }
-                  }}
-                  onShowInTable={() => setIsSpreadsheetOpen(true)}
-                  onClear={() => {
-                    parametricBuffer.clear();
-                    setIntersectionError(null);
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <IntersectionResultsPanel
+                    grouped={parametricBuffer.intersectingGrouped as any}
+                    flat={parametricBuffer.intersectingFlat as any}
+                    bufferPresent={!!parametricBuffer.bufferFeature}
+                    error={intersectionError ?? parametricBuffer.error}
+                    onRowClick={(feature) => {
+                      const f = feature as GeoJSON.Feature;
+                      try {
+                        const bbox = turf.bbox(f as any);
+                        mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 80, duration: 900, maxZoom: 18 });
+                      } catch {
+                        const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as [number, number] | undefined;
+                        if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
+                      }
+                      // Also add to selection so table reflects
+                      try { spatialSelection.toggleOne(f); } catch (err) { void err; }
+                    }}
+                    onShowInTable={() => setIsSpreadsheetOpen(true)}
+                    onClear={() => {
+                      parametricBuffer.clear();
+                      setIntersectionError(null);
+                    }}
+                  />
+                </Suspense>
               )}
             </div>
             
@@ -5639,13 +5692,17 @@ export const MapPage = () => {
               }}
               className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
             >
-              <OverviewMiniMap
-                mainViewState={viewState}
-                viewportBBox={viewportBBox}
-                mapTheme={mapTheme}
-                getMapStyle={getMapStyle}
-                onMiniMapClick={handleMiniMapClick}
-              />
+              {isMapReady && (
+                <Suspense fallback={null}>
+                  <OverviewMiniMap
+                    mainViewState={viewState}
+                    viewportBBox={viewportBBox}
+                    mapTheme={mapTheme}
+                    getMapStyle={getMapStyle}
+                    onMiniMapClick={handleMiniMapClick}
+                  />
+                </Suspense>
+              )}
             </div>
 
             {/* Custom Unified Map Controller Overlay (Docked bottom-right beside FAB) */}
@@ -5883,16 +5940,20 @@ export const MapPage = () => {
             <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
 
             {/* Time-Series Slider Overlay for property transactions and historical urban layers */}
-            <TimeSeriesSliderHUD
-              selectedYear={historicalYear}
-              onYearChange={setHistoricalYear}
-              isOpen={isTimeSeriesOpen}
-              onClose={() => setIsTimeSeriesOpen(false)}
-              mode={timeSeriesMode}
-              onModeChange={setTimeSeriesMode}
-              filterStrategy={timeSeriesFilterStrategy}
-              onFilterStrategyChange={setTimeSeriesFilterStrategy}
-            />
+            {isTimeSeriesOpen && (
+              <Suspense fallback={null}>
+                <TimeSeriesSliderHUD
+                  selectedYear={historicalYear}
+                  onYearChange={setHistoricalYear}
+                  isOpen={isTimeSeriesOpen}
+                  onClose={() => setIsTimeSeriesOpen(false)}
+                  mode={timeSeriesMode}
+                  onModeChange={setTimeSeriesMode}
+                  filterStrategy={timeSeriesFilterStrategy}
+                  onFilterStrategyChange={setTimeSeriesFilterStrategy}
+                />
+              </Suspense>
+            )}
 
             {/* Floating Action Button (FAB) Menu for quick geospatial tools (Docked bottom-right) */}
             <FloatingMapFAB

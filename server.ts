@@ -82,6 +82,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-07: Mounted POST /api/agent/stream with 5-minute ephemeral
  *     event ring buffer, Last-Event-ID reconnection replay, and Outbound
  *     MCP Server SSE routes (GET/POST /api/mcp/sse, POST /api/mcp/message).
+ *   - 2026-09-07: Vector tile endpoint fixes: return HTTP 204 No Content for empty tiles
+ *     (MapLibre vector tile contract) instead of HTTP 404; query erfs collection and fallback
+ *     to CADASTRE_PARCELS_STORE polygon features; configured geojsonvt maxZoom to 20 so
+ *     cadastral parcels render at high zoom scales (zoom 15-20) instead of returning empty 204.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -2415,39 +2419,107 @@ Your answers MUST adhere to the following rules:
       let tileIndex = tileCache[cacheKey];
       
       if (!tileIndex) {
-         // Query the new Property Document Schema
-         const snapshot = await db.collection('property_data').get();
+         const features: GeoJSON.Feature[] = [];
          
-         const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
+         // 1. Query property_data if populated
+         try {
+           const snapshot = await db.collection('property_data').get();
+           snapshot.forEach(doc => {
+              const data = doc.data();
+              if (data.coordinates && Array.isArray(data.coordinates)) {
+                 features.push({
+                   type: 'Feature',
+                   geometry: {
+                      type: 'Polygon',
+                      coordinates: data.coordinates
+                   },
+                   properties: {
+                      id: doc.id,
+                      erfNumber: data.erfNumber || '',
+                      valuation: data.valuation?.estimatedValue || 0,
+                      riskScore: data.risk?.totalScore || 0,
+                      propertyType: data.propertyType || '',
+                      tenantId: data.tenantId || ''
+                   }
+                 });
+              } else if (data.location?.lat && data.location?.lng) {
+                 features.push({
+                   type: 'Feature',
+                   geometry: {
+                      type: 'Point',
+                      coordinates: [data.location.lng, data.location.lat]
+                   },
+                   properties: {
+                      id: doc.id,
+                      erfNumber: data.erfNumber || '',
+                      valuation: data.valuation?.estimatedValue || 0,
+                      riskScore: data.risk?.totalScore || 0,
+                      propertyType: data.propertyType || '',
+                      tenantId: data.tenantId || ''
+                   }
+                 });
+              }
+           });
+         } catch (e: any) {
+           console.warn('[TILES] Failed to query property_data:', e?.message || e);
+         }
+
+         // 2. Query erfs collection for polygon parcels
+         try {
+           const erfsSnap = await db.collection('erfs').limit(500).get();
+           erfsSnap.forEach(doc => {
+              const data = doc.data();
+              if (data.coordinates && Array.isArray(data.coordinates) && data.coordinates.length > 0) {
+                 features.push({
+                   type: 'Feature',
+                   geometry: {
+                      type: 'Polygon',
+                      coordinates: data.coordinates
+                   },
+                   properties: {
+                      id: doc.id,
+                      erfNumber: data.erfNumber || '',
+                      valuation: data.valuationZar || 0,
+                      propertyType: data.propertyType || '',
+                      suburb: data.allotmentArea || ''
+                   }
+                 });
+              }
+           });
+         } catch (e: any) {
+           console.warn('[TILES] Failed to query erfs collection:', e?.message || e);
+         }
+
+         // 3. Fallback to authoritative CADASTRE_PARCELS_STORE polygon fixtures if no polygons loaded
+         const hasPolygons = features.some(f => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon');
+         if (!hasPolygons && Array.isArray(CADASTRE_PARCELS_STORE)) {
+           for (const p of CADASTRE_PARCELS_STORE) {
+             features.push({
+               type: 'Feature',
+               geometry: {
+                 type: 'Polygon',
+                 coordinates: p.coordinates as unknown as number[][][]
+               },
+               properties: {
+                 id: p.id,
+                 objectId: p.objectId,
+                 erfNumber: p.erfNumber,
+                 suburb: p.suburb,
+                 zoning: p.zoningDescription,
+                 valuation: p.valuationZar,
+                 address: p.address
+               }
+             });
+           }
+         }
          
-         snapshot.forEach(doc => {
-            const data = doc.data();
-            if (data.location?.lat && data.location?.lng) {
-               features.push({
-                 type: 'Feature',
-                 geometry: {
-                    type: 'Point',
-                    coordinates: [data.location.lng, data.location.lat]
-                 },
-                 properties: {
-                    id: doc.id,
-                    erfNumber: data.erfNumber || '',
-                    valuation: data.valuation?.estimatedValue || 0,
-                    riskScore: data.risk?.totalScore || 0,
-                    propertyType: data.propertyType || '',
-                    tenantId: data.tenantId || ''
-                 }
-               });
-            }
-         });
-         
-         const geojson: GeoJSON.FeatureCollection<GeoJSON.Point> = {
+         const geojson: GeoJSON.FeatureCollection = {
             type: 'FeatureCollection',
             features
          };
          
-         // Generate index up to zoom 14
-         tileIndex = geojsonvt(geojson, { maxZoom: 14, indexMaxZoom: 5 });
+         // Generate index up to zoom 20 for full cadastral resolution
+         tileIndex = geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
          tileCache[cacheKey] = tileIndex;
          
          // Setup cache expiration (15 mins)
@@ -2458,7 +2530,7 @@ Your answers MUST adhere to the following rules:
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
       if (!tile) {
-         return res.status(404).send('Tile empty');
+         return res.status(204).end();
       }
       
       const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ 'properties': tile }));
@@ -2495,13 +2567,13 @@ Your answers MUST adhere to the following rules:
            return res.status(404).send('No geojson data');
         }
         
-        tileIndex = geojsonvt(geojson, { maxZoom: 14, indexMaxZoom: 5 });
+        tileIndex = geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
         tileCache[layerId] = tileIndex;
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
       if (!tile) {
-         return res.status(404).send('Tile not found');
+         return res.status(204).end();
       }
       
       const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));

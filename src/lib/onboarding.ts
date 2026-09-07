@@ -33,6 +33,7 @@
  * CHANGE NOTES:
  *   - Super-admin role does not require a tenantId
  *   - Default map center is Cape Town (-33.9249, 18.4241)
+ *   - 2026-09-07: Updated defaultZoom from 12 to 14 for cadastral resolution.
  *
  * AI AGENT NOTES:
  *   - No leading directive; header inserted at top of file
@@ -99,7 +100,7 @@ export async function provisionUserTenant(payload: UserOnboardingPayload): Promi
     tenantId: tenantId || null,
     tenantName: tenantName || null,
     defaultMapCenter: { lat: -33.9249, lng: 18.4241 }, // Default to City of Cape Town
-    defaultZoom: 12,
+    defaultZoom: 14,
     defaultBasemap: 'hybrid',
     theme: 'analyst-neutral',
     createdAt: serverTimestamp(),
