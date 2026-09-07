@@ -68,6 +68,7 @@ export type GeospatialLayerSource =
   | 'cct_arcgis_hub'
   | 'western_cape_gov'
   | 'google_earth_engine'
+  | 'stac_sentinel'
   | 'open_geojson'
   | 'ogc_wms_wmts'
   | 'capewise_internal';

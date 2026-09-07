@@ -46,6 +46,8 @@
  *     e2e 03 (header trigger hydrated past the 8s cold-dev budget). Palette
  *     is primary header chrome on /app routes — kept eager. The landing win
  *     is preserved via the App.tsx route-split (AppLayout itself stays lazy).
+ *   - 2026-09-07: Added global ThemeToggle (1-click 44x44px light/dark switcher)
+ *     to the top navigation action bar.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -74,6 +76,7 @@ import { OnboardingModal } from '@/components/layout/OnboardingModal';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
@@ -300,6 +303,9 @@ export const AppLayout = () => {
                 </>
               )}
             </button>
+
+            {/* Global Light/Dark Theme Switcher */}
+            <ThemeToggle />
 
             {/* Notification alert bells */}
             <button

@@ -61,6 +61,7 @@ import { CityOfCapeTownProvider } from './CityOfCapeTownProvider';
 import { WesternCapeProvider } from './WesternCapeProvider';
 import { EarthEngineProvider } from './EarthEngineProvider';
 import { OpenGeoJsonProvider } from './OpenGeoJsonProvider';
+import { StacSentinelProvider } from './StacSentinelProvider';
 
 export class GeospatialProviderRegistry {
   private static instance: GeospatialProviderRegistry | null = null;
@@ -82,11 +83,13 @@ export class GeospatialProviderRegistry {
     const wcg = new WesternCapeProvider();
     const ee = new EarthEngineProvider();
     const openGeoJson = new OpenGeoJsonProvider();
+    const stacSentinel = new StacSentinelProvider();
 
     this.registerProvider(cct);
     this.registerProvider(wcg);
     this.registerProvider(ee);
     this.registerProvider(openGeoJson);
+    this.registerProvider(stacSentinel);
   }
 
   public registerProvider(provider: GeospatialDataProvider): void {

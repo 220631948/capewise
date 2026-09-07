@@ -43,6 +43,8 @@
  *   - Super admins may assign the `super_admin` role via the dropdown.
  *   - Relies on a globally-stashed firebase token; prefer the auth
  *     context token when refactoring.
+ *   - 2026-09-07: Fixed dark mode surface tokens so modal, inputs, and text
+ *     adapt cleanly without inverted white backgrounds.
  *
  * AI AGENT NOTES:
  *   - RBAC guardrail: creating privileged users is an escalation surface —
@@ -112,13 +114,13 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-      <div className="bg-surface-50 dark:bg-surface-950 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 dark:border-surface-800 overflow-hidden font-sans">
-        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-100 dark:border-surface-800">
+      <div className="bg-surface-50 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 overflow-hidden font-sans">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-200">
           <div className="flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-emerald-600" />
-            <h2 className="text-lg font-bold text-surface-900 dark:text-white">Create New Workspace User</h2>
+            <h2 className="text-lg font-bold text-surface-900">Create New Workspace User</h2>
           </div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600 dark:hover:text-white">
+          <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -131,7 +133,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           )}
 
           <div>
-            <label htmlFor="create-user-display-name" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Full Name</label>
+            <label htmlFor="create-user-display-name" className="block text-xs font-semibold text-surface-700 mb-1">Full Name</label>
             <input 
               id="create-user-display-name"
               name="createUserDisplayName"
@@ -140,12 +142,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               onChange={e => setDisplayName(e.target.value)}
               placeholder="e.g. Jane Doe"
               aria-label="Full Name"
-              className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
             />
           </div>
 
           <div>
-            <label htmlFor="create-user-email" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Email Address</label>
+            <label htmlFor="create-user-email" className="block text-xs font-semibold text-surface-700 mb-1">Email Address</label>
             <input 
               id="create-user-email"
               name="createUserEmail"
@@ -154,12 +156,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               onChange={e => setEmail(e.target.value)}
               placeholder="e.g. user@domain.gov.za"
               aria-label="Email Address"
-              className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
             />
           </div>
 
           <div>
-            <label htmlFor="create-user-password" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Temporary Password</label>
+            <label htmlFor="create-user-password" className="block text-xs font-semibold text-surface-700 mb-1">Temporary Password</label>
             <div className="relative">
               <input 
                 id="create-user-password"
@@ -169,7 +171,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
                 onChange={e => setPassword(e.target.value)}
                 placeholder="Required for local login"
                 aria-label="Temporary Password"
-                className="w-full px-3 py-2 pl-9 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 pl-9 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
               />
               <Key className="w-4 h-4 text-surface-400 absolute left-3 top-2.5" />
             </div>
@@ -177,7 +179,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
 
           {isSuperAdmin && !fixedTenantId && (
             <div>
-              <label htmlFor="create-user-tenant-id" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Assign to Tenant (ID)</label>
+              <label htmlFor="create-user-tenant-id" className="block text-xs font-semibold text-surface-700 mb-1">Assign to Tenant (ID)</label>
               <input 
                 id="create-user-tenant-id"
                 name="createUserTenantId"
@@ -186,20 +188,20 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
                 onChange={e => setTenantId(e.target.value)}
                 placeholder="tenant_coct_statutory"
                 aria-label="Assign to Tenant (ID)"
-                className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500 font-mono text-xs"
+                className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500 font-mono text-xs"
               />
             </div>
           )}
 
           <div>
-            <label htmlFor="create-user-role" className="block text-xs font-semibold text-surface-700 dark:text-surface-300 mb-1">Role</label>
+            <label htmlFor="create-user-role" className="block text-xs font-semibold text-surface-700 mb-1">Role</label>
             <select 
               id="create-user-role"
               name="createUserRole"
               value={role}
               onChange={e => setRole(e.target.value)}
               aria-label="Role"
-              className="w-full px-3 py-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-sm text-surface-900 dark:text-white outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 outline-none focus:border-emerald-500"
             >
               <option value="standard_user">Standard User (Analyst)</option>
               <option value="tenant_admin">Tenant Admin (Lead)</option>
@@ -207,7 +209,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             </select>
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t border-surface-100 dark:border-surface-800 mt-2">
+          <div className="flex justify-end gap-2 pt-4 border-t border-surface-200 mt-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={loading} className="gap-2">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

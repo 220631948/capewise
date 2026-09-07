@@ -20,6 +20,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - **Firestore**: User preferences, map states (`userPreferences/{uid}`), and applet config. Safe client wrapper at `src/lib/firebase.ts`.
   - **PostgreSQL / Cloud SQL**: Relational user/tenant metadata via Drizzle ORM (`src/db`).
 - **Spatial Processing**: EPSG:4326 (WGS84 `[lng, lat]`) coordinates for database storage, APIs, and Turf.js calculations. EPSG:3857 (Spherical Mercator) is only used for client-side viewport rendering.
+- **Spatial Agent Core**: Pure TypeScript engine under `src/agent-core/` running inside `server.ts` (`POST /api/agent/run` and SSE `/api/agent/stream`), using a 4-phase loop (plan, execute, observe, reflect), 9 validated tools (including Overpass OSM query and Nominatim geocoder), and a Dual-Mode Planner.
+- **Earth Observation & Vector Tiling**: STAC-first Sentinel-2 10m COG raster sampling; Hybrid vector tiling using PMTiles for static cadastre and `geojson-vt` for dynamic agent overlays.
+- **Outbound MCP Server**: Dual-transport `capewise-mcp` via remote SSE/HTTP (`/api/mcp/sse`) and local stdio CLI (`bin/capewise-mcp.ts`).
 - **AI Integrations**: Gemini API (via server proxy) using `@google/genai` SDK. Defaults to `gemini-2.5-flash` for geocoding and simple commentary, `gemini-2.5-pro` for audits, and `gemini-3.1-pro-preview` with high thinking level for feasibility queries.
 
 ## Mandatory File Documentation Headers (MUST for every edit/create)

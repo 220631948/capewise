@@ -38,6 +38,8 @@
  *   - 2026-09-06: V0 facade for POC 6 wiring.
  *   - 2026-09-06: Re-exported Phase 2 OSM factories (createOsmQueryTool,
  *     createOsmGeocoderTool) so CLI and future MCP surfaces share one contract.
+ *   - 2026-09-07: Re-exported Dual-Mode Hybrid Planner (planHybrid), DAG
+ *     validator, and STAC Sentinel-2 NDVI tool.
  *
  * AI AGENT NOTES:
  *   - Do not add server-only (firebase-admin / express) exports here; keep the
@@ -58,6 +60,10 @@ export { AgentEngine };
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
+export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
+export { planHybrid, planSync } from './planner/hybridPlanner';
+export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
+export { planWithLlm } from './planner/llmPlanner';
 export * from './types';
 export type { AgentEngineDeps };

@@ -38,6 +38,8 @@
  *
  * CHANGE NOTES:
  *   - Avatar upload validated to image type and 2MB size
+ *   - 2026-09-07: Upgraded appearance theme switcher cards with surface-* tokens,
+ *     accessible aria-pressed attributes, and high contrast active/hover states.
  *
  * AI AGENT NOTES:
  *   - Firestore writes use safeFirestore wrapper for updateDoc
@@ -562,26 +564,50 @@ export const ProfilePage = () => {
            <CardDescription className="text-surface-600">Customize the interface theme.</CardDescription>
         </CardHeader>
         <CardContent>
-           <div className="flex flex-col sm:flex-row gap-4">
+           <div className="flex flex-col sm:flex-row gap-4" role="radiogroup" aria-label="Select appearance theme">
               <button 
+                type="button"
+                role="radio"
+                aria-checked={theme === 'light'}
+                aria-label="Light mode"
                 onClick={() => setTheme('light')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'light' ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/20 font-bold' : 'border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/40 text-surface-700 dark:text-surface-300 hover:text-surface-900'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                  theme === 'light' 
+                    ? 'border-primary-500 bg-primary-50/70 text-primary-900 ring-2 ring-primary-500/20 font-bold' 
+                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                }`}
               >
-                <Sun className="h-6 w-6 mb-2" />
+                <Sun className="h-6 w-6 mb-2 text-amber-500" />
                 <span className="text-sm font-medium">Light</span>
               </button>
               <button 
+                type="button"
+                role="radio"
+                aria-checked={theme === 'dark'}
+                aria-label="Dark mode"
                 onClick={() => setTheme('dark')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'dark' ? 'border-cyan-600 bg-cyan-50 text-cyan-800 ring-2 ring-cyan-500/20 font-bold' : 'border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/40 text-surface-700 dark:text-surface-300 hover:text-surface-900'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                  theme === 'dark' 
+                    ? 'border-primary-500 bg-primary-500/15 text-primary-400 ring-2 ring-primary-500/30 font-bold' 
+                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                }`}
               >
-                <Moon className="h-6 w-6 mb-2" />
+                <Moon className="h-6 w-6 mb-2 text-primary-400" />
                 <span className="text-sm font-medium">Dark</span>
               </button>
               <button 
+                type="button"
+                role="radio"
+                aria-checked={theme === 'system'}
+                aria-label="System default theme"
                 onClick={() => setTheme('system')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all ${theme === 'system' ? 'border-primary-600 bg-primary-50 text-primary-800 ring-2 ring-primary-500/20 font-bold' : 'border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/40 text-surface-700 dark:text-surface-300 hover:text-surface-900'}`}
+                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                  theme === 'system' 
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-2 ring-emerald-500/20 font-bold' 
+                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                }`}
               >
-                <Monitor className="h-6 w-6 mb-2" />
+                <Monitor className="h-6 w-6 mb-2 text-emerald-500" />
                 <span className="text-sm font-medium">System</span>
               </button>
            </div>
