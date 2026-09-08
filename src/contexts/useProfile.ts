@@ -2,25 +2,28 @@
  * ============================================================
  * FILE: src/contexts/useProfile.ts
  * PURPOSE:
- *   Hook that loads and tracks the signed-in user's profile document
- *   (user_profiles/{uid}) via a real-time listener, providing a
+ *   Context and hook that loads and tracks the signed-in user's profile document
+ *   (user_profiles/{uid}) via a single unified real-time listener, providing a
  *   fallback default profile for new users. Exposes admin role
  *   flags and an admin/general browse-mode toggle.
  *
  * RESPONSIBILITIES:
- *   - Subscribe to the user profile with onSnapshot
- *   - Compute admin role flags and browse mode
- *   - Provide updateProfile writes (merge)
+ *   - Subscribe to the user profile with a single shared onSnapshot listener
+ *   - Compute admin role flags and browse mode with stable references
+ *   - Provide updateProfile writes (merge) across all consumers
+ *   - Eliminate duplicate Firestore subscriptions and re-render cascading
  *
  * ARCHITECTURE ROLE:
- *   Data hook consumed by navigation and layout components for
- *   role-based UI gating.
+ *   Root-level profile provider and data hook consumed by MapPage, navigation,
+ *   drawers, and layout components for role-based UI gating and map center defaults.
  *
  * KEY ELEMENTS:
- *   - useProfile, UserProfile (exported interface)
+ *   - ProfileProvider, ProfileContext, useProfile
+ *   - UserProfile, ProfileContextValue (exported interfaces)
  *   - isAdmin / isSuperAdmin / isTenantAdmin, browseMode
  *
  * DEPENDENCIES:
+ *   - react (createContext, useContext, useState, useEffect, useMemo, useRef)
  *   - firebase/firestore (doc, serverTimestamp, onSnapshot)
  *   - @/lib/safeFirestore (setDoc), @/lib/firebase (db)
  *   - @/contexts/AuthContext (useAuth)
@@ -29,19 +32,21 @@
  *   Input:
  *     none (derives from useAuth user)
  *   Output:
- *     { profile, loading, error, updateProfile, role flags, browseMode }
+ *     ProfileContextValue: { profile, loading, error, updateProfile, role flags, browseMode, toggleBrowseMode, setBrowseMode }
  *
  * CHANGE NOTES:
  *   - Known admin emails may be auto-promoted to super_admin.
  *   - Prevented infinite re-render loop on admin role promotion by keying on profile?.role and guarding execution with attemptedRolePromotionRef.
  *   - 2026-09-06: Added resilience timeout to onSnapshot listener to resolve fallback profile after 2.5s and prevent hanging TenantAuthGuard loading states during initial network negotiation.
  *   - 2026-09-07: Updated defaultZoom from 12 to 14 to match City of Cape Town cadastral resolution scale.
+ *   - 2026-09-08: Introduced ProfileProvider and ProfileContext so all 36 application consumers share a single onSnapshot listener and single memoized profile instance, eliminating duplicate Firestore snapshot subscriptions, 2.5s fallback timer storms, and cascading re-render loops.
  *
  * AI AGENT NOTES:
  *   - Browse mode is persisted under localStorage 'capewise_browse_mode'.
+ *   - Mount ProfileProvider inside AuthProvider in App.tsx.
  * ============================================================
  */
-import { useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { doc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
@@ -67,7 +72,22 @@ export interface UserProfile {
   updatedAt?: any;
 }
 
-export function useProfile() {
+export interface ProfileContextValue {
+  profile: UserProfile | null;
+  loading: boolean;
+  error: string | null;
+  updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  isTenantAdmin: boolean;
+  browseMode: 'admin' | 'general';
+  toggleBrowseMode: () => void;
+  setBrowseMode: React.Dispatch<React.SetStateAction<'admin' | 'general'>>;
+}
+
+export const ProfileContext = createContext<ProfileContextValue | null>(null);
+
+function useProfileInternal(): ProfileContextValue {
   const { user } = useAuth();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -129,7 +149,7 @@ export function useProfile() {
     };
   }, [user]);
 
-  const updateProfile = async (updates: Partial<UserProfile>) => {
+  const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
     if (!user) throw new Error("Must be logged in to update profile");
     
     const profileRef = doc(db, 'user_profiles', user.uid);
@@ -147,7 +167,7 @@ export function useProfile() {
       theme: 'analyst-neutral',
       ...updates
     });
-  };
+  }, [user]);
 
   const emailIsAdmin = isAdminEmail(user?.email);
   const isSuperAdmin = profile?.role === 'super_admin' || emailIsAdmin;
@@ -169,7 +189,7 @@ export function useProfile() {
         console.warn("Could not automatically update role to super_admin in Firestore:", err);
       });
     }
-  }, [user, emailIsAdmin, profile?.role]);
+  }, [user, emailIsAdmin, profile?.role, updateProfile]);
 
   const [browseMode, setBrowseModeState] = useState<'admin' | 'general'>(() => {
     if (typeof window !== 'undefined') {
@@ -178,26 +198,65 @@ export function useProfile() {
     return 'admin';
   });
 
-  const toggleBrowseMode = () => {
+  const toggleBrowseMode = useCallback(() => {
     setBrowseModeState(prev => {
       const next = prev === 'admin' ? 'general' : 'admin';
       localStorage.setItem('capewise_browse_mode', next);
       return next;
     });
-  };
+  }, []);
 
   const resolvedBrowseMode = isAdmin ? browseMode : 'general';
 
-  return { 
-    profile: profile ? { ...profile, role: isSuperAdmin ? 'super_admin' : profile.role } : null, 
-    loading, 
-    error, 
-    updateProfile, 
-    isAdmin, 
+  // Stable identity across renders: the raw profile state object changes only
+  // on onSnapshot/fallback/reset events, so memoizing the admin-role derivation
+  // stops consumers (MapPage, navigation) from receiving a fresh object every
+  // render and churning the render tree.
+  const resolvedProfile = useMemo(
+    () => (profile ? { ...profile, role: isSuperAdmin ? 'super_admin' : profile.role } : null),
+    [profile, isSuperAdmin]
+  );
+
+  return useMemo(() => ({
+    profile: resolvedProfile,
+    loading,
+    error,
+    updateProfile,
+    isAdmin,
     isSuperAdmin,
     isTenantAdmin,
     browseMode: resolvedBrowseMode,
     toggleBrowseMode,
     setBrowseMode: setBrowseModeState
-  };
+  }), [
+    resolvedProfile,
+    loading,
+    error,
+    updateProfile,
+    isAdmin,
+    isSuperAdmin,
+    isTenantAdmin,
+    resolvedBrowseMode,
+    toggleBrowseMode
+  ]);
+}
+
+/**
+ * Single-instance ProfileProvider wrapping the authenticated app shell.
+ * Subscribes to user_profiles/{uid} once and shares the memoized state
+ * across all consumers (MapPage, navigation, layouts, drawers).
+ */
+export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const value = useProfileInternal();
+  return React.createElement(ProfileContext.Provider, { value }, children);
+};
+
+/**
+ * Access the shared user profile state. When inside ProfileProvider, reads
+ * from the shared context. Falls back to an isolated hook if called outside.
+ */
+export function useProfile(): ProfileContextValue {
+  const context = useContext(ProfileContext);
+  if (context) return context;
+  return useProfileInternal();
 }

@@ -31,12 +31,13 @@
  *
  * CHANGE NOTES:
  *   - Opacity changes are pushed to userPreferences when different.
+ *   - 2026-09-08: Memoized EnvironmentalContext provider value with useMemo to eliminate unneeded re-render cascades in MapPage and child components.
  *
  * AI AGENT NOTES:
  *   - Catalog is sourced from EE_LAYERS_CATALOG.
  * ============================================================
  */
-import React, { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, ReactNode, useEffect, useMemo } from 'react';
 import { EnvironmentalLayerConfig, EE_LAYERS_CATALOG } from '@/hooks/useEnvironmentalLayers';
 import { useLayerPreferences } from './useLayerPreferences';
 
@@ -103,16 +104,18 @@ export const EnvironmentalProvider: React.FC<{ children: ReactNode }> = ({ child
     }
   }, [opacities, preferences, updatePreferences]);
 
+  const value = useMemo(() => ({
+    catalog: EE_LAYERS_CATALOG,
+    activeLayers,
+    toggleLayer,
+    opacities,
+    updateOpacity,
+    timeRange,
+    setTimeRange
+  }), [activeLayers, toggleLayer, opacities, updateOpacity, timeRange]);
+
   return (
-    <EnvironmentalContext.Provider value={{
-      catalog: EE_LAYERS_CATALOG,
-      activeLayers,
-      toggleLayer,
-      opacities,
-      updateOpacity,
-      timeRange,
-      setTimeRange
-    }}>
+    <EnvironmentalContext.Provider value={value}>
       {children}
     </EnvironmentalContext.Provider>
   );
