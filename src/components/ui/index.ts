@@ -28,9 +28,11 @@
  *   - Keep sorted/grouped by source module for readability
  *   - 2026-09-07 perf: Removed heavy 3D landing modules (ScrollScene, MapFlythrough,
  *     WebGLBackground) from the barrel to prevent transitive evaluation in /app/map.
+ *   - 2026-09-08 perf: Removed DataStatusBanner and ConnectionDashboard from the barrel
+ *     to prevent transitive import of ALL_SOURCES and connection contexts into UI primitives.
  *
  * AI AGENT NOTES:
- *   - Add standard UI components here; heavy 3D modules must be imported directly
+ *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
  * ============================================================
  */
 export { SkeletonBlock } from './SkeletonBlock';
@@ -41,7 +43,6 @@ export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, Dialog
 export { ErrorState } from './ErrorState';
 export { Badge } from './Badge';
 export { Skeleton } from './Skeleton';
-export { DataStatusBanner } from './DataStatusBanner';
 export { ProvenanceCard } from './ProvenanceCard';
 export { EmptyState } from './EmptyState';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './Tabs';
@@ -50,7 +51,6 @@ export { Drawer, DrawerTrigger, DrawerClose, DrawerPortal, DrawerOverlay, Drawer
 export { SourceBadge } from './SourceBadge';
 export { AnimatedSection } from './AnimatedSection';
 export { FloatingElement } from './FloatingElement';
-export { ConnectionDashboard } from './ConnectionDashboard';
 export { DataFreshnessPill } from './DataFreshnessPill';
 export { DepthCard } from './DepthCard';
 export { TiltCard } from './TiltCard';

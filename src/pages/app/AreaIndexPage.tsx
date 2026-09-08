@@ -41,7 +41,8 @@
 import React from 'react';
 import { Link } from 'react-router';
 import { Map as MapIcon, Filter } from 'lucide-react';
-import { Button, DataStatusBanner } from '@/components/ui';
+import { Button } from '@/components/ui';
+import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 
 
 export const AreaIndexPage = () => {

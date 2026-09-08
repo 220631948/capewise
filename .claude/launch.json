@@ -1,80 +1,50 @@
 {
-  \"version\": \"0.0.1\",
-  \"configurations\": [
+  "version": "0.0.1",
+  "autoVerify": true,
+  "configurations": [
     {
-      \"name\": \"Dev Server (Full Stack)\",
-      \"runtimeExecutable\": \"npm\",
-      \"runtimeArgs\": [\"run\", \"dev\"],
-      \"port\": 5173
-    },
-    "configurations": [
-      {
-        "name": "start",
-        "runtimeExecutable": "npm",
-        "runtimeArgs": [
-          "run",
-          "start"
-        ],
-        "port": 5173
-      }
-    ],
-    "configurations": [
-      {
-        "name": "dev",
-        "runtimeExecutable": "npm",
-        "runtimeArgs": [
-          "run",
-          "dev"
-        ],
-        "port": 5173
-      }
-    ],
-    "autoVerify": true,
-    "autoVerify": true,
-    "configurations": [
-      {
-        "name": "start",
-        "runtimeExecutable": "npm",
-        "runtimeArgs": [
-          "run",
-          "start"
-        ],
-        "port": 5173
-      }
-    ],
-    "configurations": [
-      {
-        "name": "dev",
-        "runtimeExecutable": "npm",
-        "runtimeArgs": [
-          "run",
-          "dev"
-        ],
-        "port": 5173
-      }
-    ],
-    "configurations": [
-      {
-        "name": "dev",
-        "runtimeExecutable": "npm",
-        "runtimeArgs": [
-          "run",
-          "dev"
-        ],
-        "port": 5173
-      }
-    ],
-    {
-      \"name\": \"Firebase Emulators\",
-      \"runtimeExecutable\": \"firebase\",
-      \"runtimeArgs\": [\"emulators:start\"],
-      \"port\": 4000
+      "name": "Dev Server (Full Stack) — Launch",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3000
     },
     {
-      \"name\": \"Database Seed\",
-      \"runtimeExecutable\": \"npm\",
-      \"runtimeArgs\": [\"run\", \"seed\"],
-      \"port\": null
+      "name": "Dev Server (Full Stack) — Already Running",
+      "url": "http://localhost:3000",
+      "port": 3000
+    },
+    {
+      "name": "Vite Dev Server (Direct) — Launch",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--port", "5173"],
+      "port": 5173
+    },
+    {
+      "name": "Vite Dev Server (Direct) — Already Running",
+      "url": "http://localhost:5173",
+      "port": 5173
+    },
+    {
+      "name": "Preview (Production Build) — Launch",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview"],
+      "port": 4173
+    },
+    {
+      "name": "Preview (Production Build) — Already Running",
+      "url": "http://localhost:4173",
+      "port": 4173
+    },
+    {
+      "name": "Firebase Emulators — Launch",
+      "runtimeExecutable": "firebase",
+      "runtimeArgs": ["emulators:start"],
+      "port": 4000
+    },
+    {
+      "name": "Firebase Emulators — Already Running",
+      "url": "http://localhost:4000",
+      "port": 4000
     }
   ]
 }

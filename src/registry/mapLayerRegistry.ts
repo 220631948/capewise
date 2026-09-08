@@ -78,6 +78,10 @@
  *     existing id renamed, erf rose (#f43f5e) untouched
  *   - 2026-09-07: Standardized minZoom: 13 for erf_boundaries and zoning_dms
  *     per scale-gated architecture, preventing metro-scale query storms and browser freeze.
+ *   - 2026-09-08: Added _vectorConfigCache to getVectorLayerConfig for referential stability.
+ *   - 2026-09-08: Repointed legacy citymaps EGISViewer URLs for schools, health_care,
+ *     libraries, parks, sports_grounds, electricity_substations, informal_trading,
+ *     taxi_routes, and train_stations to live esapqa ODP FeatureServers/MapServers.
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -487,7 +491,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#3b82f6', icon: 'book-open' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/27',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/Community_Services/MapServer/6',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'School', color: '#3b82f6', icon: 'book-open' }] },
   },
@@ -504,7 +508,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#ef4444', icon: 'activity' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/45',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Clinic / Hospital', color: '#ef4444', icon: 'activity' }] },
   },
@@ -520,7 +524,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#8b5cf6', icon: 'library' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/23',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Library', color: '#8b5cf6', icon: 'library' }] },
   },
@@ -537,7 +541,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#10b981', icon: 'leaf' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/30',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Park', color: '#10b981', icon: 'leaf' }] },
   },
@@ -554,7 +558,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#3b82f6', icon: 'droplets' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/28',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Sports ground', color: '#3b82f6', icon: 'droplets' }] },
   },
@@ -571,7 +575,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#fbbf24', icon: 'zap' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/2',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Substation', color: '#fbbf24', icon: 'zap' }] },
   },
@@ -587,7 +591,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#f59e0b', icon: 'message-square' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/41',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/11',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Trading area', color: '#f59e0b', icon: 'message-square' }] },
   },
@@ -604,7 +608,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#f97316', lineWidth: 2, icon: 'train' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/108',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/11',
     attribution: 'City of Cape Town',
     legend: { type: 'color', items: [{ label: 'Taxi route', color: '#f97316' }] },
   },
@@ -621,7 +625,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#f97316', icon: 'train' },
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/108',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/6',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Train station', color: '#f97316', icon: 'train' }] },
   },
@@ -1262,13 +1266,20 @@ export function toVectorLayerConfig(layer: CanonicalLayerDefinition): VectorLaye
   };
 }
 
+const _vectorConfigCache = new Map<string, VectorLayerConfig>();
+
 /** Get VectorLayerConfig for any id/alias; undefined when no url (raster-only layers return undefined). */
 export function getVectorLayerConfig(id: string): VectorLayerConfig | undefined {
   const layer = getLayer(id);
   if (!layer) return undefined;
   // raster/environment legends without ArcGIS url are not vector-queryable
   if (!layer.url && layer.sourceType === 'raster') return undefined;
-  return toVectorLayerConfig(layer);
+  let cached = _vectorConfigCache.get(layer.id);
+  if (!cached) {
+    cached = toVectorLayerConfig(layer);
+    _vectorConfigCache.set(layer.id, cached);
+  }
+  return cached;
 }
 
 /** All vector-queryable configs (mirrors old VECTOR_LAYERS semantics). */

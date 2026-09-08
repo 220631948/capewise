@@ -31,6 +31,8 @@
  *   - An empty features array is invalid with all fields reported missing.
  *   - 2026-09-07: Added support for CoCT authoritative field names (PRTY_NMBR,
  *     OFC_SBRB_NAME, WARD_NAME, INT_ZONE_DESC, etc.) to prevent false-positive warnings.
+ *   - 2026-09-08: Added layerId scoping so cadastre requires erfnumber/municipality,
+ *     zoning requires zoning, and amenity/infrastructure layers do not trigger false-positive warnings.
  *
  * AI AGENT NOTES:
  *   - Field matching tolerates casing, underscore variants, and CoCT attribute names.
@@ -43,12 +45,30 @@ export interface SchemaValidationResult {
   missingFields: string[];
 }
 
-export function validateVectorTileSchema(features: any[]): SchemaValidationResult {
+export function validateVectorTileSchema(features: any[], layerId?: string): SchemaValidationResult {
   if (!features || features.length === 0) {
     return { isValid: false, missingFields: ['erfNumber', 'municipality', 'zoning'] };
   }
 
-  const missingFields = new Set<string>(REQUIRED_FIELDS);
+  // Determine expected fields based on layerId
+  let targetRequired = REQUIRED_FIELDS;
+  if (layerId) {
+    const lowerId = layerId.toLowerCase();
+    if (lowerId === 'erf_boundaries' || lowerId.includes('cadastre') || lowerId.includes('property')) {
+      targetRequired = ['erfnumber', 'municipality'];
+    } else if (lowerId === 'zoning_dms' || lowerId.includes('zoning')) {
+      targetRequired = ['zoning'];
+    } else {
+      // General amenity, transport, or infrastructure layers
+      targetRequired = [];
+    }
+  }
+
+  if (targetRequired.length === 0) {
+    return { isValid: true, missingFields: [] };
+  }
+
+  const missingFields = new Set<string>(targetRequired);
   const sampleSize = Math.min(features.length, 5);
 
   for (let i = 0; i < sampleSize; i++) {

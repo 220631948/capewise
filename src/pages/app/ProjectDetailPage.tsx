@@ -69,7 +69,8 @@ import {
   Layers,
   Printer
 } from 'lucide-react';
-import { Button, Skeleton, Card, DataStatusBanner } from '@/components/ui';
+import { Button, Skeleton, Card } from '@/components/ui';
+import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useToast } from '@/components/ui/useToast';
 import { useProjects, SavedProject } from '@/hooks/useProjects';
 import { useBookmarks } from '@/hooks/useBookmarks';

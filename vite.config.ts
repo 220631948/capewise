@@ -57,6 +57,8 @@
  *     monolithic 2.7 MB index chunk and 735 kB MapPage chunk warnings.
  *   - 2026-09-06 PERF TRACK: Separated vendor-react from vendor-ui to deduplicate
  *     React runtime; consolidated vendor-map + vendor-geo into vendor-gis per spec.
+ *   - 2026-09-08 PERF TRACK: Separated vendor-draw (mapbox-gl-draw) and vendor-turf
+ *     (@turf/*) from vendor-gis to isolate on-demand drawing/analysis tools from core map rendering.
  *   - chunkSizeWarningLimit raised to 2500 kB (maplibre-gl itself is ~1 MB
  *     minified and cannot be split further without upstream changes).
  *   - `define` inlines GOOGLE_MAPS_PLATFORM_KEY at build time (empty string
@@ -100,14 +102,24 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-react';
   }
+  // ── Drawing tools (vendor-draw) ────────────────────────────────────────────
+  if (
+    id.includes('/mapbox-gl-draw') ||
+    id.includes('/mapbox__mapbox-gl-draw/')
+  ) {
+    return 'vendor-draw';
+  }
+  // ── Modular Turf Geospatial (vendor-turf) ───────────────────────────────────
+  if (
+    id.includes('/@turf/') ||
+    id.includes('/turf/')
+  ) {
+    return 'vendor-turf';
+  }
   // ── Map rendering & Geospatial (vendor-gis) ────────────────────────────────
   if (
     id.includes('/maplibre-gl/') ||
-    id.includes('/mapbox-gl-draw') ||
-    id.includes('/mapbox__mapbox-gl-draw/') ||
     id.includes('/@mapbox/') ||
-    id.includes('/@turf/') ||
-    id.includes('/turf/') ||
     id.includes('/geojson-vt/') ||
     id.includes('/supercluster/') ||
     id.includes('/vt-pbf/')

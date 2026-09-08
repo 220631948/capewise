@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - Validates whatever feature array shape is passed by the caller.
+ *   - 2026-09-08: Added layerId forwarding to validateVectorTileSchema.
  *
  * AI AGENT NOTES:
  *   - Keep result shape aligned with validateVectorTileSchema.
@@ -42,8 +43,8 @@ import { validateVectorTileSchema, SchemaValidationResult } from '../utils/valid
 export function useVectorSchemaValidation() {
   const [validationResult, setValidationResult] = useState<SchemaValidationResult | null>(null);
 
-  const validate = useCallback((features: any[]) => {
-    const result = validateVectorTileSchema(features);
+  const validate = useCallback((features: any[], layerId?: string) => {
+    const result = validateVectorTileSchema(features, layerId);
     setValidationResult(result);
     return result;
   }, []);
