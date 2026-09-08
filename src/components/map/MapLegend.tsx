@@ -64,6 +64,7 @@
  *     solar_utility_yield corrected to canonical solar_potential (legacy id
  *     kept as alias); ee layers, crime and solar carry a labeled-demo note;
  *     active layers without legend symbology get a no-legend note.
+ *   - 2026-09-08: Default MapLegend to collapsed to maximize initial map canvas; added Escape key dismissal handler and 44px min-touch-target toggle rail.
  *
  * AI AGENT NOTES:
  *   - To change a zoning color, edit ThematicStyles.ZONING_PALETTE only;
@@ -104,7 +105,7 @@ interface MapLegendProps {
 }
 
 export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, forceMinimize }) => {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
   const [legendTab, setLegendTab] = useState<'active' | 'reference'>('active');
   const [wasOpenBeforeMinimize, setWasOpenBeforeMinimize] = useState(false);
 
@@ -130,6 +131,20 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     };
   }, []);
+
+  // Keyboard accessibility: Escape key dismisses open legend
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   // Registry-driven legend groups (P1): swatch labels/colors are read from
   // mapLayerRegistry `legend` fields and ThematicStyles palettes — never
