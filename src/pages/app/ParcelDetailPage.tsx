@@ -53,7 +53,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
 import { Map as MapIcon, ChevronRight, Layers, Home, Info, Bookmark, FolderPlus, MapPin, Maximize, ShieldCheck, AlertTriangle } from 'lucide-react';
-import { DataStatusBanner, Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
+import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
+import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
 import { GoogleStreetView } from '@/components/map/GoogleStreetView';

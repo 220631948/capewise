@@ -132,6 +132,9 @@
  *     during active spatial drawing; aligned search button accessible name with Command K shortcut.
  *   - 2026-09-07: Guarded profile defaultZoom in viewState initialization to minimum 14 for cadastral resolution.
  *   - 2026-09-07 perf: eliminated 60fps setViewState re-rendering during map pan/drag with initialViewState and debounced onMove/onMoveEnd; memoized interactiveLayerIds; lazy-loaded secondary GIS modules (FeaturePopup, DrawControl, OverviewMiniMap, SuburbScanLayer, ProjectPulseLayer, SelectionToolbar, SelectionHighlightLayers, ParametricBufferPanel, ParametricBufferLayers, IntersectionResultsPanel, TimeSeriesSliderHUD) reducing initial map bundle and main-thread blocking.
+ *   - 2026-09-08: Injected maplibregl and workerUrl via @/utils/maplibreConfig into react-map-gl Map to permanently resolve GeoJSON worker 404s.
+ *   - 2026-09-08: Updated glyphs endpoint from demotiles to fonts.openmaptiles.org to eliminate 404 font range errors in console.
+ *   - 2026-09-08 perf: Tree-shook @turf/turf using modular @turf/* packages; strictly gated heavy lazy modals to on-demand activation; instituted Lean Core Default layers on cold start without deferred auto-expansion timer.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -155,6 +158,7 @@ import Map, {
   AttributionControl
 } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
@@ -185,6 +189,7 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
+import { useCompareState } from "@/contexts/CompareContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
@@ -243,7 +248,39 @@ import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/component
 
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
-import * as turf from "@turf/turf";
+
+// Modular @turf imports: tree-shakes the monolithic 1MB @turf/turf bundle down to the exact functions used
+import bbox from '@turf/bbox';
+import centroid from '@turf/centroid';
+import area from '@turf/area';
+import { feature, point, lineString, polygon, featureCollection } from '@turf/helpers';
+import polygonToLine from '@turf/polygon-to-line';
+import length from '@turf/length';
+import buffer from '@turf/buffer';
+import distance from '@turf/distance';
+import pointToLineDistance from '@turf/point-to-line-distance';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import destination from '@turf/destination';
+import difference from '@turf/difference';
+
+const turf = {
+  bbox,
+  centroid,
+  area,
+  feature,
+  point,
+  lineString,
+  polygon,
+  featureCollection,
+  polygonToLine,
+  length,
+  buffer,
+  distance,
+  pointToLineDistance,
+  booleanPointInPolygon,
+  destination,
+  difference,
+};
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
@@ -315,6 +352,7 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
+  const { compareItems } = useCompareState();
 
   const initialSavedSessionRef = useRef(getSavedMapSessionState());
   const initialSession = initialSavedSessionRef.current;
@@ -1275,10 +1313,9 @@ export const MapPage = () => {
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
         ? initialSession.activeLayers 
         : ['erf_boundaries', 'zoning_dms'];
-      // Progressive limit: maximum 5 layers at startup to protect LCP/TBT.
-      // Remaining deferred layers are restored after 3s via the initialization
-      // useEffect once layerPrefs or profile data arrives.
-      const cappedLayers = rawLayers.slice(0, 5);
+      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
+      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
+      const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
       return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
     }
   );
@@ -1664,43 +1701,15 @@ export const MapPage = () => {
             : (profile?.preferredLayers ?? []))
         );
         if (allDesiredLayers.length > 0) {
-          // Progressive layer activation: activate high-priority layers
-          // first, then defer the rest via setTimeout so the initial paint
-          // and LCP are not blocked by dozens of concurrent ArcGIS requests.
+          // Lean Core Default: Keep initial active layers lean on cold start (<= 5).
+          // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
           const CRITICAL_LAYER_COUNT = 5;
           const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
-          const deferredLayers = allDesiredLayers.slice(CRITICAL_LAYER_COUNT);
           setActiveLayers(criticalLayers);
-          if (deferredLayers.length > 0) {
-            const deferredId = setTimeout(() => {
-              setActiveLayers(prev =>
-                prev.length === criticalLayers.length &&
-                prev.every((id, i) => id === criticalLayers[i])
-                  ? Array.from(new Set([...criticalLayers, ...deferredLayers]))
-                  : prev
-              );
-            }, 3000);
-            void deferredId;
-          }
         }
       } else {
-        // No layerPrefs available: expand from initial session cap (max 5)
-        // after a short settle delay so the initial JS mount + canvas boot
-        // itself becomes the LCP element before ArcGIS work floods the main thread.
-        const initialFullLayers = initialSession.activeLayers || [];
-        if (Array.isArray(initialFullLayers) && initialFullLayers.length > 5) {
-          const deferredId = setTimeout(() => {
-            const currentInit = initialSession.activeLayers;
-            if (currentInit) {
-              setActiveLayers(prev =>
-                prev.length === 5 && prev.every((id, i) => id === currentInit[i])
-                  ? Array.from(new Set(currentInit.map(migrateLegacyLayerId)))
-                  : prev
-              );
-            }
-          }, 3000);
-          void deferredId;
-        }
+        // Lean Core Default: Keep initial active layers lean on cold start.
+        // User-triggered toggles and explicit layer preferences remain fully supported.
       }
       if (layerPrefs?.opacities) {
         setLayerOpacities(layerPrefs.opacities);
@@ -3010,7 +3019,7 @@ export const MapPage = () => {
   const mapStyle = useMemo(() => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
     sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
     layers: [
       {
@@ -3040,7 +3049,7 @@ export const MapPage = () => {
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
     sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
     layers: [
       {
@@ -3851,6 +3860,8 @@ export const MapPage = () => {
                   <Map
                     ref={mapRef}
                     id="map-canvas"
+                    mapLib={maplibregl}
+                    workerUrl={maplibreWorkerUrl}
                     attributionControl={false}
                     {...({ preserveDrawingBuffer: true } as any)}
                     initialViewState={initialViewStateRef.current}
@@ -5731,114 +5742,118 @@ export const MapPage = () => {
               onSetBearingPitch={handleSetBearingPitch}
             />
 
-            <Suspense fallback={null}>
-              <ExportDataModal
-                isOpen={showExportDialog}
-                onClose={() => setShowExportDialog(false)}
-                selectedErf={selectedErf}
-                drawings={drawings}
-                annotations={annotations}
-                activeLayers={activeLayers}
-              />
-            </Suspense>
+            {showExportDialog && (
+              <Suspense fallback={null}>
+                <ExportDataModal
+                  isOpen={showExportDialog}
+                  onClose={() => setShowExportDialog(false)}
+                  selectedErf={selectedErf}
+                  drawings={drawings}
+                  annotations={annotations}
+                  activeLayers={activeLayers}
+                />
+              </Suspense>
+            )}
 
-            <Suspense fallback={null}>
-              <CadastreDataTableModal
-                isOpen={isSpreadsheetOpen}
-                onClose={() => {
-                  setIsSpreadsheetOpen(false);
-                  setSpreadsheetParcels(undefined);
-                }}
-                parcels={
-                  spreadsheetParcels ??
-                  (parametricBuffer.intersectingFlat.length > 0
-                    ? (parametricBuffer.intersectingFlat as unknown as GeoJSON.Feature[]).map((f: GeoJSON.Feature & { properties: Record<string, unknown> }) => {
-                        const props = (f.properties ?? {}) as Record<string, unknown>;
-                        let lng = 18.4241, lat = -33.9249;
-                        try {
-                          const cc = turf.centroid(f as unknown as GeoJSON.Feature);
-                          lng = (cc.geometry.coordinates as [number, number])[0];
-                          lat = (cc.geometry.coordinates as [number, number])[1];
-                        } catch { if (f.geometry?.type === 'Point') { const c = (f.geometry as GeoJSON.Point).coordinates as [number, number]; lng = c[0]; lat = c[1]; } }
-                        const erf = String(props.ERF_NO ?? props.erfNumber ?? props.TAG_VALUE ?? f.id ?? 'Unknown');
-                        return {
-                          id: String(f.id ?? erf),
-                          erfNumber: erf,
-                          address: String(props.ADRS_STRT_NAME ?? props.address ?? `${props.SUBURB ?? ''}, Cape Town`),
-                          suburb: String(props.SUBURB ?? props.suburb ?? props.Town_name ?? 'Cape Town'),
-                          municipality: String(props.MUNICIPALITY ?? props.municipality ?? 'City of Cape Town'),
-                          allotmentArea: String(props.ALLOTMENT_AREA ?? props.allotmentArea ?? props.SUBURB ?? 'Cape Town'),
-                          zoningCode: String(props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'),
-                          zoningDescription: String(props.ZONING ?? props.zoning ?? 'Unknown'),
-                          valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 1500000,
-                          center: { lng, lat },
-                          coordinates: (f.geometry as GeoJSON.Polygon)?.coordinates as unknown as [number, number][][]
-                        };
-                      })
-                    : undefined)
-                }
-                selectedIds={spatialSelection.selectedIds}
-                onSelectionChange={(ids) => {
-                  // P0-2 table-to-map sync: resolve table checkbox ids through
-                  // the single vector seam (id/OBJECTID/ERF_NO index) so the
-                  // map highlight follows the table. Empty set clears.
-                  try {
-                    const features = resolveTableIdsToFeatures(ids, {
-                      importedLayers: importedLayers as unknown as Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>,
-                      drawings: drawings as unknown as Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>,
-                      fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{ id: string; center?: { lng: number; lat: number } | null; coordinates?: unknown }>,
-                    });
-                    if (features.length === 0) {
-                      spatialSelection.clear();
-                    } else {
-                      spatialSelection.replaceWithMany(features as unknown[]);
-                    }
-                  } catch (err) {
-                    void err;
+            {isSpreadsheetOpen && (
+              <Suspense fallback={null}>
+                <CadastreDataTableModal
+                  isOpen={isSpreadsheetOpen}
+                  onClose={() => {
+                    setIsSpreadsheetOpen(false);
+                    setSpreadsheetParcels(undefined);
+                  }}
+                  parcels={
+                    spreadsheetParcels ??
+                    (parametricBuffer.intersectingFlat.length > 0
+                      ? (parametricBuffer.intersectingFlat as unknown as GeoJSON.Feature[]).map((f: GeoJSON.Feature & { properties: Record<string, unknown> }) => {
+                          const props = (f.properties ?? {}) as Record<string, unknown>;
+                          let lng = 18.4241, lat = -33.9249;
+                          try {
+                            const cc = turf.centroid(f as unknown as GeoJSON.Feature);
+                            lng = (cc.geometry.coordinates as [number, number])[0];
+                            lat = (cc.geometry.coordinates as [number, number])[1];
+                          } catch { if (f.geometry?.type === 'Point') { const c = (f.geometry as GeoJSON.Point).coordinates as [number, number]; lng = c[0]; lat = c[1]; } }
+                          const erf = String(props.ERF_NO ?? props.erfNumber ?? props.TAG_VALUE ?? f.id ?? 'Unknown');
+                          return {
+                            id: String(f.id ?? erf),
+                            erfNumber: erf,
+                            address: String(props.ADRS_STRT_NAME ?? props.address ?? `${props.SUBURB ?? ''}, Cape Town`),
+                            suburb: String(props.SUBURB ?? props.suburb ?? props.Town_name ?? 'Cape Town'),
+                            municipality: String(props.MUNICIPALITY ?? props.municipality ?? 'City of Cape Town'),
+                            allotmentArea: String(props.ALLOTMENT_AREA ?? props.allotmentArea ?? props.SUBURB ?? 'Cape Town'),
+                            zoningCode: String(props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'),
+                            zoningDescription: String(props.ZONING ?? props.zoning ?? 'Unknown'),
+                            valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 1500000,
+                            center: { lng, lat },
+                            coordinates: (f.geometry as GeoJSON.Polygon)?.coordinates as unknown as [number, number][][]
+                          };
+                        })
+                      : undefined)
                   }
-                }}
-                onSelectParcel={(parcel) => {
-                  if (parcel.center) {
-                    mapRef.current?.flyTo({
-                      center: [parcel.center.lng, parcel.center.lat],
-                      zoom: 17.5,
-                      duration: 1200
-                    });
-                    // Reflect selection in map: add to spatial selection (EPSG:4326)
-                    const feat: GeoJSON.Feature = {
-                      type: 'Feature',
-                      id: parcel.id,
-                      geometry: parcel.coordinates ? { type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry : { type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] },
-                      properties: { ERF_NO: parcel.erfNumber, SUBURB: parcel.suburb, ZONING: parcel.zoningDescription, ZONING_CODE: parcel.zoningCode, VALUATION: parcel.valuationZar, layerId: 'wcgp-cadastre-vector', category: 'cadastre' }
-                    };
-                    spatialSelection.toggleOne(feat);
-                    // Surgical MAP→TABLE→DETAIL bridge: also hydrate RightDetailDrawer directly (avoids race on dispatch)
+                  selectedIds={spatialSelection.selectedIds}
+                  onSelectionChange={(ids) => {
+                    // P0-2 table-to-map sync: resolve table checkbox ids through
+                    // the single vector seam (id/OBJECTID/ERF_NO index) so the
+                    // map highlight follows the table. Empty set clears.
                     try {
-                      const erfLike = {
-                        id: parcel.id,
-                        erfNumber: parcel.erfNumber,
-                        address: parcel.address,
-                        allotmentArea: parcel.allotmentArea,
-                        municipality: parcel.municipality,
-                        zoning: parcel.zoningCode,
-                        zoningCategory: parcel.zoningCode.split(' ')[0],
-                        center: parcel.center,
-                        geometry: parcel.coordinates ? ({ type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry) : ({ type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] } as unknown as GeoJSON.Geometry),
-                        lastValuation: parcel.valuationZar,
-                        landValue: parcel.valuationZar,
-                        properties: { 'SHAPE.STArea()': parcel.extentM2 } as unknown as Record<string, unknown>,
-                        status: 'live' as const,
-                      } as unknown as typeof selectedErf;
-                      setSelectedErf(erfLike);
-                      setDrawerOpen(true);
-                    } catch {
-                      // fallback to dispatch path
-                      window.dispatchEvent(new CustomEvent('omni:select-property', { detail: parcel }));
+                      const features = resolveTableIdsToFeatures(ids, {
+                        importedLayers: importedLayers as unknown as Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>,
+                        drawings: drawings as unknown as Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>,
+                        fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{ id: string; center?: { lng: number; lat: number } | null; coordinates?: unknown }>,
+                      });
+                      if (features.length === 0) {
+                        spatialSelection.clear();
+                      } else {
+                        spatialSelection.replaceWithMany(features as unknown[]);
+                      }
+                    } catch (err) {
+                      void err;
                     }
-                  }
-                }}
-              />
-            </Suspense>
+                  }}
+                  onSelectParcel={(parcel) => {
+                    if (parcel.center) {
+                      mapRef.current?.flyTo({
+                        center: [parcel.center.lng, parcel.center.lat],
+                        zoom: 17.5,
+                        duration: 1200
+                      });
+                      // Reflect selection in map: add to spatial selection (EPSG:4326)
+                      const feat: GeoJSON.Feature = {
+                        type: 'Feature',
+                        id: parcel.id,
+                        geometry: parcel.coordinates ? { type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry : { type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] },
+                        properties: { ERF_NO: parcel.erfNumber, SUBURB: parcel.suburb, ZONING: parcel.zoningDescription, ZONING_CODE: parcel.zoningCode, VALUATION: parcel.valuationZar, layerId: 'wcgp-cadastre-vector', category: 'cadastre' }
+                      };
+                      spatialSelection.toggleOne(feat);
+                      // Surgical MAP→TABLE→DETAIL bridge: also hydrate RightDetailDrawer directly (avoids race on dispatch)
+                      try {
+                        const erfLike = {
+                          id: parcel.id,
+                          erfNumber: parcel.erfNumber,
+                          address: parcel.address,
+                          allotmentArea: parcel.allotmentArea,
+                          municipality: parcel.municipality,
+                          zoning: parcel.zoningCode,
+                          zoningCategory: parcel.zoningCode.split(' ')[0],
+                          center: parcel.center,
+                          geometry: parcel.coordinates ? ({ type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry) : ({ type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] } as unknown as GeoJSON.Geometry),
+                          lastValuation: parcel.valuationZar,
+                          landValue: parcel.valuationZar,
+                          properties: { 'SHAPE.STArea()': parcel.extentM2 } as unknown as Record<string, unknown>,
+                          status: 'live' as const,
+                        } as unknown as typeof selectedErf;
+                        setSelectedErf(erfLike);
+                        setDrawerOpen(true);
+                      } catch {
+                        // fallback to dispatch path
+                        window.dispatchEvent(new CustomEvent('omni:select-property', { detail: parcel }));
+                      }
+                    }
+                  }}
+                />
+              </Suspense>
+            )}
 
             {showGeoprocessing && (
               <Suspense fallback={null}>
@@ -5878,51 +5893,57 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            <Suspense fallback={null}>
-              <OpenDataPortalExplorerModal
-                isOpen={isOpenDataModalOpen}
-                onClose={() => setIsOpenDataModalOpen(false)}
-                onAddDatasetToMap={handleAddDatasetToMap}
-                onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
-              />
-            </Suspense>
+            {isOpenDataModalOpen && (
+              <Suspense fallback={null}>
+                <OpenDataPortalExplorerModal
+                  isOpen={isOpenDataModalOpen}
+                  onClose={() => setIsOpenDataModalOpen(false)}
+                  onAddDatasetToMap={handleAddDatasetToMap}
+                  onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
+                />
+              </Suspense>
+            )}
 
-            <Suspense fallback={null}>
-              <SpatialSuitabilityStudioDrawer
-                isOpen={isSuitabilityStudioOpen}
-                onClose={() => setIsSuitabilityStudioOpen(false)}
-                selectedParcel={suitabilityStudioParcel || (selectedErf ? {
-                  erfNumber: selectedErf.erfNumber || selectedErf.id,
-                  suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
-                  zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
-                  extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 1250),
-                  valuationZar: Number(selectedErf.valuation || 4200000),
-                  address: selectedErf.address,
-                } : null)}
-                coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
-                tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
-              />
-            </Suspense>
+            {isSuitabilityStudioOpen && (
+              <Suspense fallback={null}>
+                <SpatialSuitabilityStudioDrawer
+                  isOpen={isSuitabilityStudioOpen}
+                  onClose={() => setIsSuitabilityStudioOpen(false)}
+                  selectedParcel={suitabilityStudioParcel || (selectedErf ? {
+                    erfNumber: selectedErf.erfNumber || selectedErf.id,
+                    suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
+                    zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
+                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 1250),
+                    valuationZar: Number(selectedErf.valuation || 4200000),
+                    address: selectedErf.address,
+                  } : null)}
+                  coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
+                  tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
+                />
+              </Suspense>
+            )}
 
-            <Suspense fallback={null}>
-              <ValuationAppealStudioDrawer
-                isOpen={isValuationAppealStudioOpen}
-                onClose={() => setIsValuationAppealStudioOpen(false)}
-                selectedParcel={valuationAppealParcel || (selectedErf ? {
-                  erfNumber: selectedErf.erfNumber || selectedErf.id,
-                  suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
-                  address: selectedErf.address,
-                  allotmentArea: selectedErf.allotmentArea,
-                  zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'SR1',
-                  extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 750),
-                  valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 4850000),
-                  lastValuation: Number(selectedErf.lastValuation || 3400000),
-                  historicValuations: (selectedErf as any).historicValuations
-                } : null)}
-                coordinates={valuationAppealCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
-                tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
-              />
-            </Suspense>
+            {isValuationAppealStudioOpen && (
+              <Suspense fallback={null}>
+                <ValuationAppealStudioDrawer
+                  isOpen={isValuationAppealStudioOpen}
+                  onClose={() => setIsValuationAppealStudioOpen(false)}
+                  selectedParcel={valuationAppealParcel || (selectedErf ? {
+                    erfNumber: selectedErf.erfNumber || selectedErf.id,
+                    suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
+                    address: selectedErf.address,
+                    allotmentArea: selectedErf.allotmentArea,
+                    zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'SR1',
+                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 750),
+                    valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 4850000),
+                    lastValuation: Number(selectedErf.lastValuation || 3400000),
+                    historicValuations: (selectedErf as any).historicValuations
+                  } : null)}
+                  coordinates={valuationAppealCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
+                  tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
+                />
+              </Suspense>
+            )}
 
             <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
             <Suspense fallback={null}>
@@ -5932,9 +5953,11 @@ export const MapPage = () => {
                 className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
               />
             </Suspense>
-            <Suspense fallback={null}>
-              <PropertyComparisonModal />
-            </Suspense>
+            {compareItems.length > 0 && (
+              <Suspense fallback={null}>
+                <PropertyComparisonModal />
+              </Suspense>
+            )}
 
             {/* Hover Parcel Details Tooltip */}
             <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />

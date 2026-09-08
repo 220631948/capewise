@@ -45,7 +45,8 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router';
 import { Map as MapIcon, ChevronRight, Activity, BookOpen, Layers, Info, FolderPlus, Bookmark } from 'lucide-react';
-import { DataStatusBanner, Button, ProvenanceCard } from '@/components/ui';
+import { Button, ProvenanceCard } from '@/components/ui';
+import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { useCompareState } from '@/contexts/CompareContext';

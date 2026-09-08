@@ -50,6 +50,12 @@
  *     Aligned cadastre and zoning minzoom to 13 per scale-gated architecture.
  *   - 2026-09-07: Dispatches vector-layer-status via queueMicrotask to eliminate
  *     React unmounted component state update warning during synchronous mount cycles.
+ *   - 2026-09-07: Added map load/idle listeners and window.maplibreMap exposure so
+ *     initial fetch triggers reliably once style and camera settle.
+ *   - 2026-09-08: Fixed auto-retry loop by passing isRetry flag so auto-retries don't reset
+ *     retryAttemptsRef; added isMountedRef guards against React state updates on unmounted
+ *     components; repointed FALLBACK_VECTOR_LAYERS amenity URLs from defunct citymaps to live
+ *     esapqa ODP FeatureServers.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -113,7 +119,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'schools',
     name: 'Schools',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/27',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/Community_Services/MapServer/6',
     color: '#3b82f6',
     icon: 'book-open',
     fields: '*',
@@ -121,7 +127,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'health_care',
     name: 'Health Care Facilities',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/45',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
     color: '#ef4444',
     icon: 'activity',
     fields: '*',
@@ -129,7 +135,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'taxi_routes',
     name: 'Taxi Routes',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/108',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/11',
     color: '#f97316',
     icon: 'train',
     fields: '*',
@@ -137,7 +143,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'libraries',
     name: 'Libraries',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/23',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
     color: '#8b5cf6',
     icon: 'library',
     fields: '*',
@@ -145,7 +151,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'parks',
     name: 'Parks & Recreation',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/30',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
     color: '#10b981',
     icon: 'leaf',
     fields: '*',
@@ -153,7 +159,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'informal_trading',
     name: 'Informal Trading',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/41',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/11',
     color: '#f59e0b',
     icon: 'message-square',
     fields: '*',
@@ -161,7 +167,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'electricity_substations',
     name: 'Electricity Generation',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/2',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0',
     color: '#fbbf24',
     icon: 'zap',
     fields: '*',
@@ -169,7 +175,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'sports_grounds',
     name: 'Sports Grounds',
-    url: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/EGISViewer/MapServer/28',
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1',
     color: '#3b82f6',
     icon: 'droplets',
     fields: '*',
@@ -359,6 +365,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   
   const mapContext = useMap();
   const map = mapContext.current || Object.values(mapContext)[0];
+  const isMountedRef = useRef<boolean>(true);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const prevBBoxKey = useRef<string>('');
@@ -368,7 +375,11 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   const verifiedLocationsRef = useRef(verifiedLocations);
   verifiedLocationsRef.current = verifiedLocations;
 
-  const loadData = useCallback(async (force = false) => {
+  const safeSetState = useCallback((fn: () => void) => {
+    if (isMountedRef.current) fn();
+  }, []);
+
+  const loadData = useCallback(async (force = false, isRetry = false) => {
     if (!isActive || !layerConfig || !map) return;
     const maplibreMap = map.getMap();
     if (layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom) {
@@ -376,7 +387,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         abortControllerRef.current.abort();
       }
       inFlightRef.current = false;
-      setLoading(false);
+      safeSetState(() => setLoading(false));
       dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null, zoomGated: true, minzoom: layerConfig.minzoom });
       return;
     }
@@ -384,8 +395,8 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     const bbox = getViewportBBox(map as MapRef);
     const bboxKey = bbox ? bbox.map(n => n.toFixed(3)).join(',') : 'all';
     
-    // Reset retry attempts on fresh forced reload or new bounding box
-    if (force || prevBBoxKey.current !== bboxKey) {
+    // Reset retry attempts on fresh forced reload or new bounding box (never on auto-retry)
+    if (!isRetry && (force || prevBBoxKey.current !== bboxKey)) {
       retryAttemptsRef.current = 0;
     }
 
@@ -401,7 +412,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     prevBBoxKey.current = bboxKey;
     inFlightRef.current = true;
 
-    setLoading(true);
+    safeSetState(() => setLoading(true));
     dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded: 0, total: null, zoomGated: false });
 
     try {
@@ -420,7 +431,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
           const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
           rawFeaturesRef.current = partialCollection;
           const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
-          setData(merged);
+          safeSetState(() => setData(merged));
         }
       );
 
@@ -429,10 +440,12 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       retryAttemptsRef.current = 0;
       rawFeaturesRef.current = featureCollection;
       const merged = applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, layerConfig);
-      setData(merged);
-      setError(null);
+      safeSetState(() => {
+        setData(merged);
+        setError(null);
+        setLoading(false);
+      });
       inFlightRef.current = false;
-      setLoading(false);
       dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: merged.features.length, total: merged.features.length, zoomGated: false });
 
     } catch (err: any) {
@@ -440,7 +453,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         return;
       }
       inFlightRef.current = false;
-      setLoading(false);
+      safeSetState(() => setLoading(false));
       const isUpstreamOutage = err instanceof Error && (
         err.message.includes('EGISViewer unavailable') ||
         err.message.includes('Token Required') ||
@@ -454,22 +467,22 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         console.warn(`[RETRY] Layer ${layerConfig.id} upstream issue, auto-retrying in ${delay}ms (attempt ${retryAttemptsRef.current}/3)`);
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
         timeoutRef.current = setTimeout(() => {
-          loadData(true);
+          loadData(true, true);
         }, delay);
       } else if (isUpstreamOutage) {
         console.warn(`Layer unavailable (upstream outage after retries): ${layerConfig.id}:`, err.message);
       } else {
         console.error(`Failed to load layer ${layerConfig.id}:`, err);
       }
-      setError(err instanceof Error ? err.message : String(err));
+      safeSetState(() => setError(err instanceof Error ? err.message : String(err)));
       dispatchLayerStatus({ id: layerConfig.id, loading: false, error: err instanceof Error ? err.message : String(err), loaded: 0, total: null });
     } finally {
       if (!abortController.signal.aborted) {
         inFlightRef.current = false;
-        setLoading(false);
+        safeSetState(() => setLoading(false));
       }
     }
-  }, [isActive, layerConfig, map]);
+  }, [isActive, layerConfig, map, safeSetState]);
 
   // When verifiedLocations change, update data from raw cache without network re-fetch
   useEffect(() => {
@@ -493,8 +506,16 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   useEffect(() => {
     if (!map) return;
     const maplibreMap = map.getMap();
+    if (typeof window !== 'undefined') {
+      (window as any).maplibreMap = maplibreMap;
+    }
 
-    loadData();
+    if (maplibreMap.isStyleLoaded() || maplibreMap.loaded()) {
+      loadData();
+    } else {
+      maplibreMap.once('load', () => loadData());
+      maplibreMap.once('idle', () => loadData());
+    }
 
     const onMoveEnd = () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -518,7 +539,9 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
 
   // Handle cleanup
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }

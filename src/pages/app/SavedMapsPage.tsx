@@ -44,7 +44,8 @@
 
 import React, { useState } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon } from 'lucide-react';
-import { EmptyState, ErrorState, DataStatusBanner, Button } from '@/components/ui';
+import { EmptyState, ErrorState, Button } from '@/components/ui';
+import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { Link, useNavigate } from 'react-router';

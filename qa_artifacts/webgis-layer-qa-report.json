@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-09-07T14:50:07.971Z",
+  "timestamp": "2026-09-07T15:58:51.724Z",
   "url": "http://localhost:3000/app/map",
   "results": {
     "map_canvas_initialized": true,
-    "real_erf_parcels_rendered": true,
+    "real_erf_parcels_rendered": false,
     "anti_mock_gate_passed": true,
     "pan_interaction_success": true,
     "scale_gate_indicator_active": true,
@@ -14,45 +14,15 @@
   "details": {
     "layerData": {
       "erf": {
-        "featureCount": 1000,
-        "sampleProps": {
-          "OBJECTID": 72560,
-          "SG26_CODE": "C0160039000002390000000000",
-          "SL_LAND_PRCL_KEY": 119473,
-          "ADR_NO": 35,
-          "ADR_NO_SFX": " ",
-          "STR_NAME": "BREDA",
-          "LU_STR_NAME_TYPE": "Street",
-          "OFC_SBRB_NAME": "ORANJEZICHT",
-          "ALT_NAME": "ORANJEZICHT",
-          "WARD_NAME": "77",
-          "LU_LGL_STS_DSCR": "Registered",
-          "PRTY_NMBR": "239",
-          "ZONING": "General Residential 4,Transport 2 : Public Road and Public Parking",
-          "SUB_CNCL_NMBR": "16",
-          "Shape__Area": 868.97900390625,
-          "Shape__Length": 130.87939171268812,
-          "_osint": "{\"sourceId\":\"erf_boundaries\",\"sourceName\":\"Land Parcels (Erven)\",\"sourceType\":\"authoritative public\",\"sourceUrl\":\"https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0\",\"fetchedAt\":\"2026-09-07T14:50:40.279Z\",\"verifiedAt\":null,\"recordId\":\"72560\",\"geometryType\":\"Polygon\",\"displayMode\":\"derived-display-point\",\"verificationStatus\":\"derived-from-verified-geometry\",\"verificationNotes\":\"Display point derived from verified parcel geometry for public map performance.\"}"
-        },
-        "geomType": "Polygon",
+        "featureCount": 0,
+        "sampleProps": null,
+        "geomType": null,
         "hasDemoBadge": false
       },
       "zoning": {
-        "featureCount": 1000,
-        "sampleProps": {
-          "OBJECTID": 70460,
-          "SL_LAND_PRCL_KEY": 120622,
-          "SG26_CODE": "C01600390000200000000000RE",
-          "LU_IZNG_CD_KEY": 78,
-          "INT_ZONE_VALUE": 78,
-          "INT_ZONE_CODE": "TR2",
-          "INT_ZONE_DESC": "Transport 2 : Public Road and Public Parking",
-          "LU_LGL_STS_KEY": 5,
-          "Shape__Area": 576302.7769317627,
-          "Shape__Length": 9825.340362110706,
-          "_osint": "{\"sourceId\":\"zoning_dms\",\"sourceName\":\"Zoning (DMS)\",\"sourceType\":\"authoritative public\",\"sourceUrl\":\"https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0\",\"fetchedAt\":\"2026-09-07T14:50:40.113Z\",\"verifiedAt\":null,\"recordId\":\"70460\",\"geometryType\":\"MultiPolygon\",\"displayMode\":\"derived-display-point\",\"verificationStatus\":\"derived-from-verified-geometry\",\"verificationNotes\":\"Display point derived from verified parcel geometry for public map performance.\"}"
-        },
-        "geomType": "MultiPolygon"
+        "featureCount": 0,
+        "sampleProps": null,
+        "geomType": null
       }
     }
   },

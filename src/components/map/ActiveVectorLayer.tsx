@@ -51,6 +51,7 @@
  *     cadastre fallback so only verified public registers render. Delegated status
  *     overlays (loading, zoom-gating) to MapCanvasStatusOverlay to prevent overlapping pills.
  *     Fixed useVectorTiles branch evaluation and source-layer mapping ('properties' for cadastre).
+ *   - 2026-09-08: Passed layerId to validate so schema rules scope appropriately to layer type.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -87,9 +88,9 @@ export const ActiveVectorLayer: React.FC<{
 
   useEffect(() => {
     if (!useVectorTiles && data && data.features && data.features.length > 0) {
-      validate(data.features);
+      validate(data.features, layerId);
     }
-  }, [data, validate, useVectorTiles]);
+  }, [data, validate, useVectorTiles, layerId]);
 
   const validFeatures = useMemo(() => {
     if (!data?.features) return [];

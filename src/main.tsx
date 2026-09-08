@@ -34,6 +34,7 @@
  *
  * CHANGE NOTES:
  *   - Installed cross-origin API fetch interceptor from @/utils/apiConfig
+ *   - Configured MapLibre Web Worker globally via @/utils/maplibreConfig
  *   - Warnings rendered via UI banner, not native alerts
  *
  * AI AGENT NOTES:
@@ -44,6 +45,7 @@ import React, {StrictMode, ErrorInfo, ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import './utils/maplibreConfig';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 
 // Install cross-origin API fetch interceptor for production Azure backend

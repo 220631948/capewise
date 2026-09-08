@@ -41,7 +41,8 @@ import React from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { ArrowLeft, ExternalLink, ShieldCheck, Database, Calendar, Map } from 'lucide-react';
 import { useSourceCatalog } from '@/hooks/useSourceCatalog';
-import { Button, DataStatusBanner, SourceBadge, DataFreshnessPill } from '@/components/ui';
+import { Button, SourceBadge, DataFreshnessPill } from '@/components/ui';
+import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 
 export const SourceDetailPage = () => {
    const { sourceId } = useParams<{ sourceId: string }>();
