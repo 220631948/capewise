@@ -52,6 +52,9 @@
  *     React unmounted component state update warning during synchronous mount cycles.
  *   - 2026-09-07: Added map load/idle listeners and window.maplibreMap exposure so
  *     initial fetch triggers reliably once style and camera settle.
+ *   - 2026-09-08: Added circuit-breaker guard (60s cooldown) on 3x upstream layer outage
+ *     failures to prevent moveend / zoom panning from resetting retries and spamming
+ *     upstream ArcGIS endpoints endlessly.
  *   - 2026-09-08: Fixed auto-retry loop by passing isRetry flag so auto-retries don't reset
  *     retryAttemptsRef; added isMountedRef guards against React state updates on unmounted
  *     components; repointed FALLBACK_VECTOR_LAYERS amenity URLs from defunct citymaps to live
@@ -372,6 +375,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   const rawFeaturesRef = useRef<any>(null);
   const inFlightRef = useRef<boolean>(false);
   const retryAttemptsRef = useRef<number>(0);
+  const circuitBreakerUntilRef = useRef<number>(0);
   const verifiedLocationsRef = useRef(verifiedLocations);
   verifiedLocationsRef.current = verifiedLocations;
 
@@ -381,6 +385,12 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
 
   const loadData = useCallback(async (force = false, isRetry = false) => {
     if (!isActive || !layerConfig || !map) return;
+
+    // Circuit breaker: skip network calls if layer is temporarily tripped due to upstream outage
+    if (!force && Date.now() < circuitBreakerUntilRef.current) {
+      return;
+    }
+
     const maplibreMap = map.getMap();
     if (layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom) {
       if (abortControllerRef.current) {
@@ -395,8 +405,11 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     const bbox = getViewportBBox(map as MapRef);
     const bboxKey = bbox ? bbox.map(n => n.toFixed(3)).join(',') : 'all';
     
-    // Reset retry attempts on fresh forced reload or new bounding box (never on auto-retry)
+    // Reset retry attempts and circuit breaker on fresh forced reload or new bounding box (never on auto-retry)
     if (!isRetry && (force || prevBBoxKey.current !== bboxKey)) {
+      if (force) {
+        circuitBreakerUntilRef.current = 0;
+      }
       retryAttemptsRef.current = 0;
     }
 
@@ -470,7 +483,8 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
           loadData(true, true);
         }, delay);
       } else if (isUpstreamOutage) {
-        console.warn(`Layer unavailable (upstream outage after retries): ${layerConfig.id}:`, err.message);
+        circuitBreakerUntilRef.current = Date.now() + 60_000;
+        console.warn(`Layer unavailable (upstream outage circuit breaker active 60s): ${layerConfig.id}:`, err.message);
       } else {
         console.error(`Failed to load layer ${layerConfig.id}:`, err);
       }

@@ -134,6 +134,7 @@
  *   - 2026-09-07 perf: eliminated 60fps setViewState re-rendering during map pan/drag with initialViewState and debounced onMove/onMoveEnd; memoized interactiveLayerIds; lazy-loaded secondary GIS modules (FeaturePopup, DrawControl, OverviewMiniMap, SuburbScanLayer, ProjectPulseLayer, SelectionToolbar, SelectionHighlightLayers, ParametricBufferPanel, ParametricBufferLayers, IntersectionResultsPanel, TimeSeriesSliderHUD) reducing initial map bundle and main-thread blocking.
  *   - 2026-09-08: Injected maplibregl and workerUrl via @/utils/maplibreConfig into react-map-gl Map to permanently resolve GeoJSON worker 404s.
  *   - 2026-09-08: Updated glyphs endpoint from demotiles to fonts.openmaptiles.org to eliminate 404 font range errors in console.
+ *   - 2026-09-08: Gated all Map child sources and layers on isMapReady to eliminate style diff failure warnings and prevent MapLibre rebuilding style from scratch on initial mount.
  *   - 2026-09-08 perf: Tree-shook @turf/turf using modular @turf/* packages; strictly gated heavy lazy modals to on-demand activation; instituted Lean Core Default layers on cold start without deferred auto-expansion timer.
  *
  * AI AGENT NOTES:
@@ -4116,8 +4117,10 @@ export const MapPage = () => {
         }}
         style={{ width: "100%", height: "100%" }}
       >
-        <Source 
-          id="open-mapgl-basemap" 
+        {isMapReady && (
+          <>
+            <Source 
+              id="open-mapgl-basemap" 
           type="raster" 
           tiles={[
             baseMap === 'satellite' || baseMap === 'hybrid'
@@ -5382,8 +5385,10 @@ export const MapPage = () => {
                   }}
                 />
               </Source>
+            </>
+          )}
 
-              {popupInfo && (
+          {popupInfo && (
                 <Suspense fallback={null}>
                   <FeaturePopup
                     popupInfo={popupInfo}
