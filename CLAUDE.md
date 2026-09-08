@@ -37,3 +37,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Never document**: `functions/lib/*.js`, `node_modules/`, `dist/`.
 - **Verify**: read the first 12 lines after editing; `git diff -- <file>` must show additions only.
 - **Reference**: `src/components/ui/Button.tsx`.
+
+## Git Workflow & Interactive Grilling Protocols
+
+- **Tiered Interactive Task Grilling (`/grill-me`)**:
+  - For all tasks involving multi-file refactors, features, architectural decisions, or git operations, always initiate an explicit interactive interview step (`ask_question`) before executing modifications.
+  - Present a clear task breakdown and strategic options. Never proceed with speculative architectural changes without user alignment.
+  - Diagnostic reads or trivial one-line fixes may execute directly.
+- **Trunk Protection Invariant (Zero Direct Commits to `main`)**:
+  - Never commit or work directly on `main` (or `master`).
+  - Always work in dedicated feature branches (`feat/*`, `fix/*`, `chore/*`).
+  - Keep branches up to date with trunk by rebasing: `git pull --rebase origin main`.
+  - Rebase and merge cleanly into `main` only after all checks pass.
+- **Security & CI Quality Gate**:
+  - Scan staged diffs for secrets (Gitleaks) before committing. Zero credentials permitted.
+  - Run `npx eslint --quiet "src/"` and `npx tsc --noEmit` before merging or pushing.
+  - Verify GitHub Actions workflows (`CI & Security Checks`, CodeQL) with `gh` CLI.

@@ -243,3 +243,18 @@ The rule-based spatial agent is pure TypeScript under `src/agent-core/` (no fram
 *   **Dual-Mode Hybrid Planner (Decision D17):** Sub-5ms deterministic slot/regex parser for high-frequency queries; `gemini-3-flash-preview` JSON DAG fallback for complex multi-criteria planning.
 *   **Hybrid Vector Tiling (Decision D18):** Static master cadastre (~700k parcels) served via PMTiles over HTTP Range Requests from Azure Blob Storage (`capewisefddev/app-uploads/tiles/`); dynamic agent layers served via Express `geojson-vt`.
 *   **Outbound MCP Server (Decision D19):** `capewise-mcp` exposed via Dual-Transport: remote SSE/HTTP on Express (`/api/mcp/sse`) and local stdio CLI (`bin/capewise-mcp.ts`) for desktop AI tools.
+
+---
+
+## 14. Git Branching & Interactive Scoping Protocol
+
+*   **Tiered Interactive Scoping Gate**:
+    - All AI agents must initiate tasks by grilling the prompt: clarifying scope, identifying trade-offs, and confirming execution plans via interactive question tools (`ask_question`) before executing multi-file refactors, architectural modifications, or git actions.
+*   **Trunk Protection Invariant**:
+    - Direct writes and direct commits to `main` (or `master`) are strictly forbidden.
+    - All modifications must take place on dedicated feature branches or worktrees (`feat/*`, `fix/*`, `chore/*`).
+    - Merging into trunk requires rebasing (`git pull --rebase origin main`), resolving any conflicts, running lint/typecheck/build, and clean integration.
+*   **Security & CI Validation**:
+    - Every branch merge must pass Gitleaks secret scanning, ESLint (`npx eslint --quiet "src/"`), and TypeScript compilation (`npx tsc --noEmit`).
+    - Trigger and verify GitHub Actions workflows (`CI & Security Checks`, CodeQL) via `gh` CLI.
+

@@ -50,6 +50,7 @@ test-results/
 .kiro/
 .vscode/
 .idea/
+.mcp.json
 
 # Agent state & artifacts (large, non-source)
 .agents/
@@ -63,6 +64,7 @@ test-results/
 !.env.example
 !AGENTS.md
 !GEMINI.md
+!CLAUDE.md
 !docs/**/*.md
 !HANDOVER.md
 # Tracked product docs must stay committable even though *.md is ignored above
