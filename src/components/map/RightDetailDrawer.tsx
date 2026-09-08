@@ -75,6 +75,7 @@
  *   - Stabilized chart datasets (memoized trends/transactions) and disabled Recharts animations to prevent infinite updates.
  *   - Memoized valuationResult, stabilized planningRestrictions/transactions with EMPTY_ARRAY, and removed redundant duplicate PriceForecastChart to eliminate Recharts RenderedTicksReporter loop.
  *   - 2026-09-04 Performance: Code-split SiteAssemblyStudio via React.lazy to eliminate initial bundle bloat.
+ *   - 2026-09-08 (Decision D-02): Integrated Street View and Nearby Places into dedicated 'Amenities & Street View' tab with on-demand expansion and 44px action buttons in Overview, eliminating drawer canvas obstruction.
  *
  * AI AGENT NOTES:
  *   - Keep feature.geometry in EPSG:4326 [lng, lat] when dispatching
@@ -127,7 +128,7 @@ import { PropertyStreetViewFrame } from './PropertyStreetViewFrame';
 import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
 import { PropertyContextSummary } from './PropertyContextSummary';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
-import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen } from 'lucide-react';
+import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen, Camera } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
@@ -424,7 +425,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     { id: 'chronology' as const, label: 'Chronology' },
     { id: 'provenance' as const, label: 'Provenance' },
     { id: 'env' as const, label: 'Environment' },
-    { id: 'amenities' as const, label: 'Amenities' },
+    { id: 'amenities' as const, label: 'Street View & Places' },
     { id: 'notes' as const, label: 'Notes' },
     { id: 'compare' as const, label: 'Compare' },
   ];
@@ -870,20 +871,45 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   accessibilityScore={85}
                 />
 
-                {/* Street Level Intelligence */}
+                {/* Street Level & Neighborhood Intel Preview */}
                 {feature.center && (
-                  <PropertyStreetViewFrame 
-                    location={feature.center} 
-                    propertyId={String(feature.id)}
-                  />
-                )}
+                  <div className="p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="p-2 bg-primary-500/10 rounded-lg text-primary-600 dark:text-primary-400">
+                          <Camera className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Street & Neighborhood Intel</h4>
+                          <p className="text-[10px] text-surface-500 mt-0.5">Google Street View & nearby amenity analysis</p>
+                        </div>
+                      </div>
+                      <span className="text-[9px] font-mono px-2 py-0.5 bg-surface-200/60 dark:bg-surface-800 text-surface-600 dark:text-surface-300 rounded-full">
+                        {feature.center.lat.toFixed(4)}, {feature.center.lng.toFixed(4)}
+                      </span>
+                    </div>
 
-                {/* Nearby Points of Interest */}
-                {feature.center && (
-                  <NearbyPlacesCard 
-                    location={feature.center} 
-                    radius={1000}
-                  />
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setActiveTab('amenities')}
+                        className="min-h-[44px] text-xs font-semibold flex items-center justify-center gap-1.5"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-primary-500" />
+                        Street View
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setActiveTab('amenities')}
+                        className="min-h-[44px] text-xs font-semibold flex items-center justify-center gap-1.5"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-emerald-500" />
+                        Nearby Places
+                      </Button>
+                    </div>
+                  </div>
                 )}
 
                 {/* Spatial Analysis - Buffer */}
@@ -1378,17 +1404,26 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             
             {activeTab === 'amenities' && feature?.center && (
               <div className="h-full animate-in fade-in space-y-6">
-                  <NearbyPlacesCard location={feature.center} radius={1000} />
-                  
-                  <div className="bg-surface-50 p-4 rounded-xl border border-surface-200">
-                     <div className="flex items-center gap-2 mb-3">
-                        <ShieldAlert className="w-4 h-4 text-amber-500" />
-                        <h5 className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">Accessibility Audit</h5>
-                     </div>
-                     <p className="text-xs text-surface-500 leading-relaxed">
-                        This property has a high accessibility score due to its proximity to the MyCiTi transit corridor and multiple healthcare facilities. 
-                     </p>
-                  </div>
+                {/* Street-Level Visual Reference */}
+                <PropertyStreetViewFrame 
+                  location={feature.center} 
+                  propertyId={String(feature.id)}
+                  address={feature.address || (feature as any).formatted_address}
+                  autoLoad={true}
+                />
+                
+                {/* Nearby Places & Category Points of Interest */}
+                <NearbyPlacesCard location={feature.center} radius={1000} />
+                
+                <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+                   <div className="flex items-center gap-2 mb-3">
+                      <ShieldAlert className="w-4 h-4 text-amber-500" />
+                      <h5 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Accessibility Audit</h5>
+                   </div>
+                   <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed">
+                      This property has a high accessibility score due to its proximity to the MyCiTi transit corridor and multiple healthcare facilities. 
+                   </p>
+                </div>
               </div>
             )}
             

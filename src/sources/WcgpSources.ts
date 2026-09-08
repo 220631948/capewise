@@ -12,6 +12,7 @@
  * RESPONSIBILITIES:
  *   - Declare WcgpCadastreSource: MapLibre 'vector' source (minzoom
  *     12, maxzoom 20) with transparent fill + rose outline line
+ *   - Declare WcgProvincialCadastreSource: Western Cape Provincial Cadastre & Farms vector source
  *   - Declare WcgpZoningSource: MapLibre 'raster' source via WCG
  *     MapServer export (EPSG:3857 bbox) with 0.6 opacity layer
  *   - Declare WcgpAdminBoundariesSource: raster admin-boundary tiles
@@ -25,9 +26,8 @@
  *   mounts for cadastral, zoning, and administrative context overlays.
  *
  * KEY ELEMENTS:
- *   - WcgpCadastreSource: id 'wcgp-cadastre-vector', source-layer
- *     'Western Cape Cadastre', layers 'wcgp-cadastre-fill' and
- *     'wcgp-cadastre-line' (rose-500 outline, width 2)
+ *   - WcgpCadastreSource: id 'wcgp-cadastre-vector', source-layer 'properties'
+ *   - WcgProvincialCadastreSource: id 'wcg-provincial-cadastre', source-layer 'wcg-provincial-cadastre'
  *   - WcgpZoningSource: id 'wcgp-zoning-raster', layer
  *     'wcgp-zoning-raster-layer' (opacity 0.6)
  *   - WcgpAdminBoundariesSource: id 'wcgp-admin-boundaries', layer
@@ -111,6 +111,60 @@ export const WcgpCadastreSource: MapSourceContract = {
     {
       type: 'info',
       text: 'Province-wide cadastral boundaries.'
+    }
+  ]
+};
+
+export const WcgProvincialCadastreSource: MapSourceContract = {
+  id: 'wcg-provincial-cadastre',
+  label: 'Western Cape Provincial Cadastre & Farms',
+  category: 'cadastre',
+  status: 'live',
+  health: 'healthy',
+  
+  mapLibreSource: {
+    type: 'vector',
+    tiles: [
+      '/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf'
+    ],
+    minzoom: 10,
+    maxzoom: 22
+  },
+  
+  mapLibreLayers: [
+    {
+      id: 'wcg-provincial-cadastre-fill',
+      type: 'fill',
+      source: 'wcg-provincial-cadastre',
+      'source-layer': 'wcg-provincial-cadastre',
+      paint: {
+        'fill-color': 'rgba(217, 119, 6, 0.08)',
+        'fill-outline-color': 'rgba(217, 119, 6, 0.5)'
+      }
+    },
+    {
+      id: 'wcg-provincial-cadastre-line',
+      type: 'line',
+      source: 'wcg-provincial-cadastre',
+      'source-layer': 'wcg-provincial-cadastre',
+      paint: {
+        'line-color': '#d97706',
+        'line-width': 1.5
+      }
+    }
+  ],
+  
+  license: 'Western Cape Open Data License',
+  attribution: 'Western Cape Government — Department of Agriculture',
+  coverage: 'Western Cape Province',
+  
+  isRenderable: true,
+  isQueryable: true,
+  
+  userMessages: [
+    {
+      type: 'info',
+      text: 'Western Cape provincial farm portions, agricultural holdings, and rural cadastre (1.2M features).'
     }
   ]
 };

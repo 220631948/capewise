@@ -135,6 +135,8 @@
  *   - 2026-09-08: Injected maplibregl and workerUrl via @/utils/maplibreConfig into react-map-gl Map to permanently resolve GeoJSON worker 404s.
  *   - 2026-09-08: Updated glyphs endpoint from demotiles to fonts.openmaptiles.org to eliminate 404 font range errors in console.
  *   - 2026-09-08: Gated all Map child sources and layers on isMapReady to eliminate style diff failure warnings and prevent MapLibre rebuilding style from scratch on initial mount.
+ *   - 2026-09-08: Memoized terrainSpecification with useMemo([showHillshade]) to prevent MapLibre terrain re-instantiation and style recreation loops on every render.
+ *   - 2026-09-08 UX: Implemented Decision D-05 dynamic MapLibre camera padding (padding={dynamicCameraPadding}) responding to LayerPanel and RightDetailDrawer expansion, ensuring selected parcels remain centered and unobstructed; added Escape key dismissal hierarchy for context menus, drawers, and selections.
  *   - 2026-09-08 perf: Tree-shook @turf/turf using modular @turf/* packages; strictly gated heavy lazy modals to on-demand activation; instituted Lean Core Default layers on cold start without deferred auto-expansion timer.
  *
  * AI AGENT NOTES:
@@ -801,6 +803,22 @@ export const MapPage = () => {
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
   const [osintDrawerInfo, setOsintDrawerInfo] = useState<{layerId: string, feature: any} | null>(null);
   const isRightDrawerActive = Boolean(drawerOpen || osintDrawerInfo);
+
+  // Dynamic Map Canvas Padding (Decision D-05): Keep parcels centered in unobstructed canvas
+  const dynamicCameraPadding = useMemo(() => {
+    if (typeof window === 'undefined' || window.innerWidth < 768) {
+      return { top: 60, bottom: isRightDrawerActive ? 300 : 20, left: 16, right: 16 };
+    }
+    const leftPad = isPanelExpanded ? panelWidth : 48;
+    const rightPad = isRightDrawerActive ? desktopWidth : 0;
+    return {
+      top: 64,
+      bottom: 24,
+      left: leftPad + 24,
+      right: rightPad + 24
+    };
+  }, [isPanelExpanded, panelWidth, isRightDrawerActive, desktopWidth]);
+
   const { saveVerification } = useOSINTVerification();
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
 
@@ -819,6 +837,19 @@ export const MapPage = () => {
   const [oamHealth, setOamHealth] = useState<'healthy'|'degraded'|'offline'>('healthy');
   const [oamErrorMsg, setOamErrorMsg] = useState<string | null>(null);
   const [customSources, setCustomSources] = useState<any[]>([]);
+
+  // Adjust MapLibre camera padding dynamically on panel expand/collapse
+  useEffect(() => {
+    if (!mapRef.current || !isMapReady || !selectedErf) return;
+    try {
+      mapRef.current.easeTo({
+        padding: dynamicCameraPadding,
+        duration: 350
+      });
+    } catch {
+      // Safe fallback if map instance is animating
+    }
+  }, [dynamicCameraPadding, isMapReady, selectedErf]);
 
   // 1. Zonation Overlay GeoJSON
   const zonationOverlayGeoJson = useMemo(() => {
@@ -2514,14 +2545,32 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChange('lasso');
       if (e.key === '4') handleSelectionModeChange('box');
       if (e.key === 'Escape') {
+        if (contextMenu) {
+          setContextMenu(null);
+          return;
+        }
+        if (osintDrawerInfo) {
+          setOsintDrawerInfo(null);
+          return;
+        }
+        if (drawerOpen) {
+          setDrawerOpen(false);
+          return;
+        }
+        if (popupInfo || selectedErf) {
+          setPopupInfo(null);
+          setSelectedErf(null);
+          return;
+        }
         if (spatialSelection.selectedCount > 0) {
-          // Single escape clears selection if in select mode; double behaviour handled separately
+          spatialSelection.clear();
+          return;
         }
       }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection.mode, spatialSelection.selectedCount]);
+  }, [spatialSelection.mode, spatialSelection.selectedCount, spatialSelection.clear, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf]);
 
   const handleDeleteDrawing = async () => {
     if (selectedDrawingId) {
@@ -2690,7 +2739,7 @@ export const MapPage = () => {
         if (bbox && bbox.length === 4 && mapRef.current) {
           mapRef.current.fitBounds(
             [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
-            { padding: 120, maxZoom: 19.5, duration: 1200 }
+            { padding: dynamicCameraPadding, maxZoom: 19.5, duration: 1200 }
           );
           return;
         }
@@ -2715,7 +2764,8 @@ export const MapPage = () => {
       mapRef.current.flyTo({
         center: flyCenter,
         zoom: 18.5,
-        duration: 1200
+        duration: 1200,
+        padding: dynamicCameraPadding
       });
     }
   };
@@ -3046,6 +3096,11 @@ export const MapPage = () => {
     "suburb-anomaly-fill",
     "suburb-anomaly-symbol"
   ], [activeLayers]);
+
+  const terrainSpecification = useMemo(
+    () => (showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
+    [showHillshade]
+  );
 
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
@@ -3864,6 +3919,7 @@ export const MapPage = () => {
                     mapLib={maplibregl}
                     workerUrl={maplibreWorkerUrl}
                     attributionControl={false}
+                    padding={dynamicCameraPadding}
                     {...({ preserveDrawingBuffer: true } as any)}
                     initialViewState={initialViewStateRef.current}
                     onMove={onMove}
@@ -3874,7 +3930,7 @@ export const MapPage = () => {
                       setIsMapLoading(false);
                       setIsMapReady(true);
                     }}
-                    terrain={showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined}
+                    terrain={terrainSpecification}
                     onContextMenu={(evt) => {
                       evt.preventDefault();
                       const { lng, lat } = evt.lngLat;
