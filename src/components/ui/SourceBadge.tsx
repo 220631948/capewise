@@ -16,27 +16,29 @@
  * KEY ELEMENTS:
  *   - SourceBadge component
  *   - PlaceholderSourceBadge component
+ *   - ProvenanceBadge component (Decision D-04: LIVE | SOURCE-BACKED | ESTIMATED | UNAVAILABLE)
  *
  * DEPENDENCIES:
  *   - @/hooks/useSourceCatalog (SourceRecord type)
- *   - lucide-react (Shield, ShieldAlert, Server)
+ *   - lucide-react (Shield, ShieldAlert, Server, AlertCircle)
  *   - cn from @/lib/utils
  *
  * DATA FLOW:
  *   Input:
- *     source (SourceRecord) + showIcon + className
+ *     source (SourceRecord) or status (ProvenanceStatus) + showIcon + className
  *   Output:
  *     Themed status pill span
  *
  * CHANGE NOTES:
  *   - Public + verified => "Public Auth"; pending => "Pending"; else "Contextual"
+ *   - 2026-09-08 (Decision D-04): Added ProvenanceBadge with standardized statuses (LIVE, SOURCE-BACKED, ESTIMATED, UNAVAILABLE) and explicit citations.
  *
  * AI AGENT NOTES:
  *   - Keep badge semantics aligned with DataStatusBanner labels
  * ============================================================
  */
 import React from 'react';
-import { Shield, ShieldAlert, Server } from 'lucide-react';
+import { Shield, ShieldAlert, Server, AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SourceRecord } from '@/hooks/useSourceCatalog';
 
@@ -81,3 +83,62 @@ export const PlaceholderSourceBadge: React.FC<{ className?: string }> = ({ class
     Placeholder
   </span>
 );
+
+export type ProvenanceStatus = 'LIVE' | 'SOURCE-BACKED' | 'ESTIMATED' | 'UNAVAILABLE';
+
+export interface ProvenanceBadgeProps {
+  status: ProvenanceStatus;
+  citation?: string;
+  className?: string;
+  showIcon?: boolean;
+}
+
+export const ProvenanceBadge: React.FC<ProvenanceBadgeProps> = ({
+  status,
+  citation,
+  className,
+  showIcon = true
+}) => {
+  const config = {
+    LIVE: {
+      bg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+      icon: Shield,
+      label: 'LIVE',
+      title: citation || 'Live authoritative statutory source'
+    },
+    'SOURCE-BACKED': {
+      bg: 'bg-primary-500/15 text-primary-600 dark:text-primary-400 border-primary-500/30',
+      icon: Server,
+      label: 'SOURCE-BACKED',
+      title: citation || 'Verified open data feed'
+    },
+    ESTIMATED: {
+      bg: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30',
+      icon: ShieldAlert,
+      label: 'ESTIMATED',
+      title: citation || 'Algorithmic or statistical estimate'
+    },
+    UNAVAILABLE: {
+      bg: 'bg-surface-500/15 text-surface-600 dark:text-surface-400 border-surface-500/30',
+      icon: AlertCircle,
+      label: 'DATA NOT AVAILABLE',
+      title: citation || 'Statutory feed currently unavailable'
+    }
+  }[status];
+
+  const Icon = config.icon;
+
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 text-[9px] uppercase font-bold font-mono tracking-wider px-2 py-0.5 rounded border shadow-xs transition-colors",
+        config.bg,
+        className
+      )}
+      title={config.title}
+    >
+      {showIcon && <Icon className="h-3 w-3 shrink-0" />}
+      {config.label}
+    </span>
+  );
+};
