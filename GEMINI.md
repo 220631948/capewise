@@ -125,7 +125,27 @@ const responseSchema = {
 
 ## 6. Documentation Freshness
 
-*   **Last Verified:** `2026-09-05`
-*   **Verification Scope:** `package.json`, `functions/package.json`, `server.ts` (`/api/gemini`, `/api/spatial-analyze`), `src/services/geminiService.ts`, `src/lib/firebaseAi.ts`, `functions/src/gisAgent.ts`, `.env.example`.
+*   **Last Verified:** `2026-09-08`
+*   **Verification Scope:** `package.json`, `functions/package.json`, `server.ts` (`/api/gemini`, `/api/spatial-analyze`), `src/services/geminiService.ts`, `src/lib/firebaseAi.ts`, `functions/src/gisAgent.ts`, `.env.example`, `.github/workflows/ci.yml`.
 *   **Repository State:** Dual-AI (proxy + Firebase AI Logic); server models `gemini-3-flash-preview` / `gemini-3.5-flash` / `gemini-2.5-flash` / `gemini-3.1-pro-preview`; client default `gemini-2.5-flash` (+lite alternate).
 *   **Known Documentation Gaps:** `gemini-2.5-pro` has no `server.ts` call site (documented tier only); `docs/ai/gemini-integration.md` is non-authoritative (FastAPI/Next.js/Ollama).
+
+---
+
+## 7. Interactive Task Grilling & Git Branching Invariants
+
+*   **Tiered Interactive Task Grilling (`/grill-me`) Protocol**:
+    - For all tasks involving architectural decisions, multi-file refactors, features, schema changes, or git operations, the agent MUST initialize an explicit interactive interview step before modifying code.
+    - Break down the task into a Markdown checklist and present clear strategic options (Option A vs Option B).
+    - Call `ask_question` to pause and obtain user confirmation before executing file edits or side-effect commands.
+    - Purely diagnostic reads or trivial single-line syntax fixes may proceed directly.
+*   **Trunk Protection Invariant (Zero Direct Commits to `main`)**:
+    - Never work or commit directly on `main` (or `master`).
+    - Always create a dedicated, short-lived branch (`feat/<name>`, `fix/<name>`, `chore/<name>`).
+    - Rebase the feature branch against the latest trunk: `git fetch origin && git rebase origin/main`.
+    - Fast-forward or merge cleanly into `main`, then push.
+*   **Pre-Push CI & Security Validation**:
+    - Pre-commit secret scan: Ensure zero passwords, API keys, private tokens, or credentials exist in the diff.
+    - Run `npx eslint --quiet "src/"` and `npx tsc --noEmit` before merging or pushing.
+    - Trigger and verify GitHub Actions workflows (`CI & Security Checks`, CodeQL) via `gh` CLI.
+

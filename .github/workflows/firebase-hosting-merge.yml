@@ -12,7 +12,8 @@ name: Deploy Firebase Hosting (merge)
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, main ]
+  workflow_dispatch:
 
 permissions:
   contents: read
