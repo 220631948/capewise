@@ -38,9 +38,18 @@
 - Firebase Hosting redeployed (124 files, azure-mode build) + Firestore rules released.
 - Pending: `FIREBASE_SERVICE_ACCOUNT_KEY` (user to paste) for token verification.
 
+## Deploy (2026-09-08, user-approved — Full Dual-Cloud Release)
+
+- App Service `capewise-fd-dev-api` redeployed with self-contained `dist/server.cjs` (15.3 MB), `package.json`, and `firebase-applet-config.json`.
+- Dynamic Vector Tiling (MVT PBF) verified live at `/api/tiles/wcg-provincial-cadastre/:z/:x/:y.pbf` (HTTP 200 OK PBF).
+- Health probe `/api/health` returning 200 OK (`mode: production`, `hasAdmin: true`).
+- Firebase Hosting redeployed to `https://capewise-fd-dev.web.app` (106 files uploaded; zero reload loops, dynamic camera padding, street view integration).
+- Multi-cloud redundancy: static SPA mirrored to Azure Storage `capewisefddev` `$web` container (`https://capewisefddev.z13.web.core.windows.net/`).
+- SAS minting (`/api/storage/azure/sas`) verified behind Firebase Admin token gate; CORS allowlist active for live hosting domains.
+- Headless Playwright automated verification passed with 0 console errors across `/app/map`, `/app/deals`, `/app/analytics`, and `/admin-dashboard`.
+
 ## P3 — Deferred / intentionally unchanged
 - Firebase Auth/Firestore data untouched; `firebase.json` rewrites untouched.
 - Firebase Storage bucket provisioning (free Spark tier) still available as alternative.
 - Data migration: none required (source never provisioned).
-- Hosting redeploy of new build: deferred pending explicit approval (behavior-identical default).
 - Lifecycle/retention policies, CDN, Private Link: deferred (unneeded at this scale).
