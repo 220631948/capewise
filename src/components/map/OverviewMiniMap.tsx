@@ -31,6 +31,7 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-09-08: Memoized miniMapStyle and gated viewport Source on isMiniMapReady onLoad to prevent MapLibre style diff failure warnings.
  *   - Locked to zoom ~5 to keep regional context.
  *   - Extent box derives from the main viewport bbox.
  *   - Accessibility: added aria-label to minimize/maximize button for WCAG AA compliance
@@ -69,6 +70,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   style
 }) => {
   const [isOpen, setIsOpen] = useState(true);
+  const [isMiniMapReady, setIsMiniMapReady] = useState(false);
+  const miniMapStyle = useMemo(() => getMapStyle(mapTheme), [getMapStyle, mapTheme]);
   
   // Resizing state
   const [size, setSize] = useState({ width: 220, height: 180 });
@@ -253,7 +256,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
             longitude={mainViewState.longitude}
             zoom={miniZoom}
             attributionControl={false}
-            mapStyle={getMapStyle(mapTheme)}
+            mapStyle={miniMapStyle}
+            onLoad={() => setIsMiniMapReady(true)}
             onClick={handleMapClick}
             // Ensure lightweight performance
             interactive={true}
@@ -264,7 +268,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
             keyboard={false}
           >
             {/* Outline of current viewport extent */}
-            {extentGeoJSON && (
+            {isMiniMapReady && extentGeoJSON && (
               <Source id="overview-viewport-src" type="geojson" data={extentGeoJSON}>
                 <Layer
                   id="overview-viewport-fill"
