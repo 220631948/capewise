@@ -1,0 +1,231 @@
+/**
+ * ============================================================
+ * FILE: src/services/geospatialProviders/OpenMeteoWeatherProvider.ts
+ * PURPOSE:
+ *   Live hyper-local weather and atmospheric observation provider for CapeWise.
+ *   Supplies real-time temperature, wind velocity, precipitation rates, and
+ *   flood-risk indicators for any Cape Town property parcel or viewport coordinate.
+ *   Adapted from God's Eye View open-data architecture (CC BY 4.0 license).
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch current atmospheric observations from Open-Meteo API
+ *   - Apply Null-Island [0,0] guardrails and EPSG:4326 coordinate boundary validation
+ *   - Route through DataGovernor with 5-minute cache TTL and spatial grid snapping
+ *   - Provide WMO weather code translation to human-readable condition summaries
+ *   - Supply mandatory legal attribution for in-app credit display
+ *
+ * ARCHITECTURE ROLE:
+ *   GeospatialDataProvider implementation registered in GeospatialProviderRegistry,
+ *   consumed by PropertySpatialContextService and MapPage environmental overlays.
+ *
+ * KEY ELEMENTS:
+ *   - OpenMeteoWeatherObservation interface
+ *   - OpenMeteoWeatherProvider class implementing GeospatialDataProvider
+ *   - getObservation(lon, lat): Main parcel observation query
+ *   - translateWmoCode(code): WMO weather code mapper
+ *
+ * DEPENDENCIES:
+ *   - @/types/geospatialProvider (GeospatialDataProvider, DiscoveredGeospatialLayer, etc.)
+ *   - @/services/DataGovernor (dataGovernor, GovernedResponse)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     WGS84 [longitude, latitude] coordinates for selected ERF parcel
+ *   Output:
+ *     GovernedResponse<OpenMeteoWeatherObservation> with temperature, wind, and rain
+ *
+ * CHANGE NOTES:
+ *   - Adapted from GEV regionalBrief.js and weatherEffectsMath.js
+ *   - Stripped synthetic shader dependencies; focused on property risk analytics
+ *   - Keyless provider with zero commercial restrictions (CC BY 4.0)
+ *
+ * AI AGENT NOTES:
+ *   - Null-Island coordinates [0,0] must throw an Error immediately
+ *   - Attribution link to Open-Meteo.com is legally mandatory per terms
+ *   - Longitude conforms to [-180, 180] and Latitude to [-90, 90]
+ * ============================================================
+ */
+
+import type {
+  GeospatialDataProvider,
+  DiscoveredGeospatialLayer,
+  GeospatialLayerMetadata,
+  ProviderHealthStatus
+} from '@/types/geospatialProvider';
+import { dataGovernor } from '@/services/DataGovernor';
+
+export interface OpenMeteoWeatherObservation {
+  temperatureC: number;
+  apparentTemperatureC: number;
+  relativeHumidityPercent: number;
+  precipitationMm: number;
+  windSpeedKmh: number;
+  windDirectionDegrees: number;
+  windGustsKmh: number;
+  weatherCode: number;
+  conditionDescription: string;
+  isDay: boolean;
+  timestamp: string;
+  stationCoordinates: [number, number]; // [lon, lat]
+}
+
+export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
+  public readonly id = 'open-meteo-weather-provider';
+  public readonly name = 'Open-Meteo Weather Intelligence';
+  public readonly sourceType = 'open_meteo' as const;
+  public readonly description = 'Real-time hyper-local atmospheric conditions and flood-risk precipitation indicators.';
+  public readonly defaultAttribution = 'Weather data by Open-Meteo.com (CC BY 4.0)';
+
+  public async checkHealth(): Promise<ProviderHealthStatus> {
+    const start = Date.now();
+    try {
+      // Probe with Cape Town City Bowl coordinates [-18.4241, -33.9249]
+      const url = 'https://api.open-meteo.com/v1/forecast?latitude=-33.9249&longitude=18.4241&current=temperature_2m';
+      const response = await fetch(url);
+      if (!response.ok) {
+        return {
+          status: 'degraded',
+          message: `Open-Meteo returned HTTP ${response.status}`,
+          lastChecked: new Date().toISOString(),
+          latencyMs: Date.now() - start
+        };
+      }
+      return {
+        status: 'ready',
+        message: 'Open-Meteo API is responsive and healthy',
+        lastChecked: new Date().toISOString(),
+        latencyMs: Date.now() - start
+      };
+    } catch (err: unknown) {
+      return {
+        status: 'offline',
+        message: (err as Error)?.message || 'Network failure reaching Open-Meteo API',
+        lastChecked: new Date().toISOString(),
+        latencyMs: Date.now() - start
+      };
+    }
+  }
+
+  public async discoverLayers(): Promise<DiscoveredGeospatialLayer[]> {
+    const meta: GeospatialLayerMetadata = {
+      id: 'open-meteo-current-weather',
+      title: 'Current Weather & Precipitation',
+      description: 'Real-time ambient temperature, precipitation, and wind vectors for Cape Town.',
+      source: 'open_meteo',
+      provenance: 'live_external_layer',
+      attribution: this.defaultAttribution,
+      license: 'CC BY 4.0',
+      crs: 'EPSG:4326',
+      geometryKind: 'point',
+      renderType: 'vector_geojson',
+      spatialCoverage: 'City of Cape Town & Western Cape',
+      updateFrequency: '15 minutes',
+      documentationUrl: 'https://open-meteo.com/en/docs',
+      tags: ['weather', 'temperature', 'precipitation', 'flood-risk', 'wind']
+    };
+
+    return [
+      {
+        id: 'open-meteo-current-weather',
+        title: 'Current Weather & Precipitation',
+        description: meta.description,
+        providerId: this.id,
+        source: 'open_meteo',
+        provenance: 'live_external_layer',
+        category: 'environment',
+        geometryKind: 'point',
+        renderType: 'vector_geojson',
+        metadata: meta,
+        isConfigured: true,
+        featured: true
+      }
+    ];
+  }
+
+  public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
+    const layers = await this.discoverLayers();
+    const match = layers.find(l => l.id === layerId);
+    return match ? match.metadata : null;
+  }
+
+  /**
+   * Retrieves live or cached atmospheric observations for a given WGS84 coordinate.
+   */
+  public async getObservation(lon: number, lat: number) {
+    // Null-Island and spatial boundary guardrails
+    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
+    }
+    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`);
+    }
+
+    const gridKey = `weather_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}`;
+
+    return dataGovernor.executeGovernedQuery<OpenMeteoWeatherObservation>(
+      gridKey,
+      async () => {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
+
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`Open-Meteo HTTP ${res.status}: ${res.statusText}`);
+        }
+
+        const json = await res.json();
+        const current = json.current;
+        if (!current) {
+          throw new Error('Invalid Open-Meteo response: missing current observation block');
+        }
+
+        const weatherCode = current.weather_code ?? 0;
+
+        return {
+          temperatureC: current.temperature_2m ?? 0,
+          apparentTemperatureC: current.apparent_temperature ?? current.temperature_2m ?? 0,
+          relativeHumidityPercent: current.relative_humidity_2m ?? 0,
+          precipitationMm: current.precipitation ?? 0,
+          windSpeedKmh: current.wind_speed_10m ?? 0,
+          windDirectionDegrees: current.wind_direction_10m ?? 0,
+          windGustsKmh: current.wind_gusts_10m ?? 0,
+          weatherCode,
+          conditionDescription: this.translateWmoCode(weatherCode),
+          isDay: Boolean(current.is_day),
+          timestamp: current.time ?? new Date().toISOString(),
+          stationCoordinates: [lon, lat]
+        };
+      },
+      {
+        ttlMs: 5 * 60 * 1000, // 5 minutes fresh
+        staleWhileRevalidateMs: 30 * 60 * 1000, // 30 minutes stale grace
+        sourceAttribution: this.defaultAttribution
+      }
+    );
+  }
+
+  public translateWmoCode(code: number): string {
+    switch (code) {
+      case 0: return 'Clear sky';
+      case 1: return 'Mainly clear';
+      case 2: return 'Partly cloudy';
+      case 3: return 'Overcast';
+      case 45: return 'Fog';
+      case 48: return 'Depositing rime fog';
+      case 51: return 'Light drizzle';
+      case 53: return 'Moderate drizzle';
+      case 55: return 'Dense drizzle';
+      case 61: return 'Slight rain';
+      case 63: return 'Moderate rain';
+      case 65: return 'Heavy rain';
+      case 71: return 'Slight snow';
+      case 77: return 'Snow grains';
+      case 80: return 'Slight rain showers';
+      case 81: return 'Moderate rain showers';
+      case 82: return 'Violent rain showers';
+      case 95: return 'Thunderstorm';
+      case 96: return 'Thunderstorm with slight hail';
+      case 99: return 'Thunderstorm with heavy hail';
+      default: return 'Variable conditions';
+    }
+  }
+}

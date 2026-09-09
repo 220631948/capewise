@@ -34,6 +34,11 @@
  *   - ./WesternCapeProvider
  *   - ./EarthEngineProvider
  *   - ./OpenGeoJsonProvider
+ *   - ./StacSentinelProvider
+ *   - ./OpenMeteoWeatherProvider
+ *   - ./FirmsFireProvider
+ *   - ./UsgsSeismicProvider
+ *   - ./OsmTransportProvider
  *
  * DATA FLOW:
  *   Input:
@@ -44,6 +49,7 @@
  * CHANGE NOTES:
  *   - Built to fulfill the CapeWise Extensible Provider Architecture specification
  *   - Automatically seeds City of Cape Town, Western Cape, Earth Engine, and OpenGeoJson providers
+ *   - 2026-09-09: Registered OpenMeteoWeatherProvider, FirmsFireProvider, UsgsSeismicProvider, OsmTransportProvider
  *   - Resilient against single-provider network degradation
  *
  * AI AGENT NOTES:
@@ -62,6 +68,10 @@ import { WesternCapeProvider } from './WesternCapeProvider';
 import { EarthEngineProvider } from './EarthEngineProvider';
 import { OpenGeoJsonProvider } from './OpenGeoJsonProvider';
 import { StacSentinelProvider } from './StacSentinelProvider';
+import { OpenMeteoWeatherProvider } from './OpenMeteoWeatherProvider';
+import { FirmsFireProvider } from './FirmsFireProvider';
+import { UsgsSeismicProvider } from './UsgsSeismicProvider';
+import { OsmTransportProvider } from './OsmTransportProvider';
 
 export class GeospatialProviderRegistry {
   private static instance: GeospatialProviderRegistry | null = null;
@@ -84,12 +94,20 @@ export class GeospatialProviderRegistry {
     const ee = new EarthEngineProvider();
     const openGeoJson = new OpenGeoJsonProvider();
     const stacSentinel = new StacSentinelProvider();
+    const weather = new OpenMeteoWeatherProvider();
+    const fire = new FirmsFireProvider();
+    const seismic = new UsgsSeismicProvider();
+    const transport = new OsmTransportProvider();
 
     this.registerProvider(cct);
     this.registerProvider(wcg);
     this.registerProvider(ee);
     this.registerProvider(openGeoJson);
     this.registerProvider(stacSentinel);
+    this.registerProvider(weather);
+    this.registerProvider(fire);
+    this.registerProvider(seismic);
+    this.registerProvider(transport);
   }
 
   public registerProvider(provider: GeospatialDataProvider): void {
@@ -110,6 +128,22 @@ export class GeospatialProviderRegistry {
 
   public getEarthEngineProvider(): EarthEngineProvider | undefined {
     return this.providers.get('earth-engine-provider') as EarthEngineProvider | undefined;
+  }
+
+  public getWeatherProvider(): OpenMeteoWeatherProvider | undefined {
+    return this.providers.get('open-meteo-weather-provider') as OpenMeteoWeatherProvider | undefined;
+  }
+
+  public getFireProvider(): FirmsFireProvider | undefined {
+    return this.providers.get('firms-fire-provider') as FirmsFireProvider | undefined;
+  }
+
+  public getSeismicProvider(): UsgsSeismicProvider | undefined {
+    return this.providers.get('usgs-seismic-provider') as UsgsSeismicProvider | undefined;
+  }
+
+  public getTransportProvider(): OsmTransportProvider | undefined {
+    return this.providers.get('osm-transport-provider') as OsmTransportProvider | undefined;
   }
 
   /**
