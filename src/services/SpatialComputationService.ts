@@ -844,3 +844,7 @@ export class SpatialComputationService {
     };
   }
 }
+
+export const coctFY2025 = (valuationZar: number, zoning: string = 'Single Residential 1') =>
+  SpatialComputationService.coctFY2025(valuationZar, zoning);
+

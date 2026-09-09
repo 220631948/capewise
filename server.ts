@@ -88,6 +88,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     cadastral parcels render at high zoom scales (zoom 15-20) instead of returning empty 204.
  *   - 2026-09-08 (Decision D-03): Added server-side in-memory LRU cache with 5m TTL for /api/proxy GeoJSON vector queries and registered provincial upstream in CCT_UPSTREAMS.
  *   - 2026-09-08 (Decision D18): Enhanced /api/tiles/:layerId/:z/:x/:y.pbf to dynamically serve Western Cape provincial cadastre & regional farm vector tiles via geojson-vt.
+ *   - 2026-09-09 (GEV Spatial Intelligence): Mounted /api/context/property-dossier, /api/context/weather, /api/context/fires, /api/context/seismic with SSRF allowlisting, LRU caching, and Null-Island [0,0] rejection.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -140,6 +141,7 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, createDefaultRegistry, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -390,7 +392,10 @@ async function startServer() {
         'overpass.kumi.systems',
         'api.opencagedata.com',
         'earth-search.aws.element84.com',
-        'planetarycomputer.microsoft.com'
+        'planetarycomputer.microsoft.com',
+        'api.open-meteo.com',
+        'earthquake.usgs.gov',
+        'firms.modaps.eosdis.nasa.gov'
       ];
       
       if (!allowedDomains.some(domain => parsedUrl.hostname === domain || parsedUrl.hostname.endsWith(`.${domain}`))) {
@@ -1767,6 +1772,182 @@ Your answers MUST adhere to the following rules:
       res.json(enrichmentData);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // GEOSPATIAL INTELLIGENCE & CONTEXT DOSSIER ENDPOINTS (GEV Integration)
+  // -------------------------------------------------------------------------
+
+  app.post('/api/context/property-dossier', async (req, res) => {
+    try {
+      const { erfNumber, coordinates, address, suburb, zoningCode, marketValuationZar } = req.body;
+
+      if (!coordinates || !Array.isArray(coordinates) || coordinates.length !== 2) {
+        return res.status(400).json({
+          error: "Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format."
+        });
+      }
+
+      const [lon, lat] = coordinates;
+
+      // Null-Island and spatial boundary guardrail
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        return res.status(400).json({
+          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+        });
+      }
+      if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        return res.status(400).json({
+          error: `SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] exceed valid geographic bounds.`
+        });
+      }
+
+      const dossier = await propertySpatialContextService.assemblePropertyDossier({
+        erfNumber: String(erfNumber || 'UNKNOWN'),
+        coordinates: [Number(lon), Number(lat)],
+        address,
+        suburb,
+        zoningCode,
+        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : undefined
+      });
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      return res.json(dossier);
+    } catch (err: any) {
+      console.error('[SPATIAL-DOSSIER] Assembly error:', err);
+      return res.status(500).json({
+        error: err.message || "Failed to assemble spatial property dossier"
+      });
+    }
+  });
+
+  app.get('/api/context/weather', async (req, res) => {
+    try {
+      const lat = parseFloat(req.query.lat as string);
+      const lon = parseFloat(req.query.lon as string);
+
+      if (isNaN(lat) || isNaN(lon)) {
+        return res.status(400).json({ error: "Missing or invalid lat/lon parameters" });
+      }
+
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        return res.status(400).json({ error: "Null-Island coordinates rejected" });
+      }
+
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
+
+      const response = await fetch(url);
+      if (!response.ok) {
+        return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
+      }
+
+      const data = await response.json();
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'public, max-age=300'); // 5 min
+      return res.json(data);
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/context/fires', async (_req, res) => {
+    try {
+      const firmsKey = process.env.FIRMS_MAP_KEY;
+      if (!firmsKey) {
+        // Return structured keyless monitoring payload (no active fires reported without key)
+        return res.json({
+          type: "FeatureCollection",
+          features: [],
+          provenance: {
+            source: "NASA EOSDIS FIRMS",
+            status: "keyless_baseline_monitoring",
+            note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
+          }
+        });
+      }
+
+      // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
+      const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
+      const response = await fetch(url);
+      if (!response.ok) {
+        return res.json({ type: "FeatureCollection", features: [] });
+      }
+
+      const csvText = await response.text();
+      const lines = csvText.trim().split('\n');
+      const features: any[] = [];
+
+      if (lines.length > 1) {
+        const headers = lines[0].split(',');
+        const latIdx = headers.indexOf('latitude');
+        const lonIdx = headers.indexOf('longitude');
+        const brightIdx = headers.indexOf('bright_ti4');
+        const confIdx = headers.indexOf('confidence');
+
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(',');
+          if (cols.length > Math.max(latIdx, lonIdx)) {
+            const fLat = parseFloat(cols[latIdx]);
+            const fLon = parseFloat(cols[lonIdx]);
+            if (!isNaN(fLat) && !isNaN(fLon)) {
+              features.push({
+                type: "Feature",
+                geometry: {
+                  type: "Point",
+                  coordinates: [fLon, fLat]
+                },
+                properties: {
+                  brightness: brightIdx >= 0 ? parseFloat(cols[brightIdx]) : 320,
+                  confidence: confIdx >= 0 ? cols[confIdx] : 'nominal',
+                  satellite: 'VIIRS_NOAA20'
+                }
+              });
+            }
+          }
+        }
+      }
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
+      return res.json({ type: "FeatureCollection", features });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message, features: [] });
+    }
+  });
+
+  app.get('/api/context/seismic', async (_req, res) => {
+    try {
+      const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
+      const response = await fetch(url);
+      if (!response.ok) {
+        return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
+      }
+
+      const data = await response.json();
+      const [minLon, minLat, maxLon, maxLat] = [16.0, -35.5, 33.0, -22.0];
+
+      // Filter to Southern Africa
+      const filteredFeatures = (data.features || []).filter((f: any) => {
+        const coords = f.geometry?.coordinates;
+        if (!coords || coords.length < 2) return false;
+        return coords[0] >= minLon && coords[0] <= maxLon && coords[1] >= minLat && coords[1] <= maxLat;
+      });
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'public, max-age=900'); // 15 min
+      return res.json({
+        type: "FeatureCollection",
+        features: filteredFeatures,
+        metadata: {
+          source: "USGS Earthquake Hazards Program",
+          region: "Southern Africa & Western Cape",
+          count: filteredFeatures.length
+        }
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message, features: [] });
     }
   });
 
