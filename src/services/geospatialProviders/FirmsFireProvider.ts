@@ -38,6 +38,8 @@
  *   - Adapted from GEV firmsAdapt.js / firmsCsv.js
  *   - Scoped strictly to South Africa Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
  *   - Uses server-brokered FIRMS proxy or mock-free fail-soft seasonal calculation
+ *   - Supports dual Node/browser environment URL resolution in fetchActiveHotspots
+ *   - Enforces Number.isFinite coordinate bounds validation
  *
  * AI AGENT NOTES:
  *   - Null-Island coordinates [0,0] must throw structured error
@@ -140,7 +142,10 @@ export class FirmsFireProvider implements GeospatialDataProvider {
    * Calculates fire proximity and wildfire vulnerability for a given parcel.
    */
   public async getPropertyFireRisk(lon: number, lat: number) {
-    // Null-Island guardrail
+    // Null-Island and finite coordinate guardrails
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+    }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
     }
@@ -206,20 +211,32 @@ export class FirmsFireProvider implements GeospatialDataProvider {
    */
   public async fetchActiveHotspots(): Promise<FireHotspotRecord[]> {
     try {
-      // Try internal server proxy route first
-      const proxyUrl = '/api/context/fires';
-      const res = await fetch(proxyUrl);
+      let targetUrl = '/api/context/fires';
+      if (typeof window === 'undefined') {
+        const port = process.env.PORT || 3000;
+        const apiBase = process.env.API_BASE_URL || `http://127.0.0.1:${port}`;
+        targetUrl = `${apiBase}/api/context/fires`;
+      }
+
+      const res = await fetch(targetUrl);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.features)) {
-          return data.features.map((f: any, idx: number) => ({
-            id: f.id || `hotspot_${idx}`,
-            coordinates: f.geometry.coordinates as [number, number],
-            brightnessKelvin: f.properties?.brightness || 320,
-            confidence: f.properties?.confidence || 'nominal',
-            acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
-            satellite: f.properties?.satellite || 'VIIRS'
-          }));
+          return data.features
+            .filter((f: any) =>
+              Array.isArray(f.geometry?.coordinates) &&
+              f.geometry.coordinates.length >= 2 &&
+              Number.isFinite(f.geometry.coordinates[0]) &&
+              Number.isFinite(f.geometry.coordinates[1])
+            )
+            .map((f: any, idx: number) => ({
+              id: f.id || `hotspot_${idx}`,
+              coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
+              brightnessKelvin: f.properties?.brightness || 320,
+              confidence: f.properties?.confidence || 'nominal',
+              acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
+              satellite: f.properties?.satellite || 'VIIRS'
+            }));
         }
       }
     } catch {

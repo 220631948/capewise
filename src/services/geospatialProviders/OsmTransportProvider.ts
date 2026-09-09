@@ -37,6 +37,7 @@
  *   - Adapted from GEV traffic.js and overpassProxy.test.mjs mirror rotation
  *   - Scoped specifically to South African transit types (MyCiTi, Metrorail, minibus taxi)
  *   - Strictly enforces ODbL attribution
+ *   - Enforces Number.isFinite coordinate bounds validation
  *
  * AI AGENT NOTES:
  *   - Null-Island coordinates [0,0] must throw structured error
@@ -140,6 +141,9 @@ export class OsmTransportProvider implements GeospatialDataProvider {
    * Evaluates transit connectivity and walking accessibility for a selected property.
    */
   public async getPropertyTransitSummary(lon: number, lat: number, radiusMeters: number = 800) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+    }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
     }

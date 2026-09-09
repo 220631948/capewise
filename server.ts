@@ -1789,23 +1789,30 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      const [lon, lat] = coordinates;
+      const numLon = Number(coordinates[0]);
+      const numLat = Number(coordinates[1]);
+
+      if (!Number.isFinite(numLon) || !Number.isFinite(numLat)) {
+        return res.status(400).json({
+          error: "SpatialBoundaryFailure: Coordinates must be valid finite numbers."
+        });
+      }
 
       // Null-Island and spatial boundary guardrail
-      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+      if (Math.abs(numLon) < 0.001 && Math.abs(numLat) < 0.001) {
         return res.status(400).json({
           error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
         });
       }
-      if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+      if (numLon < -180 || numLon > 180 || numLat < -90 || numLat > 90) {
         return res.status(400).json({
-          error: `SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] exceed valid geographic bounds.`
+          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`
         });
       }
 
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
         erfNumber: String(erfNumber || 'UNKNOWN'),
-        coordinates: [Number(lon), Number(lat)],
+        coordinates: [numLon, numLat],
         address,
         suburb,
         zoningCode,
@@ -1828,12 +1835,12 @@ Your answers MUST adhere to the following rules:
       const lat = parseFloat(req.query.lat as string);
       const lon = parseFloat(req.query.lon as string);
 
-      if (isNaN(lat) || isNaN(lon)) {
-        return res.status(400).json({ error: "Missing or invalid lat/lon parameters" });
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        return res.status(400).json({ error: "Missing or invalid geographic lat/lon parameters" });
       }
 
       if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({ error: "Null-Island coordinates rejected" });
+        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
       }
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
@@ -1876,34 +1883,36 @@ Your answers MUST adhere to the following rules:
       }
 
       const csvText = await response.text();
-      const lines = csvText.trim().split('\n');
+      const lines = csvText.trim().split(/\r?\n/);
       const features: any[] = [];
 
       if (lines.length > 1) {
-        const headers = lines[0].split(',');
+        const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
         const latIdx = headers.indexOf('latitude');
         const lonIdx = headers.indexOf('longitude');
-        const brightIdx = headers.indexOf('bright_ti4');
+        const brightIdx = headers.indexOf('bright_ti4') !== -1 ? headers.indexOf('bright_ti4') : headers.indexOf('brightness');
         const confIdx = headers.indexOf('confidence');
 
-        for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i].split(',');
-          if (cols.length > Math.max(latIdx, lonIdx)) {
-            const fLat = parseFloat(cols[latIdx]);
-            const fLon = parseFloat(cols[lonIdx]);
-            if (!isNaN(fLat) && !isNaN(fLon)) {
-              features.push({
-                type: "Feature",
-                geometry: {
-                  type: "Point",
-                  coordinates: [fLon, fLat]
-                },
-                properties: {
-                  brightness: brightIdx >= 0 ? parseFloat(cols[brightIdx]) : 320,
-                  confidence: confIdx >= 0 ? cols[confIdx] : 'nominal',
-                  satellite: 'VIIRS_NOAA20'
-                }
-              });
+        if (latIdx >= 0 && lonIdx >= 0) {
+          for (let i = 1; i < lines.length; i++) {
+            const cols = lines[i].split(',').map(c => c.trim());
+            if (cols.length > Math.max(latIdx, lonIdx)) {
+              const fLat = parseFloat(cols[latIdx]);
+              const fLon = parseFloat(cols[lonIdx]);
+              if (!isNaN(fLat) && !isNaN(fLon) && Number.isFinite(fLat) && Number.isFinite(fLon)) {
+                features.push({
+                  type: "Feature",
+                  geometry: {
+                    type: "Point",
+                    coordinates: [fLon, fLat]
+                  },
+                  properties: {
+                    brightness: brightIdx >= 0 ? parseFloat(cols[brightIdx]) : 320,
+                    confidence: confIdx >= 0 ? cols[confIdx] : 'nominal',
+                    satellite: 'VIIRS_NOAA20'
+                  }
+                });
+              }
             }
           }
         }

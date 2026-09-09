@@ -34,6 +34,7 @@
  *   - Adapted from GEV dataCredits.js and DATA_SOURCES.md
  *   - Replaces bare URLs with structured legal badge cards
  *   - Adds statutory City of Cape Town municipal property disclaimer
+ *   - Implements accessible Escape keyboard dismissal and backdrop click-to-close handlers
  *
  * AI AGENT NOTES:
  *   - Attribution notices must not be hidden or obscured
@@ -42,7 +43,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ShieldCheck, ExternalLink, X, Info, FileText } from 'lucide-react';
 
 interface DataAttributionModalProps {
@@ -123,6 +124,19 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
 ];
 
 export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOpen, onClose }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -130,9 +144,13 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
       role="dialog"
       aria-modal="true"
       aria-labelledby="attribution-title"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
     >
-      <div className="relative flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900">
+      <div
+        onClick={e => e.stopPropagation()}
+        className="relative flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-surface-200 bg-surface-50 shadow-2xl dark:border-surface-800 dark:bg-surface-900"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-surface-200 px-6 py-4 dark:border-surface-800">
           <div className="flex items-center gap-2.5">

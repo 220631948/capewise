@@ -37,6 +37,7 @@
  *   - Adapted from GEV earthquakes.js
  *   - Added South African regional fault context (Milnerton fault zone, Ceres 1969)
  *   - Public domain feed with zero auth requirements
+ *   - Enforces Number.isFinite coordinate bounds validation
  *
  * AI AGENT NOTES:
  *   - Null-Island coordinates [0,0] must throw structured error
@@ -158,6 +159,9 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
    * Evaluates seismic proximity and fault zone context for a given property coordinate.
    */
   public async getPropertySeismicRisk(lon: number, lat: number) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+    }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
     }
