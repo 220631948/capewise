@@ -47,6 +47,7 @@
  *   - @/components/deals/AddDealDialog
  *   - @/components/property/ParcelOverlaysList, ParcelNextActionPanel, ParcelNotesPanel (extracted, registry-driven)
  *   - @/components/valuation/ValuationExplainPanel (CoCT formula, confidence, demo labels)
+ *   - ./PropertySpatialContextCard (real-time atmospheric, fire, seismic & transit dossier)
  *   - Recharts, @turf/turf, react-to-print, PropertyPDFReport,
  *     generatePropertyPDFReport
  *   - Server proxies: /api/maps/elevation, area-summary analytics
@@ -60,6 +61,9 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-09 (GEV Spatial Intelligence): Integrated PropertySpatialContextCard into
+ *     Overview and Environmental tabs, surfacing live Open-Meteo atmospheric, NASA FIRMS
+ *     wildfire, USGS seismic, and OSM transit intelligence.
  *   - 2026-09-05 lint: removed unused `lazy` import (Suspense retained for the
  *     Site Assembly Studio boundary); zero behavior change.
  *   - Integrated AddDealDialog with prefilled parcel attributes (erf, address, valuation)
@@ -127,6 +131,7 @@ import { NearbyPlacesCard } from './NearbyPlacesCard';
 import { PropertyStreetViewFrame } from './PropertyStreetViewFrame';
 import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
 import { PropertyContextSummary } from './PropertyContextSummary';
+import { PropertySpatialContextCard } from './PropertySpatialContextCard';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
 import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen, Camera } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
@@ -871,6 +876,9 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   accessibilityScore={85}
                 />
 
+                {/* Real-time Environmental & Spatial Context Dossier */}
+                <PropertySpatialContextCard feature={feature} className="mt-4" />
+
                 {/* Street Level & Neighborhood Intel Preview */}
                 {feature.center && (
                   <div className="p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-3">
@@ -1339,6 +1347,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             
             {activeTab === 'env' && (
               <div className="h-full space-y-4 font-sans animate-in fade-in">
+                  <PropertySpatialContextCard feature={feature} />
                   <EnvironmentalSummaryCard 
                     featureId={String(feature.id)} 
                     feature={feature}
