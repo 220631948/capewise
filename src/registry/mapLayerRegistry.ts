@@ -84,6 +84,7 @@
  *     taxi_routes, and train_stations to live esapqa ODP FeatureServers/MapServers.
  *   - 2026-09-08: Registered wcg-provincial-cadastre (Western Cape Provincial Cadastre & Farms, 1.2M features)
  *     with vector tileUrl /api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf and PMTiles compatibility (Decision D18).
+ *   - 2026-09-09: Updated wcg-provincial-cadastre URL to authoritative WCG Surveyor General MapServer on /server2/.
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -230,7 +231,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 10,
     maxZoom: 22,
     style: { color: '#d97706', fillOpacity: 0.05, lineWidth: 1.5, outlineColor: '#d97706', icon: 'map' },
-    url: 'https://gis.westerncape.gov.za/server/rest/services/Cadastre/FeatureServer/0',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2',
     tileUrl: '/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf',
     attribution: 'Western Cape Government — Department of Agriculture',
     legend: {

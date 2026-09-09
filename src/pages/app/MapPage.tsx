@@ -138,6 +138,7 @@
  *   - 2026-09-08: Memoized terrainSpecification with useMemo([showHillshade]) to prevent MapLibre terrain re-instantiation and style recreation loops on every render.
  *   - 2026-09-08 UX: Implemented Decision D-05 dynamic MapLibre camera padding (padding={dynamicCameraPadding}) responding to LayerPanel and RightDetailDrawer expansion, ensuring selected parcels remain centered and unobstructed; added Escape key dismissal hierarchy for context menus, drawers, and selections.
  *   - 2026-09-08 perf: Tree-shook @turf/turf using modular @turf/* packages; strictly gated heavy lazy modals to on-demand activation; instituted Lean Core Default layers on cold start without deferred auto-expansion timer.
+ *   - 2026-09-09: Responsive mobile left panel: bounded expanded panel to max-h-[50vh] on mobile (h-14 when collapsed) to preserve visible and interactive map canvas.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -3170,9 +3171,15 @@ export const MapPage = () => {
       <div 
         className={cn(
           "border-r border-surface-200 bg-surface-50 flex flex-col shrink-0 overflow-hidden relative transition-all duration-300",
-          isMapFullscreen ? "hidden" : "flex"
+          isMapFullscreen ? "hidden" : "flex",
+          "w-full md:w-auto",
+          !isPanelExpanded ? "h-14 md:h-full" : "max-h-[50vh] md:max-h-none border-b md:border-b-0"
         )}
-        style={{ width: !isPanelExpanded ? '48px' : (window.innerWidth < 768 ? '100%' : `${panelWidth}px`) }}
+        style={{
+          width: typeof window !== 'undefined' && window.innerWidth < 768
+            ? '100%'
+            : (!isPanelExpanded ? '48px' : `${panelWidth}px`)
+        }}
       >
           <div className="w-full h-full flex flex-col bg-surface-50">
             {/* Header */}
