@@ -44,6 +44,8 @@
  *   - 2026-09-09 (GEV Spatial Intelligence): Initial creation.
  *   - Integrates Open-Meteo, NASA FIRMS, USGS, Overpass, and CoCT Open Data.
  *   - Fail-soft design: individual feed delays never break the parcel drawer.
+ *   - Eliminates async race conditions on rapid parcel selection via AbortController and isCurrent flag.
+ *   - Supports multi-attribute coordinate extraction (center, centroid, lon/lat).
  *
  * AI AGENT NOTES:
  *   - Strictly respect Tailwind v4 surface-* and primary-* token contract.
@@ -52,7 +54,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CloudSun,
   Flame,
@@ -90,87 +92,144 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isAttributionOpen, setIsAttributionOpen] = useState<boolean>(false);
+  const [reloadTrigger, setReloadTrigger] = useState<number>(0);
 
-  const centerLon = feature?.center
+  const featAny = feature as unknown as Record<string, unknown> | undefined;
+  const centerLon: number | undefined = feature?.center
     ? Array.isArray(feature.center)
       ? feature.center[0]
-      : (feature.center as { lng: number; lat: number }).lng
-    : undefined;
+      : ((feature.center as { lng?: number; lon?: number; longitude?: number }).lng ??
+         (feature.center as { lng?: number; lon?: number; longitude?: number }).lon ??
+         (feature.center as { lng?: number; lon?: number; longitude?: number }).longitude)
+    : (featAny?.centroidLng as number | undefined) ??
+      (featAny?.longitude as number | undefined) ??
+      (featAny?.lng as number | undefined);
 
-  const centerLat = feature?.center
+  const centerLat: number | undefined = feature?.center
     ? Array.isArray(feature.center)
       ? feature.center[1]
-      : (feature.center as { lng: number; lat: number }).lat
-    : undefined;
-
-  const loadDossier = useCallback(async () => {
-    if (centerLon === undefined || centerLat === undefined) {
-      setDossier(null);
-      return;
-    }
-
-    // Strict Null-Island [0,0] guardrail
-    if (Math.abs(centerLon) < 0.001 && Math.abs(centerLat) < 0.001) {
-      setError('Coordinates locate to Null-Island [0,0]. Spatial context calculation rejected.');
-      setDossier(null);
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-
-    const erfNumber = feature?.erfNumber || feature?.id || 'UNKNOWN';
-    const address = feature?.address || `Erf ${erfNumber}`;
-    const suburb = feature?.suburb || 'City of Cape Town';
-    const zoningCode = feature?.zoning || 'SR1';
-    const marketValuationZar = feature?.lastValuation || 2500000;
-
-    try {
-      // Primary: attempt server endpoint
-      const response = await fetch('/api/context/property-dossier', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          erfNumber,
-          coordinates: [centerLon, centerLat],
-          address,
-          suburb,
-          zoningCode,
-          marketValuationZar
-        }),
-        signal: AbortSignal.timeout(6000)
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setDossier(data);
-        return;
-      }
-      throw new Error(`Server returned ${response.status}`);
-    } catch {
-      // Fail-soft fallback: direct client-side assembly via service
-      try {
-        const directDossier = await propertySpatialContextService.assemblePropertyDossier({
-          erfNumber,
-          coordinates: [centerLon, centerLat],
-          address,
-          suburb,
-          zoningCode,
-          marketValuationZar
-        });
-        setDossier(directDossier);
-      } catch (fallbackErr: unknown) {
-        const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Context assembly failed';
-        setError(msg);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [centerLon, centerLat, feature?.erfNumber, feature?.id, feature?.address, feature?.suburb, feature?.zoning, feature?.lastValuation]);
+      : ((feature.center as { lat?: number; latitude?: number }).lat ??
+         (feature.center as { lat?: number; latitude?: number }).latitude)
+    : (featAny?.centroidLat as number | undefined) ??
+      (featAny?.latitude as number | undefined) ??
+      (featAny?.lat as number | undefined);
 
   useEffect(() => {
-    loadDossier();
-  }, [loadDossier]);
+    let isCurrent = true;
+    const abortController = new AbortController();
+
+    async function executeLoad() {
+      if (centerLon === undefined || centerLat === undefined || !Number.isFinite(centerLon) || !Number.isFinite(centerLat)) {
+        setDossier(null);
+        return;
+      }
+
+      // Strict Null-Island [0,0] guardrail
+      if (Math.abs(centerLon) < 0.001 && Math.abs(centerLat) < 0.001) {
+        if (isCurrent) {
+          setError('Coordinates locate to Null-Island [0,0]. Spatial context calculation rejected.');
+          setDossier(null);
+          setIsLoading(false);
+        }
+        return;
+      }
+
+      if (isCurrent) {
+        setIsLoading(true);
+        setError(null);
+      }
+
+      const erfNumber = feature?.erfNumber || feature?.id || 'UNKNOWN';
+      const address = feature?.address || `Erf ${erfNumber}`;
+      const suburb = feature?.suburb || 'City of Cape Town';
+      const zoningCode = feature?.zoning || 'SR1';
+      const marketValuationZar = feature?.lastValuation || 2500000;
+
+      try {
+        let combinedSignal: AbortSignal = abortController.signal;
+        try {
+          if (
+            typeof AbortSignal !== 'undefined' &&
+            typeof (AbortSignal as any).any === 'function' &&
+            typeof AbortSignal.timeout === 'function'
+          ) {
+            combinedSignal = (AbortSignal as any).any([abortController.signal, AbortSignal.timeout(6000)]);
+          }
+        } catch {
+          combinedSignal = abortController.signal;
+        }
+
+        // Primary: attempt server endpoint
+        const response = await fetch('/api/context/property-dossier', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            erfNumber,
+            coordinates: [centerLon, centerLat],
+            address,
+            suburb,
+            zoningCode,
+            marketValuationZar
+          }),
+          signal: combinedSignal
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (isCurrent) {
+            setDossier(data);
+          }
+          return;
+        }
+        throw new Error(`Server returned ${response.status}`);
+      } catch {
+        if (abortController.signal.aborted) {
+          return; // Suppress updates if user switched parcels
+        }
+
+        // Fail-soft fallback: direct client-side assembly via service
+        try {
+          const directDossier = await propertySpatialContextService.assemblePropertyDossier({
+            erfNumber,
+            coordinates: [centerLon, centerLat],
+            address,
+            suburb,
+            zoningCode,
+            marketValuationZar
+          });
+          if (isCurrent) {
+            setDossier(directDossier);
+          }
+        } catch (fallbackErr: unknown) {
+          if (isCurrent) {
+            const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Context assembly failed';
+            setError(msg);
+          }
+        }
+      } finally {
+        if (isCurrent) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    executeLoad();
+
+    return () => {
+      isCurrent = false;
+      abortController.abort();
+    };
+  }, [
+    centerLon,
+    centerLat,
+    feature?.erfNumber,
+    feature?.id,
+    feature?.address,
+    feature?.suburb,
+    feature?.zoning,
+    feature?.lastValuation,
+    reloadTrigger
+  ]);
 
   if (!feature || centerLon === undefined || centerLat === undefined) {
     return null;
@@ -205,7 +264,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           <Button
             variant="ghost"
             size="sm"
-            onClick={loadDossier}
+            onClick={() => setReloadTrigger(prev => prev + 1)}
             disabled={isLoading}
             className="h-7 w-7 p-0 text-surface-500 hover:text-surface-900 dark:hover:text-surface-100"
             title="Refresh spatial feeds"
@@ -231,7 +290,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <Card className="p-3 bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           <span className="flex-1">{error}</span>
-          <Button variant="ghost" size="sm" onClick={loadDossier} className="text-xs font-semibold underline p-0 h-auto">
+          <Button variant="ghost" size="sm" onClick={() => setReloadTrigger(prev => prev + 1)} className="text-xs font-semibold underline p-0 h-auto">
             Retry
           </Button>
         </Card>

@@ -40,6 +40,9 @@
  *   - Replaces fragmented ad-hoc caching across individual services
  *   - Re-implements GEV render/data governance natively for MapLibre WebGIS
  *   - Implements strict fail-soft policy: stale data served on 503/timeout
+ *   - Enforces true LRU key promotion on read and write; prevents premature eviction on key overwrite
+ *   - Preserves active stale fallback entries via LRU promotion
+ *   - Normalizes negative zero and rejects non-finite coordinates in roundCoordinateGrid
  *
  * AI AGENT NOTES:
  *   - Always use dataGovernor.executeGovernedQuery for external GIS endpoints
@@ -107,9 +110,16 @@ export class DataGovernor {
    * during small pan/zoom viewport updates. 0.01 deg is approximately 1.1km.
    */
   public roundCoordinateGrid(lon: number, lat: number, precisionDegrees: number = 0.01): string {
-    const factor = 1 / precisionDegrees;
-    const roundedLon = Math.round(lon * factor) / factor;
-    const roundedLat = Math.round(lat * factor) / factor;
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`);
+    }
+    const safePrecision = Number.isFinite(precisionDegrees) && precisionDegrees > 0 ? precisionDegrees : 0.01;
+    const factor = 1 / safePrecision;
+    let roundedLon = Math.round(lon * factor) / factor;
+    let roundedLat = Math.round(lat * factor) / factor;
+    // Normalize negative zero (-0.0000 -> 0.0000)
+    if (Math.abs(roundedLon) < 1e-6) roundedLon = 0;
+    if (Math.abs(roundedLat) < 1e-6) roundedLat = 0;
     return `${roundedLon.toFixed(4)},${roundedLat.toFixed(4)}`;
   }
 
@@ -134,6 +144,10 @@ export class DataGovernor {
       if (existing) {
         const now = Date.now();
         if (now < existing.expiresAt) {
+          // Promote to most recently used in LRU Map
+          this.cache.delete(cacheKey);
+          this.cache.set(cacheKey, existing);
+
           return {
             data: existing.data,
             state: (now - existing.retrievedAt) < 60000 ? 'LIVE' : 'CACHED',
@@ -147,33 +161,31 @@ export class DataGovernor {
       }
     }
 
-    // Check in-flight query deduplication
+    // Check in-flight query deduplication: coalesces both successful and failing queries
     if (this.inFlightQueries.has(cacheKey)) {
       try {
-        const sharedResult = await (this.inFlightQueries.get(cacheKey) as Promise<T>);
+        const sharedResponse = await (this.inFlightQueries.get(cacheKey) as Promise<GovernedResponse<T>>);
         return {
-          data: sharedResult,
-          state: 'LIVE',
-          retrievedAt: Date.now(),
-          expiresAt: Date.now() + ttlMs,
-          latencyMs: Date.now() - startMs,
-          fromCache: false,
-          sourceAttribution: options.sourceAttribution
+          ...sharedResponse,
+          latencyMs: Date.now() - startMs
         };
-      } catch (err) {
-        // Shared query failed; fall through to stale fallback logic
+      } catch {
+        // Handled by shared execution promise
       }
     }
 
-    // Launch single in-flight query promise
-    const executionPromise = (async (): Promise<T> => {
+    // Launch single in-flight query promise that resolves the complete GovernedResponse
+    const executionPromise = (async (): Promise<GovernedResponse<T>> => {
       let lastError: unknown = null;
       let delay = initialBackoff;
+      let freshData: T | null = null;
+      let fetchSuccess = false;
 
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          const result = await fetcher();
-          return result;
+          freshData = await fetcher();
+          fetchSuccess = true;
+          break;
         } catch (err) {
           lastError = err;
           if (attempt < maxRetries) {
@@ -182,40 +194,38 @@ export class DataGovernor {
           }
         }
       }
-      throw lastError;
-    })();
 
-    this.inFlightQueries.set(cacheKey, executionPromise);
-
-    try {
-      const freshData = await executionPromise;
-
-      // Store in LRU cache
-      this.evictIfFull();
       const now = Date.now();
-      this.cache.set(cacheKey, {
-        data: freshData,
-        retrievedAt: now,
-        expiresAt: now + ttlMs,
-        staleGraceUntil: now + ttlMs + staleGraceMs,
-        sourceAttribution: options.sourceAttribution
-      });
 
-      return {
-        data: freshData,
-        state: 'LIVE',
-        retrievedAt: now,
-        expiresAt: now + ttlMs,
-        latencyMs: Date.now() - startMs,
-        fromCache: false,
-        sourceAttribution: options.sourceAttribution
-      };
-    } catch (err: unknown) {
+      if (fetchSuccess && freshData !== null) {
+        // Store in LRU cache with MRU promotion (safe against premature eviction)
+        this.setLru(cacheKey, {
+          data: freshData,
+          retrievedAt: now,
+          expiresAt: now + ttlMs,
+          staleGraceUntil: now + ttlMs + staleGraceMs,
+          sourceAttribution: options.sourceAttribution
+        });
+
+        return {
+          data: freshData,
+          state: 'LIVE',
+          retrievedAt: now,
+          expiresAt: now + ttlMs,
+          latencyMs: Date.now() - startMs,
+          fromCache: false,
+          sourceAttribution: options.sourceAttribution
+        };
+      }
+
       // Upstream failed. Check if we have stale data available within staleGraceUntil
       const stale = this.cache.get(cacheKey) as CacheEntry<T> | undefined;
-      const now = Date.now();
       if (stale && now < stale.staleGraceUntil) {
         console.warn(`[DataGovernor] Upstream failed for ${cacheKey}. Serving stale cached data.`);
+        // Promote stale entry to MRU so active fallback is preserved
+        this.cache.delete(cacheKey);
+        this.cache.set(cacheKey, stale);
+
         return {
           data: stale.data,
           state: 'STALE',
@@ -223,7 +233,7 @@ export class DataGovernor {
           expiresAt: stale.expiresAt,
           latencyMs: Date.now() - startMs,
           fromCache: true,
-          error: (err as Error)?.message || 'Upstream provider unavailable; stale data served',
+          error: (lastError as Error)?.message || 'Upstream provider unavailable; stale data served',
           sourceAttribution: stale.sourceAttribution ?? options.sourceAttribution
         };
       }
@@ -236,9 +246,15 @@ export class DataGovernor {
         expiresAt: now,
         latencyMs: Date.now() - startMs,
         fromCache: false,
-        error: (err as Error)?.message || 'Failed to retrieve data from provider',
+        error: (lastError as Error)?.message || 'Failed to retrieve data from provider',
         sourceAttribution: options.sourceAttribution
       };
+    })();
+
+    this.inFlightQueries.set(cacheKey, executionPromise);
+
+    try {
+      return await executionPromise;
     } finally {
       this.inFlightQueries.delete(cacheKey);
     }
@@ -278,14 +294,22 @@ export class DataGovernor {
     };
   }
 
-  private evictIfFull(): void {
-    if (this.cache.size >= this.maxCacheEntries) {
-      // Simple FIFO / oldest eviction
+  /**
+   * Stores entry in cache with LRU semantics:
+   * - If key exists: delete and re-insert at MRU tail
+   * - If key is new and cache is full: evict LRU head first
+   * - Inserts new entry at MRU tail
+   */
+  private setLru(key: string, entry: CacheEntry<unknown>): void {
+    if (this.cache.has(key)) {
+      this.cache.delete(key);
+    } else if (this.cache.size >= this.maxCacheEntries) {
       const firstKey = this.cache.keys().next().value;
-      if (firstKey) {
+      if (firstKey !== undefined) {
         this.cache.delete(firstKey);
       }
     }
+    this.cache.set(key, entry);
   }
 }
 

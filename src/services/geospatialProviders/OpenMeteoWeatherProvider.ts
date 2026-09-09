@@ -38,6 +38,7 @@
  *   - Adapted from GEV regionalBrief.js and weatherEffectsMath.js
  *   - Stripped synthetic shader dependencies; focused on property risk analytics
  *   - Keyless provider with zero commercial restrictions (CC BY 4.0)
+ *   - Enforces Number.isFinite coordinate validation preventing NaN bypass
  *
  * AI AGENT NOTES:
  *   - Null-Island coordinates [0,0] must throw an Error immediately
@@ -153,6 +154,9 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
    */
   public async getObservation(lon: number, lat: number) {
     // Null-Island and spatial boundary guardrails
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
+    }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
     }

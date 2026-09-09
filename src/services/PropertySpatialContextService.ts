@@ -41,6 +41,9 @@
  *   - Created to fulfill Section 31 (Property-Centric Intelligence) & Section 68 (Final Vision)
  *   - Zero external credentials exposed to client; routed through DataGovernor
  *   - Strict fail-soft behavior: missing weather/fire feeds do not block cadastre valuation
+ *   - Enforces Number.isFinite coordinate bounds validation rejecting NaN / non-finite inputs
+ *   - Incorporates low-lying Cape Flats catchment baseline (Cafda / Retreat / Lotus River) for flood index
+ *   - Generates risk flags for car-dependent transit access constraints (transitScore < 40)
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -128,7 +131,10 @@ export class PropertySpatialContextService {
   public async assemblePropertyDossier(params: AssembleDossierParams): Promise<PropertySpatialDossier> {
     const [lon, lat] = params.coordinates;
 
-    // Strict EPSG:4326 and Null-Island guardrail
+    // Strict EPSG:4326, finite coordinate, and Null-Island guardrail
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`);
+    }
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
     }
@@ -170,13 +176,25 @@ export class PropertySpatialContextService {
     const transportData = transportRes.status === 'fulfilled' ? transportRes.value.data : null;
     const transportState = transportRes.status === 'fulfilled' ? transportRes.value.state : 'UNAVAILABLE';
 
-    // 3. Compute Flood Vulnerability Index from precipitation and proximity
+    // 3. Compute Flood Vulnerability Index from precipitation and Cape Flats low-lying wetland baseline
     let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' = 'LOW';
+    const subLower = suburb.toLowerCase();
+    const isKnownLowLyingCatchment =
+      subLower.includes('cafda') ||
+      subLower.includes('retreat') ||
+      subLower.includes('lotus river') ||
+      subLower.includes('grassy park') ||
+      subLower.includes('wetton') ||
+      subLower.includes('philippi');
+
     if (weatherData && weatherData.precipitationMm > 15) {
       floodIndex = 'HIGH';
     } else if (weatherData && weatherData.precipitationMm > 5) {
-      floodIndex = 'ELEVATED';
+      floodIndex = isKnownLowLyingCatchment ? 'HIGH' : 'ELEVATED';
     } else if (weatherData && weatherData.precipitationMm > 1) {
+      floodIndex = isKnownLowLyingCatchment ? 'ELEVATED' : 'MODERATE';
+    } else if (isKnownLowLyingCatchment) {
+      // Baseline seasonal high-water-table / stormwater detention context
       floodIndex = 'MODERATE';
     }
 
@@ -186,6 +204,8 @@ export class PropertySpatialContextService {
 
     if (transportData && transportData.transitScore >= 60) {
       opportunities.push(`Strong multimodal connectivity (Transit Score: ${transportData.transitScore}/100, nearest stop: ${transportData.nearestTransitStop?.name || 'Local Stop'}).`);
+    } else if (transportData && transportData.transitScore < 40) {
+      riskFlags.push(`Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`);
     }
     if (zoning.startsWith('GB') || zoning.startsWith('MU')) {
       opportunities.push('High-density mixed-use or commercial development allowances under City of Cape Town DMS.');
@@ -198,7 +218,7 @@ export class PropertySpatialContextService {
       riskFlags.push(`Wildfire Hazard: Situated in elevated ${fireData.wuiRiskTier} urban-wildland interface risk zone.`);
     }
     if (floodIndex === 'HIGH' || floodIndex === 'ELEVATED') {
-      riskFlags.push(`Precipitation Vulnerability: Active rainfall (${weatherData?.precipitationMm}mm) indicates storm-water drainage vigilance.`);
+      riskFlags.push(`Precipitation Vulnerability: Active rainfall (${weatherData?.precipitationMm ?? 0}mm) indicates storm-water drainage vigilance.`);
     }
     if (seismicData && seismicData.nearestFaultDistanceEstimateKm < 15) {
       riskFlags.push(`Geological Context: Within ~${seismicData.nearestFaultDistanceEstimateKm}km of ${seismicData.nearestFaultZone}.`);
