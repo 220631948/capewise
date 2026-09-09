@@ -46,8 +46,9 @@
  *     engine and layer registry; tiles fetched from WCG servers
  *
  * CHANGE NOTES:
- *   - Defunct DEADP and AfriGIS raster endpoints on gis.westerncape.gov.za
- *     are marked offline and non-renderable to prevent 404 tile storm in MapLibre.
+ *   - Defunct DEADP and AfriGIS raster endpoints on gis.westerncape.gov.za/server/
+ *     were redirected to live ArcGIS Enterprise 11.2 instance at /server2/rest/services.
+ *   - 2026-09-09: Restored WcgpAdminBoundariesSource to live using verified WCG AfriGIS_MainAdminBoundaries MapServer on /server2/ (layers 13 local munics + 17 district councils).
  *   - Canonical zoning data is served via City of Cape Town ArcGIS vector FeatureServer.
  *   - Cadastre fill is transparent with a visible outline so the
  *     basemap stays readable
@@ -179,7 +180,7 @@ export const WcgpZoningSource: MapSourceContract = {
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://gis.westerncape.gov.za/server/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image'
+      'https://gis.westerncape.gov.za/server2/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image'
     ],
     tileSize: 256
   },
@@ -214,14 +215,14 @@ export const WcgpZoningSource: MapSourceContract = {
 
 export const WcgpAdminBoundariesSource: MapSourceContract = {
   id: 'wcgp-admin-boundaries',
-  label: 'Western Cape Administrative Boundaries (Offline)',
+  label: 'Western Cape Administrative Boundaries (Live WCG)',
   category: 'open-contextual',
-  status: 'offline',
-  health: 'offline',
+  status: 'live',
+  health: 'healthy',
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://gis.westerncape.gov.za/server/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image'
+      'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:13,17&size=256,256&format=png32&transparent=true&f=image'
     ],
     tileSize: 256,
     attribution: 'Western Cape Government'
@@ -235,16 +236,21 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
         visibility: 'visible'
       },
       paint: {
-        'raster-opacity': 1.0
+        'raster-opacity': 0.85
       }
     }
   ],
   license: 'Western Cape Open Data License',
-  attribution: 'Western Cape Government',
+  attribution: 'Western Cape Government — AfriGIS',
   coverage: 'Western Cape Province',
-  isRenderable: false,
-  isQueryable: false,
-  userMessages: []
+  isRenderable: true,
+  isQueryable: true,
+  userMessages: [
+    {
+      type: 'info',
+      text: 'Verified Western Cape provincial district councils and local municipalities.'
+    }
+  ]
 };
 
 

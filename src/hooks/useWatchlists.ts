@@ -34,6 +34,7 @@
  * CHANGE NOTES:
  *   - Uses raw onSnapshot subscriptions (not useSafeFirestoreListener)
  *   - Timestamps stored as ISO strings
+ *   - 2026-09-09: Stabilized dependency on user?.uid to prevent subscription churn on user reference changes.
  *
  * AI AGENT NOTES:
  *   - useNotifications derives unread counts from the same match_logs collection.
@@ -118,7 +119,7 @@ export function useWatchlists() {
     return () => {
       unsubs.forEach(fn => fn());
     };
-  }, [user]);
+  }, [user?.uid]);
 
   const createWatchlist = async (name: string, filters: WatchlistFilters) => {
     if (!user) return;

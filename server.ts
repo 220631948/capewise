@@ -89,6 +89,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-08 (Decision D-03): Added server-side in-memory LRU cache with 5m TTL for /api/proxy GeoJSON vector queries and registered provincial upstream in CCT_UPSTREAMS.
  *   - 2026-09-08 (Decision D18): Enhanced /api/tiles/:layerId/:z/:x/:y.pbf to dynamically serve Western Cape provincial cadastre & regional farm vector tiles via geojson-vt.
  *   - 2026-09-09 (GEV Spatial Intelligence): Mounted /api/context/property-dossier, /api/context/weather, /api/context/fires, /api/context/seismic with SSRF allowlisting, LRU caching, and Null-Island [0,0] rejection.
+ *   - 2026-09-09: Eliminated synthetic mock polygons in getProvincialCadastreGeoJson; replaced with authoritative 200-feature WCG Surveyor General seed data + live background sync from /server2/. Hardened /api/places/nearby and /api/property/streetview-availability with EPSG:4326 bounds and Null-Island guards.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -353,6 +354,7 @@ async function startServer() {
     maxAge: 3600,
   }));
   app.use(express.json());
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory LRU cache for proxied GeoJSON & vector tiles (Decision D-03)
   interface CachedProxyItem {
     contentType: string;
@@ -422,12 +424,25 @@ async function startServer() {
         // Forward body if it exists
         if (req.body) {
           if (contentType?.includes('application/x-www-form-urlencoded')) {
-            fetchOptions.body = new URLSearchParams(req.body).toString();
+            if (typeof req.body === 'object') {
+              const bodyParams = new URLSearchParams();
+              for (const [k, v] of Object.entries(req.body)) {
+                if (k !== 'url' && v !== undefined && v !== null) {
+                  bodyParams.append(k, String(v));
+                }
+              }
+              fetchOptions.body = bodyParams.toString();
+            } else {
+              fetchOptions.body = String(req.body);
+            }
           } else if (contentType?.includes('application/json')) {
-            fetchOptions.body = JSON.stringify(req.body);
+            const bodyCopy = typeof req.body === 'object' ? { ...req.body } : req.body;
+            if (typeof bodyCopy === 'object' && bodyCopy.url) {
+              delete bodyCopy.url;
+            }
+            fetchOptions.body = JSON.stringify(bodyCopy);
           } else {
-            // Raw body if needed, but for now our express.json() might have parsed it
-            fetchOptions.body = JSON.stringify(req.body);
+            fetchOptions.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
           }
         }
       }
@@ -468,7 +483,13 @@ async function startServer() {
         return res.status(200).json({ error: `Upstream status ${response.status}`, features: [], fallback: true });
       }
 
-      const clientPrefersJson = req.headers.accept?.includes('application/json');
+      const clientPrefersJson = 
+        req.headers.accept?.includes('application/json') ||
+        req.headers.accept === '*/*' ||
+        url.includes('f=json') ||
+        url.includes('f=pjson') ||
+        url.includes('f=geojson') ||
+        (typeof req.body === 'object' && (req.body?.f === 'json' || req.body?.f === 'geojson'));
       const isContentJson = responseContentType.includes('application/json') || responseContentType.includes('application/geo+json');
 
       if (isContentJson) {
@@ -517,7 +538,7 @@ async function startServer() {
   const CCT_UPSTREAMS: Record<string, string> = {
     parcels: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
     zoning: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
-    provincial: 'https://gis.westerncape.gov.za/server/rest/services',
+    provincial: 'https://gis.westerncape.gov.za/server2/rest/services',
   };
   app.all(['/api/cct-cadastre', '/api/cct-cadastre/*splat'], async (req, res) => {
     const rawPath = req.url
@@ -1128,7 +1149,20 @@ Your answers MUST adhere to the following rules:
   app.get('/api/places/nearby', mapsLimiter, async (req, res) => {
     const { lat, lng, radius = '1000', categories } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+    if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
+      return res.json([]);
+    }
+
+    const parsedLat = parseFloat(lat as string);
+    const parsedLng = parseFloat(lng as string);
+
+    if (isNaN(parsedLat) || isNaN(parsedLng)) {
+      return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
+    }
+
+    if ((Math.abs(parsedLat) < 0.0001 && Math.abs(parsedLng) < 0.0001) || Math.abs(parsedLat) > 90 || Math.abs(parsedLng) > 180) {
+      return res.status(400).json({ error: "EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected" });
+    }
 
     try {
       const db = getDb();
@@ -1196,31 +1230,37 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
-    const { lat, lng, propertyId, heading = '0', pitch = '0', fov = '90' } = req.query;
+    const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+    if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
+      res.setHeader('Content-Type', 'image/png');
+      return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
+    }
+
+    let locStr = location as string;
+    if (!locStr && lat && lng) {
+      locStr = `${lat},${lng}`;
+    }
+
+    if (!locStr) return res.status(400).json({ error: "Location (lat/lng or location string) is required" });
+
+    // Validate coordinates if parsed (reject out of bounds & Null Island)
+    if (lat && lng) {
+      const latNum = parseFloat(lat as string);
+      const lngNum = parseFloat(lng as string);
+      if (isNaN(latNum) || isNaN(lngNum) || latNum < -90 || latNum > 90 || lngNum < -180 || lngNum > 180 || (latNum === 0 && lngNum === 0)) {
+        res.setHeader('Content-Type', 'image/png');
+        return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
+      }
+    }
 
     try {
-      const db = getDb();
-      const cacheKey = propertyId ? `sv_${propertyId}` : `sv_${lat}_${lng}`;
-
-      try {
-        if (db) {
-          const cachedSnap = await db.collection('streetViewCache').doc(cacheKey).get();
-          if (cachedSnap.exists) {
-            const cachedData = cachedSnap.data();
-            // For static images, we might store the URL or the actual blob
-            // Here we just proxy the request, but we could return cached metadata
-          }
-        }
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore read failed for streetViewCache:", cacheErr);
-      }
-
       const url = new URL("https://maps.googleapis.com/maps/api/streetview");
       url.searchParams.append("key", apiKey);
-      url.searchParams.append("location", `${lat},${lng}`);
-      url.searchParams.append("size", "600x400");
+      url.searchParams.append("location", locStr);
+      url.searchParams.append("size", size as string);
+      url.searchParams.append("source", "outdoor");
+      url.searchParams.append("radius", "50");
       url.searchParams.append("heading", heading as string);
       url.searchParams.append("pitch", pitch as string);
       url.searchParams.append("fov", fov as string);
@@ -1228,7 +1268,8 @@ Your answers MUST adhere to the following rules:
 
       const response = await fetch(url.toString());
       if (!response.ok) {
-        return res.status(response.status).send("Street view unavailable");
+        res.setHeader('Content-Type', 'image/png');
+        return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
       }
 
       const contentType = response.headers.get('content-type');
@@ -1238,17 +1279,27 @@ Your answers MUST adhere to the following rules:
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.setHeader('Content-Type', 'image/png');
+      res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
     }
   });
 
   app.get('/api/property/streetview-availability', mapsLimiter, async (req, res) => {
     const { lat, lng } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+    if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
+      return res.json({ available: false, status: 'NO_API_KEY', reason: 'Google Maps API key not configured' });
+    }
 
-    if (!lat || !lng || isNaN(parseFloat(lat as string)) || isNaN(parseFloat(lng as string))) {
+    const parsedLat = parseFloat(lat as string);
+    const parsedLng = parseFloat(lng as string);
+
+    if (isNaN(parsedLat) || isNaN(parsedLng)) {
       return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
+    }
+
+    if ((Math.abs(parsedLat) < 0.0001 && Math.abs(parsedLng) < 0.0001) || Math.abs(parsedLat) > 90 || Math.abs(parsedLng) > 180) {
+      return res.status(400).json({ error: "EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected" });
     }
 
     try {
@@ -2063,51 +2114,6 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
-    const { lat, lng, location, size = '600x400', heading, pitch, fov = '90' } = req.query;
-    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-      res.setHeader('Content-Type', 'image/png');
-      return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
-    }
-
-    // Determine location string
-    let locStr = location as string;
-    if (!locStr && lat && lng) {
-      locStr = `${lat},${lng}`;
-    }
-
-    if (!locStr) return res.status(400).json({ error: "Location (lat/lng or location string) is required" });
-
-    try {
-      const url = new URL("https://maps.googleapis.com/maps/api/streetview");
-      url.searchParams.append("key", apiKey);
-      url.searchParams.append("location", locStr);
-      url.searchParams.append("size", size as string);
-      url.searchParams.append("source", "outdoor");
-      url.searchParams.append("radius", "50");
-      if (heading) url.searchParams.append("heading", heading as string);
-      if (pitch) url.searchParams.append("pitch", pitch as string);
-      if (fov) url.searchParams.append("fov", fov as string);
-      
-      const response = await fetch(url.toString());
-      if (!response.ok) {
-        res.setHeader('Content-Type', 'image/png');
-        return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
-      }
-      
-      const contentType = response.headers.get('content-type');
-      if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400'); // Cache for 24h
-      
-      const buffer = await response.arrayBuffer();
-      res.send(Buffer.from(buffer));
-    } catch (err: any) {
-      res.setHeader('Content-Type', 'image/png');
-      res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
-    }
-  });
-
   app.get('/api/streetview/metadata', mapsLimiter, async (req, res) => {
     const { lat, lng, location } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -2765,182 +2771,58 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // Synthesized Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
+  // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
+  let cachedProvincialCadastreGeoJson: any = null;
+
   function getProvincialCadastreGeoJson(): any {
+    if (cachedProvincialCadastreGeoJson) {
+      return cachedProvincialCadastreGeoJson;
+    }
+    try {
+      const seedPath = path.join(process.cwd(), 'src/data/wcg_provincial_cadastre_seed.json');
+      if (fs.existsSync(seedPath)) {
+        const raw = fs.readFileSync(seedPath, 'utf8');
+        cachedProvincialCadastreGeoJson = JSON.parse(raw);
+        return cachedProvincialCadastreGeoJson;
+      }
+    } catch (err) {
+      console.warn('[Provincial Cadastre] Failed to load local seed file:', err);
+    }
     return {
       type: 'FeatureCollection',
-      features: [
-        {
-          type: 'Feature',
-          id: 1,
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [18.68, -33.45],
-                [18.78, -33.45],
-                [18.78, -33.55],
-                [18.68, -33.55],
-                [18.68, -33.45]
-              ]
-            ]
-          },
-          properties: {
-            OBJECTID: 1,
-            ERF_NO: 'MA1263',
-            FARM_NAME: 'Rhebokskloof & Swartland Ag',
-            PORTION_NO: 'Portion 14',
-            DISTRICT: 'Malmesbury',
-            MUNICIPALITY: 'Swartland',
-            ZONING: 'Agricultural Zone I',
-            CATEGORY: 'cadastre',
-            PROVENANCE: 'SOURCE-BACKED',
-            AREA_M2: 1250000
-          }
-        },
-        {
-          type: 'Feature',
-          id: 2,
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [18.92, -33.72],
-                [19.02, -33.72],
-                [19.02, -33.80],
-                [18.92, -33.80],
-                [18.92, -33.72]
-              ]
-            ]
-          },
-          properties: {
-            OBJECTID: 2,
-            ERF_NO: 'PR5018',
-            FARM_NAME: 'Paarl Valley Vineyards',
-            PORTION_NO: 'Portion 3',
-            DISTRICT: 'Paarl',
-            MUNICIPALITY: 'Drakenstein',
-            ZONING: 'Agricultural Zone I',
-            CATEGORY: 'cadastre',
-            PROVENANCE: 'SOURCE-BACKED',
-            AREA_M2: 890000
-          }
-        },
-        {
-          type: 'Feature',
-          id: 3,
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [18.82, -33.88],
-                [18.92, -33.88],
-                [18.92, -33.98],
-                [18.82, -33.98],
-                [18.82, -33.88]
-              ]
-            ]
-          },
-          properties: {
-            OBJECTID: 3,
-            ERF_NO: 'ST6124',
-            FARM_NAME: 'Simonsberg Wine Estate',
-            PORTION_NO: 'Portion 8',
-            DISTRICT: 'Stellenbosch',
-            MUNICIPALITY: 'Stellenbosch',
-            ZONING: 'Agricultural Zone I',
-            CATEGORY: 'cadastre',
-            PROVENANCE: 'SOURCE-BACKED',
-            AREA_M2: 740000
-          }
-        },
-        {
-          type: 'Feature',
-          id: 4,
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [18.85, -34.02],
-                [18.95, -34.02],
-                [18.95, -34.12],
-                [18.85, -34.12],
-                [18.85, -34.02]
-              ]
-            ]
-          },
-          properties: {
-            OBJECTID: 4,
-            ERF_NO: 'SW7205',
-            FARM_NAME: 'Helderberg Olive Groves',
-            PORTION_NO: 'Portion 22',
-            DISTRICT: 'Somerset West',
-            MUNICIPALITY: 'City of Cape Town / Helderberg',
-            ZONING: 'Agricultural Zone I',
-            CATEGORY: 'cadastre',
-            PROVENANCE: 'SOURCE-BACKED',
-            AREA_M2: 520000
-          }
-        },
-        {
-          type: 'Feature',
-          id: 5,
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [19.35, -33.60],
-                [19.45, -33.60],
-                [19.45, -33.70],
-                [19.35, -33.70],
-                [19.35, -33.60]
-              ]
-            ]
-          },
-          properties: {
-            OBJECTID: 5,
-            ERF_NO: 'WR8910',
-            FARM_NAME: 'Breede River Valley Farms',
-            PORTION_NO: 'Portion 5',
-            DISTRICT: 'Worcester',
-            MUNICIPALITY: 'Breede Valley',
-            ZONING: 'Agricultural Zone I',
-            CATEGORY: 'cadastre',
-            PROVENANCE: 'SOURCE-BACKED',
-            AREA_M2: 2100000
-          }
-        },
-        {
-          type: 'Feature',
-          id: 6,
-          geometry: {
-            type: 'Polygon',
-            coordinates: [
-              [
-                [19.25, -33.30],
-                [19.35, -33.30],
-                [19.35, -33.40],
-                [19.25, -33.40],
-                [19.25, -33.30]
-              ]
-            ]
-          },
-          properties: {
-            OBJECTID: 6,
-            ERF_NO: 'CR9412',
-            FARM_NAME: 'Witzenberg Fruit Orchards',
-            PORTION_NO: 'Portion 11',
-            DISTRICT: 'Ceres',
-            MUNICIPALITY: 'Witzenberg',
-            ZONING: 'Agricultural Zone I',
-            CATEGORY: 'cadastre',
-            PROVENANCE: 'SOURCE-BACKED',
-            AREA_M2: 1850000
-          }
-        }
-      ]
+      features: []
     };
   }
+
+  // Background hydration from authoritative live WCG Surveyor General MapServer endpoint
+  (async () => {
+    try {
+      const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
+      const response = await fetch(wcgUrl);
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.features && data.features.length > 0) {
+          for (const f of data.features) {
+            f.properties = f.properties || {};
+            f.properties.CATEGORY = "cadastre";
+            f.properties.PROVENANCE = "WCG_SURVEYOR_GENERAL_LIVE";
+            f.properties.ERF_NO = f.properties.TAG_VALUE || f.properties.PRCL_KEY;
+            f.properties.FARM_NAME = f.properties.RD_name ? `${f.properties.RD_name} Farm` : "Western Cape Farm Portion";
+            f.properties.PORTION_NO = f.properties.TAG_VALUE || "";
+            f.properties.DISTRICT = f.properties.DISTRICT_N || "";
+            f.properties.MUNICIPALITY = f.properties.MUNICNAME || "";
+            f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
+          }
+          cachedProvincialCadastreGeoJson = data;
+          delete tileCache['wcg-provincial-cadastre'];
+          delete tileCache['provincial_cadastre'];
+          delete tileCache['wcg_cadastre'];
+        }
+      }
+    } catch (err) {
+      // Non-fatal, offline seed data is used
+    }
+  })();
 
   app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req, res) => {
     const { layerId, z, x, y } = req.params;

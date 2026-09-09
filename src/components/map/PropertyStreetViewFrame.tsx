@@ -36,6 +36,7 @@
  *   - StreetViewCard internally calls the streetview proxy endpoints.
  *   - address is optional; header falls back to coordinates.
  *   - 2026-09-08 (Decision D-02): Added on-demand "Check Street View Coverage" toggle with 44px touch targets to prevent unnecessary quota usage and avoid viewport obstruction.
+ *   - 2026-09-09: Added EPSG:4326 coordinate normalization and Null-Island [0,0] guard to prevent invalid upstream requests.
  *
  * AI AGENT NOTES:
  *   - Do not bypass StreetViewCard to call streetview endpoints directly.
@@ -48,7 +49,7 @@ import { Camera, ShieldCheck, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface PropertyStreetViewFrameProps {
-  location: { lat: number; lng: number };
+  location: { lat: number; lng: number } | [number, number];
   propertyId?: string;
   address?: string;
   autoLoad?: boolean;
@@ -64,6 +65,27 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
 }) => {
   const [isActive, setIsActive] = useState(autoLoad);
 
+  const lat = typeof location === 'object' && location !== null
+    ? ('lat' in location ? Number(location.lat) : (Array.isArray(location) ? Number(location[1]) : NaN))
+    : NaN;
+  const lng = typeof location === 'object' && location !== null
+    ? ('lng' in location ? Number(location.lng) : (Array.isArray(location) ? Number(location[0]) : NaN))
+    : NaN;
+
+  const isValidCoord = !isNaN(lat) && !isNaN(lng) && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+  if (!isValidCoord) {
+    return (
+      <div className={cn("p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2", className)}>
+        <div className="flex items-center gap-2 text-surface-500">
+          <Camera className="w-4 h-4 text-surface-400" />
+          <h4 className="text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-300">Street-Level Frontage</h4>
+        </div>
+        <p className="text-xs text-surface-500">No valid geospatial coordinate available for street view lookup.</p>
+      </div>
+    );
+  }
+
   if (!isActive) {
     return (
       <div className={cn("p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-3", className)}>
@@ -78,7 +100,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             </div>
           </div>
           <div className="flex items-center gap-1.5 px-2 py-0.5 bg-surface-200/50 dark:bg-surface-800 rounded-full text-[9px] font-mono text-surface-600 dark:text-surface-400">
-            {location.lat.toFixed(4)}, {location.lng.toFixed(4)}
+            {lat.toFixed(4)}, {lng.toFixed(4)}
           </div>
         </div>
 
@@ -123,8 +145,8 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
       </div>
 
       <StreetViewCard 
-        lat={location.lat} 
-        lng={location.lng} 
+        lat={lat} 
+        lng={lng} 
         propertyId={propertyId}
         className="w-full"
       />
@@ -136,7 +158,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             <span className="text-[10px] font-medium text-surface-700 dark:text-surface-300 truncate">{address}</span>
           </div>
           <a 
-            href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${location.lat},${location.lng}`}
+            href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`}
             target="_blank"
             rel="noopener noreferrer"
             className="p-1 px-2 hover:bg-surface-200 dark:hover:bg-surface-800 rounded flex items-center gap-1 text-[10px] font-bold text-surface-600 dark:text-surface-400 transition-colors min-h-[44px]"
