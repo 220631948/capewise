@@ -140,6 +140,7 @@
  *   - 2026-09-08 perf: Tree-shook @turf/turf using modular @turf/* packages; strictly gated heavy lazy modals to on-demand activation; instituted Lean Core Default layers on cold start without deferred auto-expansion timer.
  *   - 2026-09-09: Responsive mobile left panel: bounded expanded panel to max-h-[50vh] on mobile (h-14 when collapsed) to preserve visible and interactive map canvas.
  *   - 2026-09-09: Preserved single MapLibre instance lifecycle via initialViewStateRef and memoized terrainSpecification without test-telemetry pollution.
+ *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -209,6 +210,12 @@ import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
 import { AgentScratchpadLayers } from "@/components/map/AgentScratchpadLayers";
+import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
+import {
+  createZoningEnvelopeFeature,
+  get3DMassingCameraConfig,
+  get2DOverviewCameraConfig,
+} from "@/services/ZoningEnvelopeMassingService";
 
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
@@ -720,31 +727,61 @@ export const MapPage = () => {
     setEnvelopeScenario(null);
   }, []);
 
+  const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
+
   const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
     setIs3dEnvelopeActive(active);
     setEnvelopeScenario(scenario);
   }, []);
 
-  const assembled3dEnvelopeGeoJson = useMemo(() => {
-    if (!is3dEnvelopeActive || assembledParcels.length === 0 || !envelopeScenario) return null;
-    const { mergedGeometry } = mergeParcelGeometries(assembledParcels);
-    if (!mergedGeometry) return null;
+  const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
+    const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
+    if (!isMassingTabActive && !is3dEnvelopeActive) return null;
 
-    return {
-      type: "FeatureCollection" as const,
-      features: [
-        {
-          ...mergedGeometry,
-          properties: {
-            height: envelopeScenario.maxHeightMeters || 15,
-            baseHeight: 0,
-            color: envelopeScenario.zoningCode.startsWith("MU") ? "#6366f1" : envelopeScenario.zoningCode.startsWith("GB") ? "#0ea5e9" : "#10b981",
-            opacity: 0.75,
-          }
+    // 1. Primary path: Single selected parcel
+    if (selectedErf?.geometry) {
+      try {
+        const featAny = selectedErf as Record<string, any>;
+        const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
+        const envelopeFeat = createZoningEnvelopeFeature({
+          id: selectedErf.id,
+          erfNumber: selectedErf.erfNumber,
+          areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
+          zoning: selectedErf.zoning || 'SR1',
+          geometry: selectedErf.geometry
+        });
+        return {
+          type: "FeatureCollection" as const,
+          features: [envelopeFeat]
+        };
+      } catch (err) {
+        console.warn('[MapPage] Error generating 3D massing envelope for selected parcel:', err);
+      }
+    }
+
+    // 2. Multi-parcel assembly path
+    if (assembledParcels.length > 0) {
+      const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
+      if (mergedGeometry) {
+        try {
+          const envelopeFeat = createZoningEnvelopeFeature({
+            id: 'assembled-site',
+            areaSqm: combinedAreaSqm,
+            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
+            geometry: mergedGeometry.geometry
+          });
+          return {
+            type: "FeatureCollection" as const,
+            features: [envelopeFeat]
+          };
+        } catch (err) {
+          console.warn('[MapPage] Error generating 3D massing envelope for assembled parcels:', err);
         }
-      ]
-    };
-  }, [is3dEnvelopeActive, assembledParcels, envelopeScenario]);
+      }
+    }
+
+    return null;
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, selectedErf, assembledParcels, envelopeScenario]);
 
   // Drawing state
   const [drawMode, setDrawMode] = useState<DrawMode>("select");
@@ -852,6 +889,62 @@ export const MapPage = () => {
       // Safe fallback if map instance is animating
     }
   }, [dynamicCameraPadding, isMapReady, selectedErf]);
+
+  // R3: Dynamic Camera Tilt & Perspective Coordination for 3D Massing
+  useEffect(() => {
+    if (!mapRef.current || !isMapReady) return;
+
+    if (drawerOpen && rightDrawerTab === 'massing3d' && selectedErf) {
+      let centerLng: number | undefined;
+      let centerLat: number | undefined;
+
+      if (selectedErf.center) {
+        if (Array.isArray(selectedErf.center)) {
+          centerLng = selectedErf.center[0];
+          centerLat = selectedErf.center[1];
+        } else {
+          centerLng = (selectedErf.center as any).lng;
+          centerLat = (selectedErf.center as any).lat;
+        }
+      } else if (selectedErf.geometry) {
+        try {
+          const centroid = turf.centroid(selectedErf.geometry as any);
+          centerLng = centroid.geometry.coordinates[0];
+          centerLat = centroid.geometry.coordinates[1];
+        } catch {
+          // Centroid fallback handled
+        }
+      }
+
+      if (typeof centerLng === 'number' && typeof centerLat === 'number' && !isNaN(centerLng) && !isNaN(centerLat)) {
+        try {
+          const cameraConfig = get3DMassingCameraConfig([centerLng, centerLat]);
+          mapRef.current.easeTo({
+            pitch: cameraConfig.pitch,
+            bearing: cameraConfig.bearing,
+            center: cameraConfig.center,
+            duration: cameraConfig.duration
+          });
+        } catch {
+          // Safeguard
+        }
+      }
+    } else if (!drawerOpen || rightDrawerTab === 'overview' || rightDrawerTab === 'env') {
+      try {
+        const currentPitch = mapRef.current.getPitch();
+        if (currentPitch > 5) {
+          const resetConfig = get2DOverviewCameraConfig();
+          mapRef.current.easeTo({
+            pitch: resetConfig.pitch,
+            bearing: resetConfig.bearing,
+            duration: resetConfig.duration
+          });
+        }
+      } catch {
+        // Safeguard
+      }
+    }
+  }, [drawerOpen, rightDrawerTab, selectedErf?.id, isMapReady]);
 
   // 1. Zonation Overlay GeoJSON
   const zonationOverlayGeoJson = useMemo(() => {
@@ -4870,17 +4963,26 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {/* 3D Massing & Building Envelope Extrusion */}
-        {assembled3dEnvelopeGeoJson && (
-          <Source id="capewise-3d-envelope-src" type="geojson" data={assembled3dEnvelopeGeoJson}>
+        {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion Layer */}
+        {parcel3dMassingEnvelopeGeoJson && (
+          <Source id="capewise-zoning-envelope-src" type="geojson" data={parcel3dMassingEnvelopeGeoJson}>
             <Layer
-              id="capewise-3d-envelope-extrusion"
+              id="capewise-zoning-envelope-extrusion"
               type="fill-extrusion"
               paint={{
                 'fill-extrusion-color': ['get', 'color'],
                 'fill-extrusion-height': ['get', 'height'],
                 'fill-extrusion-base': ['get', 'baseHeight'],
-                'fill-extrusion-opacity': 0.75
+                'fill-extrusion-opacity': 0.45
+              }}
+            />
+            <Layer
+              id="capewise-zoning-envelope-outline"
+              type="line"
+              paint={{
+                'line-color': '#0284c7',
+                'line-width': 2.5,
+                'line-opacity': 0.9
               }}
             />
           </Source>
@@ -6402,6 +6504,8 @@ export const MapPage = () => {
                   onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
                   onToggle3dEnvelope={handleToggle3dEnvelope}
                   is3dEnvelopeActive={is3dEnvelopeActive}
+                  activeTab={rightDrawerTab}
+                  onTabChange={setRightDrawerTab}
                 />
                 <OsintDrawer
                   isOpen={!!osintDrawerInfo && !osintPending}
