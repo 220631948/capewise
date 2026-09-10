@@ -3,54 +3,65 @@
  * FILE: src/components/landing/HeroSection.tsx
  * PURPOSE:
  *   Full-bleed immersive 3D spatial intelligence hero section for CapeWise.
- *   Composites a high-contrast marketing narrative and statutory valuation
- *   due-diligence value proposition over a single-WebGL dual-mode 3D stage
- *   (TerrainHeroMap) with edge-to-edge cartographic atmospheric gradients.
- *   Features a bottom-anchored spatial command HUD (Macro Orbit vs District
- *   Massing mode switcher, 3D layer group filters, live telemetry readout,
- *   and statutory inspect waypoints) with equal-information SVG fallback
- *   for mobile and reduced-motion environments.
+ *   Composites a high-contrast marketing narrative (HeroCopy) and statutory
+ *   valuation due-diligence value proposition over a single-WebGL dual-mode
+ *   3D stage (TerrainHeroMap) with edge-to-edge cartographic atmospheric
+ *   gradients. Features a bottom-anchored spatial command HUD (Macro Orbit
+ *   vs District Massing mode switcher, live telemetry readout, and statutory
+ *   inspect waypoints), bridge-driven polygon layer toggles (LayerToggles),
+ *   and a lazily loaded interactive sandbox (SandboxPanel). Reduced-motion,
+ *   mobile, SSR, and WebGL-unavailable environments render an
+ *   equal-information media fallback (ReducedMotionFallback).
  *
  * RESPONSIBILITIES:
- *   - Mount single-WebGL TerrainHeroMap backdrop or HeroSceneFallback (mount-time decision)
+ *   - Resolve scene choice via decideScene(): TerrainHeroMap for capable
+ *     viewports, ReducedMotionFallback otherwise (reduced motion,
+ *     max-width <= 767px, SSR, or WebGL unavailability)
  *   - Provide tactile Dual-Mode spatial toggle (Macro Orbit vs District Massing)
- *   - Control 3D vector layer visibility (Buildings, Parcels, Analysis, Flows) via canvas ref
- *   - Surface active statutory valuation inspect-point card with live ArcGIS proxy check
- *   - Display live spatial telemetry (EPSG:4326 coords, roll status, rendering engine)
- *   - Provide primary high-converting CTAs (/app/map, /app/planning, /register-tenant)
- *   - Lazily mount LiveMvpGisCard interactive sandbox below the initial hero fold
+ *   - Control 3D vector layer visibility (Buildings, Parcels, Analysis, Flows)
+ *     by forwarding a HeroCanvasBridge ref to LayerToggles
+ *   - Surface active statutory valuation inspect-point card with live ArcGIS
+ *     proxy check (LiveFiguresButton)
+ *   - Display live spatial telemetry (EPSG:4326 coords, roll status,
+ *     rendering engine)
+ *   - Mount HeroCopy marketing narrative and high-converting CTAs
+ *     (/app/map, /app/planning, /register-tenant)
+ *   - Lazily mount SandboxPanel interactive sandbox (map stage only,
+ *     default-collapsed) above the below-fold content
  *
  * ARCHITECTURE ROLE:
  *   Primary landing-page hero under "/" (route Landing.tsx -> PublicLayout).
  *
  * KEY ELEMENTS:
  *   - HeroSection (exported functional React component)
- *   - SpatialCommandHUD (bottom-anchored controls for mode, layers, telemetry)
+ *   - decideScene (imperative scene resolution gate)
+ *   - SpatialCommandHUD (bottom-anchored controls for mode, telemetry)
  *   - LiveFiguresButton (hybrid static/live CoCT catalog checker)
  *
  * DEPENDENCIES:
  *   - react (useRef, useState, useEffect, useMemo, useCallback)
  *   - motion/react (motion, useReducedMotion)
- *   - react-router (Link)
- *   - lucide-react (ShieldCheck, ArrowRight, X, AlertTriangle, Globe, Layers, Eye, Compass)
- *   - @/components/ui/{Button,SkeletonBlock}
- *   - @/components/landing/{TerrainHeroMap,HeroSceneFallback,LiveMvpGisCard}
- *   - @/components/landing/heroCanvasTypes (HeroCanvasBridge, LayerToggleId, LayerVisibility, SpatialStageMode)
- *   - @/components/landing/heroInspectPoints (HERO_INSPECT_POINTS, HeroInspectPoint)
+ *   - lucide-react (Globe, Building, MapPin, X, AlertTriangle)
+ *   - @/components/landing/{HeroCopy,LayerToggles,SandboxPanel,ReducedMotionFallback,TerrainHeroMap}
+ *   - @/components/landing/heroCanvasTypes (HeroCanvasBridge, SpatialStageMode)
+ *   - @/components/landing/heroInspectPoints (HERO_INSPECT_POINTS)
  *
  * DATA FLOW:
  *   Input:
  *     User clicks on mode switch, layer toggles, or inspect waypoints
  *   Output:
  *     Imperative commands dispatched to TerrainHeroMap through HeroCanvasBridge;
- *     accessible route navigation on CTA clicks
+ *     accessible route navigation handled by HeroCopy CTAs
  *
  * CHANGE NOTES:
  *   - 2026-09-10: Upgraded to full-bleed immersive backdrop with floating high-contrast
  *     narrative and bottom-anchored spatial command HUD.
  *   - 2026-09-10: Integrated Dual-Mode spatial switcher (Macro Orbit vs District Massing).
- *   - 2026-09-10: Added interactive 3D layer group toggles (Buildings, Parcels, Analysis, Flows).
  *   - 2026-09-10: Added live spatial telemetry bar (EPSG:4326 coordinates, GV2025 roll).
+ *   - 2026-09-10: Unified hero composition per hero-unified-canvas v2.0 -- narrative
+ *     collapsed into HeroCopy, layer filters delegated to LayerToggles via bridge ref,
+ *     sandbox upgraded to lazy SandboxPanel, and HeroSceneFallback superseded by
+ *     ReducedMotionFallback behind decideScene().
  *
  * AI AGENT NOTES:
  *   - Retain single-WebGL canvas architecture (never mount secondary WebGL instances).
