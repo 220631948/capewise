@@ -99,6 +99,9 @@ export interface InspectSelection {
 /** Layers exposed by the unified canvas today. */
 export type LayerVisibility = Record<LayerToggleId, boolean>;
 
+/** Spatial stage modes: macro planetary orbit vs high-density urban district massing. */
+export type SpatialStageMode = "orbit" | "district";
+
 /**
  * Imperative handle implemented by TerrainHeroMap. Overlays must drive
  * the canvas exclusively through this surface (single WebGL instance).
@@ -106,8 +109,12 @@ export type LayerVisibility = Record<LayerToggleId, boolean>;
 export interface HeroCanvasBridge {
   /** Whether the map style is fully loaded and interactions are safe. */
   readonly ready: boolean;
+  /** Current spatial stage mode (orbit or district). */
+  readonly mode: SpatialStageMode;
   /** Current visibility of each togglable layer group. */
   readonly layers: LayerVisibility;
+  /** Switch between planetary orbit and district urban massing. */
+  setSpatialMode(mode: SpatialStageMode): void;
   /** Toggle a layer group; unknown ids are ignored. */
   setLayerVisible(id: LayerToggleId, visible: boolean): void;
   /** Fly the camera to a target with an optional duration in ms. */
@@ -126,4 +133,5 @@ export interface HeroSceneDataBundle {
   parcels: FeatureCollection<Polygon, ParcelAttributes>;
   rings: FeatureCollection<Polygon, RingProperties>;
   flows: FeatureCollection<LineString, FlowProperties>;
+  macroFlows: FeatureCollection<LineString, FlowProperties>;
 }

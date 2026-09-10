@@ -199,9 +199,29 @@ const flowFeatures: Feature<LineString, FlowProperties>[] = FLOW_TARGETS.map(
   })
 );
 
+const MACRO_TARGETS: ReadonlyArray<{ to: Position; label: string }> = [
+  { to: [28.0473, -26.2041], label: "Johannesburg Metro Nexus" },
+  { to: [31.0218, -29.8587], label: "Durban Coastal Gateway" },
+  { to: [36.8219, -1.2921], label: "Nairobi Intelligence Hub" },
+  { to: [-0.1276, 51.5074], label: "London Capital & Valuation Exchange" },
+];
+
+const macroFlowFeatures: Feature<LineString, FlowProperties>[] = MACRO_TARGETS.map(
+  (target, index) => ({
+    type: "Feature",
+    id: `macro-flow-${index}`,
+    properties: {
+      flowId: `macro-flow-${index}`,
+      label: target.label,
+    },
+    geometry: flowLine(SCENE_CENTER, target.to, 0.18, 60),
+  })
+);
+
 export const heroSceneData: HeroSceneDataBundle = {
   sceneCenter: SCENE_CENTER,
   parcels: { type: "FeatureCollection", features: parcelFeatures },
   rings: { type: "FeatureCollection", features: ringFeatures },
   flows: { type: "FeatureCollection", features: flowFeatures },
+  macroFlows: { type: "FeatureCollection", features: macroFlowFeatures },
 };
