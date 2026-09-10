@@ -11,13 +11,14 @@
  *   - Detail specific workflows, statutory tools, and ROI impacts per persona
  *   - Provide direct onboarding CTAs tailored to each enterprise industry
  *   - Display data source provenance chip showing CoCT open data/ArcGIS FeatureServer
+ *   - Expose deterministic spatial computation pipeline and engine metadata per persona
  *
  * ARCHITECTURE ROLE:
  *   Marketing landing-page section mounted on Landing.tsx.
  *
  * KEY ELEMENTS:
  *   - CustomerSolutionsSection (exported React.FC)
- *   - PERSONAS array with verified industry use cases (now includes center/erf/zoning for mini-map)
+ *   - PERSONAS array with verified industry use cases (includes center/erf/zoning, spatialPipeline, enginePill)
  *   - Per-persona LandingMiniMap (180px, 500m buffer, erf polygon)
  *   - DataSourceChip (shared landing component) showing provenance
  *
@@ -26,12 +27,14 @@
  *   - motion/react (motion, AnimatePresence)
  *   - lucide-react icons; react-router Link
  *   - ./LandingMiniMap (MapLibre mini-map)
+ *   - @/components/landing/DataSourceChip
+ *   - @/components/ui/SkeletonBlock
  *
  * DATA FLOW:
  *   Input:
  *     User selected persona tab + fixture center
  *   Output:
- *     Rendered industry capability breakdown with live mini-map and highlights
+ *     Rendered industry capability breakdown with live mini-map, pipeline steps, and highlights
  *
  * CHANGE NOTES:
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
@@ -44,6 +47,7 @@
  *   - P2 keyless: preview basemap CARTO dark_all (keyless, (c) OSM contributors (c) CARTO); satellite path Esri World_Imagery
  *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
  *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
+ *   - 2026-09-10: Added deterministic spatial pipeline tags, engine badges, and 2.5D spatial depth styling.
  *
  * AI AGENT NOTES:
  *   - Uses surface-*, primary-*, state-* tokens exclusively; no white/slate
@@ -87,6 +91,8 @@ interface PersonaSolution {
   center: [number, number];
   erfNumber: string;
   zoningCode: string;
+  spatialPipeline: string[];
+  enginePill: string;
 }
 
 const PERSONAS: PersonaSolution[] = [
@@ -111,6 +117,8 @@ const PERSONAS: PersonaSolution[] = [
     center: [18.4721, -34.0531],
     erfNumber: 'Erf 1029',
     zoningCode: 'SR1',
+    spatialPipeline: ['Parametric Buffer', 'Cadastral Intersect', 'Bulk Envelope (SR1)'],
+    enginePill: 'Turf.js + CoCT DMS Zoning'
   },
   {
     id: 'valuers',
@@ -133,6 +141,8 @@ const PERSONAS: PersonaSolution[] = [
     center: [18.4112, -33.931],
     erfNumber: 'Erf 4410',
     zoningCode: 'MU2',
+    spatialPipeline: ['Parcel Registry Join', 'GV2025 Rate Table', 'Comparable Cluster'],
+    enginePill: 'coctFY2025() Statutory Engine'
   },
   {
     id: 'legal',
@@ -155,6 +165,8 @@ const PERSONAS: PersonaSolution[] = [
     center: [18.3792, -33.9515],
     erfNumber: 'Erf 1928',
     zoningCode: 'GR4',
+    spatialPipeline: ['Surveyor-General Diagram', 'Deed Audit Trail', 'SHA-256 Evidence Seal'],
+    enginePill: 'SHA-256 Provenance Gate'
   },
   {
     id: 'planners',
@@ -177,6 +189,8 @@ const PERSONAS: PersonaSolution[] = [
     center: [18.4241, -33.9249],
     erfNumber: 'Erf 2045',
     zoningCode: 'GB5',
+    spatialPipeline: ['Hartebeesthoek94 Reproject', 'ArcGIS REST Stream', 'Offline GeoJSON Filter'],
+    enginePill: 'Lo19/Lo27 On-The-Fly Reprojection'
   }
 ];
 
@@ -244,17 +258,20 @@ export const CustomerSolutionsSection: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
             transition={{ duration: 0.3 }}
-            className="rounded-3xl bg-surface-900/90 border border-surface-800 p-8 sm:p-12 shadow-2xl backdrop-blur-xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center text-left"
+            className="rounded-3xl bg-surface-900/90 border border-surface-800 hover:border-surface-700 p-8 sm:p-12 shadow-2xl backdrop-blur-xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center text-left transition-colors"
           >
             {/* Left Content */}
             <div className="lg:col-span-7 flex flex-col justify-between">
               <div>
-                <div className="flex items-center gap-2 mb-3">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
                   <span className="p-2.5 rounded-xl bg-primary-500/10 text-primary-400 border border-primary-500/30">
                     <Icon className="w-6 h-6" aria-hidden="true" />
                   </span>
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-primary-300 px-2.5 py-1 rounded-md">
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-primary-300 px-2.5 py-1 rounded-md bg-surface-800/80 border border-surface-700/60">
                     {current.badge}
+                  </span>
+                  <span className="text-[11px] font-mono px-2 py-1 rounded bg-surface-800/90 text-surface-300 border border-surface-700/80">
+                    {current.enginePill}
                   </span>
                 </div>
                 <h3 className="text-2xl sm:text-3xl font-bold text-white mb-3 font-display">
@@ -307,20 +324,36 @@ export const CustomerSolutionsSection: React.FC = () => {
                 </React.Suspense>
                 <div className="mt-2 flex items-center justify-between text-[10px] font-mono text-surface-400">
                   <span>
-                    {current.erfNumber} - {current.zoningCode} - 500m buffer
+                    {current.erfNumber} · {current.zoningCode} · 500m buffer
                   </span>
                   <Link to={`${current.ctaLink}?erf=${encodeURIComponent(current.erfNumber)}`} className="min-h-[44px] inline-flex items-center text-primary-400 hover:text-primary-300 font-semibold rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
                     Open {">"}
                   </Link>
                 </div>
-                <div className="bg-surface-950/80 rounded-2xl border border-surface-800 p-6 flex flex-col justify-center items-center text-center">
-                  <div className="text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-primary-400 via-state-info to-state-success font-mono mb-2">
+
+                <div className="mt-4 bg-surface-900/60 rounded-xl border border-surface-800/80 p-5 flex flex-col justify-center items-center text-center">
+                  <div className="text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-primary-400 via-state-info to-state-success font-mono mb-1">
                     {current.statMetric}
                   </div>
-                  <div className="text-sm font-bold text-white uppercase tracking-wider font-mono mb-4">
+                  <div className="text-xs font-bold text-surface-300 uppercase tracking-wider font-mono mb-3">
                     {current.statLabel}
                   </div>
-                  <div className="w-full pt-4 border-t border-surface-800/80 text-left space-y-2 text-xs text-surface-300">
+
+                  {/* Deterministic Pipeline Flow */}
+                  <div className="w-full mb-3 p-2.5 rounded-lg bg-surface-950/80 border border-surface-800/80 text-left">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-surface-400 block mb-1.5 font-semibold">
+                      Spatial Compute Pipeline
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {current.spatialPipeline.map((step, idx) => (
+                        <span key={idx} className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-800 text-primary-300 border border-surface-700/60">
+                          {idx + 1}. {step}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="w-full pt-3 border-t border-surface-800/80 text-left space-y-1.5 text-xs text-surface-300">
                     <div className="flex justify-between items-center">
                       <span>Data Jurisdiction:</span>
                       <span className="font-mono text-surface-100 font-semibold">City of Cape Town</span>

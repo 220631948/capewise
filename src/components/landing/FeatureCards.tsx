@@ -12,23 +12,26 @@
  *   - Provide direct 1-click CTA links into live map and deal CRM workflows
  *   - Animate scroll-triggered entrance and hover effects with Framer Motion
  *   - Display data source provenance chip showing CoCT open data/ArcGIS FeatureServer
+ *   - Display technical GIS/spatial metadata chips (EPSG:4326, Turf.js, STAC, etc.)
+ *   - Provide 2.5D spatial elevation and ambient gradient hover sheen
  *
  * ARCHITECTURE ROLE:
  *   Marketing landing-page section under / (ADR-0007).
  *
  * KEY ELEMENTS:
  *   - FeatureCards (exported React.FC)
- *   - FEATURES array with 6 verified platform capabilities
+ *   - FEATURES array with 6 verified platform capabilities + spatial metadata chips
  *   - DataSourceChip (shared landing component) showing provenance
  *
  * DEPENDENCIES:
  *   - motion/react (motion); lucide-react icons; react-router (Link)
+ *   - @/components/landing/DataSourceChip
  *
  * DATA FLOW:
  *   Input:
  *     None (static marketing copy with direct app navigation)
-*   Output:
- *     Rendered feature card grid with interactive CTAs
+ *   Output:
+ *     Rendered feature card grid with interactive CTAs and 2.5D spatial depth
  *
  * CHANGE NOTES:
  *   - Upgraded to 6 core pillars: ArcGIS Pro GIS, Salesforce CRM, GV2025 Roll, Cadastre Spreadsheet, SHA-256 Seal, OmniSearch
@@ -40,6 +43,8 @@
  *     target; arrow transition gated with motion-reduce.
  *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
  *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
+ *   - 2026-09-10: Enhanced cards with 2.5D spatial depth, ambient gradient sheen,
+ *     hover elevation, and technical spatial metadata chips (EPSG:4326, Turf.js, MapLibre GL).
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens strictly
@@ -67,6 +72,7 @@ interface FeatureItem {
   badge: string;
   href: string;
   ctaText: string;
+  techMeta: string[];
 }
 
 const FEATURES: FeatureItem[] = [
@@ -76,7 +82,8 @@ const FEATURES: FeatureItem[] = [
     desc: "Geodesic parametric buffer generation with Turf.js steps 64, polygon lasso multi-select, and real-time cadastral intersection matrices.",
     badge: "Interactive GIS",
     href: "/app/map",
-    ctaText: "Launch Geoprocessing"
+    ctaText: "Launch Geoprocessing",
+    techMeta: ["Turf.js", "EPSG:4326", "Buffer 64-step"]
   },
   {
     icon: Globe,
@@ -84,7 +91,8 @@ const FEATURES: FeatureItem[] = [
     desc: "Direct live proxying across City of Cape Town statutory registries, Western Cape spatial data, and Google Earth Engine Sentinel-2 multispectral feeds.",
     badge: "Open Geospatial Data",
     href: "/app/map",
-    ctaText: "Launch Open Data Hub"
+    ctaText: "Launch Open Data Hub",
+    techMeta: ["STAC API", "Sentinel-2", "ArcGIS REST"]
   },
   {
     icon: Calculator,
@@ -92,7 +100,8 @@ const FEATURES: FeatureItem[] = [
     desc: "City of Cape Town sliding-tier municipal property rates, residential R300,000 statutory rebates, and multi-year fiscal band simulations.",
     badge: "Statutory Rates",
     href: "/app/map",
-    ctaText: "Explore Valuation Roll"
+    ctaText: "Explore Valuation Roll",
+    techMeta: ["coctFY2025()", "Sliding Tier", "R300k Rebate"]
   },
   {
     icon: Building2,
@@ -100,7 +109,8 @@ const FEATURES: FeatureItem[] = [
     desc: "Full acquisition CRM lifecycle from Discovery to Transfer Registered, complete with deal valuation scoring and statutory rate overheads.",
     badge: "Acquisition CRM",
     href: "/app/deals",
-    ctaText: "Open Deal Pipeline"
+    ctaText: "Open Deal Pipeline",
+    techMeta: ["10-Stage DAG", "ZAR Valuation", "Audit Trail"]
   },
   {
     icon: FileSpreadsheet,
@@ -108,7 +118,8 @@ const FEATURES: FeatureItem[] = [
     desc: "Interactive attribute explorer for Western Cape erven with multi-row checkbox selection, instant 1-click deal creation, and CSV/GeoJSON export.",
     badge: "Attribute Table",
     href: "/app/map",
-    ctaText: "Inspect Cadastre"
+    ctaText: "Inspect Cadastre",
+    techMeta: ["Virtual Grid", "GeoJSON / CSV", "Western Cape Erven"]
   },
   {
     icon: ShieldCheck,
@@ -116,7 +127,8 @@ const FEATURES: FeatureItem[] = [
     desc: "100% auditable provenance chain from Surveyor-General extracts with instant Erf number and address resolution powered by Algolia and Google Places.",
     badge: "Audit & Search",
     href: "/app/deals",
-    ctaText: "View Due Diligence"
+    ctaText: "View Due Diligence",
+    techMeta: ["SHA-256 Digest", "Algolia Cadastre", "Google Places"]
   }
 ];
 
@@ -151,11 +163,17 @@ export const FeatureCards: React.FC = () => {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-50px" }}
                 transition={{ delay: i * 0.08, duration: 0.4 }}
-                className="bg-surface-900/60 border border-surface-800 hover:border-primary-500/50 rounded-2xl p-6 backdrop-blur-md transition-all group flex flex-col justify-between"
+                className="relative bg-surface-900/60 border border-surface-800 hover:border-primary-500/50 rounded-2xl p-6 backdrop-blur-md transition-all duration-300 group flex flex-col justify-between hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary-500/10"
               >
-                <div>
+                {/* 2.5D ambient gradient sheen */}
+                <div 
+                  className="absolute inset-0 rounded-2xl bg-gradient-to-b from-primary-500/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" 
+                  aria-hidden="true" 
+                />
+
+                <div className="relative z-10">
                   <div className="flex items-center justify-between mb-4">
-                    <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit group-hover:bg-primary-500/20 transition-colors">
+                    <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit group-hover:bg-primary-500/20 transition-colors shadow-inner">
                       <Icon className="w-6 h-6" aria-hidden="true" />
                     </div>
                     <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-700">
@@ -166,12 +184,24 @@ export const FeatureCards: React.FC = () => {
                   <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-primary-300 transition-colors font-display">
                     {feature.title}
                   </h3>
-                  <p className="text-sm text-surface-400 leading-relaxed mb-6 font-light">
+                  <p className="text-sm text-surface-400 leading-relaxed mb-4 font-light">
                     {feature.desc}
                   </p>
+
+                  {/* Spatial metadata chips */}
+                  <div className="flex flex-wrap gap-1.5 mb-6">
+                    {feature.techMeta.map((chip) => (
+                      <span 
+                        key={chip} 
+                        className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800/80 text-surface-400 border border-surface-700/60 group-hover:border-primary-500/30 group-hover:text-primary-300/90 transition-colors"
+                      >
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="pt-4 border-t border-surface-800/80">
+                <div className="pt-4 border-t border-surface-800/80 relative z-10">
                   <Link
                     to={feature.href}
                     className="text-xs font-mono font-bold text-primary-400 hover:text-primary-300 inline-flex items-center gap-1.5 transition-colors group/link min-h-[44px]"
