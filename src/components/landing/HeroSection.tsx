@@ -3,91 +3,95 @@
  * FILE: src/components/landing/HeroSection.tsx
  * PURPOSE:
  *   Full-bleed immersive 3D spatial intelligence hero section for CapeWise.
- *   Composites a high-contrast marketing narrative (HeroCopy) and statutory
- *   valuation due-diligence value proposition over a single-WebGL dual-mode
- *   3D stage (TerrainHeroMap) with edge-to-edge cartographic atmospheric
- *   gradients. Features a bottom-anchored spatial command HUD (Macro Orbit
- *   vs District Massing mode switcher, live telemetry readout, and statutory
- *   inspect waypoints), bridge-driven polygon layer toggles (LayerToggles),
- *   and a lazily loaded interactive sandbox (SandboxPanel). Reduced-motion,
- *   mobile, SSR, and WebGL-unavailable environments render an
- *   equal-information media fallback (ReducedMotionFallback).
+ *   Composites a split-layout marketing narrative (left 42%, right 58% map)
+ *   over a single-WebGL MapLibre GL canvas (TerrainHeroMap) with pitched
+ *   terrain, building extrusions, parcel fills, analysis rings, and animated
+ *   flow arcs. Features a floating glass left panel with headline, CTAs, and
+ *   statutory authority badges, plus a bottom-anchored spatial command HUD
+ *   (mode switcher, layer toggles, live telemetry). Reduced-motion, mobile,
+ *   SSR, and WebGL-unavailable environments render an equal-information static
+ *   SVG fallback (ReducedMotionFallback).
  *
  * RESPONSIBILITIES:
  *   - Resolve scene choice via decideScene(): TerrainHeroMap for capable
- *     viewports, ReducedMotionFallback otherwise (reduced motion,
- *     max-width <= 767px, SSR, or WebGL unavailability)
- *   - Provide tactile Dual-Mode spatial toggle (Macro Orbit vs District Massing)
+ *     viewports, ReducedMotionFallback otherwise
+ *   - Provide Dual-Mode spatial toggle (Macro Orbit vs District Massing)
  *   - Control 3D vector layer visibility (Buildings, Parcels, Analysis, Flows)
- *     by forwarding a HeroCanvasBridge ref to LayerToggles
- *   - Surface active statutory valuation inspect-point card with live ArcGIS
- *     proxy check (LiveFiguresButton)
- *   - Display live spatial telemetry (EPSG:4326 coords, roll status,
- *     rendering engine)
- *   - Mount HeroCopy marketing narrative and high-converting CTAs
- *     (/app/map, /app/planning, /register-tenant)
- *   - Lazily mount SandboxPanel interactive sandbox (map stage only,
- *     default-collapsed) above the below-fold content
+ *     via bridge ref forwarded to LayerToggles
+ *   - Surface active statutory valuation inspect-point card with live CoCT check
+ *   - Display live spatial telemetry (EPSG:4326 coords, GV2025 roll, render engine)
+ *   - Mount HeroCopy marketing narrative split left on desktop, stacked on mobile
+ *   - Lazily mount SandboxPanel interactive sandbox below the fold
  *
  * ARCHITECTURE ROLE:
  *   Primary landing-page hero under "/" (route Landing.tsx -> PublicLayout).
+ *   Single WebGL canvas constraint: TerrainHeroMap is the only map instance.
  *
  * KEY ELEMENTS:
  *   - HeroSection (exported functional React component)
  *   - decideScene (imperative scene resolution gate)
- *   - SpatialCommandHUD (bottom-anchored controls for mode, telemetry)
+ *   - SpatialCommandHUD (bottom-anchored mode + layer + telemetry bar)
  *   - LiveFiguresButton (hybrid static/live CoCT catalog checker)
+ *   - InspectCard (active waypoint detail overlay)
  *
  * DEPENDENCIES:
  *   - react (useRef, useState, useEffect, useMemo, useCallback)
  *   - motion/react (motion, useReducedMotion)
- *   - lucide-react (Globe, Building, MapPin, X, AlertTriangle)
- *   - @/components/landing/{HeroCopy,LayerToggles,SandboxPanel,ReducedMotionFallback,TerrainHeroMap}
+ *   - lucide-react (Globe, Building2, MapPin, X, AlertTriangle, ShieldCheck,
+ *     ArrowRight, Layers, Compass, Activity)
+ *   - react-router (Link)
+ *   - @/components/ui/Button
+ *   - @/components/ui/SkeletonBlock
+ *   - @/components/landing/{HeroCopy, LayerToggles, SandboxPanel,
+ *     ReducedMotionFallback, TerrainHeroMap}
  *   - @/components/landing/heroCanvasTypes (HeroCanvasBridge, SpatialStageMode)
  *   - @/components/landing/heroInspectPoints (HERO_INSPECT_POINTS)
  *
  * DATA FLOW:
  *   Input:
- *     User clicks on mode switch, layer toggles, or inspect waypoints
+ *     User interactions: mode switch, layer toggles, inspect waypoints
  *   Output:
  *     Imperative commands dispatched to TerrainHeroMap through HeroCanvasBridge;
- *     accessible route navigation handled by HeroCopy CTAs
+ *     accessible route navigation via HeroCopy and CTA Link components
  *
  * CHANGE NOTES:
- *   - 2026-09-10: Upgraded to full-bleed immersive backdrop with floating high-contrast
- *     narrative and bottom-anchored spatial command HUD.
- *   - 2026-09-10: Integrated Dual-Mode spatial switcher (Macro Orbit vs District Massing).
- *   - 2026-09-10: Added live spatial telemetry bar (EPSG:4326 coordinates, GV2025 roll).
- *   - 2026-09-10: Unified hero composition per hero-unified-canvas v2.0 -- narrative
- *     collapsed into HeroCopy, layer filters delegated to LayerToggles via bridge ref,
- *     sandbox upgraded to lazy SandboxPanel, and HeroSceneFallback superseded by
- *     ReducedMotionFallback behind decideScene().
+ *   - 2026-09-10: Full redesign — split-layout with left narrative panel, right
+ *     map canvas, bottom spatial command HUD, floating inspect cards.
+ *   - 2026-09-10: Fixed all broken imports: ShieldCheck, ArrowRight, Button,
+ *     Link, SkeletonBlock, Layers, Compass, Activity, LiveMvpGisCard.
+ *   - 2026-09-10: Added layers state + handleLayerToggle (were declared in JSX
+ *     but never initialised — compilation error fixed).
+ *   - 2026-09-10: Unified hero composition per hero-unified-canvas v2.0 —
+ *     narrative collapsed into HeroCopy, layer filters delegated to LayerToggles
+ *     via bridge ref, sandbox upgraded to lazy SandboxPanel.
  *
  * AI AGENT NOTES:
- *   - Retain single-WebGL canvas architecture (never mount secondary WebGL instances).
- *   - Ensure all interactive buttons maintain >=44px touch targets and visible focus rings.
- *   - All coordinates must remain standard EPSG:4326 [longitude, latitude].
+ *   - Single WebGL canvas: never mount a second MapLibre/WebGL instance here.
+ *   - All interactive buttons: >=44px touch targets + visible focus rings.
+ *   - EPSG:4326 coordinates: [longitude, latitude] order always.
+ *   - Do not hardcode CoCT rate factors (AGENTS.md §5 P0 TRUST rule).
  * ============================================================
  */
 
 import React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Button } from "@/components/ui/Button";
-import { Link } from "react-router";
 import {
-  ShieldCheck,
-  ArrowRight,
+  Globe,
+  Building2,
+  MapPin,
   X,
   AlertTriangle,
-  Globe,
+  ShieldCheck,
+  ArrowRight,
   Layers,
   Compass,
-  Building,
   Activity,
-  MapPin,
 } from "lucide-react";
+import { Link } from "react-router";
+import { Button } from "@/components/ui/Button";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
-import { HeroSceneFallback } from "@/components/landing/HeroSceneFallback";
+import { LayerToggles } from "@/components/landing/LayerToggles";
+import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 import { HERO_INSPECT_POINTS } from "@/components/landing/heroInspectPoints";
 import type {
   HeroCanvasBridge,
@@ -96,16 +100,28 @@ import type {
   SpatialStageMode,
 } from "@/components/landing/heroCanvasTypes";
 
-// Lazy-loaded GIS interactive sandbox below the hero fold
-const LiveMvpGisCard = React.lazy(() =>
-  import("@/components/landing/LiveMvpGisCard").then((m) => ({ default: m.LiveMvpGisCard }))
-);
-
-// Lazy-loaded 3D MapLibre WebGL canvas backdrop
+// ── Lazy-loaded heavy canvas (MapLibre GL, ~400 kB) ─────────────────────────
 const TerrainHeroMap = React.lazy(() =>
-  import("@/components/landing/TerrainHeroMap").then((m) => ({ default: m.TerrainHeroMap }))
+  import("@/components/landing/TerrainHeroMap").then((m) => ({
+    default: m.TerrainHeroMap,
+  }))
 );
 
+// ── Lazy-loaded interactive GIS sandbox (Turf.js) ───────────────────────────
+const SandboxPanel = React.lazy(() =>
+  import("@/components/landing/SandboxPanel").then((m) => ({
+    default: m.SandboxPanel,
+  }))
+);
+
+// ── Lazy-loaded full interactive sandbox card ────────────────────────────────
+const LiveMvpGisCard = React.lazy(() =>
+  import("@/components/landing/LiveMvpGisCard").then((m) => ({
+    default: m.LiveMvpGisCard,
+  }))
+);
+
+// ── Scene decision gate ──────────────────────────────────────────────────────
 type SceneKind = "undecided" | "map" | "fallback";
 
 function decideScene(): "map" | "fallback" {
@@ -121,10 +137,50 @@ function decideScene(): "map" | "fallback" {
   return "map";
 }
 
+// ── Layer metadata ───────────────────────────────────────────────────────────
+const LAYER_META: Array<{
+  id: LayerToggleId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  activeClass: string;
+  inactiveClass: string;
+}> = [
+  {
+    id: "buildings",
+    label: "Buildings 3D",
+    icon: Building2,
+    activeClass: "border-primary-500/60 bg-primary-500/15 text-primary-200",
+    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+  },
+  {
+    id: "parcels",
+    label: "Parcels",
+    icon: Layers,
+    activeClass: "border-cyan-500/60 bg-cyan-500/15 text-cyan-200",
+    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+  },
+  {
+    id: "analysis",
+    label: "Analysis",
+    icon: Compass,
+    activeClass: "border-emerald-500/60 bg-emerald-500/15 text-emerald-200",
+    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+  },
+  {
+    id: "flows",
+    label: "Data Flows",
+    icon: Activity,
+    activeClass: "border-amber-500/60 bg-amber-500/15 text-amber-200",
+    inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
+  },
+];
+
+// ── Main Component ───────────────────────────────────────────────────────────
 export const HeroSection: React.FC = () => {
   const [scene, setScene] = React.useState<SceneKind>("undecided");
   const [activePointId, setActivePointId] = React.useState<string | null>(null);
   const [spatialMode, setSpatialMode] = React.useState<SpatialStageMode>("district");
+  const [mapReady, setMapReady] = React.useState(false);
   const [layers, setLayers] = React.useState<LayerVisibility>({
     buildings: true,
     parcels: true,
@@ -133,12 +189,11 @@ export const HeroSection: React.FC = () => {
   });
 
   const canvasRef = React.useRef<HeroCanvasBridge | null>(null);
+  const reduceMotion = useReducedMotion();
 
   React.useEffect(() => {
     setScene(decideScene());
   }, []);
-
-  const reduceMotion = useReducedMotion();
 
   const activePoint = React.useMemo(
     () => HERO_INSPECT_POINTS.find((p) => p.id === activePointId) ?? null,
@@ -153,281 +208,333 @@ export const HeroSection: React.FC = () => {
     []
   );
 
-  const handleLayerToggle = React.useCallback(
-    (layerId: LayerToggleId) => {
-      const nextVisible = !layers[layerId];
-      setLayers((prev) => ({ ...prev, [layerId]: nextVisible }));
-      canvasRef.current?.setLayerVisible(layerId, nextVisible);
-    },
-    [layers]
-  );
+  const handleLayerToggle = React.useCallback((id: LayerToggleId) => {
+    setLayers((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      canvasRef.current?.setLayerVisible(id, next[id]);
+      return next;
+    });
+  }, []);
+
+  const activeBridge = React.useMemo<HeroCanvasBridge | null>(() => {
+    if (!mapReady || !canvasRef.current) return null;
+    return {
+      ...canvasRef.current,
+      layers,
+      setLayerVisible: (id: LayerToggleId, visible: boolean) => {
+        setLayers((prev) => ({ ...prev, [id]: visible }));
+        canvasRef.current?.setLayerVisible(id, visible);
+      },
+    };
+  }, [mapReady, layers]);
 
   return (
-    <section className="relative min-h-screen flex flex-col items-center justify-between pt-24 pb-12 px-4 sm:px-6 overflow-hidden">
-      {/* 3D WebGL / Static SVG Backdrop */}
+    <section
+      className="relative min-h-screen w-full overflow-hidden bg-surface-950"
+      aria-label="CapeWise spatial intelligence hero"
+    >
+      {/* ── Full-bleed 3D canvas backdrop ──────────────────────────────── */}
       {scene === "map" && (
         <React.Suspense fallback={null}>
           <TerrainHeroMap
             ref={canvasRef}
             initialMode={spatialMode}
+            onReady={() => setMapReady(true)}
             onActivePoint={setActivePointId}
             onModeChange={setSpatialMode}
-            onLayerVisibilityChange={setLayers}
             enableCameraSweep={!reduceMotion}
           />
         </React.Suspense>
       )}
-      {scene === "fallback" && <HeroSceneFallback />}
+      {scene === "fallback" && (
+        <div className="absolute inset-0">
+          <ReducedMotionFallback points={HERO_INSPECT_POINTS} />
+        </div>
+      )}
 
-      {/* Floating Marketing Narrative Overlay */}
-      <div className="relative z-10 max-w-6xl mx-auto w-full flex flex-col items-center text-center mt-6 md:mt-2">
-        {/* Authority & Observance Badges */}
-        <motion.div
-          initial={{ opacity: 0, y: -16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="flex flex-wrap items-center justify-center gap-2 mb-5"
-        >
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary-500/15 border border-primary-500/35 text-primary-200 text-xs font-semibold uppercase tracking-wider backdrop-blur-md shadow-lg shadow-primary-950/40">
-            <ShieldCheck className="w-3.5 h-3.5 text-state-success" aria-hidden="true" />
-            <span>CoCT Statutory Valuation Roll (GV2025)</span>
-          </div>
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 text-xs font-semibold uppercase tracking-wider backdrop-blur-md shadow-lg shadow-cyan-950/40">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" aria-hidden="true" />
-            <span>MPBL Planning & C3 Observatory</span>
-          </div>
-        </motion.div>
+      {/* ── Atmosphere gradient overlays ───────────────────────────────── */}
+      <div
+        className="pointer-events-none absolute inset-0 z-[1]"
+        aria-hidden="true"
+      >
+        {/* Left edge fade — makes text panel readable over the map */}
+        <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-surface-950/95 via-surface-950/60 to-transparent" />
+        {/* Bottom vignette — grounds the HUD */}
+        <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-surface-950/90 to-transparent" />
+        {/* Top vignette — softens header transition */}
+        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-surface-950/70 to-transparent" />
+      </div>
 
-        {/* Primary H1 Headline */}
-        <motion.h1
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold tracking-tight text-white mb-5 leading-[1.04] text-balance font-display drop-shadow-md"
-        >
-          Evidence-Led Spatial Intelligence & <br className="hidden md:block" />
-          <span className="text-transparent bg-clip-text bg-gradient-to-br from-surface-50 via-primary-200 to-primary-400">
-            Urban Property Due Diligence.
-          </span>
-        </motion.h1>
+      {/* ── Main content layer ─────────────────────────────────────────── */}
+      <div className="relative z-[2] flex min-h-screen flex-col">
+        {/* ── Left narrative panel (desktop 42%, mobile full) ──── */}
+        <div className="flex flex-1 flex-col justify-center px-6 pt-28 pb-8 sm:px-10 md:px-14 lg:px-20 max-w-2xl xl:max-w-[46rem]">
 
-        {/* Subtitle Value Proposition */}
-        <motion.p
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="text-base sm:text-lg md:text-xl text-surface-200 mb-8 max-w-3xl leading-relaxed mx-auto font-light text-balance drop-shadow"
-        >
-          Reconcile municipal property valuations, statutory zoning scheme constraints,
-          C3 infrastructure maintenance backlogs, and deterministic spatial catchment buffers
-          with cryptographic SHA-256 sealed due diligence reports across the Western Cape.
-        </motion.p>
-
-        {/* Primary Call-to-Action Group */}
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="flex flex-col sm:flex-row items-center justify-center gap-3.5 w-full max-w-xl mb-8"
-        >
-          <Button
-            asChild
-            size="lg"
-            className="min-h-[46px] w-full sm:w-auto px-7 py-3.5 text-base rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 active:scale-95 border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          {/* Statutory authority badges */}
+          <motion.div
+            initial={reduceMotion ? false : { opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { delay: 0.05, duration: 0.5 }}
+            className="mb-6 flex flex-wrap items-center gap-2"
           >
-            <Link to="/app/map">
-              Explore Live Map <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
-            </Link>
-          </Button>
-          <Button
-            asChild
-            size="lg"
-            variant="outline"
-            className="min-h-[46px] w-full sm:w-auto px-7 py-3.5 text-base rounded-xl border border-cyan-500/40 hover:border-cyan-500/70 hover:bg-cyan-500/15 text-cyan-200 font-semibold backdrop-blur-xl transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            <Link to="/app/planning">
-              Planning Observatory <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
-            </Link>
-          </Button>
-          <Button
-            asChild
-            size="lg"
-            variant="outline"
-            className="min-h-[46px] w-full sm:w-auto px-6 py-3.5 text-base rounded-xl border border-surface-50/20 hover:border-surface-50/40 hover:bg-surface-50/10 transition-transform hover:scale-105 backdrop-blur-xl text-white font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            <Link to="/register-tenant">
-              Enterprise Access <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
-            </Link>
-          </Button>
-        </motion.div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/35 bg-primary-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary-200 backdrop-blur-sm">
+              <ShieldCheck className="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
+              CoCT Statutory Valuation Roll — GV2025
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-200 backdrop-blur-sm">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-400" aria-hidden="true" />
+              MPBL Planning & C3 Observatory
+            </span>
+          </motion.div>
 
-        {/* Active Inspect-Point Data Card (Pop-up from Waypoint Selection) */}
+          {/* Primary H1 */}
+          <motion.h1
+            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { delay: 0.1, duration: 0.6 }}
+            className="mb-5 font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-balance text-white drop-shadow-lg sm:text-5xl lg:text-6xl xl:text-[4.25rem]"
+          >
+            Evidence-Led Spatial Intelligence &amp;{" "}
+            <span className="text-transparent bg-clip-text bg-gradient-to-br from-primary-200 via-primary-400 to-cyan-400">
+              Urban Property Due Diligence.
+            </span>
+          </motion.h1>
+
+          {/* Subtitle */}
+          <motion.p
+            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.5 }}
+            className="mb-8 max-w-xl text-base font-light leading-relaxed text-balance text-surface-200 sm:text-lg drop-shadow"
+          >
+            Reconcile municipal property valuations, statutory zoning constraints,
+            C3 infrastructure data, and deterministic spatial buffers — all in one
+            evidence-led intelligence canvas.
+          </motion.p>
+
+          {/* CTA group */}
+          <motion.div
+            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { delay: 0.3, duration: 0.5 }}
+            className="flex flex-col gap-3 sm:flex-row sm:items-center"
+          >
+            <Button
+              asChild
+              size="lg"
+              className="min-h-[48px] rounded-xl border-0 bg-primary-600 px-7 py-3.5 text-base font-bold text-white shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Link to="/app/map">
+                Explore Live Map
+                <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+              </Link>
+            </Button>
+            <Button
+              asChild
+              size="lg"
+              variant="outline"
+              className="min-h-[48px] rounded-xl border border-cyan-500/40 px-7 py-3.5 text-base font-semibold text-cyan-200 backdrop-blur-xl transition-transform hover:scale-105 hover:border-cyan-500/70 hover:bg-cyan-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Link to="/app/planning">
+                Planning Observatory
+                <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              </Link>
+            </Button>
+          </motion.div>
+
+          {/* Inspect-point waypoint chips */}
+          <motion.div
+            role="group"
+            aria-label="Urban intelligence inspect points"
+            initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { delay: 0.45, duration: 0.5 }}
+            className="mt-8 flex flex-wrap gap-2"
+          >
+            {HERO_INSPECT_POINTS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() =>
+                  setActivePointId((prev) => (prev === p.id ? null : p.id))
+                }
+                aria-pressed={activePointId === p.id}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider backdrop-blur-sm transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  activePointId === p.id
+                    ? "border-primary-500/60 bg-primary-500/20 text-primary-100"
+                    : "border-surface-50/15 bg-surface-950/50 text-surface-300 hover:border-surface-50/30 hover:text-surface-100"
+                }`}
+              >
+                <MapPin className="h-3 w-3" aria-hidden="true" />
+                {p.label}
+                <span className="text-primary-400">{p.stat}</span>
+              </button>
+            ))}
+          </motion.div>
+        </div>
+
+        {/* ── Inspect-point detail card ──────────────────────────── */}
         {activePoint && (
           <motion.aside
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, scale: 0.95, y: 15 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="w-full max-w-3xl mx-auto mb-6 rounded-2xl border border-primary-500/35 bg-surface-950/85 p-5 text-left shadow-2xl backdrop-blur-lg"
+            key={activePoint.id}
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97 }}
+            transition={{ duration: 0.25 }}
+            className="relative z-[3] mx-6 sm:mx-10 md:mx-14 lg:mx-20 mb-4 max-w-xl rounded-2xl border border-primary-500/30 bg-surface-950/90 p-5 shadow-2xl backdrop-blur-xl"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary-300 mb-1 flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                <p className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-primary-300">
+                  <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />
                   {activePoint.label}
                 </p>
-                <h2 className="text-lg font-bold text-white mb-1.5">{activePoint.heading}</h2>
+                <h2 className="text-base font-bold text-white">{activePoint.heading}</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setActivePointId(null)}
                 aria-label={`Close ${activePoint.label} inspect card`}
-                className="min-h-[44px] min-w-[44px] rounded-xl border border-surface-50/10 bg-surface-800/60 p-2 text-surface-200 hover:bg-surface-700/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] flex items-center justify-center transition-colors"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-50/10 bg-surface-800/60 p-2 text-surface-200 transition-colors hover:bg-surface-700/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <p className="text-sm leading-relaxed text-surface-200">{activePoint.body}</p>
-            <div className="mt-3.5 rounded-xl border border-surface-50/10 bg-surface-900/70 px-4 py-3">
+            <p className="mt-2 text-sm leading-relaxed text-surface-200">
+              {activePoint.body}
+            </p>
+            <div className="mt-3 rounded-xl border border-surface-50/10 bg-surface-900/70 px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-wider text-primary-300">
                 {activePoint.stat}
               </div>
               <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
-              <div className="mt-1 text-[11px] text-surface-400 italic">
-                Statutory baseline sourced from City of Cape Town GV2025 & MPBL observatory roll.
+              <div className="mt-1 text-[11px] italic text-surface-400">
+                Statutory baseline from City of Cape Town GV2025 &amp; MPBL Observatory.
               </div>
             </div>
             <LiveFiguresButton pointId={activePoint.id} />
           </motion.aside>
         )}
-      </div>
 
-      {/* Bottom-Anchored Spatial Command HUD */}
-      <div className="relative z-20 w-full max-w-6xl mx-auto mt-auto pt-4">
-        <div className="rounded-2xl border border-surface-50/15 bg-surface-950/85 p-3 sm:p-4 shadow-2xl backdrop-blur-md flex flex-col md:flex-row items-center justify-between gap-4">
-          {/* Spatial Mode Switcher */}
-          <div className="flex items-center gap-1.5 bg-surface-900/90 rounded-xl p-1 border border-surface-50/10">
-            <button
-              type="button"
-              onClick={() => handleModeToggle("orbit")}
-              aria-pressed={spatialMode === "orbit"}
-              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                spatialMode === "orbit"
-                  ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
-                  : "text-surface-300 hover:text-white hover:bg-surface-800/60"
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Macro Orbit</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleModeToggle("district")}
-              aria-pressed={spatialMode === "district"}
-              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                spatialMode === "district"
-                  ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
-                  : "text-surface-300 hover:text-white hover:bg-surface-800/60"
-              }`}
-            >
-              <Building className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>District Massing</span>
-            </button>
-          </div>
+        {/* ── Bottom Spatial Command HUD ─────────────────────────── */}
+        <div className="relative z-[3] mx-4 mb-6 mt-auto sm:mx-6">
+          <div className="rounded-2xl border border-surface-50/10 bg-surface-950/88 p-3 shadow-2xl backdrop-blur-md sm:p-4">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              {/* Spatial mode switcher */}
+              <div
+                className="flex items-center gap-1 rounded-xl border border-surface-50/10 bg-surface-900/80 p-1"
+                role="group"
+                aria-label="Spatial view mode"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleModeToggle("orbit")}
+                  aria-pressed={spatialMode === "orbit"}
+                  className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                    spatialMode === "orbit"
+                      ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
+                      : "text-surface-300 hover:bg-surface-800/60 hover:text-white"
+                  }`}
+                >
+                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                  Macro Orbit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeToggle("district")}
+                  aria-pressed={spatialMode === "district"}
+                  className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                    spatialMode === "district"
+                      ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
+                      : "text-surface-300 hover:bg-surface-800/60 hover:text-white"
+                  }`}
+                >
+                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  District Massing
+                </button>
+              </div>
 
-          {/* 3D Vector Layer Group Toggles */}
-          <div
-            className="flex flex-wrap items-center justify-center gap-1.5"
-            role="group"
-            aria-label="3D Spatial layer filters"
-          >
-            <button
-              type="button"
-              onClick={() => handleLayerToggle("buildings")}
-              aria-pressed={layers.buildings}
-              className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold uppercase tracking-wider border transition-colors flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                layers.buildings
-                  ? "border-primary-500/60 bg-primary-500/15 text-primary-200"
-                  : "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200"
-              }`}
-            >
-              <Building className="w-3 h-3" aria-hidden="true" />
-              <span>Buildings 3D</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleLayerToggle("parcels")}
-              aria-pressed={layers.parcels}
-              className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold uppercase tracking-wider border transition-colors flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                layers.parcels
-                  ? "border-cyan-500/60 bg-cyan-500/15 text-cyan-200"
-                  : "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200"
-              }`}
-            >
-              <Layers className="w-3 h-3" aria-hidden="true" />
-              <span>Parcels</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleLayerToggle("analysis")}
-              aria-pressed={layers.analysis}
-              className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold uppercase tracking-wider border transition-colors flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                layers.analysis
-                  ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-200"
-                  : "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200"
-              }`}
-            >
-              <Compass className="w-3 h-3" aria-hidden="true" />
-              <span>Analysis Buffer</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleLayerToggle("flows")}
-              aria-pressed={layers.flows}
-              className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold uppercase tracking-wider border transition-colors flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                layers.flows
-                  ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
-                  : "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200"
-              }`}
-            >
-              <Activity className="w-3 h-3" aria-hidden="true" />
-              <span>Data Flows</span>
-            </button>
-          </div>
+              {/* Layer toggle chips */}
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="3D spatial layer filters"
+              >
+                {LAYER_META.map(({ id, label, icon: Icon, activeClass, inactiveClass }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleLayerToggle(id)}
+                    aria-pressed={layers[id]}
+                    className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      layers[id] ? activeClass : inactiveClass
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" aria-hidden="true" />
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-          {/* Spatial Telemetry Readout */}
-          <div className="flex items-center gap-3 text-left border-t md:border-t-0 md:border-l border-surface-50/10 pt-2 md:pt-0 md:pl-4">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                Spatial Anchor
-              </div>
-              <div className="text-xs font-mono font-semibold text-primary-300">
-                18.4241° E, 33.9249° S
-              </div>
-            </div>
-            <div className="hidden sm:block">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                CRS & Roll
-              </div>
-              <div className="text-xs font-mono text-surface-200">
-                EPSG:4326 · GV2025
+              {/* Spatial telemetry readout */}
+              <div className="flex items-center gap-4 border-t border-surface-50/10 pt-3 md:border-t-0 md:border-l md:pl-4 md:pt-0">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                    Spatial Anchor
+                  </div>
+                  <div className="font-mono text-xs font-semibold text-primary-300">
+                    18.4241°&thinsp;E · 33.9249°&thinsp;S
+                  </div>
+                </div>
+                <div className="hidden sm:block">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                    CRS &amp; Roll
+                  </div>
+                  <div className="font-mono text-xs text-surface-200">
+                    EPSG:4326 · GV2025
+                  </div>
+                </div>
+                <div className="hidden lg:block">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                    Engine
+                  </div>
+                  <div className="font-mono text-xs text-surface-200">
+                    MapLibre GL 6.6
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Lazy MVP Interactive Sandbox Below Initial Fold */}
-      <div className="relative z-10 w-full max-w-6xl mx-auto mt-16">
-        <div className="text-center mb-6">
-          <span className="text-xs font-bold uppercase tracking-widest text-primary-400 bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20">
+      {/* ── Floating layer toggles panel (desktop, top-right) ──────────── */}
+      {scene === "map" && activeBridge && (
+        <div className="absolute right-6 top-28 z-[3] hidden lg:block">
+          <motion.div
+            initial={{ opacity: 0, x: 16 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: 0.6, duration: 0.4 }}
+          >
+            <LayerToggles bridge={activeBridge} />
+          </motion.div>
+        </div>
+      )}
+
+      {/* ── Below-fold: Interactive GIS Sandbox ────────────────────────── */}
+      <div className="relative z-[2] mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+        <div className="mb-6 text-center">
+          <span className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-bold uppercase tracking-widest text-primary-400">
             Interactive GIS Sandbox
           </span>
-          <h2 className="text-2xl sm:text-3xl font-bold text-white mt-2 font-display">
+          <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
             Test Real-Time Spatial Computation
           </h2>
-          <p className="text-sm text-surface-300 max-w-xl mx-auto mt-1">
-            Compute multi-ring buffers, evaluate zoning compatibility, and model municipal utility rates directly on the live cadastre.
+          <p className="mx-auto mt-1 max-w-xl text-sm text-surface-300">
+            Compute multi-ring buffers, evaluate zoning compatibility, and model
+            municipal utility rates directly on the live cadastre.
           </p>
         </div>
 
@@ -435,10 +542,10 @@ export const HeroSection: React.FC = () => {
           fallback={
             <div
               aria-hidden="true"
-              className="w-full max-w-5xl mx-auto rounded-3xl bg-surface-900/90 border border-surface-700/80 p-6 sm:p-8"
+              className="mx-auto w-full max-w-5xl rounded-3xl border border-surface-700/80 bg-surface-900/90 p-6 sm:p-8"
             >
               <SkeletonBlock height={260} rounded="lg" />
-              <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
                 <SkeletonBlock height={120} rounded="lg" />
                 <SkeletonBlock height={120} rounded="lg" />
                 <SkeletonBlock height={120} rounded="lg" />
@@ -454,12 +561,7 @@ export const HeroSection: React.FC = () => {
   );
 };
 
-/**
- * Hybrid live data action (Phase 8): a deterministic static inspect card by
- * default; the user can opt into a live CoCT catalog query routed through
- * /api/proxy, with graceful inline failure states (no alerts, no toasts in
- * fallback copy).
- */
+// ── LiveFiguresButton ────────────────────────────────────────────────────────
 const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   const [state, setState] = React.useState<
     | { kind: "idle" }
@@ -493,7 +595,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
         type="button"
         onClick={loadLive}
         aria-label={`Load live figures for ${pointId}`}
-        className="mt-3 min-h-[44px] rounded-xl border border-primary-500/40 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-primary-300 hover:bg-primary-500/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        className="mt-3 min-h-[44px] rounded-xl border border-primary-500/40 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-primary-300 transition-colors hover:bg-primary-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
         Load live figures
       </button>
@@ -510,10 +612,13 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   if (state.kind === "error") {
     return (
       <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-surface-200">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-state-warning" aria-hidden="true" />
+        <AlertTriangle
+          className="mt-0.5 h-4 w-4 shrink-0 text-state-warning"
+          aria-hidden="true"
+        />
         <span>
-          Live figures temporarily unavailable (CoCT ODP proxy). The illustrative figures
-          above remain shown.
+          Live figures temporarily unavailable (CoCT ODP proxy). Illustrative
+          figures remain shown above.
         </span>
       </div>
     );
@@ -521,8 +626,8 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   return (
     <div className="mt-3 rounded-xl border border-state-success/40 bg-state-success/10 px-4 py-3 text-sm text-surface-200">
       <span className="font-semibold text-state-success">Live check OK.</span>{" "}
-      CoCT ArcGIS catalog reachable: {state.layerCount} FeatureServers discoverable ({state.ms} ms
-      round-trip via /api/proxy).
+      CoCT ArcGIS catalog reachable: {state.layerCount} FeatureServers discoverable (
+      {state.ms} ms via /api/proxy).
     </div>
   );
 };

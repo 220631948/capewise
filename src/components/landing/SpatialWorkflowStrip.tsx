@@ -6,85 +6,120 @@
  *   CapeWise spatial computation chain: geodesic buffer creation,
  *   cadastral parcel resolution, vector intersection, statutory
  *   FY2025 valuation application, and auditable export.
+ *   Redesigned with spatial intelligence design language — pipeline
+ *   steps rendered as connected nodes with GeoConnection lines,
+ *   step numbered badges, and layer-coded accents.
  *
  * RESPONSIBILITIES:
- *   - Render the 5-stage spatial analyst pipeline
- *   - Animate step cards into view on scroll
+ *   - Render the 5-stage spatial analyst pipeline as connected nodes
+ *   - Animate step cards into view on scroll with staggered delay
  *   - Display the shared DataSourceChip provenance pill
+ *   - Show connector lines between steps (desktop)
  *
  * ARCHITECTURE ROLE:
- *   Replaces the prior WorkflowSection (Evidence-Led Due Diligence
- *   Pipeline) under hero-unified-canvas.md v2.0 §7. Mirrors the
- *   agent-core POC 6 chain (spatial_buffer -> cct_parcels ->
- *   spatial_intersection -> valuation/evidence) so marketing copy
- *   matches the real product workflow exactly.
+ *   Replaces the prior WorkflowSection (hero-unified-canvas.md v2.0 §7).
+ *   Mirrors the agent-core POC 6 chain exactly.
  *
  * KEY ELEMENTS:
  *   - SpatialWorkflowStrip (exported React.FC)
  *   - STEPS array (buffer -> parcels -> intersect -> valuations -> export)
- *   - DataSourceChip (imported from canonical landing component)
  *
  * DEPENDENCIES:
- *   - motion/react (motion, useReducedMotion); lucide-react icons
- *   - @/components/landing/DataSourceChip (canonical)
+ *   - motion/react; lucide-react icons
+ *   - @/components/landing/DataSourceChip
+ *   - @/components/landing/spatial/SpatialPrimitives
  *
  * DATA FLOW:
- *   Input:
- *     None (static marketing copy)
- *   Output:
- *     Rendered spatial workflow strip
+ *   Input: None (static marketing copy)
+ *   Output: Rendered spatial workflow strip
  *
  * CHANGE NOTES:
- *   - 2026-09-09: New component replacing WorkflowSection.tsx
- *     (deleted) per approved section restructure. Steps aligned to
- *     the real agent-core tool chain; DataSourceChip now imported
- *     from the canonical file instead of being inlined.
- *   - 2026-09-09: Added useReducedMotion support to respect user vestibular
- *     preferences and added aria-labelledby to section landmark.
+ *   - 2026-09-10: Redesigned with spatial intelligence design language.
+ *     Connected pipeline nodes with GeoConnection, SpatialStepBadge,
+ *     and layer-coded step accents.
+ *   - 2026-09-09: New component replacing WorkflowSection.tsx.
  *
  * AI AGENT NOTES:
- *   - Keep surface and primary token families only; no slate/white hex
- *   - Step names must mirror agent-core tool names (do not drift
- *     into marketing-only language for the strip's step titles)
+ *   - Step names must mirror agent-core tool names (do not drift)
+ *   - surface-* and primary-* token families only
  * ============================================================
  */
 
 import React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import {
-  Disc3,
-  MapPinned,
-  Blend,
-  Calculator,
-  FileDown,
-} from "lucide-react";
+import { Disc3, MapPinned, Blend, Calculator, FileDown } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
+import {
+  SpatialSectionHeader,
+  SpatialStepBadge,
+  GeoConnection,
+} from "@/components/landing/spatial/SpatialPrimitives";
 
-const STEPS = [
+type StepAccent = "primary" | "cyan" | "emerald" | "amber" | "rose";
+
+interface WorkflowStep {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  shortTitle: string;
+  desc: string;
+  accent: StepAccent;
+  iconBg: string;
+  iconColor: string;
+}
+
+const ACCENT_BORDER: Record<StepAccent, string> = {
+  primary: "border-primary-500/30 hover:border-primary-500/60",
+  cyan: "border-cyan-500/30 hover:border-cyan-500/60",
+  emerald: "border-emerald-500/30 hover:border-emerald-500/60",
+  amber: "border-amber-500/30 hover:border-amber-500/60",
+  rose: "border-rose-500/30 hover:border-rose-500/60",
+};
+
+const STEPS: WorkflowStep[] = [
   {
     icon: Disc3,
     title: "1. Buffer",
-    desc: "Create a geodesic Turf.js buffer (default 500 m, steps 64) around a freeze point in EPSG:4326, with null-island guardrails.",
+    shortTitle: "Buffer",
+    desc: "Geodesic Turf.js buffer (default 500 m, steps 64) around a freeze point in EPSG:4326, with null-island guardrails.",
+    accent: "primary",
+    iconBg: "bg-primary-500/10",
+    iconColor: "text-primary-400",
   },
   {
     icon: MapPinned,
     title: "2. Parcels",
+    shortTitle: "Parcels",
     desc: "Resolve the exact cadastral parcel registry records (erf, zoning, ward) from the CoCT ArcGIS FeatureServer join.",
+    accent: "cyan",
+    iconBg: "bg-cyan-500/10",
+    iconColor: "text-cyan-400",
   },
   {
     icon: Blend,
     title: "3. Intersect",
-    desc: "Run vector intersection between the buffer geometry and zoning/intensity layers, computing empirical overlap evidence.",
+    shortTitle: "Intersect",
+    desc: "Vector intersection between the buffer geometry and zoning/intensity layers, computing empirical overlap evidence.",
+    accent: "emerald",
+    iconBg: "bg-emerald-500/10",
+    iconColor: "text-emerald-400",
   },
   {
     icon: Calculator,
     title: "4. Valuations",
-    desc: "Apply the canonical coctFY2025() statutory rate tiers to taxable valuation, deriving monthly property rates and utility estimates.",
+    shortTitle: "Valuations",
+    desc: "Apply canonical coctFY2025() statutory rate tiers to taxable valuation, deriving monthly property rates and utility estimates.",
+    accent: "amber",
+    iconBg: "bg-amber-500/10",
+    iconColor: "text-amber-400",
   },
   {
     icon: FileDown,
     title: "5. Export",
+    shortTitle: "Export",
     desc: "Compile the evidence dossier with citations per step and SHA-256 digests for packaging into legal-grade report snapshots.",
+    accent: "primary",
+    iconBg: "bg-primary-500/10",
+    iconColor: "text-primary-400",
   },
 ];
 
@@ -92,54 +127,124 @@ export const SpatialWorkflowStrip: React.FC = () => {
   const reduceMotion = useReducedMotion();
 
   return (
-    <section 
-      aria-labelledby="spatial-workflow-heading" 
-      className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 border-t border-surface-900 bg-surface-950/60"
+    <section
+      aria-labelledby="spatial-workflow-heading"
+      className="relative z-10 border-t border-surface-900 bg-surface-950/60 py-24 px-4 sm:py-32 sm:px-6"
     >
       <div className="max-w-7xl mx-auto">
-        <div className="mb-16 sm:mb-20 text-center max-w-3xl mx-auto">
-          <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
-            Analyst Workflow
-          </span>
-          <h2 id="spatial-workflow-heading" className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 text-balance font-display">
-            A deterministic <span className="text-primary-400">spatial compute chain.</span>
-          </h2>
-          <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
-            From geodesic buffer to sealed export — every stage is traceable to official CoCT open data.
-          </p>
-
-          {/* Data source provenance chip (canonical shared component) */}
+        <SpatialSectionHeader
+          eyebrow="Analyst Workflow"
+          id="spatial-workflow-heading"
+          title={
+            <>
+              A deterministic{" "}
+              <span className="text-primary-400">spatial compute chain.</span>
+            </>
+          }
+          subtitle="From geodesic buffer to sealed export — every stage is traceable to official CoCT open data."
+        >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
           </div>
-        </div>
+        </SpatialSectionHeader>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6">
+        {/* Desktop: horizontal pipeline with connectors */}
+        <div className="hidden lg:flex items-stretch gap-0">
           {STEPS.map((step, i) => {
             const Icon = step.icon;
+            const isLast = i === STEPS.length - 1;
             return (
-              <motion.div
-                key={step.title}
-                initial={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={reduceMotion ? { duration: 0 } : { delay: i * 0.1, duration: 0.4 }}
-                className="bg-surface-900/60 border border-surface-800 hover:border-primary-500/40 rounded-2xl p-6 backdrop-blur-md flex flex-col justify-between transition-all"
-              >
-                <div>
-                  <div className="p-3 bg-primary-500/10 text-primary-400 rounded-xl w-fit mb-4">
-                    <Icon className="w-6 h-6" />
+              <React.Fragment key={step.title}>
+                <motion.div
+                  initial={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={reduceMotion ? { duration: 0 } : { delay: i * 0.1, duration: 0.4 }}
+                  className={`flex-1 flex flex-col rounded-2xl border bg-surface-900/60 p-6 backdrop-blur-md transition-all duration-300 ${ACCENT_BORDER[step.accent]}`}
+                >
+                  {/* Step icon + number */}
+                  <div className="mb-4 flex items-center justify-between">
+                    <div className={`rounded-xl p-3 ${step.iconBg}`}>
+                      <Icon className={`h-5 w-5 ${step.iconColor}`} aria-hidden="true" />
+                    </div>
+                    <SpatialStepBadge step={i + 1} />
                   </div>
-                  <h3 className="text-base font-bold text-white mb-2 font-display">
+
+                  <h3 className="mb-2 font-display text-sm font-bold text-white">
                     {step.title}
                   </h3>
-                  <p className="text-xs text-surface-400 leading-relaxed">
+                  <p className="text-xs leading-relaxed text-surface-400">
                     {step.desc}
                   </p>
-                </div>
-              </motion.div>
+                </motion.div>
+
+                {/* Connector between steps */}
+                {!isLast && (
+                  <div className="flex items-center px-2">
+                    <GeoConnection className="w-8" />
+                  </div>
+                )}
+              </React.Fragment>
             );
           })}
+        </div>
+
+        {/* Mobile: vertical stacked list */}
+        <div className="lg:hidden flex flex-col gap-4">
+          {STEPS.map((step, i) => {
+            const Icon = step.icon;
+            const isLast = i === STEPS.length - 1;
+            return (
+              <React.Fragment key={step.title}>
+                <motion.div
+                  initial={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={reduceMotion ? { duration: 0 } : { delay: i * 0.08, duration: 0.35 }}
+                  className={`flex items-start gap-4 rounded-2xl border bg-surface-900/60 p-5 backdrop-blur-md ${ACCENT_BORDER[step.accent]}`}
+                >
+                  <div className={`shrink-0 rounded-xl p-2.5 ${step.iconBg}`}>
+                    <Icon className={`h-5 w-5 ${step.iconColor}`} aria-hidden="true" />
+                  </div>
+                  <div>
+                    <div className="mb-0.5 flex items-center gap-2">
+                      <h3 className="font-display text-sm font-bold text-white">
+                        {step.title}
+                      </h3>
+                    </div>
+                    <p className="text-xs leading-relaxed text-surface-400">
+                      {step.desc}
+                    </p>
+                  </div>
+                </motion.div>
+
+                {!isLast && (
+                  <div className="flex justify-center">
+                    <GeoConnection vertical className="h-6" />
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </div>
+
+        {/* Bottom provenance strip */}
+        <div className="mt-12 flex flex-wrap items-center justify-center gap-6 rounded-2xl border border-surface-800/60 bg-surface-900/40 px-6 py-4 backdrop-blur-sm">
+          {[
+            { label: "Data Jurisdiction", value: "City of Cape Town" },
+            { label: "Spatial Standard", value: "EPSG:4326" },
+            { label: "Computation", value: "Turf.js offline" },
+            { label: "Audit Assurance", value: "SHA-256 sealed" },
+          ].map(({ label, value }) => (
+            <div key={label} className="text-center">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                {label}
+              </div>
+              <div className="font-mono text-xs font-semibold text-surface-200">
+                {value}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </section>
