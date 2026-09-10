@@ -414,9 +414,15 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         zoom: INITIAL_CAMERA.zoom,
         pitch: INITIAL_CAMERA.pitch,
         bearing: INITIAL_CAMERA.bearing,
+        attributionControl: false,
       });
 
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false, showZoom: false }), 'bottom-right');
+      // a11y: decorative WebGL hero canvas inside aria-hidden container must not be focusable
+      map.keyboard.disable();
+      map.getContainer().setAttribute('tabindex', '-1');
+      const cv = map.getCanvasContainer().querySelector('canvas');
+      if (cv) cv.setAttribute('tabindex', '-1');
+      container.querySelectorAll('a, button').forEach((el) => el.setAttribute('tabindex', '-1'));
 
       map.on('load', () => {
         try {
