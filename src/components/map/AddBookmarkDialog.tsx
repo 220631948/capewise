@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Requires an active project to attach the bookmark.
  *   - Source type is inferred from the currently focused feature.
+ *   - 2026-09-09: Added keyboard Escape key dismissal and 44px accessible close button.
  *
  * AI AGENT NOTES:
  *   - Keep field validation consistent with the bookmark schema.
@@ -74,6 +75,18 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
       setProjectId(activeProject.id);
     }
   }, [activeProject, projectId]);
+
+  // Keyboard accessibility: Escape key dismisses open dialog
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   // Derive source info if feature is selected
   const targetSource = currentFeatureId ? ALL_SOURCES.find(s => 
@@ -119,7 +132,13 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
              <Bookmark className="h-5 w-5 text-rose-500" />
              Save Bookmark
           </h2>
-          <Button variant="ghost" size="icon" onClick={onClose} className="text-surface-400 hover:text-surface-900 -mr-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="Close Save Bookmark Dialog"
+            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2"
+          >
             <X className="h-5 w-5" />
           </Button>
         </div>
