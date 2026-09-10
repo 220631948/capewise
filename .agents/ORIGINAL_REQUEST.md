@@ -192,3 +192,48 @@ Route all STAC queries through the centralized DataGovernor to enforce in-flight
 - [ ] npm run build compiles both the Vite client bundle and the Express server cleanly.
 - [ ] All source files contain the required FILE: documentation header per AGENTS.md §10.
 </USER_REQUEST>
+
+## Follow-up — 2026-09-10T08:15:30Z
+
+<USER_REQUEST>
+Implement an outbound Model Context Protocol (MCP) server for CapeWise (capewise-mcp) providing dual-transport (local stdio CLI and remote Express SSE) access to the platform's spatial intelligence, cadastre search, zoning bulk calculators, and environmental dossiers for external AI assistants.
+
+Working directory: /home/mr/Desktop/firebase-project
+Integrity mode: development
+
+## Requirements
+
+### R1. MCP Server Core Engine & Dependencies
+Add `@modelcontextprotocol/sdk` to `package.json` and implement `src/mcp/capewiseMcpServer.ts` configuring a standard `McpServer` with structured tool definitions, input validation schemas (Zod), and error handling.
+
+### R2. Comprehensive 6-Tool Spatial Intelligence Suite
+Implement and register 6 MCP tools:
+1. `search_parcels`: Search Erf number, street address, or suburb across Cape Town cadastre with <5ms indexing.
+2. `get_property_dossier`: Full spatial context dossier (weather, NASA FIRMS fire WUI, USGS seismic, OSM transit, Sentinel-2 NDVI, CoCT municipal rates).
+3. `compute_zoning_envelope`: 3D building envelope, permissible height, floor factor, GFA caps, coverage %, and setbacks.
+4. `calculate_municipal_rates`: City of Cape Town statutory property rates, water, electricity, refuse, and statutory rebates.
+5. `query_overpass_transit`: Standalone Overpass QL transit stop search near coordinates with 6000ms abort timeout.
+6. `get_satellite_ndvi`: Standalone Sentinel-2 STAC NDVI and canopy health calculation with 90-day low-cloud fallback.
+
+### R3. Dual-Transport Support (CLI Stdio & Express SSE)
+- CLI Stdio Entry Point: Implement executable `bin/capewise-mcp.ts` connecting `capewiseMcpServer` to `StdioServerTransport` for direct desktop integration (Cursor, Claude Desktop, Antigravity).
+- Remote SSE Transport: Mount `GET /api/mcp/sse` and `POST /api/mcp/messages` endpoints in `server.ts` using `SSEServerTransport` for remote agent access.
+
+### R4. Performance & Spatial Safety Invariants
+Strictly enforce EPSG:4326 coordinates, Null-Island `[0,0]` rejection, finite number verification, and DataGovernor caching/coalescing across all tool executions.
+
+## Acceptance Criteria
+
+### Automated MCP Invariant Testing
+- [ ] Automated test suite in `scripts/test_capewise_mcp_server.ts` passes 100% with zero failures.
+- [ ] Validates all 6 tools execute with valid inputs and return structured JSON-RPC text/content responses.
+- [ ] Validates Erf 1029 (5 Retreat Rd, Cafda Village) lookup across `search_parcels`, `get_property_dossier`, and `compute_zoning_envelope`.
+- [ ] Validates strict rejection of Null-Island `[0,0]`, `NaN`, and out-of-bounds coordinates with structured MCP errors.
+- [ ] Validates StdioServerTransport and SSEServerTransport lifecycle.
+
+### Code Quality & Build Verification
+- [ ] `npx tsc --noEmit` exits with 0 errors.
+- [ ] `npx eslint --quiet "src/" server.ts bin/` exits with 0 errors.
+- [ ] `npm run build` compiles both the Vite client bundle and the Express server cleanly.
+- [ ] All source files contain the required `FILE:` documentation header per `AGENTS.md §10`.
+</USER_REQUEST>

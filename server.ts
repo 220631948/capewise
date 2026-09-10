@@ -91,6 +91,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-09 (GEV Spatial Intelligence): Mounted /api/context/property-dossier, /api/context/weather, /api/context/fires, /api/context/seismic with SSRF allowlisting, LRU caching, and Null-Island [0,0] rejection.
  *   - 2026-09-09: Eliminated synthetic mock polygons in getProvincialCadastreGeoJson; replaced with authoritative 200-feature WCG Surveyor General seed data + live background sync from /server2/. Hardened /api/places/nearby and /api/property/streetview-availability with EPSG:4326 bounds and Null-Island guards.
  *   - 2026-09-10 (Sentinel-2 Earth Observation): Mounted /api/context/earth-observation (GET/POST) with STAC NDVI, canopy health, urban heat resilience, DataGovernor coalescing, and Null-Island [0,0] guardrails.
+ *   - 2026-09-10 (Outbound MCP Server D19): Mounted official SSEServerTransport endpoints (GET /api/mcp/sse, POST /api/mcp/messages, POST /api/mcp/message) connecting createCapewiseMcpServer with 6-tool spatial intelligence suite.
+ *   - 2026-09-10 (Outbound MCP Server D19): Mounted official SSEServerTransport endpoints (GET /api/mcp/sse, POST /api/mcp/messages, POST /api/mcp/message) connecting createCapewiseMcpServer with 6-tool spatial intelligence suite.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -104,9 +106,8 @@ dotenv.config();
 import http from 'http';
 import express from "express";
 import path from "path";
-import { fileURLToPath } from "url";
 import admin from 'firebase-admin';
-import { cert, type App } from 'firebase-admin/app';
+import { cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { BigQuery } from '@google-cloud/bigquery';
@@ -142,7 +143,9 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
-import { createEngine, createDefaultRegistry, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 
@@ -3340,13 +3343,8 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // --- OUTBOUND MCP SSE / HTTP ENDPOINTS (ADR-0019 / D19) ---
-  interface McpSseSession {
-    sessionId: string;
-    createdAt: number;
-    res: any;
-  }
-  const mcpSessions = new Map<string, McpSseSession>();
+  // --- OUTBOUND MCP DUAL-TRANSPORT SSE / HTTP ENDPOINTS (ADR-0019 / D19) ---
+  const mcpSseTransports = new Map<string, SSEServerTransport>();
 
   const authenticateMcp = async (req: any, res: any): Promise<boolean> => {
     const apiKey = req.headers['x-capewise-api-key'] || req.query.apiKey;
@@ -3385,131 +3383,48 @@ Your answers MUST adhere to the following rules:
     const isAuthed = await authenticateMcp(req, res);
     if (!isAuthed) return;
 
-    const sessionId = crypto.randomUUID();
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    if (typeof (res as any).flushHeaders === 'function') {
-      (res as any).flushHeaders();
-    }
+    try {
+      const transport = new SSEServerTransport('/api/mcp/messages', res);
+      const sessionId = transport.sessionId;
+      mcpSseTransports.set(sessionId, transport);
 
-    mcpSessions.set(sessionId, { sessionId, createdAt: Date.now(), res });
+      const mcpServer = createCapewiseMcpServer();
+      await mcpServer.connect(transport);
 
-    res.write(`event: endpoint\ndata: /api/mcp/message?sessionId=${sessionId}\n\n`);
-
-    const pingInterval = setInterval(() => {
-      try {
-        res.write(': ping\n\n');
-      } catch {
-        clearInterval(pingInterval);
+      req.on('close', () => {
+        mcpSseTransports.delete(sessionId);
+      });
+    } catch (err: unknown) {
+      console.error('[MCP SSE] Failed to initialize SSE transport:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to initialize MCP SSE connection' });
       }
-    }, 15000);
-
-    req.on('close', () => {
-      clearInterval(pingInterval);
-      mcpSessions.delete(sessionId);
-    });
+    }
   });
 
-  app.post('/api/mcp/message', async (req, res) => {
+  const handleMcpPost = async (req: any, res: any) => {
     const isAuthed = await authenticateMcp(req, res);
     if (!isAuthed) return;
 
     const sessionId = String(req.query.sessionId ?? '');
-    const session = mcpSessions.get(sessionId);
+    const transport = mcpSseTransports.get(sessionId);
 
-    const rpc = req.body;
-    if (!rpc || typeof rpc !== 'object' || !rpc.method) {
-      return res.status(400).json({ jsonrpc: '2.0', id: rpc?.id ?? null, error: { code: -32600, message: 'Invalid Request' } });
+    if (!transport) {
+      return res.status(404).json({ error: `MCP SSE session '${sessionId}' not found or has expired.` });
     }
 
-    const deps = {
-      fetch: globalThis.fetch.bind(globalThis),
-      now: () => new Date(),
-      newId: () => crypto.randomUUID(),
-    };
-    const registry = createDefaultRegistry(deps);
-
-    let result: any = null;
-    let error: any = null;
-
-    if (rpc.method === 'initialize') {
-      result = {
-        protocolVersion: '2024-11-05',
-        capabilities: {
-          tools: {},
-        },
-        serverInfo: {
-          name: 'capewise-mcp',
-          version: '1.0.0',
-        },
-      };
-    } else if (rpc.method === 'notifications/initialized') {
-      return res.status(200).send();
-    } else if (rpc.method === 'tools/list') {
-      result = {
-        tools: registry.map((t) => ({
-          name: t.name,
-          description: t.description,
-          inputSchema: t.inputSchema,
-        })),
-      };
-    } else if (rpc.method === 'tools/call') {
-      const toolName = rpc.params?.name;
-      const toolArgs = rpc.params?.arguments ?? {};
-      const tool = registry.find((t) => t.name === toolName);
-
-      if (!tool) {
-        error = { code: -32601, message: `Tool '${toolName}' not found` };
-      } else {
-        try {
-          const toolRes = await tool.handler(toolArgs, {
-            userId: 'mcp-remote',
-            tenantId: 'default',
-            sessionId,
-            traceId: crypto.randomUUID(),
-            budgetRemainingCent: 500,
-          });
-          result = {
-            content: toolRes.content.map((c) => {
-              if (c.type === 'text') return { type: 'text', text: c.text };
-              return { type: 'text', text: JSON.stringify(c.data, null, 2) };
-            }),
-            isError: false,
-          };
-        } catch (callErr: any) {
-          result = {
-            content: [{ type: 'text', text: `Tool error: ${callErr.message}` }],
-            isError: true,
-          };
-        }
-      }
-    } else if (rpc.method === 'ping') {
-      result = {};
-    } else {
-      error = { code: -32601, message: `Method '${rpc.method}' not supported` };
-    }
-
-    const responsePayload = {
-      jsonrpc: '2.0',
-      id: rpc.id ?? null,
-      ...(error ? { error } : { result }),
-    };
-
-    if (session?.res) {
-      try {
-        session.res.write(`event: message\ndata: ${JSON.stringify(responsePayload)}\n\n`);
-        return res.status(202).send();
-      } catch {
-        mcpSessions.delete(sessionId);
+    try {
+      await transport.handlePostMessage(req, res, req.body);
+    } catch (err: unknown) {
+      console.error('[MCP SSE] Error processing message for session', sessionId, err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to process MCP message' });
       }
     }
+  };
 
-    res.json(responsePayload);
-  });
+  app.post('/api/mcp/messages', handleMcpPost);
+  app.post('/api/mcp/message', handleMcpPost);
 
   app.post('/api/seed', async (req, res) => {
     const db = getDb();
