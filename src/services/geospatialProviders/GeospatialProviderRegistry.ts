@@ -50,6 +50,7 @@
  *   - Built to fulfill the CapeWise Extensible Provider Architecture specification
  *   - Automatically seeds City of Cape Town, Western Cape, Earth Engine, and OpenGeoJson providers
  *   - 2026-09-09: Registered OpenMeteoWeatherProvider, FirmsFireProvider, UsgsSeismicProvider, OsmTransportProvider
+ *   - 2026-09-10: Added getStacSentinelProvider() getter for Earth Observation analysis
  *   - Resilient against single-provider network degradation
  *
  * AI AGENT NOTES:
@@ -128,6 +129,10 @@ export class GeospatialProviderRegistry {
 
   public getEarthEngineProvider(): EarthEngineProvider | undefined {
     return this.providers.get('earth-engine-provider') as EarthEngineProvider | undefined;
+  }
+
+  public getStacSentinelProvider(): StacSentinelProvider | undefined {
+    return this.providers.get('stac-sentinel-provider') as StacSentinelProvider | undefined;
   }
 
   public getWeatherProvider(): OpenMeteoWeatherProvider | undefined {

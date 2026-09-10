@@ -5,12 +5,13 @@
  *   Flagship property-centric spatial context assembler for CapeWise.
  *   Fulfills Sections 31 and 68 of the geospatial intelligence mission by
  *   synthesizing statutory property cadastre, municipal valuation, environmental
- *   hazards (weather, wildfire, seismic), transport accessibility, and legal
+ *   hazards (weather, wildfire, seismic), Copernicus Sentinel-2 Earth Observation
+ *   (NDVI, canopy health, urban heat resilience), transport accessibility, and legal
  *   provenance into a single unified property intelligence dossier.
  *
  * RESPONSIBILITIES:
  *   - Assemble holistic property intelligence dossier for any selected Cape Town parcel
- *   - Coordinate parallel queries to Open-Meteo, NASA FIRMS, USGS, and Overpass providers
+ *   - Coordinate parallel queries to Open-Meteo, NASA FIRMS, USGS, STAC Sentinel-2, and Overpass providers
  *   - Calculate composite environmental and transport vulnerability scores
  *   - Attach explicit statutory provenance, license tags, and attribution metadata
  *   - Enforce EPSG:4326 coordinate invariants and Null-Island [0,0] rejection guardrails
@@ -29,13 +30,14 @@
  * DEPENDENCIES:
  *   - @/services/DataGovernor (dataGovernor, DataLifecycleState)
  *   - @/services/geospatialProviders/GeospatialProviderRegistry (geospatialProviderRegistry)
+ *   - @/services/geospatialProviders/StacSentinelProvider (PropertyEarthObservationSummary)
  *   - @/services/SpatialComputationService (coctFY2025)
  *
  * DATA FLOW:
  *   Input:
  *     erfNumber, WGS84 [longitude, latitude], address, suburb, zoningCode, marketValuationZar
  *   Output:
- *     PropertySpatialDossier with environmental, transport, zoning, and provenance layers
+ *     PropertySpatialDossier with environmental, Earth Observation, transport, zoning, and provenance layers
  *
  * CHANGE NOTES:
  *   - Created to fulfill Section 31 (Property-Centric Intelligence) & Section 68 (Final Vision)
@@ -44,11 +46,13 @@
  *   - Enforces Number.isFinite coordinate bounds validation rejecting NaN / non-finite inputs
  *   - Incorporates low-lying Cape Flats catchment baseline (Cafda / Retreat / Lotus River) for flood index
  *   - Generates risk flags for car-dependent transit access constraints (transitScore < 40)
+ *   - 2026-09-10: Integrated Sentinel-2 Earth Observation (NDVI, canopy vigor, heat resilience)
+ *     and statutory Copernicus/ESA open access license into dossier provenance.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
  *   - Coordinates must strictly adhere to EPSG:4326 [longitude, latitude]
- *   - Provenance items must document actual upstream licenses (ODbL, CC BY 4.0, CC0)
+ *   - Provenance items must document actual upstream licenses (ODbL, CC BY 4.0, CC0, Copernicus)
  * ============================================================
  */
 
@@ -59,6 +63,7 @@ import type { OpenMeteoWeatherObservation } from '@/services/geospatialProviders
 import type { PropertyFireRiskSummary } from '@/services/geospatialProviders/FirmsFireProvider';
 import type { PropertySeismicRiskSummary } from '@/services/geospatialProviders/UsgsSeismicProvider';
 import type { PropertyTransitSummary } from '@/services/geospatialProviders/OsmTransportProvider';
+import type { PropertyEarthObservationSummary } from '@/services/geospatialProviders/StacSentinelProvider';
 
 export interface DossierProvenanceItem {
   layer: string;
@@ -90,6 +95,7 @@ export interface PropertySpatialDossier {
     weather: OpenMeteoWeatherObservation | null;
     fireRisk: PropertyFireRiskSummary | null;
     seismicRisk: PropertySeismicRiskSummary | null;
+    earthObservation: PropertyEarthObservationSummary | null;
     floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
   };
   transportAccessibility: PropertyTransitSummary | null;
@@ -156,12 +162,14 @@ export class PropertySpatialContextService {
     const fireProvider = this.registry.getFireProvider();
     const seismicProvider = this.registry.getSeismicProvider();
     const transportProvider = this.registry.getTransportProvider();
+    const eoProvider = this.registry.getStacSentinelProvider();
 
-    const [weatherRes, fireRes, seismicRes, transportRes] = await Promise.allSettled([
+    const [weatherRes, fireRes, seismicRes, transportRes, eoRes] = await Promise.allSettled([
       weatherProvider ? weatherProvider.getObservation(lon, lat) : Promise.reject('Weather provider unconfigured'),
       fireProvider ? fireProvider.getPropertyFireRisk(lon, lat) : Promise.reject('Fire provider unconfigured'),
       seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
-      transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured')
+      transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
+      eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured')
     ]);
 
     const weatherData = weatherRes.status === 'fulfilled' ? weatherRes.value.data : null;
@@ -175,6 +183,9 @@ export class PropertySpatialContextService {
 
     const transportData = transportRes.status === 'fulfilled' ? transportRes.value.data : null;
     const transportState = transportRes.status === 'fulfilled' ? transportRes.value.state : 'UNAVAILABLE';
+
+    const eoData = eoRes.status === 'fulfilled' ? eoRes.value.data : null;
+    const eoState = eoRes.status === 'fulfilled' ? eoRes.value.state : 'UNAVAILABLE';
 
     // 3. Compute Flood Vulnerability Index from precipitation and Cape Flats low-lying wetland baseline
     let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' = 'LOW';
@@ -214,6 +225,21 @@ export class PropertySpatialContextService {
       opportunities.push(`Statutory residential municipal rebate of R${ratesResult.exemptValueZar.toLocaleString()} applies.`);
     }
 
+    // Earth Observation derived opportunities & risks
+    if (eoData) {
+      if (eoData.ndvi > 0.5) {
+        opportunities.push(`High vegetative canopy vigor (NDVI: ${eoData.ndvi.toFixed(2)}) supports microclimate cooling and urban biodiversity.`);
+      }
+      if (eoData.urbanHeatResilienceIndex === 'VULNERABLE') {
+        riskFlags.push(`Urban Heat Vulnerability: Minimal vegetative canopy (NDVI: ${eoData.ndvi.toFixed(2)}) indicates heightened surface heat island exposure.`);
+      }
+      if (eoData.burnScarRiskTier === 'HIGH') {
+        riskFlags.push(`Burn Scar / Vegetation Depletion: Depressed photosynthetic signal indicates potential burn scar or severe vegetative depletion.`);
+      } else if (eoData.burnScarRiskTier === 'ELEVATED') {
+        riskFlags.push(`Vegetation Fuel Load: Elevated combustible dry-season biomass adjacent to wildland interface.`);
+      }
+    }
+
     if (fireData && (fireData.wuiRiskTier === 'HIGH' || fireData.wuiRiskTier === 'EXTREME')) {
       riskFlags.push(`Wildfire Hazard: Situated in elevated ${fireData.wuiRiskTier} urban-wildland interface risk zone.`);
     }
@@ -244,6 +270,15 @@ export class PropertySpatialContextService {
         lifecycleState: weatherState,
         retrievedAt: nowIso,
         confidence: weatherData ? 'CONFIRMED' : 'INFERRED'
+      },
+      {
+        layer: 'Sentinel-2 Multispectral & NDVI Vegetation Health',
+        source: 'Copernicus Sentinel-2 (ESA) via Element84 STAC',
+        license: 'Copernicus Open Access / CC BY 4.0',
+        attribution: 'Contains modified Copernicus Sentinel data (ESA) processed via STAC',
+        lifecycleState: eoState,
+        retrievedAt: nowIso,
+        confidence: eoData ? 'CONFIRMED' : 'INFERRED'
       },
       {
         layer: 'Wildfire Hotspots & WUI Risk',
@@ -280,6 +315,10 @@ export class PropertySpatialContextService {
     if (fireData?.wuiRiskTier === 'EXTREME') composite -= 15;
     else if (fireData?.wuiRiskTier === 'HIGH') composite -= 8;
     if (floodIndex === 'HIGH') composite -= 10;
+    if (eoData) {
+      if (eoData.canopyHealthRating === 'EXCELLENT') composite += 4;
+      else if (eoData.urbanHeatResilienceIndex === 'VULNERABLE') composite -= 4;
+    }
     composite = Math.max(10, Math.min(95, Math.round(composite)));
 
     return {
@@ -302,6 +341,7 @@ export class PropertySpatialContextService {
         weather: weatherData,
         fireRisk: fireData,
         seismicRisk: seismicData,
+        earthObservation: eoData,
         floodVulnerabilityIndex: floodIndex
       },
       transportAccessibility: transportData,

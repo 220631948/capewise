@@ -10,6 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Render real-time weather, wildfire WUI risk, seismic fault distances,
+ *     Sentinel-2 Earth Observation (NDVI, canopy health, heat resilience),
  *     and transit scores for any selected ERF parcel.
  *   - Query POST /api/context/property-dossier with client fail-soft fallback
  *     to direct PropertySpatialContextService assembly.
@@ -46,6 +47,8 @@
  *   - Fail-soft design: individual feed delays never break the parcel drawer.
  *   - Eliminates async race conditions on rapid parcel selection via AbortController and isCurrent flag.
  *   - Supports multi-attribute coordinate extraction (center, centroid, lon/lat).
+ *   - 2026-09-10: Integrated Sentinel-2 Earth Observation summary card with mathematical NDVI,
+ *     canopy vigor rating, urban heat resilience index, and cloud cover fallback alerts.
  *
  * AI AGENT NOTES:
  *   - Strictly respect Tailwind v4 surface-* and primary-* token contract.
@@ -66,7 +69,10 @@ import {
   Compass,
   CheckCircle2,
   Waves,
-  Wind
+  Wind,
+  Trees,
+  Info,
+  Satellite
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -239,6 +245,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const fireRisk = dossier?.environmentalContext?.fireRisk;
   const seismicRisk = dossier?.environmentalContext?.seismicRisk;
   const transit = dossier?.transportAccessibility;
+  const eo = dossier?.environmentalContext?.earthObservation;
   const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
   const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
 
@@ -336,6 +343,98 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           </span>
         </div>
       </div>
+
+      {/* Sentinel-2 Earth Observation & Environmental Intelligence Card */}
+      <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+            <Trees className="w-4 h-4" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+              Earth Observation (Sentinel-2 STAC 10m)
+            </span>
+          </div>
+          {eo && (
+            <div className="flex items-center gap-1.5">
+              <span className={cn(
+                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                eo.lifecycleStatus === 'LIVE' ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                eo.lifecycleStatus === 'RECENT' ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
+                'bg-amber-500/20 text-amber-700 dark:text-amber-400'
+              )}>
+                {eo.lifecycleStatus}
+              </span>
+              <span className={cn(
+                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                eo.canopyHealthRating === 'EXCELLENT' ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                eo.canopyHealthRating === 'MODERATE' ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
+                eo.canopyHealthRating === 'SPARSE' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
+                'bg-rose-500/20 text-rose-700 dark:text-rose-400'
+              )}>
+                {eo.canopyHealthRating} CANOPY
+              </span>
+            </div>
+          )}
+        </div>
+
+        {eo ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] text-surface-500 font-medium">Vegetation Index (NDVI):</span>
+                <span className="text-sm font-extrabold text-surface-900 dark:text-surface-100 ml-1.5">
+                  {eo.ndvi.toFixed(2)}
+                </span>
+                <span className="text-[10px] text-surface-400 ml-1">
+                  (Red: {eo.reflectanceRed.toFixed(2)}, NIR: {eo.reflectanceNir.toFixed(2)})
+                </span>
+              </div>
+              <div className="text-[10px] font-medium text-surface-600 dark:text-surface-300">
+                Heat Resilience: <span className="font-bold">{eo.urbanHeatResilienceIndex}</span>
+              </div>
+            </div>
+
+            <div className="w-full bg-surface-200 dark:bg-surface-800 h-1.5 rounded-full overflow-hidden flex">
+              <div
+                className={cn(
+                  'h-full rounded-full transition-all duration-300',
+                  eo.ndvi > 0.5 ? 'bg-emerald-500' :
+                  eo.ndvi >= 0.3 ? 'bg-lime-500' :
+                  eo.ndvi >= 0.1 ? 'bg-amber-500' :
+                  'bg-rose-500'
+                )}
+                style={{ width: `${Math.max(5, Math.min(100, Math.round(((eo.ndvi + 1) / 2) * 100)))}%` }}
+              />
+            </div>
+
+            <p className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
+              {eo.canopyHealthDescription}
+            </p>
+
+            <div className="flex flex-wrap items-center justify-between text-[10px] text-surface-500 dark:text-surface-400 pt-1 border-t border-surface-200 dark:border-surface-800">
+              <span>
+                Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()} · {eo.cloudCoverPercent.toFixed(1)}% cloud
+              </span>
+              <span>
+                Burn Scar Risk: <span className="font-semibold text-surface-700 dark:text-surface-300">{eo.burnScarRiskTier}</span>
+              </span>
+            </div>
+
+            {eo.fallbackApplied && (
+              <div className="text-[10px] p-1.5 rounded bg-blue-500/10 border border-blue-500/20 text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                <span>
+                  Recent scene exceeded 15% cloud cover ({eo.originalScene?.cloudCoverPercent.toFixed(1)}%).
+                  Fell back to clear scene ({eo.cloudCoverPercent.toFixed(1)}% cloud) from {new Date(eo.acquisitionDate).toLocaleDateString()}.
+                </span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-[10px] text-surface-400 italic py-1">
+            {isLoading ? 'Querying STAC Sentinel-2 L2A multispectral scenes…' : 'Earth Observation feed idle'}
+          </div>
+        )}
+      </Card>
 
       {/* 4-Sector Spatial Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -478,6 +577,59 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           ) : (
             <div className="text-[10px] text-surface-400 italic py-1">
               {isLoading ? 'Computing walkability buffers…' : 'Transit feed idle'}
+            </div>
+          )}
+        </Card>
+
+        {/* 5. Earth Observation & Vegetation (Sentinel-2 STAC) */}
+        <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2 md:col-span-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+              <Satellite className="w-4 h-4" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+                Earth Observation (Sentinel-2 STAC)
+              </span>
+            </div>
+            {eo && (
+              <div className="flex items-center gap-1.5">
+                <span className={cn(
+                  'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase font-mono',
+                  eo.ndvi >= 0.4 ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                  eo.ndvi >= 0.2 ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
+                  eo.ndvi >= 0.1 ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
+                  'bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                )}>
+                  NDVI {eo.ndvi.toFixed(2)}
+                </span>
+                <Badge variant="outline" className="text-[9px] px-1.5 py-0 uppercase">
+                  {eo.lifecycleStatus}
+                </Badge>
+              </div>
+            )}
+          </div>
+
+          {eo ? (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between flex-wrap gap-1">
+                <span className="font-semibold text-surface-800 dark:text-surface-200">
+                  {eo.canopyHealthRating} Canopy · {eo.urbanHeatResilienceIndex} Heat Resilience · {eo.burnScarRiskTier} Burn Risk
+                </span>
+                <span className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
+                  {new Date(eo.acquisitionDate).toLocaleDateString()} ({eo.cloudCoverPercent.toFixed(1)}% cloud)
+                </span>
+              </div>
+              <p className="text-[10px] text-surface-600 dark:text-surface-400 leading-relaxed font-light">
+                {eo.canopyHealthDescription} {eo.urbanHeatResilienceDescription}
+              </p>
+              {eo.fallbackApplied && (
+                <div className="text-[10px] text-amber-600 dark:text-amber-400 font-mono">
+                  Cloud-cover fallback applied: clear scene from {eo.fallbackDaysAgo ?? 30} days ago.
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-[10px] text-surface-400 italic py-1">
+              {isLoading ? 'Querying STAC Sentinel-2 catalog…' : 'Earth observation feed idle'}
             </div>
           )}
         </Card>
