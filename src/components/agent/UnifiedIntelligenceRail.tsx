@@ -42,6 +42,8 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation per Decision D16 and approved
  *     architectural plan for streaming intelligence.
+ *   - 2026-09-10 (Boost P0): Added initialQuery prop and capewise:gis-agent:query event listener
+ *     to enable 1-click parcel due diligence prompt injection from RightDetailDrawer.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -84,6 +86,7 @@ interface UnifiedIntelligenceRailProps {
   onClose: () => void;
   viewportCenter?: [number, number]; // [lng, lat]
   onSaveToWorkspace?: (features: FeatureCollection, title: string) => void;
+  initialQuery?: string;
 }
 
 interface UiStep {
@@ -108,8 +111,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   onClose,
   viewportCenter,
   onSaveToWorkspace,
+  initialQuery,
 }) => {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery || '');
   const [isRunning, setIsRunning] = useState(false);
   const [currentPlan, setCurrentPlan] = useState<AgentPlan | null>(null);
   const [steps, setSteps] = useState<UiStep[]>([]);
@@ -123,6 +127,23 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   });
 
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (initialQuery) {
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
+
+  useEffect(() => {
+    const handleSetQuery = (e: Event) => {
+      const customEvent = e as CustomEvent<{ query?: string }>;
+      if (customEvent.detail?.query) {
+        setQuery(customEvent.detail.query);
+      }
+    };
+    window.addEventListener('capewise:gis-agent:query', handleSetQuery);
+    return () => window.removeEventListener('capewise:gis-agent:query', handleSetQuery);
+  }, []);
   const {
     features: scratchpadFeatures,
     activeEvidenceId,

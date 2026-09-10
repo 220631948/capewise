@@ -141,7 +141,7 @@
  *   - 2026-09-09: Responsive mobile left panel: bounded expanded panel to max-h-[50vh] on mobile (h-14 when collapsed) to preserve visible and interactive map canvas.
  *   - 2026-09-09: Preserved single MapLibre instance lifecycle via initialViewStateRef and memoized terrainSpecification without test-telemetry pollution.
  *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
- *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment walking transit radius with centroid coordinate fallback; wired capewise:open-gis-agent custom event listener.
+ *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment transit walking radius with robust [lat, lng]/[lng, lat] coordinate normalization, Null-Island guardrail, and true geometry intersection via queryIntersectingFeatures; wired pendingGisAgentQuery and initialQuery to UnifiedIntelligenceRail for 1-click parcel AI bridge.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -299,7 +299,7 @@ import { Button } from "@/components/ui/Button";
 import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
 import { VECTOR_LAYERS } from "@/hooks/useVectorLayer";
 import { AnnotationCard } from "@/components/annotations/AnnotationCard";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
+import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { MapLegend } from "@/components/map/MapLegend";
 import { getViewportBBox } from "@/utils/getViewportBBox";
@@ -547,21 +547,32 @@ export const MapPage = () => {
     setIsSpreadsheetOpen(true);
   }, []);
 
+  const [pendingGisAgentQuery, setPendingGisAgentQuery] = useState<string | null>(null);
+
   // Listen for open spreadsheet, open geoprocessing, open data hub, and open gis agent custom events
   useEffect(() => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
     const handleOpenGisAgent = () => setShowGisAgent(true);
+    const handleGisAgentQuery = (e: Event) => {
+      const customEvent = e as CustomEvent<{ query?: string }>;
+      if (customEvent.detail?.query) {
+        setPendingGisAgentQuery(customEvent.detail.query);
+        setShowGisAgent(true);
+      }
+    };
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
     window.addEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
     window.addEventListener('capewise:open-data-hub', handleOpenDataHub);
     window.addEventListener('capewise:open-gis-agent', handleOpenGisAgent);
+    window.addEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     return () => {
       window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
       window.removeEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
       window.removeEventListener('capewise:open-data-hub', handleOpenDataHub);
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
+      window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
   }, []);
 
@@ -2127,11 +2138,28 @@ export const MapPage = () => {
            featureGeometry = typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
         }
       } else if (selectedErf?.center) {
-        const centerCoord: [number, number] = Array.isArray(selectedErf.center)
-          ? [selectedErf.center[0], selectedErf.center[1]]
-          : [(selectedErf.center as any).lng, (selectedErf.center as any).lat];
-        if (typeof centerCoord[0] === 'number' && typeof centerCoord[1] === 'number' && !(centerCoord[0] === 0 && centerCoord[1] === 0)) {
-          featureGeometry = turf.point(centerCoord);
+        const center = selectedErf.center as any;
+        let lng: number | undefined;
+        let lat: number | undefined;
+        if (Array.isArray(center) && center.length >= 2) {
+          const a = Number(center[0]);
+          const b = Number(center[1]);
+          // South Africa / Cape Town is ~ [18.4, -33.9]. If a is negative and b is positive, coords are [lat, lng]
+          if (a < 0 && b > 0) {
+            lat = a;
+            lng = b;
+          } else {
+            lng = a;
+            lat = b;
+          }
+        } else if (typeof center === 'object' && center !== null) {
+          lng = Number(center.lng ?? center.lon ?? center.longitude);
+          lat = Number(center.lat ?? center.latitude);
+        }
+        if (typeof lng === 'number' && typeof lat === 'number' && !isNaN(lng) && !isNaN(lat)) {
+          if (!(lng === 0 && lat === 0) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) {
+            featureGeometry = turf.point([lng, lat]);
+          }
         }
       }
     }
@@ -2141,16 +2169,16 @@ export const MapPage = () => {
         const buffered = turf.buffer(featureGeometry as any, 500, { units: 'meters' });
         setBufferFeature(buffered);
         
-        // Analyze buffer
+        // Analyze buffer with true geometry intersection
         setIsAnalyzingBuffer(true);
         setTimeout(() => {
           const map = mapRef.current?.getMap();
-          if (map) {
+          if (map && buffered) {
             const features = map.queryRenderedFeatures();
             const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
             if (targetPolygon) {
-              const results = queryFeaturesInPolygon(targetPolygon, features);
-              setBufferResults(results);
+              const { grouped } = queryIntersectingFeatures(targetPolygon, features);
+              setBufferResults(grouped);
             }
           }
           setIsAnalyzingBuffer(false);
@@ -6267,6 +6295,7 @@ export const MapPage = () => {
                   <UnifiedIntelligenceRail
                     isOpen={showGisAgent}
                     onClose={() => setShowGisAgent(false)}
+                    initialQuery={pendingGisAgentQuery || undefined}
                     viewportCenter={
                       mapRef.current?.getCenter()
                         ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]

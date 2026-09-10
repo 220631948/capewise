@@ -38,6 +38,7 @@
  *
  * CHANGE NOTES:
  *   - Initial creation for Spatial-to-CRM vertical slice certification
+ *   - 2026-09-10: Injected onboarding completion flags in localStorage to prevent modal click-interception.
  *
  * AI AGENT NOTES:
  *   - Regression property: 5 Retreat Road, Cafda Village, Cape Town (Erf 1029)
@@ -88,6 +89,9 @@ async function injectAuth(page: Page): Promise<void> {
     };
     localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
     localStorage.setItem('capewise_auth_mode', 'bypass');
+    localStorage.setItem('capewise_onboarding_completed', 'true');
+    localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
+    localStorage.setItem('capewise_tour_completed', 'true');
   });
 }
 
@@ -98,6 +102,13 @@ test.describe('Spatial-to-CRM Deal Pipeline & Underwriting Journey', () => {
 
     // 1. Navigate to Deals Page to verify baseline Kanban board
     await page.goto(`${BASE}/app/deals`, { waitUntil: 'domcontentloaded' });
+
+    // Ensure any leftover modal backdrop is dismissed
+    const onboardingDismiss = page.locator('button[aria-label="Close"], button:has-text("Get Started"), button:has-text("Skip")');
+    if (await onboardingDismiss.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await onboardingDismiss.first().click().catch(() => {});
+    }
+
     await expect(page.locator('h1')).toContainText('Property Deal Pipeline');
 
     // 2. Open + New Deal modal from Deals Page
