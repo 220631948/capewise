@@ -3,6 +3,8 @@
 | Route | Component | Accessible via Sidebar | Audit Status | Gate Result | Date |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `/app/map` | `MapPage` | Yes ("Interactive Map") | Audited | `PASS` (100/100/100/100) | 2026-08-27 |
+| `/app/planning` | `PlanningPage` | Yes ("Planning Intelligence") | Audited | `PASS` (100/100/100/100) | 2026-09-10 |
+| `/app/library` | `LibraryPage` | Yes ("Intelligence Library") | Audited | `PASS` (100/100/100/100) | 2026-09-10 |
 | `/app/map3d` | `Map3DPage` | Yes ("3D Explorer") | Audited | `PASS` (100/100/100/100) | 2026-08-27 |
 | `/app/areas` | `AreaIndexPage` | Yes ("Areas & Precincts") | Audited | `PASS` (100/100/100/100) | 2026-08-27 |
 | `/app/analytics` | `AnalyticsPage` | Yes ("Market Analytics") | Audited | `PASS` (100/100/100/100) | 2026-08-27 |
