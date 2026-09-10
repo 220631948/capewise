@@ -36,9 +36,9 @@
  *     showBuffer?, setShowBuffer?, bufferResults?: SpatialQueryResult[],
  *     isAnalyzingBuffer?, assembledParcels?, onRemoveAssembledParcel?,
  *     onClearAssembly?, onAddCurrentFeatureToAssembly?, onToggle3dEnvelope?,
- *     is3dEnvelopeActive?
- *   - Tabs: overview | assembly | market | provenance | env | notes | compare |
- *     amenities | comparables | chronology
+ *     is3dEnvelopeActive?, activeTab?, onTabChange?
+ *   - Tabs: overview | massing3d | planning | assembly | market | provenance | env | notes |
+ *     compare | amenities | comparables | chronology
  *
  * DEPENDENCIES:
  *   - ErfRecord and spatial types (SpatialQueryResult)
@@ -66,6 +66,8 @@
  *     wildfire, USGS seismic, and OSM transit intelligence.
  *   - 2026-09-10: Surfaced Sentinel-2 Earth Observation & NDVI environmental intelligence
  *     via PropertySpatialContextCard with Copernicus/ESA/STAC statutory attribution.
+ *   - 2026-09-10: Added dedicated 'massing3d' tab and Parcel3DMassingCard integration
+ *     modeling City of Cape Town DMS statutory bulk, permissible heights, GFA, and setbacks.
  *   - 2026-09-05 lint: removed unused `lazy` import (Suspense retained for the
  *     Site Assembly Studio boundary); zero behavior change.
  *   - Integrated AddDealDialog with prefilled parcel attributes (erf, address, valuation)
@@ -90,7 +92,7 @@
  *   - Tabs enforce 44px touch + focus-ring; contrast AA via surface-600/300.
  * ============================================================
  */
-import React, { useState, useMemo, Suspense } from 'react';
+import React, { useState, useMemo, Suspense, useCallback } from 'react';
 import { Link } from 'react-router';
 import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -141,11 +143,27 @@ import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
 const SiteAssemblyStudio = React.lazy(() => import('./SiteAssemblyStudio').then(m => ({ default: m.SiteAssemblyStudio })));
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
+import { calculateScenarioBulk } from '@/services/siteAssemblyService';
 import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
+import { Parcel3DMassingCard } from './Parcel3DMassingCard';
 
 const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
+
+export type RightDetailDrawerTab =
+  | 'overview'
+  | 'massing3d'
+  | 'planning'
+  | 'assembly'
+  | 'market'
+  | 'provenance'
+  | 'env'
+  | 'notes'
+  | 'compare'
+  | 'amenities'
+  | 'comparables'
+  | 'chronology';
 
 interface RightDetailDrawerProps {
   className?: string;
@@ -162,6 +180,8 @@ interface RightDetailDrawerProps {
   onAddCurrentFeatureToAssembly?: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
+  activeTab?: RightDetailDrawerTab;
+  onTabChange?: (tab: RightDetailDrawerTab) => void;
 }
 
 interface DrawerErrorBoundaryProps {
@@ -213,9 +233,17 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   onClearAssembly,
   onAddCurrentFeatureToAssembly,
   onToggle3dEnvelope,
-  is3dEnvelopeActive = false
+  is3dEnvelopeActive = false,
+  activeTab: externalActiveTab,
+  onTabChange
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'planning' | 'assembly' | 'market' | 'provenance' | 'env' | 'notes' | 'compare' | 'amenities' | 'comparables' | 'chronology'>('overview');
+  const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
+  const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
+
+  const setActiveTab = useCallback((tab: RightDetailDrawerTab) => {
+    setInternalTab(tab);
+    onTabChange?.(tab);
+  }, [onTabChange]);
   const [elevation, setElevation] = useState<number | null>(null);
   const [isElevationLoading, setIsElevationLoading] = useState(false);
   const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations();
@@ -425,6 +453,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     { id: 'notes' as const, label: 'Annotations' },
   ] : [
     { id: 'overview' as const, label: 'Overview' },
+    { id: 'massing3d' as const, label: '3D Massing' },
     { id: 'planning' as const, label: 'Planning' },
     ...(assembledParcels.length > 0 ? [{ id: 'assembly' as const, label: `Assembly (${assembledParcels.length})` }] : []),
     { id: 'market' as const, label: 'Market & Valuation' },
@@ -1172,6 +1201,26 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                       </div>
                     )}
                   </div>
+              </div>
+            )}
+
+            {activeTab === 'massing3d' && feature && (
+              <div id="panel-massing3d" role="tabpanel" aria-label="3D Massing & Statutory Zoning Envelope" className="space-y-4 animate-in fade-in">
+                <Parcel3DMassingCard
+                  feature={feature}
+                  is3dEnvelopeActive={is3dEnvelopeActive}
+                  onToggle3dEnvelope={(active) => {
+                    if (onToggle3dEnvelope) {
+                      const featAny = feature as unknown as Record<string, any>;
+                      const rawArea = feature.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
+                      const scenario = calculateScenarioBulk(
+                        Number(rawArea) > 0 ? Number(rawArea) : 500,
+                        feature.zoning || 'SR1'
+                      );
+                      onToggle3dEnvelope(active, scenario);
+                    }
+                  }}
+                />
               </div>
             )}
 
