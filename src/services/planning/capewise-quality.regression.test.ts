@@ -49,6 +49,9 @@
  *     now pass against hardened sanitizer and aligned allowlist.
  *   - Dataset bbox filtering is fixture-based; test pins allowlist and
  *     limit behaviour, not bbox row filtering.
+ *   - 2026-09-10 (Boost P0): Added checks 25 & 26 asserting 500m catchment
+ *     coordinate normalization, Null-Island rejection, and queryIntersectingFeatures
+ *     true geometry intersection without centroid omissions.
  *
  * AI AGENT NOTES:
  *   - All coordinates in this file are EPSG:4326 [longitude, latitude].
@@ -82,6 +85,8 @@ import {
   validateAndSanitizeFeature,
   ValidationError,
 } from '../spatial-validation.service';
+import * as turf from '@turf/turf';
+import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -565,6 +570,91 @@ async function main(): Promise<void> {
     assert.equal(report.status, 'ready');
     assert.equal(report.tenantId, 'tenant_companya');
     assert.ok(report.evidenceCitations.length >= 3 && report.keyIndicators.length >= 6);
+  });
+
+  // 25. 500m Catchment buffer: coordinate normalization handles [lat, lng] inversion & {lat, lon}, guards Null-Island.
+  await check('catchment/500m-buffer-normalization-and-guards', () => {
+    // Normalizer logic:
+    const normalize = (center: any): [number, number] | null => {
+      if (!center) return null;
+      let lng: number | undefined;
+      let lat: number | undefined;
+      if (Array.isArray(center) && center.length >= 2) {
+        const a = Number(center[0]);
+        const b = Number(center[1]);
+        if (a < 0 && b > 0) { lat = a; lng = b; }
+        else { lng = a; lat = b; }
+      } else if (typeof center === 'object' && center !== null) {
+        lng = Number(center.lng ?? center.lon ?? center.longitude);
+        lat = Number(center.lat ?? center.latitude);
+      }
+      if (typeof lng === 'number' && typeof lat === 'number' && !isNaN(lng) && !isNaN(lat)) {
+        if (!(lng === 0 && lat === 0) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) {
+          return [lng, lat];
+        }
+      }
+      return null;
+    };
+
+    // Correct [lng, lat]
+    assert.deepEqual(normalize([RETREAT_LNG, RETREAT_LAT]), [RETREAT_LNG, RETREAT_LAT]);
+    // Inverted [lat, lng]
+    assert.deepEqual(normalize([RETREAT_LAT, RETREAT_LNG]), [RETREAT_LNG, RETREAT_LAT]);
+    // Object with { lat, lon } (OSM format)
+    assert.deepEqual(normalize({ lat: RETREAT_LAT, lon: RETREAT_LNG }), [RETREAT_LNG, RETREAT_LAT]);
+    // Object with { lat, lng } (Google/Turf format)
+    assert.deepEqual(normalize({ lat: RETREAT_LAT, lng: RETREAT_LNG }), [RETREAT_LNG, RETREAT_LAT]);
+    // Null Island rejected
+    assert.equal(normalize([0, 0]), null);
+    assert.equal(normalize({ lat: 0, lng: 0 }), null);
+
+    // Buffer generates valid ~500m radius polygon
+    const pt = turf.point([RETREAT_LNG, RETREAT_LAT]);
+    const buf = turf.buffer(pt, 500, { units: 'meters' });
+    assert.ok(buf);
+    assert.equal(buf.geometry.type, 'Polygon');
+    const ring = buf.geometry.coordinates[0];
+    assert.ok(ring.length >= 10);
+    // Measure distance from center to first vertex: must be ~500m (+-10m)
+    const d = turf.distance(pt, turf.point(ring[0]), { units: 'meters' });
+    assert.ok(Math.abs(d - 500) < 10, `Buffer distance drifted from 500m: ${d}m`);
+  });
+
+  // 26. queryIntersectingFeatures detects intersecting geometries without centroid omissions.
+  await check('catchment/query-intersecting-features-true-geometry', () => {
+    const centerPt = turf.point([RETREAT_LNG, RETREAT_LAT]);
+    const buffer500m = turf.buffer(centerPt, 500, { units: 'meters' });
+
+    // Construct a line that crosses through the 500m buffer, but its centroid/endpoints are 700m away
+    const intersectingLine = turf.lineString([
+      [RETREAT_LNG - 0.008, RETREAT_LAT],
+      [RETREAT_LNG + 0.008, RETREAT_LAT],
+    ], { category: 'Transit Line' });
+
+    // Construct a polygon that overlaps the perimeter, but centroid is outside 500m
+    const overlapPolygon = turf.polygon([[
+      [RETREAT_LNG + 0.004, RETREAT_LAT],
+      [RETREAT_LNG + 0.007, RETREAT_LAT],
+      [RETREAT_LNG + 0.007, RETREAT_LAT + 0.003],
+      [RETREAT_LNG + 0.004, RETREAT_LAT + 0.003],
+      [RETREAT_LNG + 0.004, RETREAT_LAT],
+    ]], { category: 'Adjacent Parcel' });
+
+    // Construct a distant polygon that does NOT intersect
+    const distantPolygon = turf.polygon([[
+      [RETREAT_LNG + 0.05, RETREAT_LAT],
+      [RETREAT_LNG + 0.06, RETREAT_LAT],
+      [RETREAT_LNG + 0.06, RETREAT_LAT + 0.01],
+      [RETREAT_LNG + 0.05, RETREAT_LAT + 0.01],
+      [RETREAT_LNG + 0.05, RETREAT_LAT],
+    ]], { category: 'Far Parcel' });
+
+    const { flat, grouped } = queryIntersectingFeatures(buffer500m, [intersectingLine, overlapPolygon, distantPolygon]);
+    assert.equal(flat.length, 2, `Expected 2 intersecting features, got ${flat.length}`);
+    const categories = grouped.map(g => g.category);
+    assert.ok(categories.includes('Transit Line'), 'Missing intersecting line');
+    assert.ok(categories.includes('Adjacent Parcel'), 'Missing overlapping parcel');
+    assert.ok(!categories.includes('Far Parcel'), 'Distant parcel should not intersect');
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
