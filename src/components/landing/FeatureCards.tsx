@@ -19,7 +19,7 @@
  * KEY ELEMENTS:
  *   - FeatureCards (exported React.FC)
  *   - FEATURES array with 6 verified platform capabilities
- *   - DataSourceChip component showing provenance
+ *   - DataSourceChip (shared landing component) showing provenance
  *
  * DEPENDENCIES:
  *   - motion/react (motion); lucide-react icons; react-router (Link)
@@ -39,9 +39,11 @@
  *   - 2026-09-05 a11y: decorative icons aria-hidden; card CTAs meet 44px
  *     target; arrow transition gated with motion-reduce.
  *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
+ *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* tokens strictly
+ * ============================================================
  */
 
 import React from 'react';
@@ -56,6 +58,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { Link } from 'react-router';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
 
 interface FeatureItem {
   icon: React.ComponentType<{ className?: string }>;
@@ -116,17 +119,6 @@ const FEATURES: FeatureItem[] = [
     ctaText: "View Due Diligence"
   }
 ];
-
-// Data source provenance chip component
-const DataSourceChip: React.FC = () => {
-  return (
-    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
-      <span className="text-primary-400">CoCT Open Data</span>
-      <span className="text-surface-400">/</span>
-      <span className="text-primary-400">ArcGIS FeatureServer</span>
-    </div>
-  );
-};
 
 export const FeatureCards: React.FC = () => {
   return (

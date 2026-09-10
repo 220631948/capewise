@@ -30,9 +30,11 @@
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
  *   - Uses Button asChild with Link for accessible routing.
  *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
+ *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
  *
  * AI AGENT NOTES:
  *   - Presentational; links only, no data logic.
+ * ============================================================
  */
 
 import React from 'react';
@@ -40,17 +42,7 @@ import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { Link } from 'react-router';
 import { ArrowRight, Sparkles } from 'lucide-react';
-
-// Data source provenance chip component
-const DataSourceChip: React.FC = () => {
-  return (
-    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
-      <span className="text-primary-400">CoCT Open Data</span>
-      <span className="text-surface-400">/</span>
-      <span className="text-primary-400">ArcGIS FeatureServer</span>
-    </div>
-  );
-};
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
 
 export const CTASection: React.FC = () => {
   return (
