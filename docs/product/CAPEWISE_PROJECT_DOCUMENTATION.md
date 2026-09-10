@@ -146,42 +146,43 @@ flowchart TD
 || `/sources/:sourceId` | SourceDetailPage | Per-source detail + layers |
 || `/app/*` | (see above) | Org & platform management |
 
-### 2.2 Landing Page — 3D Spatial Intelligence Experience
+### 2.2 Landing Page — 3D Spatial Intelligence Experience (Redesigned)
 
-The CapeWise landing page (`LandingPage`) has been redesigned as a sophisticated 3D spatial intelligence experience that communicates the platform's core value proposition through purposeful 3D visualization, spatial storytelling, and layered geographic context.
+The CapeWise landing page (`LandingPage`) has been redesigned as a sophisticated 3D spatial intelligence experience that communicates the platform's core value proposition through purposeful 3D visualization, spatial storytelling, and layered geographic context. The key architectural change is the **unified single-canvas architecture** replacing the prior dual-canvas (WebGL + MapLibre) setup.
 
 #### Key Design Principles
 
 - **Spatial depth and layering**: Uses 3D terrain visualization to convey geographic context and hierarchical information organization
 - **Purposeful 3D**: All 3D elements communicate actual CapeWise concepts (terrain, parcels, analysis rings, data flows)
 - **Progressive disclosure**: Information revealed through scroll-driven narrative and interactive elements
-- **Performance-conscious**: Lazy-loaded WebGL canvas with static fallback for reduced-motion and mobile environments
+- **Performance-conscious**: Single lazy-loaded WebGL canvas (`TerrainHeroMap`) with static SVG fallback for reduced-motion and mobile environments — one WebGL instance, not two
 - **Accessibility-first**: Full keyboard navigation, screen-reader support, and WCAG 2.2 AA compliance
+- **Single WebGL instance**: All overlays route through the `HeroCanvasBridge` imperative surface; no second MapLibre/WebGL mount
 
 #### Sections and Spatial Components
 
 1. **Hero Section**
-   - Full-bleed 3D terrain backdrop using MapLibre GL JS with fill-extrusion for building heights
-   - Split-layout: marketing narrative (left) + interactive map canvas (right)
-   - Bottom-anchored Spatial Command HUD with mode switching, layer toggles, and live telemetry
+   - Full-bleed 3D terrain backdrop using MapLibre GL JS with fill-extrusion for building heights via the unified `TerrainHeroMap` canvas
+   - Split-layout: marketing narrative (left, 42% on desktop) + interactive map canvas (right, 58% on desktop)
+   - Bottom-anchored Spatial Command HUD with mode switching (orbit/district), layer toggles, and live telemetry
    - Floating inspect-point cards for geographic waypoints (Retreat Road, Cape Town Stadium, etc.)
-   - Reduced-motion and mobile fallback to static SVG fallback with equal information density
+   - Reduced-motion and mobile fallback to static SVG (`ReducedMotionFallback`) with equal information density
 
 2. **Customer Solutions Section**
-   - SpatialSectionHeader with geographic context iconography
-   - SpatialMetric cards showing quantifiable outcomes (time saved, accuracy improvement, etc.)
-   - LayerChip components for filtering solution categories
-   - GeoBadge indicators for solution type classification
+   - `SpatialSectionHeader` with geographic context iconography
+   - `SpatialMetric` cards showing quantifiable outcomes (time saved, accuracy improvement, etc.)
+   - `LayerChip` components for filtering solution categories
+   - `GeoBadge` indicators for solution type classification
 
 3. **Feature Cards Section**
-   - SpatialCard primitives with accent variants (blue/green/amber) for visual hierarchy
-   - SectionDivider geographic context markers between thematic groups
-   - SpatialSectionHeader with layered terrain iconography
-   - LayerChip badges for feature categorization
+   - `SpatialCard` primitives with accent variants (blue/green/amber) for visual hierarchy
+   - `SectionDivider` geographic context markers between thematic groups
+   - `SpatialSectionHeader` with layered terrain iconography
+   - `LayerChip` badges for feature categorization
 
 4. **Pricing Section**
-   - SpatialSectionHeader with geographic stratification iconography
-   - GeoBadge indicators for plan tiers (Starter, Professional, Enterprise)
+   - `SpatialSectionHeader` with geographic stratification iconography
+   - `GeoBadge` indicators for plan tiers (Starter, Professional, Enterprise)
    - Clean, data-focused presentation with spatial accents
 
 5. **Spatial Story Section**
@@ -192,26 +193,26 @@ The CapeWise landing page (`LandingPage`) has been redesigned as a sophisticated
 
 6. **Spatial Workflow Strip**
    - Visualizes the deterministic spatial computation pipeline (buffer → parcels → zoning → valuation)
-   - SpatialStepBadge components for workflow progression
-   - GeoConnection lines showing data flow between analytical steps
-   - SpatialSectionHeader with pipeline iconography
+   - `SpatialStepBadge` components for workflow progression
+   - `GeoConnection` lines showing data flow between analytical steps
+   - `SpatialSectionHeader` with pipeline iconography
 
 7. **CTA Section**
    - Prominent calls-to-action for map exploration and planning observatory
-   - Consistent with global navigation patterns in App.tsx
+   - Consistent with global navigation patterns in `App.tsx`
 
 #### Technical Implementation
 
-- **WebGL Canvas**: Single MapLibre GL instance (TerrainHeroMap) for hero 3D terrain
-- **Lazy Loading**: Heavy components (TerrainHeroMap, SandboxPanel, LiveMvpGisCard) loaded via React.lazy
-- **Motion System**: Framer Motion for orchestrated animations with prefers-reduced-motion respect
-- **State Management**: React hooks for scene selection, layer visibility, spatial mode, and inspect points
-- **Accessibility**: ARIA labels, keyboard navigable controls, visible focus rings, >=44px touch targets
-- **Performance**: Viewport-based activation, WebGL cleanup on unmount, static fallback for low-capability devices
+- **Single WebGL Canvas**: One `TerrainHeroMap` instance (MapLibre GL JS) serving as the unified terrain hero visualization — replaces the prior dual-canvas architecture
+- **React.lazy Loading**: Heavy components (`TerrainHeroMap`, `SandboxPanel`, `LiveMvpGisCard`) loaded via `React.lazy` to minimize the initial hero chunk
+- **Motion System**: Framer Motion (`motion/react`) for orchestrated animations with `prefers-reduced-motion` respect
+- **State Management**: React hooks for scene selection (`decideScene()`), layer visibility, spatial mode (`orbit`/`district`), and inspect points
+- **Single Canvas Constraint**: All overlays drive the canvas exclusively through the `HeroCanvasBridge` imperative surface (`setSpatialMode`, `setLayerVisible`, `flyTo`, `setAnalysisRing`, `setInspectedFeature`); no second WebGL context is ever mounted
+- **Accessibility**: ARIA labels, keyboard navigable controls, visible focus rings (>=44px touch targets), `motion/react` `<Config reducedMotion="user">`
+- **Performance**: Viewport-based activation via `IntersectionObserver`, WebGL cleanup on unmount, static SVG fallback for low-capability devices
 
-#### Spatial Primitives Used
+#### Spatial Primitives Used (from `src/components/landing/spatial/`)
 
-All landing sections utilize the canonical spatial primitives from `src/components/landing/spatial/`:
 - **SpatialCard**: Glass-surface container with accent variants for elevated surfaces
 - **SpatialSectionHeader**: Section titles with spatial icon prefixes
 - **LayerChip**: Compact badges for toggling map layers and filtering content
@@ -235,4 +236,20 @@ Rendered screenshots exist in the repo root and are useful for UI verification:
 - `app-tenant-dashboard.png`, `app-analytics.png` — org dashboards.
 - `app-bookmarks.png`, `app-watchlists.png`, `app-deals.png` — saved/curated views.
 
-## 2.4 Primary Map Journey (MVP)
+## 2.4 Primary Map Journey (5 Retreat Road / Erf 1029)
+
+The primary due diligence journey focuses on **5 Retreat Road, Cafda Village** (Erf 1029):
+1. **Search & Cadastre**: User searches "5 Retreat Road" or "1029" via `SearchBar` or `OmniSearchPalette`. Map flies to `[18.4720, -34.0580]`, selecting Erf 1029 with verified polygon boundaries.
+2. **Statutory Municipal Valuation**: `RightDetailDrawer` displays official GV2025 roll valuation of R1,450,000. Under canonical `coctFY2025()`, monthly property rates are calculated as R513/mo (after R300k statutory residential exemption) with R978/mo total utility estimate.
+3. **Zoning & Entitlements**: Single Residential 1 (SR1) base zoning with DMS 2015 rights: 10.0m height, 1.0 floor factor, 50% max coverage, and permitted secondary dwelling under §21.
+4. **500m Catchment Buffer**: 1-click execution draws a 500m walking radius circle via Turf.js, computing intersected parcels and proximal transit stops.
+5. **AI Spatial Query**: 1-click "Ask CapeWise AI" pre-fills the prompt into `GisAgentPanel` / `UnifiedIntelligenceRail` for automated statutory due diligence.
+
+## 2.5 Competitive Intelligence & Strategic Backlog
+
+- [Competitive Landscape & Market Drivers](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-landscape.md)
+- [Feature-by-Feature Capability Matrix](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-matrix.md)
+- [City of Cape Town & Western Cape Competitor Deep Dive](file:///home/mr/Desktop/firebase-project/docs/competitive/cape-town-competitors.md)
+- [Competitor Feature Gaps & CPS Scoring](file:///home/mr/Desktop/firebase-project/docs/competitive/competitor-feature-gaps.md)
+- [Competitive Research & Source Verification Ledger](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-research-ledger.md)
+- [Product Evolution Backlog Matrix](file:///home/mr/Desktop/firebase-project/docs/product/product-backlog-matrix.md)

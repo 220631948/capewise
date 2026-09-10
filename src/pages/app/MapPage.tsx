@@ -141,6 +141,7 @@
  *   - 2026-09-09: Responsive mobile left panel: bounded expanded panel to max-h-[50vh] on mobile (h-14 when collapsed) to preserve visible and interactive map canvas.
  *   - 2026-09-09: Preserved single MapLibre instance lifecycle via initialViewStateRef and memoized terrainSpecification without test-telemetry pollution.
  *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
+ *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment walking transit radius with centroid coordinate fallback; wired capewise:open-gis-agent custom event listener.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -546,18 +547,21 @@ export const MapPage = () => {
     setIsSpreadsheetOpen(true);
   }, []);
 
-  // Listen for open spreadsheet and open data hub custom events
+  // Listen for open spreadsheet, open geoprocessing, open data hub, and open gis agent custom events
   useEffect(() => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
+    const handleOpenGisAgent = () => setShowGisAgent(true);
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
     window.addEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
     window.addEventListener('capewise:open-data-hub', handleOpenDataHub);
+    window.addEventListener('capewise:open-gis-agent', handleOpenGisAgent);
     return () => {
       window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
       window.removeEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
       window.removeEventListener('capewise:open-data-hub', handleOpenDataHub);
+      window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
     };
   }, []);
 
@@ -2122,12 +2126,19 @@ export const MapPage = () => {
         if (drawing) {
            featureGeometry = typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
         }
+      } else if (selectedErf?.center) {
+        const centerCoord: [number, number] = Array.isArray(selectedErf.center)
+          ? [selectedErf.center[0], selectedErf.center[1]]
+          : [(selectedErf.center as any).lng, (selectedErf.center as any).lat];
+        if (typeof centerCoord[0] === 'number' && typeof centerCoord[1] === 'number' && !(centerCoord[0] === 0 && centerCoord[1] === 0)) {
+          featureGeometry = turf.point(centerCoord);
+        }
       }
     }
 
     if (showBuffer && featureGeometry) {
       try {
-        const buffered = turf.buffer(featureGeometry as any, 50, { units: 'meters' });
+        const buffered = turf.buffer(featureGeometry as any, 500, { units: 'meters' });
         setBufferFeature(buffered);
         
         // Analyze buffer

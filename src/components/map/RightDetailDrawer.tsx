@@ -61,6 +61,9 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-10 (Boost P0): Integrated canonical coctFY2025() statutory rates & utility estimates
+ *     snapshot into the Overview valuation card; upgraded spatial analysis buffer to 500m urban
+ *     catchment transit/amenity walking radius; added 1-click 'Ask CapeWise AI' prompt bridge.
  *   - 2026-09-09 (GEV Spatial Intelligence): Integrated PropertySpatialContextCard into
  *     Overview and Environmental tabs, surfacing live Open-Meteo atmospheric, NASA FIRMS
  *     wildfire, USGS seismic, and OSM transit intelligence.
@@ -94,7 +97,7 @@
  */
 import React, { useState, useMemo, Suspense, useCallback } from 'react';
 import { Link } from 'react-router';
-import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale } from 'lucide-react';
+import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { Card } from '@/components/ui/Card';
@@ -118,6 +121,7 @@ import { RentalEstimatePanel } from '@/components/rentals/RentalEstimatePanel';
 import { OwnershipChangeAlert } from '@/components/ownership/OwnershipChangeAlert';
 import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
 import { calculatePropertyValuation } from '@/services/valuationService';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import * as turf from '@turf/turf';
 import { getTransactionHistory, getValuationTrends } from '@/services/historyService';
 import { detectOwnershipChange } from '@/services/ownershipService';
@@ -394,6 +398,16 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     marketSegment?.segment,
     marketSegment?.drivers
   ]);
+
+  // Statutory CoCT Rates via canonical coctFY2025()
+  const coctRatesResult = useMemo(() => {
+    if (!feature) return null;
+    const featAny = feature as Record<string, any>;
+    const valZar = Number(feature.lastValuation || feature.landValue || featAny.valuation || featAny.valuationZar || 0);
+    if (!valZar || valZar <= 0) return null;
+    const zoning = String(feature.zoning || featAny.zoningCode || 'Single Residential 1');
+    return SpatialComputationService.coctFY2025(valZar, zoning);
+  }, [feature]);
 
   const handleCompareClick = () => {
     if (!feature) return;
@@ -856,13 +870,61 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         </div>
                       </div>
                       <div className="rounded-lg border border-primary-500/20 bg-primary-500/5 p-3 dark:bg-primary-500/10">
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-1"><Info className="h-3 w-3" aria-hidden /> Valuation (explainable)</p>
-                        <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                          <span className="font-mono text-sm font-bold text-surface-900 dark:text-surface-50">Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}</span>
-                          <span className="text-surface-400">·</span>
-                          <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300">AVM: {valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'} {valuationResult.confidenceCategory ? `(${valuationResult.confidenceCategory} · ${valuationResult.confidenceScore})` : ''}</span>
+                        <div className="flex items-center justify-between">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-1">
+                            <Info className="h-3 w-3" aria-hidden /> Valuation & Statutory Rates
+                          </p>
+                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                            GV2025 Roll
+                          </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-surface-600 dark:text-surface-400">Method: {valuationResult.valuationMethod} · Open <button type="button" onClick={()=>setActiveTab('market')} className="underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:hover:text-primary-300">Market & Valuation</button> for full CoCT + AVM breakdown.</p>
+                        <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                          <span className="font-mono text-sm font-bold text-surface-900 dark:text-surface-50">
+                            Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}
+                          </span>
+                          <span className="text-surface-400">·</span>
+                          <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                            AVM: {valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'} {valuationResult.confidenceCategory ? `(${valuationResult.confidenceCategory} · ${valuationResult.confidenceScore})` : ''}
+                          </span>
+                        </div>
+                        {coctRatesResult && (
+                          <div className="mt-2 pt-2 border-t border-primary-500/15 grid grid-cols-2 gap-2 text-[11px]">
+                            <div>
+                              <span className="text-surface-500 block text-[10px] font-semibold uppercase">Est. Monthly Rates:</span>
+                              <span className="font-mono font-bold text-primary-700 dark:text-primary-300">
+                                R {Math.round(coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
+                              </span>
+                              <span className="text-[9px] text-surface-400 block">coctFY2025() · R300k rebate</span>
+                            </div>
+                            <div>
+                              <span className="text-surface-500 block text-[10px] font-semibold uppercase">Total Utilities Est.:</span>
+                              <span className="font-mono font-bold text-surface-800 dark:text-surface-200">
+                                R {Math.round(coctRatesResult.totalMonthlyUtilityEstimateZar).toLocaleString()} / mo
+                              </span>
+                              <span className="text-[9px] text-surface-400 block">Water / grid / refuse</span>
+                            </div>
+                          </div>
+                        )}
+                        <p className="mt-1.5 text-[11px] text-surface-600 dark:text-surface-400">
+                          Method: {valuationResult.valuationMethod} · Open <button type="button" onClick={()=>setActiveTab('market')} className="underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:hover:text-primary-300">Market & Valuation</button> for full CoCT + AVM breakdown.
+                        </p>
+                        <div className="mt-2.5 pt-2 border-t border-primary-500/15">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              window.dispatchEvent(new CustomEvent('capewise:open-gis-agent'));
+                              window.dispatchEvent(new CustomEvent('capewise:gis-agent:query', {
+                                detail: { query: `Analyze ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || 'Cape Town'} for zoning bulk and statutory rates` }
+                              }));
+                            }}
+                            className="w-full min-h-[38px] text-xs font-semibold text-primary-700 dark:text-primary-300 border-primary-500/30 hover:bg-primary-500/10 flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 text-primary-500" />
+                            <span>Ask CapeWise AI about ERF {feature.erfNumber || feature.id}</span>
+                          </Button>
+                        </div>
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40">
@@ -951,23 +1013,23 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   </div>
                 )}
 
-                {/* Spatial Analysis - Buffer */}
+                {/* Spatial Analysis - 500m Catchment Buffer */}
                 {setShowBuffer && (
                   <div className="bg-surface-50 p-4 rounded-lg border border-surface-200 flex items-center justify-between">
                     <div>
                       <h4 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
                         <CircleDashed className="w-4 h-4 text-violet-500" />
-                        Spatial Analysis
+                        500m Catchment Buffer
                       </h4>
-                      <p className="text-xs text-surface-500 mt-0.5">50m Buffer: {showBuffer ? 'Active' : 'Inactive'}</p>
+                      <p className="text-xs text-surface-500 mt-0.5">Transit & Amenity Radius: {showBuffer ? 'Active' : 'Inactive'}</p>
                     </div>
                     <Button 
                       variant={showBuffer ? "primary" : "outline"}
                       size="sm"
                       onClick={() => setShowBuffer(!showBuffer)}
-                      className={cn(showBuffer && "bg-violet-600 hover:bg-violet-700")}
+                      className={cn(showBuffer && "bg-violet-600 hover:bg-violet-700 text-white")}
                     >
-                      {showBuffer ? 'Hide Buffer' : 'Show Buffer'}
+                      {showBuffer ? 'Hide 500m Catchment' : 'Scan 500m Catchment'}
                     </Button>
                   </div>
                 )}
@@ -1135,15 +1197,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         <Layers className="h-4 w-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <h5 className="text-sm font-medium text-surface-900 mb-0.5">Site Context Buffer</h5>
-                        <p className="text-xs text-surface-500 leading-relaxed mb-3">Dynamically generate a 50m radius around this parcel to identify adjacent uses and environmental overlaps.</p>
+                        <h5 className="text-sm font-medium text-surface-900 mb-0.5">500m Catchment Buffer</h5>
+                        <p className="text-xs text-surface-500 leading-relaxed mb-3">Dynamically generate a 500m walking radius around this parcel to identify adjacent uses, transit corridors, and environmental overlaps.</p>
                         <Button 
                           variant={showBuffer ? "secondary" : "primary"} 
                           size="sm" 
-                          className="w-full min-h-[44px] text-xs font-medium"
+                          className="w-full min-h-[44px] text-xs font-medium cursor-pointer"
                           onClick={() => setShowBuffer && setShowBuffer(!showBuffer)}
                         >
-                          {showBuffer ? 'Remove Buffer' : 'Draw 50m Buffer'}
+                          {showBuffer ? 'Clear 500m Buffer' : 'Draw 500m Buffer'}
                         </Button>
                       </div>
                     </div>
@@ -1181,7 +1243,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         
                         {bufferResults.length === 0 && !isAnalyzingBuffer ? (
                           <div className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-center">
-                            <p className="text-[10px] text-surface-500 italic">No spatial overlaps detected within 50m.</p>
+                            <p className="text-[10px] text-surface-500 italic">No spatial overlaps detected within 500m.</p>
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 gap-2">

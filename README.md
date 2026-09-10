@@ -12,7 +12,7 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Spatial Analysis**: Perform buffer analysis, intersection calculations, and proximity queries
 - **Zoning & Planning**: View official CoCT zoning regulations and land use designations
 - **Valuation Modeling**: Calculate municipal rates and taxes using statutory CoCT valuation bands
-- **3D Visualization**: Explore terrain and building massing through MapLibre GL JS with fill extrusion
+- **3D Visualization**: Explore terrain and building massing through **unified single-canvas MapLibre GL JS** with fill extrusion for building heights. The prior dual-canvas architecture (separate WebGL + MapLibre instances) has been consolidated into one `TerrainHeroMap` instance serving as the unified terrain hero visualization, with lazy-loaded WebGL canvas and static SVG fallback for reduced-motion and mobile environments.
 - **Multi-tenancy**: Secure isolation between organizations with role-based access control
 - **Data Import**: Upload custom spatial datasets via secure Azure Blob Storage integration
 - **MapLibre GL JS**: High-performance vector tile rendering with custom styling and 3D capabilities
@@ -200,9 +200,12 @@ capewise/
    - Azure Blob account: `capewisefddev`, container: `app-uploads`
 
 6. **3D Terrain Visualization**:
+   - **Single unified canvas**: One `TerrainHeroMap` instance (MapLibre GL JS) serving as the unified terrain hero visualization — replaces the prior dual-canvas architecture
    - MapLibre GL JS fill-extrusion layer for building heights
    - Terrain visualization via DEM rasters and custom shaders
    - Dynamic camera control for cinematic spatial storytelling
+   - Set terrain guarded with `@ts-expect-error` for MapLibre v6 type gap
+   - Static SVG fallback for reduced-motion and mobile environments
 
 7. **Agent Framework**:
    - Rule-based spatial reasoning engine (`src/agent-core/`)
@@ -422,6 +425,17 @@ Every source file **MUST** include a FILE: documentation header as the first com
 | **Advanced Analytics (BigQuery)** | 🔧 Partially implemented |
 | **Official CoCT Building Footprints** | 🔧 Planned |
 | **Enterprise Monitoring & Alerting** | 🔧 Planned |
+
+## Competitive Intelligence & Strategic Backlog
+
+CapeWise maintains an evidence-backed competitive intelligence engine benchmarking against Tier-1 (Lightstone, Property24, Propple), Tier-2 (DEEDSOnline, Prop Data), and Tier-3 (DeedsWeb, CCT CityMap) platforms:
+
+- [Competitive Landscape & Market Drivers](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-landscape.md)
+- [Feature-by-Feature Capability Matrix](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-matrix.md)
+- [City of Cape Town & Western Cape Competitor Deep Dive](file:///home/mr/Desktop/firebase-project/docs/competitive/cape-town-competitors.md)
+- [Competitor Feature Gaps & CPS Scoring](file:///home/mr/Desktop/firebase-project/docs/competitive/competitor-feature-gaps.md)
+- [Competitive Research & Source Verification Ledger](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-research-ledger.md)
+- [Product Evolution Backlog Matrix](file:///home/mr/Desktop/firebase-project/docs/product/product-backlog-matrix.md)
 
 ## License
 
