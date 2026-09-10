@@ -33,7 +33,7 @@
  *
  * CHANGE NOTES:
  *   - referrerPolicy="no-referrer" on the image.
- *   - onError swaps the src to a placehold.co fallback URL.
+ *   - 2026-09-09: Replaced external placehold.co fallback with self-contained unavailable UI state to eliminate third-party placeholder dependencies.
  *   - The expand (Maximize2) button is presentational - no handler.
  *   - 2026-09-05 a11y: added accessible name to expand button; lightbox wiring still pending.
  *
@@ -42,7 +42,7 @@
  *   - Image requests always go through the server proxy.
  * ============================================================
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Camera, Maximize2 } from 'lucide-react';
 
@@ -51,7 +51,18 @@ interface StreetViewPanelProps {
 }
 
 export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) => {
+  const [hasError, setHasError] = useState(false);
   const imageUrl = `/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`;
+
+  if (hasError) {
+    return (
+      <Card className="overflow-hidden bg-surface-900 border border-surface-800 p-6 flex flex-col items-center justify-center text-center aspect-[3/2]">
+        <Camera className="h-8 w-8 text-surface-600 mb-2" />
+        <span className="text-xs font-semibold text-surface-300 uppercase tracking-wide">Street View Unavailable</span>
+        <span className="text-[10px] text-surface-500 mt-1">No street-level imagery coverage for this coordinate</span>
+      </Card>
+    );
+  }
 
   return (
     <Card className="overflow-hidden bg-surface-900 border-none group relative">
@@ -61,9 +72,7 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
           alt="Street View" 
           className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
           referrerPolicy="no-referrer"
-          onError={(e) => {
-            (e.target as HTMLImageElement).src = 'https://placehold.co/600x400/18181b/ffffff?text=Street+View+Unavailable';
-          }}
+          onError={() => setHasError(true)}
         />
         
         {/* Overlay */}

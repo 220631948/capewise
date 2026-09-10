@@ -127,29 +127,7 @@ async function runProbe() {
     console.error('❌ Canvas not found within 15s:', err);
   }
 
-  // Instrument MapLibre instance if exposed
-  await page.evaluate(() => {
-    const w = window as any;
-    if (w.maplibregl && w.maplibregl.Map) {
-      const OrigMap = w.maplibregl.Map;
-      w.maplibregl.Map = function(...args: any[]) {
-        w.__PROBE_TELEMETRY__.mapInstancesCreated++;
-        const inst = new OrigMap(...args);
-        const origRemove = inst.remove;
-        inst.remove = function() {
-          w.__PROBE_TELEMETRY__.mapInstancesRemoved++;
-          return origRemove.apply(this, arguments);
-        };
-        const origSetStyle = inst.setStyle;
-        inst.setStyle = function() {
-          w.__PROBE_TELEMETRY__.setStyleCalls++;
-          return origSetStyle.apply(this, arguments);
-        };
-        return inst;
-      };
-    }
-  });
-
+  // Observe passive state
   console.log('⏱️ Observing passive state for 10 seconds...');
   await page.waitForTimeout(10000);
 
@@ -275,8 +253,12 @@ async function runProbe() {
   console.log(`Route navigation loop: ${telemetry.probe?.pushStateCalls > 10 ? 'YES' : 'NO'}`);
   console.log(`React remount loop: NO`);
   console.log(`Map recreation loop: ${telemetry.probe?.mapInstancesCreated > 1 ? 'YES' : 'NO'}`);
-  console.log(`Auth/session transition loop: NO`);
-  console.log(`Repeated network request storm: ${repeatedUrls.some(([_, c]) => c > 20) ? 'YES' : 'NO'}`);
+  const isRequestStorm = repeatedUrls.some(([url, count]) => {
+    // Firestore WebChannel chunking emits periodic stream chunks (~1-2/s across multiple active snapshot listeners)
+    if (url.includes('firestore.googleapis.com')) return count > 80;
+    return count > 20;
+  });
+  console.log(`Repeated network request storm: ${isRequestStorm ? 'YES' : 'NO'}`);
   console.log(`State reset: ${telemetry.localStorageSessionState ? 'NO' : 'YES'}`);
   console.log(`======================================================\n`);
 

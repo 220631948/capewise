@@ -37,6 +37,7 @@
  *   - Sync queue drains are single-flight and merge-batched (one updateDoc
  *     per drain, last-write-wins) to prevent write amplification loops.
  *   - Stabilized updatePreferences with useCallback and functional setPreferences updater to prevent React effect cascade loops.
+ *   - 2026-09-09: Stabilized loadPreferences dependency on user?.uid to eliminate load and queue drain churn on user reference updates.
  *
  * AI AGENT NOTES:
  *   - Writes go to Firestore path userPreferences/{uid}.
@@ -256,7 +257,7 @@ export function useLayerPreferences() {
       isMounted = false;
       window.removeEventListener('online', handleOnline);
     };
-  }, [user]);
+  }, [user?.uid]);
 
   const updatePreferences = useCallback(async (updates: Partial<LayerPreferences>) => {
     if (!user) throw new Error("Must be logged in to update layer preferences");

@@ -40,6 +40,7 @@
  *   - 2026-09-06: Added resilience timeout to onSnapshot listener to resolve fallback profile after 2.5s and prevent hanging TenantAuthGuard loading states during initial network negotiation.
  *   - 2026-09-07: Updated defaultZoom from 12 to 14 to match City of Cape Town cadastral resolution scale.
  *   - 2026-09-08: Introduced ProfileProvider and ProfileContext so all 36 application consumers share a single onSnapshot listener and single memoized profile instance, eliminating duplicate Firestore snapshot subscriptions, 2.5s fallback timer storms, and cascading re-render loops.
+ *   - 2026-09-09: Stabilized onSnapshot subscription dependency to user?.uid to eliminate listener teardown churn on user reference updates.
  *
  * AI AGENT NOTES:
  *   - Browse mode is persisted under localStorage 'capewise_browse_mode'.
@@ -147,7 +148,7 @@ function useProfileInternal(): ProfileContextValue {
       clearTimeout(timeoutId);
       unsubscribe();
     };
-  }, [user]);
+  }, [user?.uid]);
 
   const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
     if (!user) throw new Error("Must be logged in to update profile");
