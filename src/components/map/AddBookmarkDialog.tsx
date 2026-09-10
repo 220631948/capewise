@@ -42,7 +42,7 @@
  *   - Keep field validation consistent with the bookmark schema.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Bookmark, X, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -65,11 +65,16 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [projectId, setProjectId] = useState<string>(activeProject?.id || '');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const { createBookmark } = useBookmarks();
   const { projects } = useProjects();
   const { activeLayers } = useEnvironmentalContext();
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Prefill project if available
   useEffect(() => {
     if (activeProject && !projectId) {
       setProjectId(activeProject.id);
@@ -81,12 +86,12 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   // Derive source info if feature is selected
   const targetSource = currentFeatureId ? ALL_SOURCES.find(s => 

@@ -56,7 +56,7 @@
  *   - Keep the modal purely presentational; data writes stay in the hook.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, LayoutDashboard } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
@@ -83,6 +83,9 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
   const { projects } = useProjects();
   const { toast } = useToast();
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (activeProject && !projectId) {
       setProjectId(activeProject.id);
@@ -94,12 +97,12 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

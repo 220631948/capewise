@@ -50,7 +50,7 @@
  *     using requestIdleCallback to avoid blocking landing page LCP (P7b)
  *     - Protected routes (/app/*) initialize auth immediately
  *     - Public routes defer auth initialization using requestIdleCallback
- *   - 2026-09-09: Stabilized dev user restoration with userRef value guard to prevent redundant setUser calls and cascading consumer remount loops.
+ *   - 2026-09-09: Stabilized dev user restoration with userRef value guard to prevent redundant setUser calls and cascading consumer remount loops, while ensuring useAppStore remains synchronized with the dev session.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -333,6 +333,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
             const devData = JSON.parse(cachedDevUser);
             if (userRef.current && userRef.current.uid === devData.uid && (userRef.current as any).role === devData.role) {
               if (!isMountedRef.current) return;
+              if (useAppStore.getState().user?.uid !== devData.uid) {
+                useAppStore.getState().setAuth(userRef.current, 'dev-mock-id-token');
+              }
               setLoading(false);
               setIsAuthReady(true);
               useAppStore.getState().setAuthLoading(false);
