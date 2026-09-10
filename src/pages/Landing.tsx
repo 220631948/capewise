@@ -12,7 +12,7 @@
  *   - Render hero with LiveMvpGisCard interactive sandbox
  *   - HeroSection owns its own 3D terrain backdrop (TerrainHeroMap)
  *   - Mount CustomerSolutionsSection, PricingSection, and FeatureCards
- *   - Lazy-load analytics preview
+*  - Lazy-load analytics preview (pending grounding decision)
  *   - Route visitors directly to interactive map (/app/map) and registration
  *
  * ARCHITECTURE ROLE:
@@ -21,9 +21,9 @@
  *
  * KEY ELEMENTS:
  *   - LandingPage (exported functional component)
- *   - AnnouncementBanner, HeroSection, CustomerSolutionsSection,
- *     FeatureCards, PricingSection, SpatialStorySection, AnalyticsPreview,
- *     WorkflowSection, CTASection
+ *   - HeroSection, CustomerSolutionsSection,
+ *     FeatureCards, PricingSection, SpatialStorySection,
+ *     SpatialWorkflowStrip, CTASection
  *
  * DATA FLOW:
  *   Input:
@@ -35,6 +35,9 @@
  *   - Cleaned duplicate header block
  *   - Integrated CustomerSolutionsSection and PricingSection
  *   - Aligned with Antigravity 3.0 Evidence-Led Due Diligence architecture
+ *   - 2026-09-09: AnnouncementBanner removed (Beta badge in PublicLayout navbar);
+ *     AnalyticsPreview deleted (mock KPI data — no fabricated figures on page);
+ *     WorkflowSection replaced by SpatialWorkflowStrip (5-step deterministic spatial compute chain).
  *   - 2026-09-06: HeroMap removed. HeroSection now owns its own 3D terrain
  *     backdrop (TerrainHeroMap over real Cape Town DEM + MapLibre GL fill-extrusion
  *     buildings, terrain RGB, pitched camera) with HeroSceneFallback (static SVG)
@@ -50,26 +53,19 @@
  */
 
 import React from "react";
-import { AnnouncementBanner } from "@/components/landing/AnnouncementBanner";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { CustomerSolutionsSection } from "@/components/landing/CustomerSolutionsSection";
 import { FeatureCards } from "@/components/landing/FeatureCards";
 import { PricingSection } from "@/components/landing/PricingSection";
 import { SpatialStorySection } from "@/components/landing/SpatialStorySection";
-import { WorkflowSection } from "@/components/landing/WorkflowSection";
+import { SpatialWorkflowStrip } from "@/components/landing/SpatialWorkflowStrip";
 import { CTASection } from "@/components/landing/CTASection";
-
-// Lazy load AnalyticsPreview since it uses Recharts
-const AnalyticsPreview = React.lazy(() => import("@/components/landing/AnalyticsPreview"));
 
 export const LandingPage = () => {
   // NOTE: root is a <div>, not <main> — PublicLayout already renders
   // <main id="main-content"> and nested main landmarks confuse AT navigation.
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
-      <div className="relative z-50">
-        <AnnouncementBanner />
-      </div>
       <div className="relative z-10">
         <HeroSection />
         <CustomerSolutionsSection />
@@ -77,11 +73,7 @@ export const LandingPage = () => {
         <PricingSection />
         <SpatialStorySection />
         
-        <React.Suspense fallback={<div className="h-96 flex items-center justify-center p-6"><div className="w-8 h-8 border-4 border-primary-500/30 border-t-primary-500 rounded-full animate-spin"></div></div>}>
-          <AnalyticsPreview />
-        </React.Suspense>
-        
-        <WorkflowSection />
+        <SpatialWorkflowStrip />
         <CTASection />
       </div>
 

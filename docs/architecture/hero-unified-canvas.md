@@ -1,9 +1,14 @@
 # Unified Hero Canvas Architecture
 
 **File:** `docs/architecture/hero-unified-canvas.md`
-**Version:** 1.0
-**Status:** Design proposal — pending user approval
+**Version:** 2.0
+**Status:** APPROVED — implementation reference (2026-09-09)
 **Created:** 2026-09-09
+**Approved decisions (interview round 2):**
+- Parcel data: **Static GeoJSON** module constant (~50–100 CoCT CBD parcels), zero network dependency
+- Hero interaction: **Full sandbox overlay** — LiveMvpGisCard behavior (search, buffer toggle, zone overlay, erf details) moves INTO the unified canvas as an overlay panel
+- Sandbox default: **Collapsed, expand-on-hint** — shows "Inspect properties" hint; expands on click (progressive disclosure)
+- Section changes: Delete `AnnouncementBanner`, Replace `WorkflowSection` (spatial workflow strip: Buffer → Parcels → Intersect → Valuations → Export), Delete/ground `AnalyticsPreview`
 
 ---
 
@@ -62,8 +67,11 @@ HeroSection (root, full-viewport)
 │   ├── "Buildings" toggle
 │   ├── "Parcels" toggle
 │   └── "Analysis" toggle
-├── InsightCard                  (evolved from LiveMvpGisCard — simplified)
-│   └── Single property inspect (click-driven, replaces sandbox)
+├── SandboxPanel                  (evolved FROM LiveMvpGisCard — full sandbox overlay)
+│   ├── Collapsed default: "Inspect properties" hint pill
+│   ├── Expanded: search, buffer toggle, zone overlay, erf details
+│   ├── Buffer creation triggers camera pullback (sandbox-driven camera)
+│   └── Closes to hint pill without losing state
 └── ReducedMotionFallback       (static SVG — replaces HeroSceneFallback)
 ```
 
@@ -263,14 +271,25 @@ const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').mat
 
 ### 4.8 Interactivity
 
-**Click inspect (replaces LiveMvpGisCard sandbox):**
+**Sandbox overlay (full LiveMvpGisCard behavior, collapsed by default):**
 ```
-User clicks parcel polygon →
-  1. Highlight parcel (fill-opacity 0.4, stroke-width 2.5)
-  2. Slide in InsightCard from right
-  3. Card shows: erf number, address, zoning, ward, valuation band
-  4. Turf.js buffer ring appears around clicked parcel
-  5. Close card → buffer fades, highlight clears
+Collapsed state:
+  - "Inspect properties" hint pill (bottom-center or right edge)
+  - Subtle pulse on first parcel highlight
+
+Expand on hint click:
+  1. SandboxPanel slides in from right (320px on xl, 280px on md)
+  2. Shows search field + property details + layer toggles
+  3. Any parcel click → panel populates (erf, address, zoning, ward)
+
+Buffer interaction:
+  1. User activates "Buffer" toggle in panel
+  2. Click parcel or search → Turf.js buffer ring appears around target
+  3. Camera pulls back slightly to reveal ring extent (sandbox-driven camera)
+  4. Toggle off → ring fades, camera returns to base
+
+Close:
+  - X button or outside click → panel collapses to hint pill, state preserved
 ```
 
 **Layer toggles:**
@@ -323,9 +342,9 @@ Option C: **"See the city. Know the value."**
 │                                                         │
 │                            ┌──────────────┐             │
 │                            │ ┌──────┐      │             │
-│                            │ │Erf...│      │ ← InsightCard
-│                            │ │Ward 5│      │   (right-aligned, 320px)
-│                            │ └──────┘      │             │
+│                            │ │Erf...│      │ ← SandboxPanel
+│                            │ │Ward 5│      │   (collapsed: "Inspect
+│                            │ └──────┘      │    properties" hint pill)
 │                            └──────────────┘             │
 │                                                         │
 │  ┌──────────────┐                                       │
@@ -371,16 +390,16 @@ npm uninstall @types/cobe # Type definitions
 
 ### 6.3 DataSourceChip Dedup
 
-**Current state:** 4 independent copies of identical DataSourceChip component.
+**Current state (verified 2026-09-09):** No standalone DataSourceChip file exists. 5 landing components each define an identical inline `DataSourceChip` component (CoCT Open Data / ArcGIS FeatureServer pill).
 
 | File | Action |
 |------|--------|
-| `src/components/landing/DataSourceChip.tsx` | **Canonical** — keep, add JSDoc header |
-| `src/components/ui/DataSourceChip.tsx` | Delete (redundant copy) |
-| `src/components/spatial/DataSourceChip.tsx` | Delete (redundant copy) |
-| `src/pages/MapWorkspacePage.tsx` | Update import to `@/components/landing/DataSourceChip` |
-| `src/pages/InsightsPage.tsx` | Update import to `@/components/landing/DataSourceChip` |
-| `src/pages/Dashboard.tsx` | Update import to `@/components/landing/DataSourceChip` |
+| `src/components/landing/DataSourceChip.tsx` | **Create canonical** — extract from inline definitions, add FILE header |
+| `src/components/landing/CustomerSolutionsSection.tsx` | Replace inline def with import |
+| `src/components/landing/CTASection.tsx` | Replace inline def with import |
+| `src/components/landing/FeatureCards.tsx` | Replace inline def with import |
+| `src/components/landing/PricingSection.tsx` | Replace inline def with import |
+| `src/components/landing/WorkflowSection.tsx` | Replaced by SpatialWorkflowStrip (imports canonical chip) |
 
 ### 6.4 Scan for Orphaned Data Files
 
@@ -393,7 +412,33 @@ Files to verify still have consumers after deletions:
 
 ---
 
-## 7. Performance Budget
+## 7. Section Restructure Plan (Approved)
+
+### 7.1 Landing Flow (post-redesign)
+
+```
+Navbar (with Beta badge) — replaces AnnouncementBanner
+HeroSection (unified canvas + sandbox overlay)
+CustomerSolutionsSection (unchanged)
+FeatureCards (unchanged)
+PricingSection (unchanged)
+SpatialStorySection (unchanged — hero camera choreography hands off to this map)
+SpatialWorkflowStrip (REPLACES WorkflowSection)
+CTASection (unchanged)
+```
+
+### 7.2 Changes
+
+| Section | Action | Detail |
+|---------|--------|--------|
+| AnnouncementBanner | **Delete** | Beta badge folds into navbar; remove component + import |
+| WorkflowSection | **Replace** | New `SpatialWorkflowStrip`: Buffer → Parcels → Intersect → Valuations → Export (real tool names, GIS verbs, visual connector line) |
+| AnalyticsPreview | **Delete or ground** | Verify data source first. If mock → remove. If real derived stats (parcel counts, valuation band distribution) → keep, label provenance |
+| LiveMvpGisCard | **Evolve** | Becomes `SandboxPanel` inside unified TerrainHeroMap; overlay + camera collab, collapsed-by-default |
+
+---
+
+## 8. Performance Budget
 
 | Metric | Target | Current | Delta |
 |--------|--------|---------|-------|
@@ -413,7 +458,7 @@ Files to verify still have consumers after deletions:
 
 ---
 
-## 8. Shared Style Consistency
+## 9. Shared Style Consistency
 
 The new hero must maintain visual continuity with SpatialStorySection:
 
@@ -425,7 +470,7 @@ The new hero must maintain visual continuity with SpatialStorySection:
 
 ---
 
-## 9. Risks & Mitigations
+## 10. Risks & Mitigations
 
 | Risk | Likelihood | Impact | Mitigation |
 |------|-----------|--------|------------|
@@ -437,20 +482,23 @@ The new hero must maintain visual continuity with SpatialStorySection:
 
 ---
 
-## 10. Acceptance Criteria
+## 11. Acceptance Criteria
 
 1. **Single WebGL context** — one MapLibre instance in HeroSection, zero `canvas.getContext('webgl2')` calls outside it
 2. **3D buildings visible** — fill-extrusion renders at z15+, ocean blue color, fade-in animation
-3. **Parcel polygons rendered** — 50–100 CoCT parcels as GeoJSON fill layer
+3. **Parcel polygons rendered** — 50–100 CoCT parcels as static GeoJSON fill layer (no network dependency)
 4. **Analysis rings rendered** — 2–3 Turf.js buffer rings with dashed stroke
 5. **Data flow lines animating** — dash offset animation on 2–3 arc paths
 6. **Cinematic flyTo** — 4s camera sequence on mount, smooth tile preloading
-7. **Click inspect works** — parcel click shows InsightCard with property data
+7. **Sandbox overlay works** — full LiveMvpGisCard behavior available: search, buffer toggle, zone overlay, erf details; collapsed to hint pill by default; camera pullback on buffer creation
 8. **Layer toggles functional** — bottom-right pills toggle layer visibility
 9. **ReducedMotion fallback** — static SVG shown when `prefers-reduced-motion: reduce`
 10. **5 dead components deleted** — ThreeDMapBackground, FlythroughScrollScene, FlyoutPanels, GlobeSection, InteractiveGlobe removed
 11. **cobe dependency removed** — `npm ls cobe` returns empty
 12. **DataSourceChip deduplicated** — single canonical component, 3 import paths updated
-13. **All tests pass** — `npm run typecheck`, `npx eslint --quiet`, `npm run build`
-14. **Lighthouse Performance ≥90** — after deployment, verify on live
-15. **No visual regression** — SpatialStorySection, CustomerSolutionsSection, pricing all unchanged
+13. **AnnouncementBanner deleted** — Beta badge moved to navbar
+14. **WorkflowSection replaced** — spatial workflow strip: Buffer → Parcels → Intersect → Valuations → Export
+15. **AnalyticsPreview deleted or grounded in real derived stats** — no mock KPI data on page
+16. **All tests pass** — `npm run typecheck`, `npx eslint --quiet`, `npm run build`
+17. **Lighthouse Performance ≥90** — after deployment, verify on live
+18. **No visual regression** — CustomerSolutionsSection, FeatureCards, PricingSection, SpatialStorySection, CTASection unchanged

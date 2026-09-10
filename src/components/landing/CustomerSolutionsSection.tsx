@@ -19,7 +19,7 @@
  *   - CustomerSolutionsSection (exported React.FC)
  *   - PERSONAS array with verified industry use cases (now includes center/erf/zoning for mini-map)
  *   - Per-persona LandingMiniMap (180px, 500m buffer, erf polygon)
- *   - DataSourceChip component showing provenance
+ *   - DataSourceChip (shared landing component) showing provenance
  *
  * DEPENDENCIES:
  *   - React (useState)
@@ -43,12 +43,14 @@
  *     aria-labelledby; decorative icons aria-hidden; CTA row wraps at 320px.
  *   - P2 keyless: preview basemap CARTO dark_all (keyless, (c) OSM contributors (c) CARTO); satellite path Esri World_Imagery
  *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
+ *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
  *
  * AI AGENT NOTES:
  *   - Uses surface-*, primary-*, state-* tokens exclusively; no white/slate
  *   - Mini-map validates EPSG:4326 and Null-Island guard per AGENTS.md Sec.2
  *   - Mini-map is static preview (interactive:false + role=img); full GIS via Open link
  *   - Data source chip reinforces trust and documents third-party data dependencies honestly
+ * ============================================================
  */
 
 import React, { useState } from 'react';
@@ -63,6 +65,7 @@ import {
   ArrowRight, 
   ShieldCheck
 } from 'lucide-react';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 
 // P0 LCP: lazy mini-map so CustomerSolutions initial HTML drops MapLibre GL + Turf.js (vendor-gis).
@@ -176,17 +179,6 @@ const PERSONAS: PersonaSolution[] = [
     zoningCode: 'GB5',
   }
 ];
-
-// Data source provenance chip component
-const DataSourceChip: React.FC = () => {
-  return (
-    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
-      <span className="text-primary-400">CoCT Open Data</span>
-      <span className="text-surface-400">/</span>
-      <span className="text-primary-400">ArcGIS FeatureServer</span>
-    </div>
-  );
-};
 
 export const CustomerSolutionsSection: React.FC = () => {
   const [activePersona, setActivePersona] = useState(PERSONAS[0].id);

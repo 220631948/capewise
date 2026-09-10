@@ -18,7 +18,7 @@
  * KEY ELEMENTS:
  *   - PricingSection (exported React.FC)
  *   - PLANS array with verified tier specifications
- *   - DataSourceChip component showing provenance
+ *   - DataSourceChip (shared landing component) showing provenance
  *
  * DEPENDENCIES:
  *   - React (useState)
@@ -39,16 +39,19 @@
  *     Monthly/Annual context (aria-labelledby) is the announced name.
  *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
  *   - 2026-09-05: Fixed missing closing div tag in pricing card content
+ *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
  *
  * AI AGENT NOTES:
  *   - Standard ZAR currency formatting with South African tax context
  *   - Toggle MUST keep role=switch + aria-checked (do not revert to plain button)
+ * ============================================================
  */
 
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Check, Sparkles, ArrowRight } from 'lucide-react';
+import { DataSourceChip } from '@/components/landing/DataSourceChip';
 
 export const PricingSection: React.FC = () => {
   const [isAnnual, setIsAnnual] = useState(true);
@@ -112,17 +115,6 @@ export const PricingSection: React.FC = () => {
       popular: false
     }
   ];
-
-  // Data source provenance chip component
-  const DataSourceChip: React.FC = () => {
-    return (
-      <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
-        <span className="text-primary-400">CoCT Open Data</span>
-        <span className="text-surface-400">/</span>
-        <span className="text-primary-400">ArcGIS FeatureServer</span>
-      </div>
-    );
-  };
 
   return (
     <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 bg-surface-950 border-t border-surface-900">
