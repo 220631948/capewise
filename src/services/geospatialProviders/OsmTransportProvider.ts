@@ -38,6 +38,7 @@
  *   - Scoped specifically to South African transit types (MyCiTi, Metrorail, minibus taxi)
  *   - Strictly enforces ODbL attribution
  *   - Enforces Number.isFinite coordinate bounds validation
+ *   - 2026-09-10: Added 6000ms AbortController timeout to Overpass mirror fetch requests to prevent hanging on stalled connections.
  *
  * AI AGENT NOTES:
  *   - Null-Island coordinates [0,0] must throw structured error
@@ -217,6 +218,8 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     `.trim();
 
     for (const mirror of this.OVERPASS_MIRRORS) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
       try {
         const res = await fetch(mirror, {
           method: 'POST',
@@ -224,7 +227,8 @@ export class OsmTransportProvider implements GeospatialDataProvider {
             'Content-Type': 'application/x-www-form-urlencoded',
             'User-Agent': 'CapeWise-GIS/2.0'
           },
-          body: `data=${encodeURIComponent(qlQuery)}`
+          body: `data=${encodeURIComponent(qlQuery)}`,
+          signal: controller.signal
         });
 
         if (!res.ok) continue;
@@ -253,6 +257,8 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         });
       } catch {
         // Rotate to next mirror
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
