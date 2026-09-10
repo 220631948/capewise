@@ -154,3 +154,41 @@ Continuously assess the product beyond static checklists. Identify and implement
 - [ ] Visual verification with screenshots captured and documented in artifacts/screenshots/
 - [ ] Continuous decision logging in decision_log.md, qa_execution_log.md, and tasks.md
 </USER_REQUEST>
+
+## Follow-up — 2026-09-10T06:33:37Z
+
+<USER_REQUEST>
+Integrate a Sentinel-2 Earth Observation and environmental intelligence capability into CapeWise to provide parcel-level vegetation health (NDVI), urban heat resilience, and burn scar risk for properties across the Western Cape.
+
+Working directory: /home/mr/Desktop/firebase-project
+Integrity mode: development
+
+## Requirements
+
+### R1. Sentinel-2 STAC Earth Observation Provider
+Implement a geospatial data provider querying public Cloud STAC APIs (Earth Search / AWS Sentinel-2 L2A) that discovers and retrieves recent multispectral scene metadata and reflectance assets for any queried bounding box or parcel buffer in the City of Cape Town and Western Cape.
+
+### R2. Parcel Environmental Indices & Cloud-Cover Fallback
+Compute parcel-level NDVI (Normalized Difference Vegetation Index) and canopy health ratings from Red and NIR band reflectance. When recent satellite scenes exceed 15% cloud cover, automatically fall back to the most recent clear acquisition within the past 90 days and tag the result with its acquisition date and appropriate data lifecycle status (RECENT / STALE / LIVE).
+
+### R3. Property Dossier & Right Detail Drawer Integration
+Expose the Earth Observation analysis through the backend context endpoints (/api/context/earth-observation or within the property dossier assembly) and render an interactive Earth Observation summary card inside RightDetailDrawer with statutory Copernicus/ESA/STAC attribution in DataAttributionModal.
+
+### R4. Performance & Spatial Safety Invariants
+Route all STAC queries through the centralized DataGovernor to enforce in-flight request coalescing, LRU caching, spatial grid snapping (0.01°), EPSG:4326 coordinate invariants, and Null-Island [0,0] rejection.
+
+## Acceptance Criteria
+
+### Automated Invariant & Provider Testing
+- [ ] Automated test suite in scripts/test_earth_observation_provider.ts passes 100% with zero failures.
+- [ ] Validates NDVI calculation mathematical accuracy across test scenarios (dense green canopy > 0.5, sparse urban 0.1–0.3, bare soil/water < 0).
+- [ ] Strictly rejects Null-Island [0,0], NaN, and out-of-bounds coordinates with structured exceptions.
+- [ ] Demonstrates in-flight request coalescing (multiple concurrent queries for the same spatial grid bucket trigger exactly one upstream STAC fetch).
+- [ ] Demonstrates cloud cover fail-soft fallback to the nearest clear scene within 90 days.
+
+### Code Quality & Build Verification
+- [ ] npx tsc --noEmit exits with 0 errors.
+- [ ] npx eslint --quiet "src/" exits with 0 errors.
+- [ ] npm run build compiles both the Vite client bundle and the Express server cleanly.
+- [ ] All source files contain the required FILE: documentation header per AGENTS.md §10.
+</USER_REQUEST>

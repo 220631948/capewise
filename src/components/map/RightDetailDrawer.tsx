@@ -64,6 +64,8 @@
  *   - 2026-09-09 (GEV Spatial Intelligence): Integrated PropertySpatialContextCard into
  *     Overview and Environmental tabs, surfacing live Open-Meteo atmospheric, NASA FIRMS
  *     wildfire, USGS seismic, and OSM transit intelligence.
+ *   - 2026-09-10: Surfaced Sentinel-2 Earth Observation & NDVI environmental intelligence
+ *     via PropertySpatialContextCard with Copernicus/ESA/STAC statutory attribution.
  *   - 2026-09-05 lint: removed unused `lazy` import (Suspense retained for the
  *     Site Assembly Studio boundary); zero behavior change.
  *   - Integrated AddDealDialog with prefilled parcel attributes (erf, address, valuation)

@@ -35,6 +35,7 @@
  *   - Replaces bare URLs with structured legal badge cards
  *   - Adds statutory City of Cape Town municipal property disclaimer
  *   - Implements accessible Escape keyboard dismissal and backdrop click-to-close handlers
+ *   - 2026-09-10: Added statutory Copernicus Sentinel-2 (ESA) / STAC open data licensing and attribution terms
  *
  * AI AGENT NOTES:
  *   - Attribution notices must not be hidden or obscured
@@ -95,6 +96,15 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
     attribution: 'Weather data by Open-Meteo.com (CC BY 4.0).',
     termsUrl: 'https://open-meteo.com/en/licence',
     commercialStatus: 'Permitted'
+  },
+  {
+    provider: 'European Space Agency (ESA) / Copernicus',
+    dataset: 'Sentinel-2 MSI Level-2A 10m Surface Reflectance & NDVI',
+    license: 'Copernicus Open Access / CC BY 4.0',
+    attribution: 'Contains modified Copernicus Sentinel data (ESA) via Element84 Earth Search STAC.',
+    termsUrl: 'https://sentinels.copernicus.eu/web/sentinel/terms-conditions',
+    commercialStatus: 'Open Gov',
+    note: 'Copernicus Sentinel satellite data is provided free, full, and open to the public under the European Union Copernicus programme.'
   },
   {
     provider: 'NASA EOSDIS FIRMS',

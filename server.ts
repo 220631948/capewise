@@ -90,6 +90,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-08 (Decision D18): Enhanced /api/tiles/:layerId/:z/:x/:y.pbf to dynamically serve Western Cape provincial cadastre & regional farm vector tiles via geojson-vt.
  *   - 2026-09-09 (GEV Spatial Intelligence): Mounted /api/context/property-dossier, /api/context/weather, /api/context/fires, /api/context/seismic with SSRF allowlisting, LRU caching, and Null-Island [0,0] rejection.
  *   - 2026-09-09: Eliminated synthetic mock polygons in getProvincialCadastreGeoJson; replaced with authoritative 200-feature WCG Surveyor General seed data + live background sync from /server2/. Hardened /api/places/nearby and /api/property/streetview-availability with EPSG:4326 bounds and Null-Island guards.
+ *   - 2026-09-10 (Sentinel-2 Earth Observation): Mounted /api/context/earth-observation (GET/POST) with STAC NDVI, canopy health, urban heat resilience, DataGovernor coalescing, and Null-Island [0,0] guardrails.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -143,6 +144,7 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, createDefaultRegistry, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
+import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -2008,6 +2010,81 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message, features: [] });
+    }
+  });
+
+  app.get('/api/context/earth-observation', async (req, res) => {
+    try {
+      const lat = parseFloat(req.query.lat as string);
+      const lon = parseFloat(req.query.lon as string);
+
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        return res.status(400).json({
+          error: "SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180]."
+        });
+      }
+
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        return res.status(400).json({
+          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+        });
+      }
+
+      const observation = await stacSentinelProvider.getParcelObservation(lon, lat);
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
+      return res.json(observation);
+    } catch (err: any) {
+      console.error('[EO-CONTEXT] Observation error:', err);
+      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      return res.status(status).json({
+        error: err.message || "Failed to retrieve Sentinel-2 Earth Observation context"
+      });
+    }
+  });
+
+  app.post('/api/context/earth-observation', async (req, res) => {
+    try {
+      const { coordinates } = req.body;
+
+      if (!coordinates || !Array.isArray(coordinates) || coordinates.length !== 2) {
+        return res.status(400).json({
+          error: "Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format."
+        });
+      }
+
+      const numLon = Number(coordinates[0]);
+      const numLat = Number(coordinates[1]);
+
+      if (!Number.isFinite(numLon) || !Number.isFinite(numLat)) {
+        return res.status(400).json({
+          error: "SpatialBoundaryFailure: Coordinates must be valid finite numbers."
+        });
+      }
+
+      if (Math.abs(numLon) < 0.001 && Math.abs(numLat) < 0.001) {
+        return res.status(400).json({
+          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+        });
+      }
+      if (numLon < -180 || numLon > 180 || numLat < -90 || numLat > 90) {
+        return res.status(400).json({
+          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`
+        });
+      }
+
+      const observation = await stacSentinelProvider.getParcelObservation(numLon, numLat);
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
+      return res.json(observation);
+    } catch (err: any) {
+      console.error('[EO-CONTEXT] POST error:', err);
+      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      return res.status(status).json({
+        error: err.message || "Failed to retrieve Sentinel-2 Earth Observation context"
+      });
     }
   });
 
