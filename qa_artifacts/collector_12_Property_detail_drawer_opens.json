@@ -43,11 +43,27 @@
     },
     {
       "type": "warning",
-      "text": "[.WebGL-0xf2408adb000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
+      "text": "[.WebGL-0x398c07060e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x398c07060e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
     },
     {
       "type": "warning",
       "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x398c07060e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x398c07060e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
     },
     {
       "type": "debug",
