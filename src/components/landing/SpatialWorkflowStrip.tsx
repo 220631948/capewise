@@ -25,7 +25,7 @@
  *   - DataSourceChip (imported from canonical landing component)
  *
  * DEPENDENCIES:
- *   - motion/react (motion); lucide-react icons
+ *   - motion/react (motion, useReducedMotion); lucide-react icons
  *   - @/components/landing/DataSourceChip (canonical)
  *
  * DATA FLOW:
@@ -39,6 +39,8 @@
  *     (deleted) per approved section restructure. Steps aligned to
  *     the real agent-core tool chain; DataSourceChip now imported
  *     from the canonical file instead of being inlined.
+ *   - 2026-09-09: Added useReducedMotion support to respect user vestibular
+ *     preferences and added aria-labelledby to section landmark.
  *
  * AI AGENT NOTES:
  *   - Keep surface and primary token families only; no slate/white hex
@@ -48,7 +50,7 @@
  */
 
 import React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Disc3,
   MapPinned,
@@ -87,14 +89,19 @@ const STEPS = [
 ];
 
 export const SpatialWorkflowStrip: React.FC = () => {
+  const reduceMotion = useReducedMotion();
+
   return (
-    <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 border-t border-surface-900 bg-surface-950/60">
+    <section 
+      aria-labelledby="spatial-workflow-heading" 
+      className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 border-t border-surface-900 bg-surface-950/60"
+    >
       <div className="max-w-7xl mx-auto">
         <div className="mb-16 sm:mb-20 text-center max-w-3xl mx-auto">
           <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
             Analyst Workflow
           </span>
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 text-balance font-display">
+          <h2 id="spatial-workflow-heading" className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 text-balance font-display">
             A deterministic <span className="text-primary-400">spatial compute chain.</span>
           </h2>
           <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
@@ -113,10 +120,10 @@ export const SpatialWorkflowStrip: React.FC = () => {
             return (
               <motion.div
                 key={step.title}
-                initial={{ opacity: 0, y: 20 }}
+                initial={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
-                transition={{ delay: i * 0.1, duration: 0.4 }}
+                transition={reduceMotion ? { duration: 0 } : { delay: i * 0.1, duration: 0.4 }}
                 className="bg-surface-900/60 border border-surface-800 hover:border-primary-500/40 rounded-2xl p-6 backdrop-blur-md flex flex-col justify-between transition-all"
               >
                 <div>

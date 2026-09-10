@@ -68,6 +68,43 @@ async function runProbe() {
       startTime: Date.now()
     };
 
+    let _maplibreglInstance: any = w.maplibregl;
+    const instrumentMapLibre = (val: any) => {
+      if (val && val.Map && !val.Map.__instrumented) {
+        const OrigMap = val.Map;
+        val.Map = function(...args: any[]) {
+          w.__PROBE_TELEMETRY__.mapInstancesCreated++;
+          const inst = new OrigMap(...args);
+          const origRemove = inst.remove;
+          inst.remove = function() {
+            w.__PROBE_TELEMETRY__.mapInstancesRemoved++;
+            return origRemove.apply(this, arguments);
+          };
+          const origSetStyle = inst.setStyle;
+          inst.setStyle = function() {
+            w.__PROBE_TELEMETRY__.setStyleCalls++;
+            return origSetStyle.apply(this, arguments);
+          };
+          return inst;
+        };
+        val.Map.__instrumented = true;
+      }
+    };
+
+    if (_maplibreglInstance) {
+      instrumentMapLibre(_maplibreglInstance);
+    }
+
+    Object.defineProperty(w, 'maplibregl', {
+      configurable: true,
+      enumerable: true,
+      get: () => _maplibreglInstance,
+      set: (val) => {
+        _maplibreglInstance = val;
+        instrumentMapLibre(val);
+      }
+    });
+
     window.addEventListener('beforeunload', (e) => {
       w.__PROBE_TELEMETRY__.unloads.push({ type: 'beforeunload', time: Date.now() });
     });

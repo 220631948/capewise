@@ -11,8 +11,8 @@
  * RESPONSIBILITIES:
  *   - Render hero with LiveMvpGisCard interactive sandbox
  *   - HeroSection owns its own 3D terrain backdrop (TerrainHeroMap)
- *   - Mount CustomerSolutionsSection, PricingSection, and FeatureCards
-*  - Lazy-load analytics preview (pending grounding decision)
+ *   - Mount CustomerSolutionsSection, PricingSection, FeatureCards, and SpatialStorySection
+ *   - Mount SpatialWorkflowStrip deterministic spatial compute pipeline
  *   - Route visitors directly to interactive map (/app/map) and registration
  *
  * ARCHITECTURE ROLE:

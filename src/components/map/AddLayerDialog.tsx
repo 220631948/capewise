@@ -126,16 +126,19 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
     }
   };
 
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
   // Keyboard accessibility: Escape key dismisses open dialog
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
