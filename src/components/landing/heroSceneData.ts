@@ -50,7 +50,6 @@
  */
 import type {
   Feature,
-  FeatureCollection,
   LineString,
   Polygon,
   Position,
