@@ -273,7 +273,7 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
         layout={{
           'text-field': ['concat', ['get', 'name'], '\n▲ +', ['to-string', ['get', 'percentageChange']], '% GV Anomaly'],
           'text-size': 11,
-          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-font': ['Noto Sans Bold'],
           'text-anchor': 'center',
           'text-justify': 'center',
           'text-allow-overlap': false

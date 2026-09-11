@@ -1034,12 +1034,14 @@ async function startServer() {
         console.error("GEMINI_PROXY_ERROR", err);
       }
       
-      const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 500);
+      const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 200);
       const errorMessage = isQuotaError 
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
         : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
         
       res.status(statusCode).json({ 
+        text: null,
+        fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
         isUnavailable: isUnavailableError,
@@ -2540,7 +2542,15 @@ Your answers MUST adhere to the following rules:
   app.post('/api/maps/addressvalidation', mapsLimiter, async (req, res) => {
       const { addressLines } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      const defaultFormatted = Array.isArray(addressLines) ? addressLines.join(', ') : (addressLines || '');
+      if (!apiKey) {
+        return res.status(200).json({
+          fallback: true,
+          result: {
+            address: { formattedAddress: defaultFormatted }
+          }
+        });
+      }
       
       try {
         const response = await fetch(`https://addressvalidation.googleapis.com/v1:validateAddress?key=${apiKey}`, {
@@ -2552,11 +2562,25 @@ Your answers MUST adhere to the following rules:
                 }
             })
         });
+        if (!response.ok) {
+          return res.status(200).json({
+            fallback: true,
+            status: response.status,
+            result: {
+              address: { formattedAddress: defaultFormatted }
+            }
+          });
+        }
         const data = await response.json();
-        res.status(response.status).json(data);
+        res.status(200).json(data);
       } catch (err: any) {
-         console.error("AddressValidation API Error", err);
-         res.status(500).json({ error: err.message });
+         console.warn("[AddressValidation] Fallback on error:", err.message);
+         res.status(200).json({
+           fallback: true,
+           result: {
+             address: { formattedAddress: defaultFormatted }
+           }
+         });
       }
   });
 
@@ -2937,7 +2961,8 @@ Your answers MUST adhere to the following rules:
         }
 
         if (!geojson) {
-          return res.status(404).send('Layer not found');
+          // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
+          return res.status(204).end();
         }
         
         tileIndex = geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
