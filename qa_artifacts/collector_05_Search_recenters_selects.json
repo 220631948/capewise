@@ -35,11 +35,11 @@
     },
     {
       "type": "log",
-      "text": "MapPage location.state updated: null"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "MapPage location.state updated: null"
     },
     {
       "type": "log",
@@ -47,11 +47,11 @@
     },
     {
       "type": "warning",
-      "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
+      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
     },
     {
-      "type": "log",
-      "text": "MapPage location.state updated: {focusErf: Object}"
+      "type": "warning",
+      "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
     }
   ]
 }
