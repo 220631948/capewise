@@ -6,6 +6,11 @@
 # Until then the deploy step fails fast on missing credentials and nothing
 # ships. Manual releases remain: npm run build && firebase deploy --only hosting.
 #
+# Build env mirrors ci.yml: Node 22 + npm@latest. The lockfile (registry
+# lockfileVersion 3, only esbuild@0.28.2 resolved) has no 0.18.x platform bins
+# required by drizzle-kit's @esbuild-kit chain, so npm 10 `npm ci` fails with
+# EUSAGE; npm 11 tolerates it.
+#
 # Backend gap: this ships the static SPA only (dist/); /api/* has no prod
 # host (no apphosting.yaml yet) — see README "Deployment" and AGENTS.md §8.
 name: Deploy Firebase Hosting (merge)
@@ -25,9 +30,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm install -g npm@latest && npm ci
       - run: npx eslint "src/" --quiet
       - run: npx tsc --noEmit
       - run: npm run build
