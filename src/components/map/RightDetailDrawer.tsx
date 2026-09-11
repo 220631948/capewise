@@ -34,9 +34,10 @@
  *   - AddDealDialog integration (inline CRM deal creation)
  *   - Props: className?, isOpen, setIsOpen, feature?: ErfRecord | null,
  *     showBuffer?, setShowBuffer?, bufferResults?: SpatialQueryResult[],
- *     isAnalyzingBuffer?, assembledParcels?, onRemoveAssembledParcel?,
- *     onClearAssembly?, onAddCurrentFeatureToAssembly?, onToggle3dEnvelope?,
- *     is3dEnvelopeActive?, activeTab?, onTabChange?
+ *     isAnalyzingBuffer?, bufferFeature?, onSaveBufferToDrawings?, isSavingBuffer?,
+ *     assembledParcels?, onRemoveAssembledParcel?, onClearAssembly?,
+ *     onAddCurrentFeatureToAssembly?, onToggle3dEnvelope?, is3dEnvelopeActive?,
+ *     activeTab?, onTabChange?
  *   - Tabs: overview | massing3d | planning | assembly | market | provenance | env | notes |
  *     compare | amenities | comparables | chronology
  *
@@ -178,6 +179,9 @@ interface RightDetailDrawerProps {
   setShowBuffer?: (show: boolean) => void;
   bufferResults?: SpatialQueryResult[];
   isAnalyzingBuffer?: boolean;
+  bufferFeature?: GeoJSON.Feature | null;
+  onSaveBufferToDrawings?: () => Promise<string | undefined> | void;
+  isSavingBuffer?: boolean;
   assembledParcels?: AssembledParcel[];
   onRemoveAssembledParcel?: (id: string) => void;
   onClearAssembly?: () => void;
@@ -232,6 +236,9 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   setShowBuffer,
   bufferResults = [],
   isAnalyzingBuffer = false,
+  bufferFeature = null,
+  onSaveBufferToDrawings,
+  isSavingBuffer = false,
   assembledParcels = [],
   onRemoveAssembledParcel,
   onClearAssembly,
@@ -1192,22 +1199,112 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                       </div>
                     </details>
 
-                    <div className="bg-surface-50 p-3.5 rounded-lg border border-surface-200 flex items-start gap-3">
-                      <div className="h-8 w-8 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center shrink-0">
-                        <Layers className="h-4 w-4" />
+                    {/* === 500m Statutory Catchment & Amenity Buffer Scanner === */}
+                    <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                          <div className="h-9 w-9 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                            <Layers className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100">500m Catchment Buffer</h5>
+                              <span className="text-[10px] font-bold uppercase tracking-wider bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-full">
+                                ~6 min walk
+                              </span>
+                            </div>
+                            <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed mt-0.5">
+                              Geodesic walking catchment (0.785 km²) analyzing adjacent amenities, transit corridors, and zoning mix.
+                            </p>
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <h5 className="text-sm font-medium text-surface-900 mb-0.5">500m Catchment Buffer</h5>
-                        <p className="text-xs text-surface-500 leading-relaxed mb-3">Dynamically generate a 500m walking radius around this parcel to identify adjacent uses, transit corridors, and environmental overlaps.</p>
+
+                      <div className="flex flex-col sm:flex-row gap-2 pt-1">
                         <Button 
                           variant={showBuffer ? "secondary" : "primary"} 
                           size="sm" 
-                          className="w-full min-h-[44px] text-xs font-medium cursor-pointer"
+                          className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer"
                           onClick={() => setShowBuffer && setShowBuffer(!showBuffer)}
                         >
-                          {showBuffer ? 'Clear 500m Buffer' : 'Draw 500m Buffer'}
+                          {showBuffer ? (
+                            <>
+                              <X className="w-3.5 h-3.5 mr-1.5" />
+                              Clear 500m Buffer
+                            </>
+                          ) : (
+                            <>
+                              <Activity className="w-3.5 h-3.5 mr-1.5" />
+                              Scan 500m Catchment
+                            </>
+                          )}
                         </Button>
+
+                        {showBuffer && onSaveBufferToDrawings && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isSavingBuffer || isAnalyzingBuffer}
+                            className="min-h-[44px] text-xs font-medium border-violet-500/30 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 cursor-pointer shrink-0"
+                            onClick={() => onSaveBufferToDrawings()}
+                          >
+                            {isSavingBuffer ? (
+                              <Activity className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 mr-1.5" />
+                            )}
+                            Save to Drawings
+                          </Button>
+                        )}
                       </div>
+
+                      {showBuffer && (
+                        <div className="pt-2 border-t border-surface-200 dark:border-surface-800 space-y-2.5 animate-in fade-in slide-in-from-top-2">
+                          <div className="flex items-center justify-between px-1">
+                            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">
+                              Catchment Intelligence
+                            </span>
+                            {isAnalyzingBuffer && (
+                              <div className="flex items-center gap-1.5 text-[10px] text-primary-500 font-mono">
+                                <Activity className="h-3 w-3 animate-spin" />
+                                <span>Scanning vector layers…</span>
+                              </div>
+                            )}
+                          </div>
+                          
+                          {bufferResults.length === 0 && !isAnalyzingBuffer ? (
+                            <div className="p-3 bg-surface-100 dark:bg-surface-800/50 border border-surface-200 dark:border-surface-700/50 rounded-lg text-center space-y-1">
+                              <p className="text-xs font-medium text-surface-700 dark:text-surface-300">No intersecting features detected in active layers.</p>
+                              <p className="text-[11px] text-surface-400">Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left panel to detect specific amenities.</p>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 gap-2">
+                              {bufferResults.map((group, idx) => {
+                                const catName = group.category.replace(/layer-|wcgp-|-vector/g, '').replace(/-/g, ' ');
+                                const isTransit = /transit|transport|taxi|rail|bus/i.test(catName);
+                                const isCivic = /school|clinic|education|health|hospital|library/i.test(catName);
+                                const isParcel = /parcel|erf|cadastre/i.test(catName);
+                                return (
+                                  <div key={`${group.category}-${idx}`} className="bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700/50 p-2.5 rounded-lg flex items-center justify-between shadow-xs">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <div className={cn(
+                                        "w-2 h-2 rounded-full shrink-0",
+                                        isTransit ? "bg-amber-500" : isCivic ? "bg-emerald-500" : isParcel ? "bg-primary-500" : "bg-violet-500"
+                                      )} />
+                                      <span className="text-xs font-medium text-surface-800 dark:text-surface-200 capitalize truncate">
+                                        {catName}
+                                      </span>
+                                    </div>
+                                    <span className="text-xs font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 dark:bg-primary-400/10 px-2.5 py-0.5 rounded-full font-mono shrink-0">
+                                      {group.count}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Multi-Parcel Site Assembly trigger */}
@@ -1231,35 +1328,6 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                             Add to Site Assembly
                           </Button>
                         </div>
-                      </div>
-                    )}
-
-                    {showBuffer && (
-                      <div className="mt-4 space-y-2 animate-in fade-in slide-in-from-top-2">
-                        <div className="flex items-center justify-between px-1">
-                           <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">Buffer Analysis</span>
-                           {isAnalyzingBuffer && <Activity className="h-3 w-3 animate-spin text-primary-500" />}
-                        </div>
-                        
-                        {bufferResults.length === 0 && !isAnalyzingBuffer ? (
-                          <div className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-center">
-                            <p className="text-[10px] text-surface-500 italic">No spatial overlaps detected within 500m.</p>
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-1 gap-2">
-                            {bufferResults.map((group, idx) => (
-                              <div key={`${group.category}-${idx}`} className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 p-2 rounded-lg flex items-center justify-between shadow-sm">
-                                <div className="flex items-center gap-2">
-                                  <div className="w-1.5 h-1.5 rounded-full bg-primary-500" />
-                                  <span className="text-[11px] font-medium text-surface-700 dark:text-surface-300 capitalize">{group.category.replace(/layer-|wcgp-|-vector/g, '').replace(/-/g, ' ')}</span>
-                                </div>
-                                <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded-full font-mono">
-                                  {group.count}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>

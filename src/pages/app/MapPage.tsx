@@ -142,6 +142,7 @@
  *   - 2026-09-09: Preserved single MapLibre instance lifecycle via initialViewStateRef and memoized terrainSpecification without test-telemetry pollution.
  *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
  *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment transit walking radius with robust [lat, lng]/[lng, lat] coordinate normalization, Null-Island guardrail, and true geometry intersection via queryIntersectingFeatures; wired pendingGisAgentQuery and initialQuery to UnifiedIntelligenceRail for 1-click parcel AI bridge.
+ *   - 2026-09-11 (Boost P0): Added handleSaveBufferToDrawings saving volatile 500m catchment buffer to project drawings with user_drawings layer activation; added automatic buffer clearance on selected parcel deselect.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -2194,6 +2195,62 @@ export const MapPage = () => {
     }
   }, [showBuffer, selectedErf, selectedDrawingId, drawings]);
 
+  // Auto-clear volatile buffer when selected parcel is cleared
+  useEffect(() => {
+    if (!selectedErf) {
+      setShowBuffer(false);
+      setBufferFeature(null);
+      setBufferResults([]);
+    }
+  }, [selectedErf]);
+
+  const [isSavingBuffer, setIsSavingBuffer] = useState(false);
+
+  const handleSaveBufferToDrawings = useCallback(async () => {
+    if (!bufferFeature || !selectedErf) return;
+    setIsSavingBuffer(true);
+    try {
+      const targetGeom = (bufferFeature.type === 'FeatureCollection' ? bufferFeature.features[0]?.geometry : bufferFeature.geometry) || bufferFeature;
+      const erfNum = selectedErf.erfNumber || (selectedErf as any)?.properties?.PRTY_NMBR || 'Parcel';
+      const address = selectedErf.address || `ERF ${erfNum}`;
+
+      const newId = await createDrawing({
+        title: `500m Catchment: ERF ${erfNum}`,
+        geometryType: (targetGeom.type as 'Polygon') || 'Polygon',
+        geometry: targetGeom,
+        style: {
+          strokeColor: '#8b5cf6',
+          strokeWidth: 2,
+          fillColor: '#8b5cf6',
+          fillOpacity: 0.15,
+        },
+        privacy: 'private',
+        sourceRefs: [address],
+        parcelId: selectedErf.id || null,
+        projectId: activeProject?.id || null,
+      });
+
+      if (!activeLayers.includes('user_drawings')) {
+        setActiveLayers(prev => [...prev, 'user_drawings']);
+      }
+
+      toast({
+        title: 'Catchment Buffer Saved',
+        description: `500m catchment buffer for ERF ${erfNum} saved to project drawings.`,
+      });
+      return newId;
+    } catch (err: any) {
+      console.error('Failed to save buffer to drawings:', err);
+      toast({
+        title: 'Save Buffer Failed',
+        description: err?.message || 'Could not save buffer to project drawings.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSavingBuffer(false);
+    }
+  }, [bufferFeature, selectedErf, createDrawing, activeProject?.id, activeLayers, toast]);
+
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
     const stateA = location.state as {
@@ -3411,7 +3468,7 @@ export const MapPage = () => {
                   >
                     <button
                       type="button"
-                      aria-label="Search addresses, erven, layers..."
+                      aria-label="Search addresses, erven, layers... (⌘K)"
                       className="flex items-center gap-3 flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
                     >
                       <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
@@ -6538,6 +6595,9 @@ export const MapPage = () => {
                   setShowBuffer={setShowBuffer}
                   bufferResults={bufferResults}
                   isAnalyzingBuffer={isAnalyzingBuffer}
+                  bufferFeature={bufferFeature}
+                  onSaveBufferToDrawings={handleSaveBufferToDrawings}
+                  isSavingBuffer={isSavingBuffer}
                   assembledParcels={assembledParcels}
                   onRemoveAssembledParcel={handleRemoveAssembledParcel}
                   onClearAssembly={handleClearAssembly}

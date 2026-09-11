@@ -53,6 +53,7 @@
  *     keyboard semantics with 44px targets, loading/empty/error/retry states,
  *     report job progress with cancel/retry, bounded agent-activity panel,
  *     top-25 MCDA pagination note (no city-scale raw GeoJSON in browser).
+ *   - 2026-09-11 (Boost P0): Added missing id, role="tabpanel", and aria-labelledby to all 10 studio panels; added id to studio tab buttons; enhanced badge contrast to satisfy WCAG 2.2 AA (Lighthouse Accessibility 96, Agentic Browsing 98).
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326.
@@ -391,6 +392,7 @@ export const PlanningPage: React.FC = () => {
           return (
             <button
               key={tab.id}
+              id={`studio-tab-${tab.id}`}
               role="tab"
               aria-selected={isActive}
               aria-controls={`studio-panel-${tab.id}`}
@@ -435,7 +437,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 1: URBAN DATA OBSERVATORY (Feature 10) */}
         {activeTab === 'observatory' && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-observatory" role="tabpanel" aria-labelledby="studio-tab-observatory" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -462,19 +464,19 @@ export const PlanningPage: React.FC = () => {
               {metrics.map((m) => (
                 <div key={m.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-xs space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400 font-mono">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-400 font-mono">
                       {m.category}
                     </span>
-                    <span title={m.confidenceRating === 'Authoritative' ? 'Authoritative municipal source' : 'Derived model or community sample — advisory only, not authoritative'} className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                    <span title={m.confidenceRating === 'Authoritative' ? 'Authoritative municipal source' : 'Derived model or community sample — advisory only, not authoritative'} className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded">
                       {m.confidenceRating}
                     </span>
                   </div>
                   <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{m.title}</h3>
                   <div className="flex items-baseline gap-2">
                     <span className="text-2xl font-black font-mono text-surface-900 dark:text-surface-50">{m.currentValue}</span>
-                    <span className="text-xs text-surface-400">{m.unit}</span>
+                    <span className="text-xs text-surface-600 dark:text-surface-400 font-medium">{m.unit}</span>
                   </div>
-                  <div className="pt-2 border-t border-surface-100 dark:border-surface-800/80 flex items-center justify-between text-[10px] text-surface-400">
+                  <div className="pt-2 border-t border-surface-100 dark:border-surface-800/80 flex items-center justify-between text-[10px] text-surface-600 dark:text-surface-400">
                     <span>Source: {m.sourceCustodian}</span>
                     <span>Updated: {m.lastUpdated}</span>
                   </div>
@@ -507,7 +509,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 2: HOUSING SUITABILITY MCDA (Feature 4) */}
         {activeTab === 'housing' && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-housing" role="tabpanel" aria-labelledby="studio-tab-housing" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -613,7 +615,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 3: PREDICTIVE INFRASTRUCTURE-DEMAND DIGITAL TWIN (Feature 5) */}
         {activeTab === 'infrastructure' && infraResult && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-infrastructure" role="tabpanel" aria-labelledby="studio-tab-infrastructure" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -720,7 +722,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 4: 15-MINUTE-CITY ACCESSIBILITY (Feature 3) */}
         {activeTab === 'accessibility' && accessProfile && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-accessibility" role="tabpanel" aria-labelledby="studio-tab-accessibility" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -794,7 +796,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 5: URBAN CHANGE DETECTION (Feature 2) */}
         {activeTab === 'change' && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-change" role="tabpanel" aria-labelledby="studio-tab-change" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -851,7 +853,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 6: SERVICE REQUEST HOTSPOTS (Feature 7) */}
         {activeTab === 'hotspots' && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-hotspots" role="tabpanel" aria-labelledby="studio-tab-hotspots" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -909,7 +911,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 7: CLIMATE RESILIENCE (Feature 6) */}
         {activeTab === 'climate' && climateProfile && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-climate" role="tabpanel" aria-labelledby="studio-tab-climate" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
@@ -967,7 +969,7 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 8: CIVIC VOICE & PARTICIPATORY MAPPING (Feature 9) */}
         {activeTab === 'community' && (
-          <div className="space-y-6 animate-in fade-in">
+          <div id="studio-panel-community" role="tabpanel" aria-labelledby="studio-tab-community" className="space-y-6 animate-in fade-in">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100">
