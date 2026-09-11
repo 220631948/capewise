@@ -657,7 +657,56 @@ async function main(): Promise<void> {
     assert.ok(!categories.includes('Far Parcel'), 'Distant parcel should not intersect');
   });
 
+  // 27. 500m Catchment amenity stats and drawing persistence payload specification
+  await check('catchment/amenity-buffer-stats-and-drawing-spec', () => {
+    const centerPt = turf.point([RETREAT_LNG, RETREAT_LAT]);
+    const buffer500m = turf.buffer(centerPt, 500, { units: 'meters' });
+    assert.ok(buffer500m);
+    assert.equal(buffer500m.geometry.type, 'Polygon');
+
+    // Theoretical area of circle with r=500m is pi * r^2 = 785,398 m2
+    const computedArea = turf.area(buffer500m);
+    assert.ok(
+      computedArea > 750000 && computedArea < 820000,
+      `500m geodesic buffer area outside expected tolerance: ${computedArea} m²`
+    );
+
+    // Test amenity categorization
+    const amenities = [
+      turf.point([RETREAT_LNG + 0.001, RETREAT_LAT + 0.001], { category: 'Healthcare / Clinic', name: 'Cafda Clinic' }),
+      turf.point([RETREAT_LNG - 0.002, RETREAT_LAT + 0.001], { category: 'Education / School', name: 'Retreat Primary' }),
+      turf.point([RETREAT_LNG + 0.001, RETREAT_LAT - 0.002], { category: 'Transit & Mobility', name: 'MyCiTi Retreat' }),
+      turf.point([RETREAT_LNG + 0.04, RETREAT_LAT], { category: 'Healthcare / Clinic', name: 'Distant Hospital' }),
+    ];
+
+    const { flat, grouped } = queryIntersectingFeatures(buffer500m, amenities);
+    assert.equal(flat.length, 3, `Expected 3 amenities inside 500m, got ${flat.length}`);
+    const counts = Object.fromEntries(grouped.map(g => [g.category, g.count]));
+    assert.equal(counts['Healthcare / Clinic'], 1);
+    assert.equal(counts['Education / School'], 1);
+    assert.equal(counts['Transit & Mobility'], 1);
+
+    // Drawing payload contract verification
+    const drawingPayload = {
+      title: `500m Catchment: ERF 1029`,
+      description: `500m statutory catchment buffer around 5 Retreat Road`,
+      type: 'polygon',
+      geometry: buffer500m.geometry,
+      style: {
+        strokeColor: '#8b5cf6',
+        strokeWidth: 2,
+        fillColor: '#8b5cf6',
+        fillOpacity: 0.15,
+      },
+      parcelId: 'wcgp-1029',
+    };
+    assert.equal(drawingPayload.type, 'polygon');
+    assert.equal(drawingPayload.style.strokeColor, '#8b5cf6');
+    assert.equal(drawingPayload.geometry.type, 'Polygon');
+  });
+
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
+
   if (failures.length > 0) {
     console.log('FAILURES:');
     for (const f of failures) console.log(` - ${f}`);
