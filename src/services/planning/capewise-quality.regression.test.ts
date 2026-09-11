@@ -47,6 +47,10 @@
  *     resolvePlanningTenant helper (wide slice falsely flagged strict-401
  *     checks in neighbouring routes); prompt-injection + civic-drift checks
  *     now pass against hardened sanitizer and aligned allowlist.
+ *   - 2026-09-11 (Boost P0/P1 Review): Replaced mock closures with real domain service
+ *     tests for checks 28 (ZoningEnvelopeMassingService), 29 (riskService isCapeFlatsLowLyingCatchment),
+ *     and 30 (SpatialComputationService.filterComparableSales); added check 31 for
+ *     formatSyntheticSg26 strict 26-character Surveyor-General cadastre key invariants.
  *   - Dataset bbox filtering is fixture-based; test pins allowlist and
  *     limit behaviour, not bbox row filtering.
  *   - 2026-09-10 (Boost P0): Added checks 25 & 26 asserting 500m catchment
@@ -87,6 +91,9 @@ import {
 } from '../spatial-validation.service';
 import * as turf from '@turf/turf';
 import { queryIntersectingFeatures } from '../spatialAnalysisBus';
+import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
+import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
+import { formatSyntheticSg26 } from '../../types/domain';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -703,6 +710,129 @@ async function main(): Promise<void> {
     assert.equal(drawingPayload.type, 'polygon');
     assert.equal(drawingPayload.style.strokeColor, '#8b5cf6');
     assert.equal(drawingPayload.geometry.type, 'Polygon');
+  });
+
+  // 28. DMS 2015 Statutory Development Rights Envelope calculation
+  await check('zoning/dms2015-statutory-development-envelope', () => {
+    // SR1 (540m2 - Retreat Road fixture)
+    const sr1Params = getDmsZoningParams('SR1');
+    const sr1Bulk = calculateStatutoryBulk({ parcelAreaM2: 540, zoningCode: 'SR1' });
+    assert.equal(sr1Bulk.floorFactor, 1.0);
+    assert.equal(sr1Bulk.maxPermissibleHeightMeters, 10.0);
+    assert.equal(sr1Bulk.maxCoveragePercent, 50);
+    assert.equal(sr1Bulk.gfaM2, 540);
+    assert.equal(sr1Bulk.maxCoverageFootprintM2, 270);
+    assert.equal(sr1Params.category, 'Single Residential');
+    assert.equal(sr1Params.setbacks.streetMeters, 3.5);
+    assert.equal(sr1Params.setbacks.commonBoundaryMeters, 1.5);
+    assert.ok(sr1Params.primaryUses.includes('Dwelling house'));
+
+    // SR1 statutory 1500m² GFA cap on large parcel (2400m²)
+    const sr1Large = calculateStatutoryBulk({ parcelAreaM2: 2400, zoningCode: 'SR1' });
+    assert.equal(sr1Large.uncappedGfaM2, 2400);
+    assert.equal(sr1Large.gfaM2, 1500, 'SR1 must be capped at 1500m² statutory limit');
+    assert.equal(sr1Large.isFloorSpaceCapped, true);
+
+    // GB1 / General Business (1200m2)
+    const gb1Params = getDmsZoningParams('GB1');
+    const gb1Bulk = calculateStatutoryBulk({ parcelAreaM2: 1200, zoningCode: 'GB1' });
+    assert.equal(gb1Bulk.floorFactor, 1.5);
+    assert.equal(gb1Bulk.maxPermissibleHeightMeters, 15.0);
+    assert.equal(gb1Bulk.maxCoveragePercent, 100);
+    assert.equal(gb1Bulk.gfaM2, 1800);
+    assert.equal(gb1Bulk.maxCoverageFootprintM2, 1200);
+    assert.equal(gb1Params.setbacks.streetMeters, 0.0);
+
+    // GI1 / General Industrial (3000m2)
+    const gi1Params = getDmsZoningParams('GI1');
+    const gi1Bulk = calculateStatutoryBulk({ parcelAreaM2: 3000, zoningCode: 'GI1' });
+    assert.equal(gi1Bulk.floorFactor, 1.5);
+    assert.equal(gi1Bulk.maxPermissibleHeightMeters, 18.0);
+    assert.equal(gi1Bulk.maxCoveragePercent, 75);
+    assert.ok(gi1Params.primaryUses.includes('Factory'));
+    assert.ok(gi1Params.primaryUses.includes('Warehouse'));
+  });
+
+  // 29. Cape Flats Stormwater low-lying catchment classification
+  await check('environmental/cape-flats-low-lying-stormwater-detection', () => {
+    // Retreat Road (Cafda Village) must be flagged
+    assert.equal(isCapeFlatsLowLyingCatchment(RETREAT_1029.suburb), true, 'Cafda Village should be flagged as low-lying catchment');
+    assert.equal(isCapeFlatsLowLyingCatchment('Retreat, Cape Town'), true, 'Retreat should be flagged');
+    assert.equal(isCapeFlatsLowLyingCatchment('Lotus River'), true, 'Lotus River should be flagged');
+    assert.equal(isCapeFlatsLowLyingCatchment('Grassy Park'), true, 'Grassy Park should be flagged');
+    assert.equal(isCapeFlatsLowLyingCatchment('Wetton'), true, 'Wetton should be flagged');
+    assert.equal(isCapeFlatsLowLyingCatchment('Strandfontein'), true, 'Strandfontein should be flagged');
+    assert.equal(isCapeFlatsLowLyingCatchment('Pelican Park'), true, 'Pelican Park should be flagged');
+    assert.ok(CAPE_FLATS_LOW_LYING_SUBURBS.includes('cafda'));
+
+    // Claremont high ground should NOT be flagged
+    assert.equal(isCapeFlatsLowLyingCatchment('Claremont', 45), false, 'Claremont elevation 45m should not be flagged');
+    assert.equal(isCapeFlatsLowLyingCatchment('Constantia', 80), false, 'Constantia should not be flagged');
+
+    // Flood hazard flag overrides any suburb
+    assert.equal(isCapeFlatsLowLyingCatchment('Rondebosch', 30, true), true, 'Explicit floodHazardArea should flag');
+    // Low elevation in Cape Town basin
+    assert.equal(isCapeFlatsLowLyingCatchment('Woodstock, Cape Town', 8), true, 'Low elevation <= 12m in Cape Town should flag');
+  });
+
+  // 30. CMA Comparable Sales Studio filtering and deviation metrics
+  await check('comparables/cma-studio-radius-zoning-recency-filtering', () => {
+    const baseValuation = 1850000;
+    const baseArea = 540;
+
+    const mockComps = [
+      { id: 'c1', distanceKm: 0.4, zoning: 'SR1', zoningMatch: true, monthsAgo: 3, areaSqm: 520, valuation: 1820000, pricePerM2: 3500, score: 92 },
+      { id: 'c2', distanceKm: 0.8, zoning: 'SR1', zoningMatch: true, monthsAgo: 5, areaSqm: 550, valuation: 1900000, pricePerM2: 3455, score: 88 },
+      { id: 'c3', distanceKm: 1.5, zoning: 'GB1', zoningMatch: false, monthsAgo: 8, areaSqm: 600, valuation: 2400000, pricePerM2: 4000, score: 65 },
+      { id: 'c4', distanceKm: 2.5, zoning: 'SR1', zoningMatch: true, monthsAgo: 14, areaSqm: 530, valuation: 1750000, pricePerM2: 3302, score: 72 },
+      { id: 'c5', distanceKm: 4.2, zoning: 'GR2', zoningMatch: false, monthsAgo: 28, areaSqm: 700, valuation: 2800000, pricePerM2: 4000, score: 50 },
+    ];
+
+    // 1km radius, all zonings, 12 months
+    const r1 = SpatialComputationService.filterComparableSales(mockComps, { radiusKm: 1.0, strictZoning: false, maxMonths: 12 }, { areaSqm: baseArea, valuationZar: baseValuation });
+    assert.equal(r1.filtered.length, 2, 'Should find 2 comps within 1km and 12 months');
+    assert.deepEqual(r1.filtered.map(c => c.id), ['c1', 'c2']);
+
+    // 2km radius, strict zoning, 12 months (excludes c3 because GB1)
+    const r2 = SpatialComputationService.filterComparableSales(mockComps, { radiusKm: 2.0, strictZoning: true, maxMonths: 12 });
+    assert.equal(r2.filtered.length, 2, 'Should exclude c3 due to strict zoning');
+
+    // 2km radius, any zoning, 12 months (includes c3)
+    const r3 = SpatialComputationService.filterComparableSales(mockComps, { radiusKm: 2.0, strictZoning: false, maxMonths: 12 });
+    assert.equal(r3.filtered.length, 3, 'Should include c3 when strict zoning is off');
+
+    // 5km radius, strict zoning, 24 months (includes c1, c2, c4; excludes c3 and c5)
+    const r4 = SpatialComputationService.filterComparableSales(mockComps, { radiusKm: 5.0, strictZoning: true, maxMonths: 24 });
+    assert.equal(r4.filtered.length, 3);
+    assert.deepEqual(r4.filtered.map(c => c.id), ['c1', 'c2', 'c4']);
+
+    // Deviation calculation verification
+    assert.ok(r1.subjectPricePerM2 > 3000 && r1.subjectPricePerM2 < 4000, `Subject psm should be ~3426, got ${r1.subjectPricePerM2}`);
+    assert.ok(Math.abs(r1.valuationVariancePercent) < 20, `Variance should be within 20%, got ${r1.valuationVariancePercent}%`);
+  });
+
+  // 31. Surveyor-General (SG26) cadastre key canonical structure
+  await check('cadastre/sg26-code-length-and-formatting', () => {
+    // Numeric erf formatting
+    const sg1029 = formatSyntheticSg26('1029');
+    assert.equal(sg1029.length, 26, 'SG26 code must be exactly 26 characters long');
+    assert.equal(sg1029.startsWith('C016'), true, 'Cape Town registration division prefix is C016');
+    assert.equal(sg1029, 'C0160000000010290000000000');
+
+    // With allotment area code
+    const sgWithAllot = formatSyntheticSg26(239, '39');
+    assert.equal(sgWithAllot.length, 26);
+    assert.equal(sgWithAllot, 'C0160039000002390000000000');
+
+    // Non-numeric erf strings (e.g. REM/1029, ERF-540)
+    const sgRem = formatSyntheticSg26('REM/1029', '39', '0', '000RE');
+    assert.equal(sgRem.length, 26);
+    assert.equal(sgRem, 'C01600390000102900000000RE');
+
+    // Empty/invalid erf string gracefully falls back without NaN
+    const sgEmpty = formatSyntheticSg26('');
+    assert.equal(sgEmpty.length, 26);
+    assert.ok(!sgEmpty.includes('NaN'), 'SG26 must never contain NaN');
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
