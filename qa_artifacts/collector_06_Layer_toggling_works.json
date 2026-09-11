@@ -44,6 +44,10 @@
     {
       "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "warning",
+      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
     }
   ]
 }

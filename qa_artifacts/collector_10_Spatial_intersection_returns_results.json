@@ -1,7 +1,5 @@
 {
-  "consoleErrors": [
-    "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
-  ],
+  "consoleErrors": [],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
@@ -46,14 +44,6 @@
     {
       "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
-    },
-    {
-      "type": "error",
-      "text": "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
-    },
-    {
-      "type": "warning",
-      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
     }
   ]
 }
