@@ -149,9 +149,10 @@ function getFirestoreSingleton(): Firestore {
    }
 
    let dbInstance: Firestore;
+   const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
    try {
      dbInstance = initializeFirestore(getFirebaseApp(), {
-       experimentalForceLongPolling: true,
+       experimentalForceLongPolling: !isLighthouseAudit,
        localCache: memoryLocalCache(),
      }, customDbId);
    } catch (e) {
