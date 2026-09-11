@@ -39,12 +39,15 @@
  *   - SpatialComputationService.validateGeometry: structural + kinks checks.
  *   - SpatialComputationService.computeComparableRanking / rankComparables:
  *     comparable scoring and normalization of heterogeneous inputs.
+ *   - SpatialComputationService.filterComparableSales:
+ *     CMA Studio dynamic radius, zoning match, and recency filtering with variance stats.
  *   - SpatialComputationService.calculateBuffer: guarded turf.buffer wrapper.
  *
  * DEPENDENCIES:
  *   - @turf/turf (point, distance, buffer, kinks, bbox, centroid)
  *   - ../types/spatial (SpatialValidationResult, MunicipalValuationBand,
- *     ValuationMatrixResult, ComparablePropertySale, LngLatTuple, ProjectedXY)
+ *     ValuationMatrixResult, ComparablePropertySale, LngLatTuple, ProjectedXY,
+ *     CmaFilterOptions, CmaCandidate, CmaAnalysisResult)
  *
  * DATA FLOW:
  *   Input:
@@ -58,6 +61,7 @@
  *     buffer FeatureCollections.
  *
  * CHANGE NOTES:
+ *   - 2026-09-11: Added filterComparableSales static method powering interactive CMA Studio.
  *   - calculateValuation and computeValuationMatrix differ in rebate
  *     semantics: the former applies band.rebatePercent, the latter a fixed
  *     R300k residential exemption plus band rebate percent.
@@ -87,7 +91,10 @@ import {
   ValuationMatrixResult, 
   ComparablePropertySale, 
   LngLatTuple, 
-  ProjectedXY 
+  ProjectedXY,
+  CmaFilterOptions,
+  CmaCandidate,
+  CmaAnalysisResult
 } from '../types/spatial';
 
 /**
@@ -685,6 +692,45 @@ export class SpatialComputationService {
         }
       };
     });
+  }
+
+  /**
+   * Filters candidate comparable sales by search radius, zoning strictness, and sale recency,
+   * returning the filtered subset along with benchmark price/m² and valuation variance stats.
+   */
+  static filterComparableSales<T extends CmaCandidate>(
+    candidates: T[],
+    options: CmaFilterOptions,
+    subject?: { areaSqm: number; valuationZar: number }
+  ): CmaAnalysisResult<T> {
+    const { radiusKm = 2.0, strictZoning = false, maxMonths = 24 } = options;
+    const filtered = candidates.filter(comp => {
+      if (typeof comp.distanceKm === 'number' && comp.distanceKm > radiusKm) return false;
+      if (strictZoning && !comp.zoningMatch) return false;
+      if (typeof comp.monthsAgo === 'number' && comp.monthsAgo > maxMonths) return false;
+      return true;
+    });
+
+    filtered.sort((a, b) => (b.score || 0) - (a.score || 0));
+
+    const avgPricePerM2 = filtered.length > 0
+      ? Math.round(filtered.reduce((acc, c) => acc + (c.pricePerM2 || 0), 0) / filtered.length)
+      : 0;
+
+    const baseArea = subject?.areaSqm && subject.areaSqm > 0 ? subject.areaSqm : 1;
+    const baseVal = subject?.valuationZar && subject.valuationZar > 0 ? subject.valuationZar : 0;
+    const subjectPricePerM2 = Math.round(baseVal / baseArea);
+    const valuationVariancePercent = subjectPricePerM2 > 0
+      ? Math.round(((avgPricePerM2 - subjectPricePerM2) / subjectPricePerM2) * 100)
+      : 0;
+
+    return {
+      filtered,
+      avgPricePerM2,
+      subjectPricePerM2,
+      valuationVariancePercent,
+      sampleSize: filtered.length
+    };
   }
 
   /**

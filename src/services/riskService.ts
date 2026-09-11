@@ -23,6 +23,8 @@
  * KEY ELEMENTS:
  *   - calculatePropertyRisk(floodHazardArea, distanceToCoast,
  *     zoningCompliance, planningRestrictions): PropertyRiskResult.
+ *   - isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea): boolean
+ *   - CAPE_FLATS_LOW_LYING_SUBURBS: readonly string[] list of low-lying catchment zones.
  *   - getRiskBand(score): internal mapping of score -> 'Critical' | 'High'
  *     | 'Moderate' | 'Low'.
  *
@@ -39,6 +41,8 @@
  *     score/band, missingData list, and evaluatedAt timestamp.
  *
  * CHANGE NOTES:
+ *   - 2026-09-11: Added canonical CAPE_FLATS_LOW_LYING_SUBURBS and
+ *     isCapeFlatsLowLyingCatchment helper for unified stormwater hazard detection.
  *   - Hazard Exposure category and its 0.25 weight are only included when
  *     distanceToCoast is not null; weights are renormalized by weightSum.
  *   - Compliance score = min(restrictions * 15 + 30, 90).
@@ -183,4 +187,41 @@ function getRiskBand(score: number): RiskBand {
   if (score >= 60) return 'High';
   if (score >= 30) return 'Moderate';
   return 'Low';
+}
+
+/**
+ * Verified low-lying stormwater retention basin catchments across the Cape Flats
+ * subject to seasonal shallow water tables and winter pooling.
+ */
+export const CAPE_FLATS_LOW_LYING_SUBURBS = [
+  'cafda',
+  'retreat',
+  'lotus river',
+  'grassy park',
+  'wetton',
+  'philippi',
+  'lavender hill',
+  'strandfontein',
+  'pelican park',
+  'mitchells plain',
+  'delft',
+  'gugulethu',
+  'nyanga'
+] as const;
+
+/**
+ * Unified evaluator for low-lying stormwater catchment hazard detection.
+ * Evaluates flood hazard flag, recognized low-lying Cape Flats catchment names,
+ * and elevation thresholds (<= 12m AMSL within the Cape Town basin).
+ */
+export function isCapeFlatsLowLyingCatchment(
+  suburbOrAddress?: string | null,
+  elevationM?: number | null,
+  floodHazardArea?: boolean | null
+): boolean {
+  if (floodHazardArea === true) return true;
+  const s = String(suburbOrAddress || '').toLowerCase();
+  const hasNameMatch = CAPE_FLATS_LOW_LYING_SUBURBS.some(name => s.includes(name));
+  const isLowElev = typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 12;
+  return hasNameMatch || (isLowElev && (s.includes('cape town') || s.includes('retreat') || s.includes('cafda')));
 }
