@@ -1,3 +1,60 @@
+<!--
+/**
+ * ============================================================
+ * FILE: README.md
+ * PURPOSE:
+ *   Canonical onboarding and reference documentation for the
+ *   CapeWise Urban Property Intelligence repository. Describes
+ *   the product vision, technology stack, architecture,
+ *   deployment topology, design system, and contributor
+ *   guidelines for humans and AI agents.
+ *
+ * RESPONSIBILITIES:
+ *   - Serve as the single entry-point document for the codebase
+ *   - Document stack claims, deployment paths, and env contracts
+ *   - Remain truthful to AGENTS.md and the verified codebase
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by humans, CI, and AI agents on first contact with
+ *   the repo; cross-referenced by AGENTS.md and HANDOVER.md.
+ *
+ * KEY ELEMENTS:
+ *   - Overview and key capabilities
+ *   - Technology stack (frontend/backend/infrastructure)
+ *   - Getting started and environment variables
+ *   - Architecture decisions, API reference, deployment
+ *   - Design system, contributor guidance, known limitations
+ *
+ * DEPENDENCIES:
+ *   - AGENTS.md (system contract: stack, headers, governance)
+ *   - Verified repository source (server.ts, src/types, package.json)
+ *
+ * DATA FLOW:
+ *   Input: repository state and AGENTS.md invariants
+ *   Output: onboarding truth for humans and AI agents
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-11: aligned with AGENTS.md sections 8 and 11
+ *     (hosting topology, azure-only upload path, CI/CD gates);
+ *     corrected the resolveStorageProviderId() reference to
+ *     src/types/storage.ts; removed the Apache-2.0 claim (no
+ *     LICENSE file exists); documented that the
+ *     firebase-hosting-merge.yml workflow is inert pending the
+ *     FIREBASE_SERVICE_ACCOUNT secret.
+ *   - The "Last updated" footer remains; the commit placeholder
+ *     is literal text and is not an unresolved template.
+ *
+ * AI AGENT NOTES:
+ *   - Canonical stack and hosting claims live in AGENTS.md
+ *     sections 8 and 11; do not restate stale hosting/storage
+ *     claims in this file.
+ *   - Env-var documentation must be sourced from code and
+ *     AGENTS.md, never from .env.example.
+ *   - Keep the free-license claim removed: the repo has no
+ *     LICENSE file and the project is proprietary.
+ * ============================================================
+ */
+-->
 # CapeWise Urban Property Intelligence
 
 A multi-tenant enterprise GIS platform focused on the City of Cape Town (CoCT), South Africa. Integrates statutory municipal valuation rolls, real-time spatial buffer computation, zoning registries, and advanced comparable sales models for urban property intelligence.
@@ -47,15 +104,14 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Google Gemini AI** for natural language processing
 
 ### Infrastructure & Deployment
-- **Frontend**: Static SPA hosted via Firebase Hosting (development) or Azure Static Web Apps (production)
+- **Frontend**: Static SPA hosted via Firebase Hosting (production, `https://capewise-fd-dev.web.app`); local development via Vite
 - **API**: Express server deployed to Azure App Service
-- **Storage**: 
-  - Development: Firebase Storage (not fully provisioned - falls back to Azure)
-  - Production: Azure Blob Storage account `capewisefddev` with container `app-uploads`
+- **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US)
+  - Firebase Storage is NOT provisioned — `resolveStorageProviderId()` falls back to Azure, so Azure is the only working upload path
 - **Database**: 
   - Development: Firestore (local emulator or Firebase project)
-  - Production: Azure PostgreSQL (via Drizzle ORM)
-- **CI/CD**: GitHub Actions for linting, testing, and builds
+  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `POSTGRES_URL`)
+- **CI/CD**: GitHub Actions for ESLint, TypeScript type-checking, gitleaks secret scanning, CodeQL, and production builds
 - **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore
 
 ## Getting Started
@@ -279,20 +335,23 @@ See `src/services/SpatialComputationService.ts` for current bands:
 - Storage: Firebase Storage (development) with fallback to Azure
 
 ### Production
-- Frontend: 
-  - Azure Static Web Apps (recommended) OR
-  - Firebase Hosting (if using Firebase-only services)
-- API: Azure App Service (Linux, Node.js 20)
+- Frontend (production host): Firebase Hosting — static SPA only
+  - Deploy with `npm run build` then `firebase deploy --only hosting`
+  - `firebase-hosting-merge.yml` is inert until the `FIREBASE_SERVICE_ACCOUNT` secret is provisioned
+- API: Express (`server.ts`, `/api/*`) on Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net`
+  - Dev runs `tsx server.ts`; production bundles to `dist/server.cjs`
+  - Health probe: `/api/health` returns 200
+  - SPA routes `/api/*` to this host via `VITE_API_BASE_URL` + the browser interceptor installed in `src/main.tsx`
 - Storage: Azure Blob Storage (Hot LRS, East US)
   - Account: `capewisefddev`
   - Container: `app-uploads`
-  - CORS: Configured for `PUT` from authorized origins
-- Database: Azure PostgreSQL (Flexible Server)
-  - Connection managed via Drizzle ORM
+  - Browser uploads PUT directly to blob using a short-lived, server-minted SAS token (`POST /api/storage/azure/sas`, gated by Firebase ID token)
+  - `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit or expose
+- Database: PostgreSQL via Drizzle ORM (`src/db/`)
   - Connection string in `POSTGRES_URL` environment variable
-- Authentication: 
-  - Development: Firebase Authentication
-  - Production: Azure AD B2C (planned) or continued Firebase with custom claims
+- Authentication:
+  - Production: Firebase Authentication with custom claims (`super_admin`, `tenant_admin`, `standard_user`)
+  - Azure AD B2C planned
 - Monitoring:
   - Azure Monitor for API performance
   - Custom diagnostic endpoints for Google Maps API usage
@@ -302,7 +361,7 @@ See `src/services/SpatialComputationService.ts` for current bands:
 The frontend detects deployment environment via:
 - `VITE_STORAGE_PROVIDER`: `firebase` (dev) or `azure` (prod)
 - API URL: Configured via `VITE_API_BASE_URL`
-- Storage provider resolution: `resolveStorageProviderId()` in `src/utils/storage.ts`
+- Storage provider resolution: `resolveStorageProviderId()` in `src/types/storage.ts`
 
 ## Design System
 
@@ -439,7 +498,7 @@ CapeWise maintains an evidence-backed competitive intelligence engine benchmarki
 
 ## License
 
-This project is licensed under the Apache-2.0 License - see the [LICENSE](LICENSE) file for details.
+This project is proprietary — All rights reserved. No license is currently provided.
 
 ## Acknowledgments
 

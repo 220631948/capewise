@@ -37,6 +37,7 @@
  *   - translateZ/perspective: translate-z-* classes are no-ops; use inline translateZ in preserve-3d parent (see docs at file end)
  *   - 2026-09-05 perf: .landing-noise (file end) renders the landing texture
  *     from a same-origin inline SVG — no third-party image origin on first paint.
+ *   - 2026-09-11 (Lighthouse Tier 0 / R2): Removed the CSS `filter` from `#map-canvas`; raster saturation/contrast now handled by MapLibre paint properties with a brightened inline canvas background, removing the expensive composited filter layer.
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
@@ -139,7 +140,6 @@
 
 #map-canvas {
   @apply w-full h-full;
-  filter: saturate(1.05) contrast(1.02);
 }
 
 .maplibregl-canvas-container {

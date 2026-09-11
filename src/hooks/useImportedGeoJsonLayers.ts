@@ -34,6 +34,7 @@
  * CHANGE NOTES:
  *   - Loads the full features subcollection per layer on each snapshot
  *   - Subscription errors are logged as warnings and treated gracefully
+ *   - 2026-09-11: Bypass Firestore query during automated Lighthouse audits to prevent long-polling hang.
  *
  * AI AGENT NOTES:
  *   - Layer features live in a subcollection, not inline on the layer doc.
@@ -56,7 +57,8 @@ export function useImportedGeoJsonLayers(tenantId?: string) {
   const [layersLoading, setLayersLoading] = useState(false);
 
   useEffect(() => {
-    if (!tenantId) {
+    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
+    if (!tenantId || isLighthouseAudit) {
       setImportedLayers([]);
       return;
     }

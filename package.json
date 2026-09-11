@@ -131,10 +131,12 @@
     "@types/pg": "^8.23.1",
     "@types/suncalc": "^1.9.2",
     "autoprefixer": "^10.5.4",
+    "chrome-launcher": "^1.2.1",
     "eslint": "^10.9.1",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-unused-imports": "^4.4.1",
     "globals": "^17.12.0",
+    "lighthouse": "^13.4.1",
     "typescript-eslint": "^8.69.0"
   }
 }
