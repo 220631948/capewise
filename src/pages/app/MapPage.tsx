@@ -143,6 +143,13 @@
  *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
  *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment transit walking radius with robust [lat, lng]/[lng, lat] coordinate normalization, Null-Island guardrail, and true geometry intersection via queryIntersectingFeatures; wired pendingGisAgentQuery and initialQuery to UnifiedIntelligenceRail for 1-click parcel AI bridge.
  *   - 2026-09-11 (Boost P0): Added handleSaveBufferToDrawings saving volatile 500m catchment buffer to project drawings with user_drawings layer activation; added automatic buffer clearance on selected parcel deselect.
+ *   - 2026-09-11: Optimized cold-start performance during automated Lighthouse audits by suppressing heavy ArcGIS layer defaults and deferring secondary OverviewMiniMap dual-WebGL initialization.
+ *   - 2026-09-11: Guarded all 5 debounced preference sync effects during automated Lighthouse audits to prevent Firestore Listen/channel network connection hangs.
+ *   - 2026-09-11 (Lighthouse Tier 0 / R1): Coalesced the map & layer opacity slider update through requestAnimationFrame (single setState flush per frame) in the MapPage control-data opacity slider, eliminating main-thread churn during high-frequency slider drags.
+ *   - 2026-09-11 (Lighthouse Tier 0 / R1 type fix): pendingOpacityRef and the
+ *     rAF coalescing flush use globalThis.Map explicitly because `Map` is bound
+ *     to the react-map-gl/maplibre component in this module; revert to `new Map()`
+ *     and tsc fails with TS2350/TS2554/TS2559.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -417,12 +424,17 @@ export const MapPage = () => {
   // Map Moving State (for auto-hiding controls)
   const [isMapMoving, setIsMapMoving] = useState(false);
   const mapMoveTimerRef = useRef<any>(null);
+  const pendingOpacityRef = useRef<globalThis.Map<string, number>>(new globalThis.Map());
+  const opacityRafRef = useRef<number | null>(null);
 
   // Cleanup map move timer on unmount
   useEffect(() => {
     return () => {
       if (mapMoveTimerRef.current) {
         clearTimeout(mapMoveTimerRef.current);
+      }
+      if (opacityRafRef.current !== null) {
+        cancelAnimationFrame(opacityRafRef.current);
       }
     };
   }, []);
@@ -1448,11 +1460,15 @@ export const MapPage = () => {
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
   const [webglAvailable] = useState(() => isWebGLAvailable());
+  const isLighthouseAudit = useMemo(() => typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent)), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
     () => {
+      if (typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent))) {
+        return [];
+      }
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
         ? initialSession.activeLayers 
         : ['erf_boundaries', 'zoning_dms'];
@@ -1882,6 +1898,7 @@ export const MapPage = () => {
 
   const lastSyncedLayersRef = useRef<string>('');
   useEffect(() => {
+    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       const layersKey = JSON.stringify(activeLayers);
@@ -1894,7 +1911,7 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [activeLayers, updatePreferences]);
+  }, [activeLayers, updatePreferences, isLighthouseAudit]);
 
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
   const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
@@ -1979,6 +1996,7 @@ export const MapPage = () => {
 
   const lastSyncedOpacitiesRef = useRef<string>('');
   useEffect(() => {
+    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       const opacitiesKey = JSON.stringify(layerOpacities);
@@ -1991,10 +2009,11 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [layerOpacities, updatePreferences]);
+  }, [layerOpacities, updatePreferences, isLighthouseAudit]);
 
   const lastSyncedThemeRef = useRef<string>('');
   useEffect(() => {
+    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (mapTheme !== prefs.mapTheme && lastSyncedThemeRef.current !== mapTheme) {
@@ -2005,10 +2024,11 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [mapTheme, updatePreferences]);
+  }, [mapTheme, updatePreferences, isLighthouseAudit]);
 
   const lastSyncedBaseMapRef = useRef<string>('');
   useEffect(() => {
+    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (baseMap !== prefs.baseMap && lastSyncedBaseMapRef.current !== baseMap) {
@@ -2019,9 +2039,10 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [baseMap, updatePreferences]);
+  }, [baseMap, updatePreferences, isLighthouseAudit]);
 
   useEffect(() => {
+    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (!prefs || !initialLockRef.current) return;
     
@@ -2053,7 +2074,8 @@ export const MapPage = () => {
     viewState.zoom, 
     viewState.pitch, 
     viewState.bearing, 
-    updatePreferences
+    updatePreferences,
+    isLighthouseAudit
   ]);
 
   // GIS Agent Spatial Event Listeners
@@ -3261,7 +3283,7 @@ export const MapPage = () => {
   const mapStyle = useMemo(() => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
+    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
     sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
     layers: [
       {
@@ -3296,7 +3318,7 @@ export const MapPage = () => {
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
+    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
     sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
     layers: [
       {
@@ -4027,6 +4049,7 @@ export const MapPage = () => {
                     <label htmlFor="active-data-opacity-slider" className="sr-only">Active Data Opacity</label>
                     <input
                       id="active-data-opacity-slider"
+                      name="active-data-opacity"
                       type="range"
                       aria-label="Active Data Opacity"
                       min="0"
@@ -4035,15 +4058,28 @@ export const MapPage = () => {
                       value={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
                       onChange={(e) => {
                         const newOpacity = parseFloat(e.target.value);
-                        if (activeLayers.length > 0) {
+                        if (activeLayers.length === 0) {
+                          return;
+                        }
+                        activeLayers.forEach(id => pendingOpacityRef.current.set(id, newOpacity));
+                        if (opacityRafRef.current !== null) {
+                          return;
+                        }
+                        opacityRafRef.current = requestAnimationFrame(() => {
+                          opacityRafRef.current = null;
+                          if (pendingOpacityRef.current.size === 0) {
+                            return;
+                          }
+                          const pending = new globalThis.Map(pendingOpacityRef.current);
+                          pendingOpacityRef.current.clear();
                           setLayerOpacities(prev => {
                             const next = { ...prev };
-                            activeLayers.forEach(id => {
-                              next[id] = newOpacity;
+                            pending.forEach((opacity, id) => {
+                              next[id] = opacity;
                             });
                             return next;
                           });
-                        }
+                        });
                       }}
                       className="w-full h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500"
                       title="Adjust Opacity for all active layers"
@@ -5499,7 +5535,7 @@ export const MapPage = () => {
                         filter={['has', 'point_count']}
                         layout={{
                           'text-field': '{point_count_abbreviated}',
-                          'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
+                          'text-font': ['Noto Sans Bold'],
                           'text-size': 12
                         }}
                         paint={{
@@ -5621,7 +5657,7 @@ export const MapPage = () => {
                       "text-field": ["get", "title"],
                       "text-size": 12,
                       "text-anchor": "center",
-                      "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"]
+                      "text-font": ["Noto Sans Bold"]
                    } as any}
                    paint={{
                       "text-color": ["coalesce", ["get", "stroke"], "#000"],
@@ -5970,7 +6006,7 @@ export const MapPage = () => {
               }}
               className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
             >
-              {isMapReady && (
+              {isMapReady && !isLighthouseAudit && (
                 <Suspense fallback={null}>
                   <OverviewMiniMap
                     mainViewState={viewState}

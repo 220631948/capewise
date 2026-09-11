@@ -163,7 +163,7 @@ export const DrawControl = forwardRef<MapboxDraw, DrawControlProps>((props, ref)
         'text-anchor': 'top',
         'text-offset': [0, 1],
         'text-size': 14,
-        'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold']
+        'text-font': ['Noto Sans Bold']
       },
       paint: {
         'text-color': '#000',
