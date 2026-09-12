@@ -63,7 +63,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.0",
     "firebase": "^12.18.0",
-    "firebase-admin": "^13.8.0",
+    "firebase-admin": "^14.3.0",
     "firebase-functions": "^7.3.2",
     "framer-motion": "^13.2.0",
     "geojson-vt": "^5.0.2",
