@@ -68,10 +68,10 @@
     "framer-motion": "^12.40.0",
     "geojson-vt": "^4.0.3",
     "ip-address": "^10.7.0",
-    "lucide-react": "^1.39.0",
+    "lucide-react": "^1.45.0",
     "mapbox-gl-draw-rectangle-mode": "^1.0.4",
     "mapbox-gl-draw-snap-mode": "^0.5.0",
-    "maplibre-gl": "^6.6.0",
+    "maplibre-gl": "^6.9.0",
     "motion": "^12.23.24",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.0",
@@ -127,12 +127,12 @@
     "@axe-core/playwright": "^4.13.0",
     "@eslint/js": "^10.0.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
-    "@playwright/test": "1.62.1",
+    "@playwright/test": "^1.63.0",
     "@types/cors": "^2.8.19",
     "@types/d3": "^7.4.3",
     "@types/eslint": "^9.6.1",
     "@types/mapbox__mapbox-gl-draw": "^1.4.9",
-    "@types/node": "^26.3.0",
+    "@types/node": "^26.5.1",
     "@types/pg": "^8.23.1",
     "@types/suncalc": "^1.9.2",
     "autoprefixer": "^10.5.4",
@@ -142,6 +142,6 @@
     "eslint-plugin-unused-imports": "^4.4.1",
     "globals": "^17.12.0",
     "lighthouse": "^13.4.1",
-    "typescript-eslint": "^8.69.0"
+    "typescript-eslint": "^8.70.0"
   }
 }
