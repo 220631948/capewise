@@ -156,13 +156,12 @@ import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
 import { AreaSummaryPanel } from '@/components/ai/AreaSummaryPanel';
 import { InsightPanel } from '@/components/ai/InsightPanel';
-import { NearbyPlacesCard } from './NearbyPlacesCard';
-import { PropertyStreetViewFrame } from './PropertyStreetViewFrame';
+import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
 import { PropertyContextSummary } from './PropertyContextSummary';
 import { PropertySpatialContextCard } from './PropertySpatialContextCard';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
-import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen, Camera, Waves, Filter, SlidersHorizontal } from 'lucide-react';
+import { FileStack, ChevronRight, Mountain, BookOpen, Camera, Waves, Filter, SlidersHorizontal } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
@@ -1707,28 +1706,9 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
               </div>
             )}
             
-            {activeTab === 'amenities' && feature?.center && (
-              <div className="h-full animate-in fade-in space-y-6">
-                {/* Street-Level Visual Reference */}
-                <PropertyStreetViewFrame 
-                  location={feature.center} 
-                  propertyId={String(feature.id)}
-                  address={feature.address || (feature as any).formatted_address}
-                  autoLoad={true}
-                />
-                
-                {/* Nearby Places & Category Points of Interest */}
-                <NearbyPlacesCard location={feature.center} radius={1000} />
-                
-                <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-                   <div className="flex items-center gap-2 mb-3">
-                      <ShieldAlert className="w-4 h-4 text-amber-500" />
-                      <h5 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Accessibility Audit</h5>
-                   </div>
-                   <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed">
-                      This property has a high accessibility score due to its proximity to the MyCiTi transit corridor and multiple healthcare facilities. 
-                   </p>
-                </div>
+            {activeTab === 'amenities' && feature && (
+              <div className="h-full animate-in fade-in">
+                <NeighborhoodProfile feature={feature} />
               </div>
             )}
             
