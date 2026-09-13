@@ -36,8 +36,14 @@
   - Gated automatic layer clearing when `selectedParcelId` is null/deselected.
   - Mounted `NeighborhoodMapLayers` inside `MapPage.tsx` beneath planning overlays, adhering to MapLibre canvas hierarchy.
   - Verified `npx tsc --noEmit` (0 errors) and `npx eslint --quiet` (0 errors).
-- [ ] **Slice 5 — Agent-Core Integration**: READY TO START
-- [ ] **Slice 6 — Tenant QA and Documentation**: PENDING
+- [x] **Slice 5 — Agent-Core Integration**: COMPLETED
+  - Created `src/agent-core/tools/neighborhoodProfile.ts` with `createNeighborhoodProfileTool`.
+  - Enforced EPSG:4326 validation, Null-Island rejection, and allowlisted radius checking.
+  - Registered `neighborhood_profile` tool in `src/agent-core/tools/registry.ts` with zero-cent cost.
+  - Returned structured EvidenceItem records (Tier 0 for computed straight-line distances and Tier 1 for provider POIs).
+  - Created `scripts/test-neighborhood-slice5.ts` (57/57 assertions passing).
+  - Verified `npx tsc --noEmit` (0 errors) and `npx eslint --quiet` (0 errors).
+- [ ] **Slice 6 — Tenant QA and Documentation**: READY TO START
 
 ---
 
@@ -56,30 +62,31 @@
 - `src/components/neighborhood/NeighborhoodProfile.tsx` (created)
 - `src/components/map/RightDetailDrawer.tsx` (modified)
 - `src/components/neighborhood/NeighborhoodMapLayers.tsx` (created)
-- `src/pages/app/MapPage.tsx` (modified: imported and mounted NeighborhoodMapLayers)
+- `src/pages/app/MapPage.tsx` (modified)
+- `src/agent-core/tools/neighborhoodProfile.ts` (created)
+- `src/agent-core/tools/registry.ts` (modified)
+- `scripts/test-neighborhood-slice5.ts` (created)
 
 ---
 
-## 3. Decisions Made in Slice 4
-1. Modular component separation: Encapsulated MapLibre sources/layers in `NeighborhoodMapLayers.tsx` rather than expanding the 6,800-line `MapPage.tsx`.
-2. Clean canvas hierarchy: Rendered inside `MapPage` canvas above basemap and zoning overlays, below interactive selection and draw layers.
-3. Color-coded category symbology: MapLibre `match` expression mapping each of the 9 canonical Table A categories to distinct hex tokens.
-4. Auto-clearing on parcel deselection: Reactively unmounts/resets amenity points and buffer polygon whenever `selectedParcelId` becomes null.
-5. Zoom-dependent label rendering: Amenity names display only at `minzoom: 15` with Noto Sans Bold and white halo to prevent label collision at low zooms.
+## 3. Decisions Made in Slice 5
+1. Tool encapsulation: Followed injected dependency pattern (`AgentEngineDeps`) allowing isolated runtime execution and headless test verification without Express or Firestore globals.
+2. Coordinate and radius guards: Strictly rejected [0,0] Null-Island and out-of-range inputs; clamped or validated radius to {800, 1500, 3000}.
+3. Dual-tier evidence mapping: Computed Turf straight-line distances classified as Tier 0; provider POIs classified as Tier 1.
+4. Unconfigured route disclosure: Emitted summary text and JSON indicators highlighting that walking network distance is unconfigured.
 
 ---
 
 ## 4. Commands Run & Results
 - `npx tsc --noEmit`: 0 errors
-- `npx eslint --quiet "src/components/neighborhood/NeighborhoodMapLayers.tsx" "src/pages/app/MapPage.tsx"`: 0 errors
+- `npx eslint --quiet "src/agent-core/tools/neighborhoodProfile.ts" "src/agent-core/tools/registry.ts"`: 0 errors
+- `npx tsx scripts/test-neighborhood-slice5.ts`: 57 / 57 passing assertions
 
 ---
 
 ## 5. Next Concrete Action
-Proceed to **Slice 5 — Agent-Core Integration**:
-- Create `src/agent-core/tools/neighborhoodProfile.ts`:
-  - Declare tool schema (`parcelId`, `coordinates: [lon, lat]`, `radiusMeters: 800 | 1500 | 3000`, optional `categories`).
-  - Execute neighborhood proximity analysis via `calculateNeighborhoodProfile`.
-  - Return structured evidence items (`EvidenceItem[]`) with Tier 0 computed distances and provider POIs (0 cent cost).
-- Register tool in `src/agent-core/tools/registry.ts`.
-- Verify with `tsc` and `eslint`.
+Proceed to **Slice 6 — Tenant QA and Documentation**:
+- Multi-tenant isolation test: verify cache key namespace prevents cross-tenant pollution (`tenant_${tenantId}_parcel_${parcelId}_r${radius}_cat_${catHash}`).
+- Create Architecture Decision Record: `docs/decisions/ADR/0010-neighborhood-profile-accessibility.md`.
+- Update `CHANGELOG.md`, `HANDOVER.md`, and `docs/product/implementation-roadmap.md`.
+- Run full test suite across all slices (`slice1`, `slice2`, `slice5`), typecheck, and lint.

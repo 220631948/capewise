@@ -68,6 +68,7 @@ import { stacSentinelNdviTool } from './stacSentinelNdvi';
 import { envSolarTool } from './envSolar';
 import { envAirQualityTool } from './envAirQuality';
 import { geminiAreaSummaryTool } from './geminiAreaSummary';
+import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 
 export type {
   CapeWiseTool,
@@ -94,6 +95,7 @@ export function createDefaultRegistry(
     widen(envSolarTool),
     widen(envAirQualityTool),
     widen(geminiAreaSummaryTool),
+    widen(createNeighborhoodProfileTool(deps)),
     widen(evidenceCompileTool),
   ];
 }
