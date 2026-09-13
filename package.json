@@ -10,7 +10,11 @@
     "preview": "vite preview",
     "seed": "tsx scripts/seed.ts",
     "clean": "rm -rf dist",
-    "lint": "eslint src/ && tsc --noEmit"
+    "lint": "eslint src/ && tsc --noEmit",
+    "deploy:hosting": "./scripts/deploy-firebase.sh",
+    "deploy:azure": "./scripts/deploy-azure.sh",
+    "deploy:all": "./scripts/deploy-all.sh",
+    "smoke": "tsx scripts/smoke-test-deployment.ts"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.33.0",
