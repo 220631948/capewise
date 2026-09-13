@@ -34,6 +34,8 @@
  *   - Supports className and style props for responsive dynamic docking without collision.
  *   - Default isMinimized set to true to preserve unobstructed map canvas.
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
+ *   - 2026-09-13 basemap buttons carry type, aria-label, aria-pressed,
+ *     and title for keyboard/screen-reader operability.
  *
  * AI AGENT NOTES:
  *   - Delegate heavy logic to hooks; keep controller thin.
@@ -295,10 +297,14 @@ export const MapController: React.FC<MapControllerProps> = ({
             return (
               <button
                 key={type.id}
+                type="button"
                 onClick={() => {
                   setBaseMap(type.id);
                   recordApiCall(3); // BaseMap switch increments API tracking
                 }}
+                aria-label={`Switch to ${type.label} basemap`}
+                aria-pressed={isSel}
+                title={`Switch basemap projection to ${type.label}`}
                 className={cn(
                   "py-1.5 px-0.5 rounded-lg text-[10px] font-bold text-center border transition-all cursor-pointer font-mono",
                   isSel
