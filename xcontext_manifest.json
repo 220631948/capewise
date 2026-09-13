@@ -1,0 +1,18 @@
+{
+  "xcontext_status": "verified",
+  "files_validated": [
+    "README.md",
+    "docs/product/CAPEWISE_PROJECT_DOCUMENTATION.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "package.json",
+    "tsconfig.json",
+    "src/index.css",
+    "src/App.tsx",
+    "src/main.tsx",
+    "server.ts",
+    "src/components/landing/spatial/SpatialPrimitives.tsx",
+    "src/components/landing/spatial/index.ts",
+    "src/types/spatial.ts"
+  ]
+}

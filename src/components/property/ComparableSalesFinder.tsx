@@ -95,6 +95,11 @@ interface ComparableSalesFinderProps {
   className?: string;
   onSelectCandidate?: (candidate: any) => void;
   onFlyTo?: (coordinates: [number, number], erf: string) => void;
+  // Optional filter controls (when provided, scoring/candidate selection is gated)
+  filterZoningMatch?: boolean;
+  maxAreaPctDelta?: number; // max allowed absolute area variance percentage
+  maxValPctDelta?: number; // max allowed absolute valuation variance percentage
+  minDistanceM?: number;   // minimum distance in meters from parcel centre
 }
 
 export interface ComparableResult {
@@ -125,7 +130,11 @@ export interface ComparableResult {
 export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
   className,
   onSelectCandidate,
-  onFlyTo
+  onFlyTo,
+  filterZoningMatch = false,
+  maxAreaPctDelta = 100,
+  maxValPctDelta = 100,
+  minDistanceM = 0
 }) => {
   const { parcel, isLoading, error } = useSiteReport();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -240,8 +249,19 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       };
     });
 
+    // 4. Apply interactive filters (zoning match, area/valuation variance caps,
+    //    minimum geodesic distance) before ranking so the drawer reflects the
+    //    analyst's criteria instead of the unconstrained candidate pool.
+    const filteredComparables = scoredComparables.filter((comp) => {
+      if (filterZoningMatch && !comp.zoningMatch) return false;
+      if (comp.features.areaDeltaPercent > maxAreaPctDelta) return false;
+      if (comp.features.valVariancePercent > maxValPctDelta) return false;
+      if (comp.distanceMeter < minDistanceM) return false;
+      return true;
+    });
+
     // Sort descending to emit top 10 most closely comparable candidate records
-    const top10Comps = scoredComparables
+    const top10Comps = filteredComparables
       .sort((a, b) => b.score - a.score)
       .slice(0, 10);
 
@@ -250,7 +270,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       bufferPolygon,
       activeArea: allotment
     };
-  }, [parcel]);
+  }, [parcel, filterZoningMatch, maxAreaPctDelta, maxValPctDelta, minDistanceM]);
 
   const handleFlyToClick = (candidate: ComparableResult) => {
     // Dispatch standard spatial event mapped internally to fly to geometry
@@ -316,8 +336,15 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
             <p className="text-[10px] text-surface-400 font-mono mt-0.5">1KM Buffer Radius · WGS84 Centroid</p>
           </div>
         </div>
-        <div className="px-2 py-0.5 rounded bg-surface-800 border border-surface-700 text-[9px] font-mono text-surface-300">
-          ERF {parcel.erfNumber} Hub
+        <div className="flex items-center gap-1.5">
+          {comparablesData && (
+            <span className="px-2 py-0.5 rounded bg-cyan-950/40 border border-cyan-800/60 text-[9px] font-mono text-cyan-400">
+              {comparablesData.top10.length} of 15 comps
+            </span>
+          )}
+          <div className="px-2 py-0.5 rounded bg-surface-800 border border-surface-700 text-[9px] font-mono text-surface-300">
+            ERF {parcel.erfNumber} Hub
+          </div>
         </div>
       </div>
 
@@ -334,6 +361,13 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
         {/* Comparable Matrix Scored List */}
         <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+          {comparablesData?.top10.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
+              <Info className="w-6 h-6 text-surface-600" />
+              <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">No comparable sales found within current filters.</p>
+              <p className="text-[10px] text-surface-500">Adjust the zoning match, area variance, or valuation variance controls above.</p>
+            </div>
+          )}
           {comparablesData?.top10.map((comp) => (
             <div 
               key={comp.id} 

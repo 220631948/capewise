@@ -1,3 +1,45 @@
+# ============================================================
+# FILE: .github/workflows/ci.yml
+# PURPOSE:
+#   Trunk gate for main/master: Gitleaks secret scan, ESLint,
+#   TypeScript typecheck, and production build. The gate job posts
+#   the exact "CI & Security Checks" context required by the
+#   "Protect Default Branch" ruleset - GitHub matches required
+#   checks against job names, not workflow names.
+#
+# RESPONSIBILITIES:
+#   - Fail closed on secrets, lint, type, or build errors
+#   - Post required merge-gate contexts for branch protection
+#
+# ARCHITECTURE ROLE:
+#   Runs on push and pull_request to master/main; consumed by the
+#   repo ruleset, not by deploy-production.yml (separate release flow).
+#
+# KEY ELEMENTS:
+#   - jobs.validate (Lint, Typecheck & Build)
+#   - jobs.gate (CI & Security Checks aggregator)
+#
+# DEPENDENCIES:
+#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - gitleaks/gitleaks-action@v2
+#
+# DATA FLOW:
+#   Input:
+#    every push/PR commit
+#   Output:
+#     Per-job check runs; gate succeeds only if validate succeeds
+#
+# CHANGE NOTES:
+#   - Do not rename jobs.gate: the ruleset requires the literal
+#     "CI & Security Checks" context string
+#   - Gate has no if:always on purpose: skipped is not success,
+#     so a failed validate keeps the merge blocked
+#
+# AI AGENT NOTES:
+#   - Keep Node in sync with repo CI convention (22 + npm@latest)
+#   - Ruleset edits are settings changes: propose, never assume
+# ============================================================
+
 name: CI & Security Checks
 
 on:
@@ -9,6 +51,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   validate:
@@ -17,17 +60,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: 'npm'
@@ -43,3 +86,12 @@ jobs:
 
       - name: Run Production Build
         run: npm run build
+
+  gate:
+    name: CI & Security Checks
+    needs: [validate]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Confirm validation passed
+        run: 'echo "validate result: ${{ needs.validate.result }}"'

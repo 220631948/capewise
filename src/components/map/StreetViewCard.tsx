@@ -45,6 +45,7 @@
  *   - Image load/error handlers drive the available-state transitions.
  *   - The expanded view appends &size=1024x768 to the same static URL.
  *   - The unavailable state is a Camera-icon card, not an error toast.
+ *   - 2026-09-09: Added EPSG:4326 coordinate validation and Null-Island [0,0] guard before dispatching availability checks.
  *
  * AI AGENT NOTES:
  *   - Keep all Google Street View key handling on the server proxy.
@@ -85,6 +86,19 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   useEffect(() => {
     const checkAvailability = async () => {
+      // Validate coordinates (EPSG:4326 & Null-Island guard)
+      if (
+        isNaN(lat) ||
+        isNaN(lng) ||
+        (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180
+      ) {
+        setAvailable(false);
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       setError(null);
       try {

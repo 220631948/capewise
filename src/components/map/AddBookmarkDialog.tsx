@@ -36,12 +36,13 @@
  * CHANGE NOTES:
  *   - Requires an active project to attach the bookmark.
  *   - Source type is inferred from the currently focused feature.
+ *   - 2026-09-09: Added keyboard Escape key dismissal and 44px accessible close button.
  *
  * AI AGENT NOTES:
  *   - Keep field validation consistent with the bookmark schema.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Bookmark, X, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -64,16 +65,33 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [projectId, setProjectId] = useState<string>(activeProject?.id || '');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const { createBookmark } = useBookmarks();
   const { projects } = useProjects();
   const { activeLayers } = useEnvironmentalContext();
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Prefill project if available
   useEffect(() => {
     if (activeProject && !projectId) {
       setProjectId(activeProject.id);
     }
   }, [activeProject, projectId]);
+
+  // Keyboard accessibility: Escape key dismisses open dialog
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
 
   // Derive source info if feature is selected
   const targetSource = currentFeatureId ? ALL_SOURCES.find(s => 
@@ -119,7 +137,13 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
              <Bookmark className="h-5 w-5 text-rose-500" />
              Save Bookmark
           </h2>
-          <Button variant="ghost" size="icon" onClick={onClose} className="text-surface-400 hover:text-surface-900 -mr-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="Close Save Bookmark Dialog"
+            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2"
+          >
             <X className="h-5 w-5" />
           </Button>
         </div>

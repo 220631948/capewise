@@ -27,7 +27,7 @@
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "debug",
@@ -51,15 +51,19 @@
     },
     {
       "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
       "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "MapPage location.state updated: null"
     }
   ]
 }

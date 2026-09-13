@@ -36,6 +36,7 @@
  *   - URL import requires the remote service to support OGC capabilities.
  *   - File import only supports GeoJSON payloads.
  *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to import tabs.
+ *   - 2026-09-09: Added keyboard Escape key dismissal and dedicated 44px top-right close control.
  *
  * AI AGENT NOTES:
  *   - Validate URL protocols before auto-detection to avoid SSRF-style requests.
@@ -125,10 +126,35 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
     }
   };
 
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Keyboard accessibility: Escape key dismisses open dialog
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
       <div className="bg-surface-50 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 border-none relative overflow-hidden">
-        <h2 className="text-xl font-bold mb-1 tracking-tight">Add Map Layer</h2>
+        <div className="flex items-start justify-between mb-1">
+          <h2 className="text-xl font-bold tracking-tight">Add Map Layer</h2>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="Close Add Layer Dialog"
+            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2 -mt-2"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
         <p className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">Import data via URL or upload a GeoJSON file.</p>
         
         <div role="tablist" aria-label="Add layer methods" className="flex bg-surface-100 p-1 rounded-xl mb-6">
