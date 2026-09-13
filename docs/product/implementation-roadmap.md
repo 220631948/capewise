@@ -74,6 +74,21 @@ NL Query: "parcels within 500m of rail stations in Cape Town CBD"
 | E14 | Solar evidence in pack uses real Google Solar API (not Gemini LLM fabrication) | ✅ (2026-09-13) |
 | E15 | server.ts TS errors fixed (TS2769 freshness cast, TS2307 bad import) | ✅ (2026-09-13) |
 
+## Phase 3.5 — Neighborhood Profile & Accessibility Intelligence (ADR-0010)
+
+**Status:** Completed 2026-09-13. Production amenity & proximity workflow across 6 vertical slices.
+
+| # | Item | Status |
+|---|---|---|
+| N1 | Google Places (New) Nearby Search & Place Details proxy in `server.ts` with field masks & radius allowlist | ✅ |
+| N2 | Multi-tenant Firestore cache (`placeCache`) with 30-day TTL & Cape Town CBD fixture mode | ✅ |
+| N3 | Proximity computation (`src/services/neighborhoodProfile.ts`): Turf geodesic straight-line distance, non-composite proximity indicators | ✅ |
+| N4 | Route disclosure invariant: `routeDistanceMeters: null` with `routeUnavailableReason: 'routes_api_unconfigured'` | ✅ |
+| N5 | Drawer panel UI (`src/components/neighborhood/`): explicit trigger button, radius selector, category cards, accessibility summary | ✅ |
+| N6 | MapLibre canvas layers (`NeighborhoodMapLayers.tsx`): buffer circle & category-colored amenity circles | ✅ |
+| N7 | Autonomous agent tool `neighborhood_profile` in `src/agent-core/tools/` with dual-tier evidence compilation | ✅ |
+| N8 | Multi-tenant isolation verification and ADR-0010 documentation | ✅ |
+
 ## Phase 3 — Remote Sensing (STAC/COG)
 
 | # | Task | Priority | Status |

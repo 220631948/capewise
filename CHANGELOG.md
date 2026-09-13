@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] — Neighborhood Profile & Accessibility Intelligence (2026-09-13)
+### Added
+- **Neighborhood Profile & Accessibility Capability**: End-to-end amenity intelligence and proximity workflow for Cape Town properties.
+- **Backend Proxy & Security**:
+  - Mounted `POST /api/places/nearbySearch` and `GET /api/places/details/:placeId` on Express (`server.ts`).
+  - Strict Google Places (New) field masks: `places.` prefixed for Nearby Search; non-prefixed for Place Details.
+  - Strict radius allowlist `{800, 1500, 3000}` meters; budget capped at 1 search per category (<= 9 total).
+  - Multi-tenant Firestore caching (`placeCache` collection) with `tenant_${tenantId}_parcel_${parcelId}_r${radius}_cat_${catHash}` keying and 30-day TTL per Google Maps Platform ToS.
+  - Recorded Cape Town CBD POI fixture mode (`x-places-fixture: true` or `PLACES_FIXTURE_MODE=true`) for billing-safe dev and automated testing.
+  - Purged legacy mock retreat places from `/api/maps/placesNearby`.
+- **Spatial & Proximity Computation Service (`src/services/neighborhoodProfile.ts`)**:
+  - Representative coordinate extraction using Turf.js `pointOnFeature` ensuring point lies within parcel boundary.
+  - Radial search buffer circle generation via Turf.js `circle` with 64 steps in EPSG:4326.
+  - Geodesic straight-line distance calculation via Turf.js `distance`.
+  - Non-composite proximity indicators: raw distances only; zero weighted composite index or fake "Walk Score" in v1.
+  - Strict route semantics: `routeDistanceMeters: null` with `routeUnavailableReason: 'routes_api_unconfigured'`.
+  - Dual-tier evidence engine: Tier 0 for computed straight-line distances; 'provider' tier for Google Places POIs.
+- **Drawer Panel UI (`src/components/neighborhood/`)**:
+  - `NeighborhoodProfile.tsx`: Mounted in `RightDetailDrawer` under `amenities` tab with explicit user trigger button, radius selector `{800m, 1500m, 3000m}`, fixture toggle, category chips, and text search.
+  - `AccessibilitySummary.tsx`: Proximity indicators, explicit route unconfigured disclosure, and transit reality caveat (minibus taxi dominance).
+  - `AmenityCategory.tsx`: Collapsible category cards with counts, ratings, and map focus actions.
+- **Map Canvas Layers (`src/components/neighborhood/NeighborhoodMapLayers.tsx`)**:
+  - MapLibre GL overlay rendering `neighborhood-buffer-src` (dashed boundary) and `neighborhood-amenities-src` (color-coded circles by canonical category with high-zoom labels).
+  - Auto-clearing when parcel is deselected.
+- **Autonomous Agent Integration (`src/agent-core/tools/neighborhoodProfile.ts`)**:
+  - Registered `neighborhood_profile` tool in `src/agent-core/tools/registry.ts` with zero-cent cost.
+- **Documentation & ADR**:
+  - Created `docs/decisions/ADR/0010-neighborhood-profile-accessibility.md` and `docs/decisions/neighborhood-profile-audit.md`.
+
 ## [Unreleased] — Phase 3 Environmental + AI Intelligence (2026-09-12)
 ### Added
 - `GET /api/context/air-quality` dual-source route (Open-Meteo current full gases plus CoCT PM10 historical note) with Null-Island guards and 503 unavailable semantics.
