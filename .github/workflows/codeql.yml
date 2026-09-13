@@ -1,3 +1,36 @@
+# ============================================================
+# FILE: .github/workflows/codeql.yml
+# PURPOSE:
+#   CodeQL SAST for JavaScript/TypeScript on trunk pushes, PRs, and
+#   weekly schedule. Uploads results to code scanning (requires the
+#   feature enabled in repo settings; otherwise fails loud).
+#
+# RESPONSIBILITIES:
+#   - Static vulnerability analysis of first-party code
+#
+# ARCHITECTURE ROLE:
+#   Complements ci.yml gitleaks (secrets) and GitGuardian.
+#
+# KEY ELEMENTS:
+#   - jobs.analyze (codeql-action init/autobuild/analyze)
+#
+# DEPENDENCIES:
+#   - github/codeql-action v4 bundle (init, autobuild, analyze)
+#
+# DATA FLOW:
+#   Input:
+#     Trunk push, PR, weekly cron, manual dispatch
+#   Output:
+#     Code-scanning alerts (or loud config failure)
+#
+# CHANGE NOTES:
+#   - Concurrency cancels superseded runs per workflow+ref
+#   - security-events: write is required for result upload
+#
+# AI AGENT NOTES:
+#   - Enabling code scanning itself is a settings change, not code
+# ============================================================
+
 name: "CodeQL Security Analysis"
 
 on:
@@ -12,6 +45,10 @@ on:
 permissions:
   contents: read
   security-events: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
   pull-requests: read
   actions: read
 
