@@ -1,24 +1,21 @@
 # ============================================================
 # FILE: .github/workflows/security-scan.yml
 # PURPOSE:
-#   Two-track dependency security scanning: (1) PR-track dependency
-#   review blocking vulnerable/denied-license introductions;
-#   (2) weekly scheduled npm audit failing on high+ advisories.
-#   No containers exist in this repo, so no image scanning here.
+#   Weekly dependency security scanning via npm audit, failing on
+#   high+ advisories. (PR-time dependency review was removed: it
+#   requires GitHub Advanced Security, which this repo does not
+#   have — verified live 2026-09-13.)
 #
 # RESPONSIBILITIES:
-#   - Block PRs introducing known-vulnerable dependencies
 #   - Surface weekly audit debt as a visible red scheduled run
 #
 # ARCHITECTURE ROLE:
 #   Complements ci.yml gitleaks (secret scanning) and CodeQL (SAST).
 #
 # KEY ELEMENTS:
-#   - jobs.review (dependency-review on PRs)
 #   - jobs.weekly-audit (scheduled npm audit, fail on high)
 #
 # DEPENDENCIES:
-#   - actions/dependency-review-action@v5.0.0 (verified 2026-09-13)
 #   - ./.github/actions/setup-node-npm (weekly job toolchain)
 #
 # DATA FLOW:
@@ -39,14 +36,6 @@
 name: Security Scan
 
 on:
-  pull_request:
-    branches: [master, main]
-    paths:
-      - 'package.json'
-      - 'package-lock.json'
-      - 'functions/package.json'
-      - 'functions/package-lock.json'
-      - '.github/workflows/security-scan.yml'
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
@@ -54,30 +43,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  review:
-    name: Dependency review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v5.0.0
-        with:
-          fail-on-severity: high
-
   weekly-audit:
-    name: Weekly npm audit
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
