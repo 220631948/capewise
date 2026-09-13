@@ -43,13 +43,24 @@
   - Returned structured EvidenceItem records (Tier 0 for computed straight-line distances and Tier 1 for provider POIs).
   - Created `scripts/test-neighborhood-slice5.ts` (57/57 assertions passing).
   - Verified `npx tsc --noEmit` (0 errors) and `npx eslint --quiet` (0 errors).
-- [ ] **Slice 6 — Tenant QA and Documentation**: READY TO START
+- [x] **Slice 6 — Tenant QA and Documentation**: COMPLETED
+  - Multi-tenant isolation test: created and executed `scripts/test-neighborhood-tenant-cache.ts` (9/9 assertions passing) verifying that cache key namespaces (`tenant_${tenantId}_parcel_${parcelId}_r${radius}_cat_${catHash}`) strictly prevent cross-tenant data leakage.
+  - Architecture Decision Record: created `docs/decisions/ADR/0010-neighborhood-profile-accessibility.md` documenting decisions 1–11 (no composite score in v1, Turf straight-line geodesic distance, explicit user trigger, radius allowlist, Google Places New field masks, 30-day tenant cache TTL, CBD fixture mode, transit caveat, MapLibre layer order, agent-core tool integration, and routes api unconfigured disclosure).
+  - Updated `CHANGELOG.md` with comprehensive release notes under `[Unreleased] — Neighborhood Profile & Accessibility Intelligence (2026-09-13)`.
+  - Updated `HANDOVER.md` with endpoint definitions and new component/service inventories.
+  - Updated `docs/product/implementation-roadmap.md` with Phase 3.5 tracking.
+  - Verified full test suite across all slices: `slice1` (42/42), `slice2` (37/37), `slice5` (57/57), `tenant-cache` (9/9). Total: 145/145 passing assertions.
+  - Verified `npx tsc --noEmit` (0 errors) and `npx eslint --quiet` (0 errors).
 
 ---
 
 ## 2. Files Touched Across Slices
 - `docs/decisions/neighborhood-profile-audit.md` (created)
+- `docs/decisions/ADR/0010-neighborhood-profile-accessibility.md` (created)
 - `docs/superpowers/state/neighborhood-profile-progress.md` (updated)
+- `docs/product/implementation-roadmap.md` (updated)
+- `CHANGELOG.md` (updated)
+- `HANDOVER.md` (updated)
 - `src/services/neighborhood/categoryMap.ts` (created)
 - `src/types/neighborhood.ts` (created)
 - `src/services/neighborhood/fixtures.ts` (created)
@@ -66,27 +77,19 @@
 - `src/agent-core/tools/neighborhoodProfile.ts` (created)
 - `src/agent-core/tools/registry.ts` (modified)
 - `scripts/test-neighborhood-slice5.ts` (created)
+- `scripts/test-neighborhood-tenant-cache.ts` (created)
 
 ---
 
-## 3. Decisions Made in Slice 5
-1. Tool encapsulation: Followed injected dependency pattern (`AgentEngineDeps`) allowing isolated runtime execution and headless test verification without Express or Firestore globals.
-2. Coordinate and radius guards: Strictly rejected [0,0] Null-Island and out-of-range inputs; clamped or validated radius to {800, 1500, 3000}.
-3. Dual-tier evidence mapping: Computed Turf straight-line distances classified as Tier 0; provider POIs classified as Tier 1.
-4. Unconfigured route disclosure: Emitted summary text and JSON indicators highlighting that walking network distance is unconfigured.
+## 3. Verification & Test Commands Run
+- `npx tsx scripts/test-neighborhood-slice1.ts` (42/42 passing assertions)
+- `npx tsx scripts/test-neighborhood-slice2.ts` (37/37 passing assertions)
+- `npx tsx scripts/test-neighborhood-slice5.ts` (57/57 passing assertions)
+- `npx tsx scripts/test-neighborhood-tenant-cache.ts` (9/9 passing assertions)
+- `npx tsc --noEmit` (0 errors across entire workspace)
+- `npx eslint --quiet "src/services/neighborhood/" "src/components/neighborhood/" "src/agent-core/tools/neighborhoodProfile.ts"` (0 errors)
 
 ---
 
-## 4. Commands Run & Results
-- `npx tsc --noEmit`: 0 errors
-- `npx eslint --quiet "src/agent-core/tools/neighborhoodProfile.ts" "src/agent-core/tools/registry.ts"`: 0 errors
-- `npx tsx scripts/test-neighborhood-slice5.ts`: 57 / 57 passing assertions
-
----
-
-## 5. Next Concrete Action
-Proceed to **Slice 6 — Tenant QA and Documentation**:
-- Multi-tenant isolation test: verify cache key namespace prevents cross-tenant pollution (`tenant_${tenantId}_parcel_${parcelId}_r${radius}_cat_${catHash}`).
-- Create Architecture Decision Record: `docs/decisions/ADR/0010-neighborhood-profile-accessibility.md`.
-- Update `CHANGELOG.md`, `HANDOVER.md`, and `docs/product/implementation-roadmap.md`.
-- Run full test suite across all slices (`slice1`, `slice2`, `slice5`), typecheck, and lint.
+## 4. Final Status
+All 6 vertical slices (Slice 0 through Slice 6) are 100% completed, verified, and committed on `feat/neighborhood-accessibility-profile`.
