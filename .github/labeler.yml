@@ -31,49 +31,28 @@
 #   - Add new top-level dirs here when the repo layout grows
 # ============================================================
 area:frontend:
-  - 'src/components/**'
-  - 'src/pages/**'
-  - 'src/layouts/**'
-  - 'src/contexts/**'
-  - 'src/index.css'
-  - 'src/main.tsx'
-  - 'src/App.tsx'
-  - 'index.html'
-  - 'public/**'
+  - any: ['src/components/**', 'src/pages/**', 'src/layouts/**', 'src/contexts/**', 'src/index.css', 'src/main.tsx', 'src/App.tsx', 'index.html', 'public/**']
 
 area:agent-core:
-  - 'src/agent-core/**'
-  - 'scripts/poc6-demo.ts'
+  - any: ['src/agent-core/**', 'scripts/poc6-demo.ts']
 
 area:api:
-  - 'server.ts'
-  - 'functions/**'
-  - 'src/backend/**'
-  - 'src/db/**'
-  - 'src/services/**'
+  - any: ['server.ts', 'functions/**', 'src/backend/**', 'src/db/**', 'src/services/**']
 
 area:spatial:
-  - 'src/services/Spatial*.ts'
-  - 'src/types/spatial.ts'
-  - 'src/types/neighborhood.ts'
+  - any: ['src/services/Spatial*.ts', 'src/types/spatial.ts', 'src/types/neighborhood.ts']
 
 area:ci:
-  - '.github/**'
+  - any: ['.github/**']
 
 area:scripts:
-  - 'scripts/**'
-  - 'bin/**'
+  - any: ['scripts/**', 'bin/**']
 
 area:docs:
-  - 'docs/**'
-  - '*.md'
+  - any: ['docs/**', '*.md']
 
 area:deps:
-  - 'package.json'
-  - 'package-lock.json'
-  - 'functions/package.json'
-  - 'functions/package-lock.json'
+  - any: ['package.json', 'package-lock.json', 'functions/package.json', 'functions/package-lock.json']
 
 area:tests:
-  - 'scripts/test-*.ts'
-  - 'scripts/qa/**'
+  - any: ['scripts/test-*.ts', 'scripts/qa/**']
