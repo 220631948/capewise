@@ -29,8 +29,14 @@
   - Created `src/components/neighborhood/NeighborhoodProfile.tsx`: main container with `{800m, 1500m, 3000m}` selector, fixture mode toggle, explicit trigger button, category filters, text search, and graceful error handling.
   - Updated `src/components/map/RightDetailDrawer.tsx` to mount `NeighborhoodProfile` in the `amenities` tab.
   - Verified `npx tsc --noEmit` (0 errors) and `npx eslint --quiet` (0 errors).
-- [ ] **Slice 4 — Map Layer**: READY TO START
-- [ ] **Slice 5 — Agent-Core Integration**: PENDING
+- [x] **Slice 4 — Map Layer**: COMPLETED
+  - Created `src/components/neighborhood/NeighborhoodMapLayers.tsx`: MapLibre overlay component listening to `map:set-amenities`.
+  - Added `neighborhood-buffer-src` GeoJSON polygon layer with dashed stroke and light blue tint for search radius boundary.
+  - Added `neighborhood-amenities-src` GeoJSON point layer with category-specific colors (matching Table A definitions), subtle glow halo, and high-zoom (`minzoom={15}`) text labels.
+  - Gated automatic layer clearing when `selectedParcelId` is null/deselected.
+  - Mounted `NeighborhoodMapLayers` inside `MapPage.tsx` beneath planning overlays, adhering to MapLibre canvas hierarchy.
+  - Verified `npx tsc --noEmit` (0 errors) and `npx eslint --quiet` (0 errors).
+- [ ] **Slice 5 — Agent-Core Integration**: READY TO START
 - [ ] **Slice 6 — Tenant QA and Documentation**: PENDING
 
 ---
@@ -49,32 +55,31 @@
 - `src/components/neighborhood/AmenityCategory.tsx` (created)
 - `src/components/neighborhood/NeighborhoodProfile.tsx` (created)
 - `src/components/map/RightDetailDrawer.tsx` (modified)
+- `src/components/neighborhood/NeighborhoodMapLayers.tsx` (created)
+- `src/pages/app/MapPage.tsx` (modified: imported and mounted NeighborhoodMapLayers)
 
 ---
 
-## 3. Decisions Made in Slice 3
-1. Explicit trigger model: Analysis only initiates when the user clicks the "Generate Profile" button; never triggers on pan, zoom, or parcel selection.
-2. Radius selection strictly bound to `{800, 1500, 3000}` meters.
-3. Clean error states for missing Google Places API key, quota exceeded, or network errors with developer hints.
-4. Transit coverage caveat displayed prominently per CoCT realities (minibus taxi routes not captured by standard GTFS / Places).
-5. Accessibility indicators display straight-line geodesic distance with clear disclosure that walking route network distance is unconfigured.
-6. Design tokens strictly conform to `surface-*` and `primary-*` variables in `src/index.css`.
+## 3. Decisions Made in Slice 4
+1. Modular component separation: Encapsulated MapLibre sources/layers in `NeighborhoodMapLayers.tsx` rather than expanding the 6,800-line `MapPage.tsx`.
+2. Clean canvas hierarchy: Rendered inside `MapPage` canvas above basemap and zoning overlays, below interactive selection and draw layers.
+3. Color-coded category symbology: MapLibre `match` expression mapping each of the 9 canonical Table A categories to distinct hex tokens.
+4. Auto-clearing on parcel deselection: Reactively unmounts/resets amenity points and buffer polygon whenever `selectedParcelId` becomes null.
+5. Zoom-dependent label rendering: Amenity names display only at `minzoom: 15` with Noto Sans Bold and white halo to prevent label collision at low zooms.
 
 ---
 
 ## 4. Commands Run & Results
 - `npx tsc --noEmit`: 0 errors
-- `npx eslint --quiet "src/components/neighborhood/" "src/components/map/RightDetailDrawer.tsx"`: 0 errors
+- `npx eslint --quiet "src/components/neighborhood/NeighborhoodMapLayers.tsx" "src/pages/app/MapPage.tsx"`: 0 errors
 
 ---
 
 ## 5. Next Concrete Action
-Proceed to **Slice 4 — Map Layer**:
-- In `src/pages/app/MapPage.tsx`:
-  - Listen for the `map:set-amenities` window event.
-  - Maintain GeoJSON sources: `neighborhood-amenities-src` (Point features) and `neighborhood-buffer-src` (Polygon circle).
-  - Add vector circle layers color-coded by amenity category.
-  - Add search buffer boundary layer with dashed stroke.
-  - Handle click interaction on amenity points to highlight/inspect details.
-  - Clear amenity layers when parcel is deselected.
+Proceed to **Slice 5 — Agent-Core Integration**:
+- Create `src/agent-core/tools/neighborhoodProfile.ts`:
+  - Declare tool schema (`parcelId`, `coordinates: [lon, lat]`, `radiusMeters: 800 | 1500 | 3000`, optional `categories`).
+  - Execute neighborhood proximity analysis via `calculateNeighborhoodProfile`.
+  - Return structured evidence items (`EvidenceItem[]`) with Tier 0 computed distances and provider POIs (0 cent cost).
+- Register tool in `src/agent-core/tools/registry.ts`.
 - Verify with `tsc` and `eslint`.
