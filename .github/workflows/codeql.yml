@@ -30,10 +30,8 @@ jobs:
         with:
           languages: 'javascript-typescript'
           queries: security-extended,security-and-quality
-          upload-history: false
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:javascript-typescript"
-          upload: false

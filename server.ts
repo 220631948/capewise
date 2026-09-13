@@ -56,6 +56,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-13 firebase-admin v14: root namespace no longer exposes
  *     apps/firestore; app discovery uses getApps() and Firestore access
  *     uses getFirestore(app) + FieldValue from modular subpaths.
+ *   - 2026-09-13 create-user RBAC: Bearer verify + admin-only gate with
+ *     tenant scoping; requested role allowlisted and super_admin
+ *     assignment restricted to super_admin callers.
  *   - 2026-09-04 trust: /api/analytics/area-summary no longer emits
  *     simulated terrain values (was hardcoded 124m/12%); returns explicit
  *     earth-engine-not-implemented unavailability with provenance.
@@ -2611,6 +2614,16 @@ Your answers MUST adhere to the following rules:
 
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot create user for a different tenant" });
+      }
+
+      // Role allowlist: unknown roles are rejected outright, and only a
+      // super_admin may mint super_admin (domain-global per AGENTS.md 3).
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (!role || !ASSIGNABLE_ROLES.includes(role)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+      if (!isSuper && role === 'super_admin') {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
       // 1. Create user with password
