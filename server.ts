@@ -51,6 +51,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - 2026-09-04 planning-auth: Bearer-strict tenant resolution in production
  *     (401 without verified token; dev header fallback only when Admin
  *     unconfigured), Express 5 string[] param normalisation.
+ *   - 2026-09-13 geojson-vt v5: default export is now a class, tile
+ *     indexes are built with new geojsonvt(data, opts) (was callable).
  *   - 2026-09-04 trust: /api/analytics/area-summary no longer emits
  *     simulated terrain values (was hardcoded 124m/12%); returns explicit
  *     earth-engine-not-implemented unavailability with provenance.
@@ -3836,7 +3838,7 @@ Your answers MUST adhere to the following rules:
          };
          
          // Generate index up to zoom 20 for full cadastral resolution
-         tileIndex = geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
+         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 });
          tileCache[cacheKey] = tileIndex;
          
          // Setup cache expiration (15 mins)
@@ -3948,7 +3950,7 @@ Your answers MUST adhere to the following rules:
           return res.status(204).end();
         }
         
-        tileIndex = geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
+        tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
         tileCache[layerId] = tileIndex;
       }
       
