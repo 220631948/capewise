@@ -2,17 +2,17 @@
  * ============================================================
  * FILE: src/types/environmental.ts
  * PURPOSE:
- *   Phase 3 Environmental + AI intelligence domain contracts.
- *   Defines solar, air-quality, and Gemini Area Summary schemas
- *   with EPSG:4326 invariants, Tier 0/1/2 evidence governance,
- *   and explicit unavailable states. Single source of truth.
+ *   Phase 3 Environmental domain contracts for solar potential and
+ *   air-quality analysis. Defines solar, air-quality, and coverage-
+ *   boundary schemas with EPSG:4326 invariants, Tier 0/1/2 evidence
+ *   governance, and explicit unavailable states. (Gemini Area
+ *   Summary contracts live in ./areaSummary.)
  *
  * RESPONSIBILITIES:
- *   - Solar potential result + unavailable typing
+ *   - Solar potential result + unavailable typing + coverage boundary
  *   - Dual-source air-quality (Open-Meteo current modelled + OpenAQ measured + CoCT historical)
- *   - Area Summary evidence packet + Facts vs Interpretation split
- *   - Server-derive evidence pack contracts (references in, pack out)
- *   - Citation validation + cache/quota contracts
+ *   - Per-evidence-class cache TTLs + per-tenant quota counters
+ *   - WGS84 guards (Null Island rejection, range bounds)
  *
  * ARCHITECTURE ROLE:
  *   Shared by Express routes, agent-core tools, dossier assembler,
@@ -20,42 +20,37 @@
  *   components. Extends spatial.ts without duplicating it.
  *
  * KEY ELEMENTS:
- *   - SolarPotentialResult, SolarUnavailable, SolarProvenance
+ *   - SolarPotentialResult, SolarUnavailable, SolarCoverageBoundary
  *   - AirQualityResult, CoctPm10Station, OpenMeteoAirObservation, OpenAqStationReading
- *   - AreaSummaryEvidencePacket, AreaSummaryResult, EvidenceRow
- *   - AreaSummaryRequest (server-derive), AreaSummaryCacheDoc, TenantQuotaDoc
- *   - DemographicsWardRecord, SolarCoverageBoundary
- *   - CitationValidator types: ValidatedSummary, CitationValidationError
+ *   - EVIDENCE_CLASS_TTL_MS, TenantQuotaDoc
+ *   - EvidenceTier, TierBadge
+ *   - isNullIsland, assertWgs84 guards
  *
  * DEPENDENCIES:
- *   - ./spatial (Wgs84Coord, ValuationMatrixResult for full-matrix pass)
+ *   - ./spatial (Wgs84Coord)
  *   - No runtime deps (pure types + guards)
  *
  * DATA FLOW:
  *   Input:
  *     WGS84 [lon,lat] centroid + buffer radius, dossier evidence
  *   Output:
- *     Typed results with Tier badges, provenance, evidence table rows
+ *     Typed results with Tier badges and provenance
  *
  * CHANGE NOTES:
  *   - Solar 503 unavailable is distinct from Tier-0 heuristic fallback
  *   - CoCT PM10 is historical context only, Open-Meteo is current modelled
  *   - OpenAQ measured stations merged when within threshold (badge: measured vs modelled)
- *   - Area Summary Facts vs Interpretation split enforced by types
- *   - Server-derive evidence pack: client sends references, server builds pack
- *   - Citation validator cross-checks evidenceIds against pack evidence
+ *   - Area Summary contracts split out to ./areaSummary (types split)
  *   - Cache TTLs per evidence class; tenant quotas tracked separately
  *
  * AI AGENT NOTES:
- *   - Never hardcode CoCT rates here; reference ValuationMatrixResult
+ *   - Never hardcode CoCT rates here; reference ValuationMatrixResult in ./spatial
  *   - Null Island [0,0] must be rejected before constructing requests
- *   - OSM verbatim strings stay typed as untrusted, sanitise at prompt
+ *   - OSM verbatim strings live in ./areaSummary as UntrustedOsmText
  *   - Solar 503 unavailable is distinct from Tier-0 heuristic fallback
- *   - CoCT PM10 is historical context only, Open-Meteo is current
- *   - Area Summary Facts vs Interpretation split enforced by types
  * ============================================================
  */
-import type { Wgs84Coord, ValuationMatrixResult } from './spatial';
+import type { Wgs84Coord } from './spatial';
 
 export type EvidenceTier = 0 | 1 | 2;
 
@@ -154,55 +149,6 @@ export interface AirQualityResult {
   retrievedAt: string;
 }
 
-export interface UntrustedOsmText {
-  value: string;
-  untrusted: true;
-}
-
-/**
- * Server-derive evidence pack request (client sends references, server builds pack).
- * Eliminates client-authored evidence laundering surface.
- */
-export interface AreaSummaryRequest {
-  center: Wgs84Coord;                    // parcel/geometry centroid [lon,lat] EPSG:4326
-  erfNumber?: string;                    // optional CoCT erf identifier
-  parcelRef?: string;                    // alternative parcel identifier
-  include?: ('parcel' | 'zoning' | 'osm' | 'environmental' | 'valuation' | 'demographics')[];
-}
-
-/**
- * Server-derive evidence pack response (canonical pack for Gemini + cache).
- */
-export interface AreaSummaryEvidencePacket {
-  parcel: Record<string, unknown>;
-  zoning: Record<string, unknown>;
-  spatialAnalysis: Record<string, unknown>;
-  osm: { amenities: unknown[]; notes: UntrustedOsmText[] };
-  environmental: { solar: SolarPotentialResult | SolarUnavailable | null; airQuality: AirQualityResult | null };
-  valuation: ValuationMatrixResult;
-  demographics: DemographicsWardRecord | null;
-  evidence: Array<{ id: string; tier: EvidenceTier; source: string }>;
-  evidenceHash: string;
-}
-
-/**
- * Demographics ward record from StatsSA Census (Tier-1, source 'stats-sa-census').
- * Only summary fuel — no dedicated UI section this phase.
- */
-export interface DemographicsWardRecord {
-  wardCode: string;
-  wardName: string;
-  population: number;
-  populationDensityPerKm2: number;
-  averageHouseholdSize: number;
-  medianAge?: number;
-  employmentRate?: number;
-  censusYear: number;
-  attribution: string;        // 'StatsSA Census 2022'
-  role: 'summary-fuel';
-  unavailable?: string;       // set when ward data unavailable
-}
-
 /**
  * Solar coverage boundary for pilot bake (PMTiles extent + validity).
  */
@@ -229,20 +175,6 @@ export const EVIDENCE_CLASS_TTL_MS = {
 } as const;
 
 /**
- * Firestore cache document shape (tenant-scoped per (tenantId, parcelRef)).
- */
-export interface AreaSummaryCacheDoc {
-  tenantId: string;
-  parcelRef: string;
-  evidenceHash: string;              // SHA-256 of canonical pack
-  evidencePacket: AreaSummaryEvidencePacket;
-  summary: AreaSummaryResult;
-  createdAt: string;                 // ISO 8601
-  classFreshness: Record<string, string>; // per-class ISO timestamps
-  accessCount: number;
-}
-
-/**
  * Per-tenant daily quota counter (increments only on actual paid provider calls).
  */
 export interface TenantQuotaDoc {
@@ -254,45 +186,6 @@ export interface TenantQuotaDoc {
   openMeteoCalls: number;
   updatedAt: string;                 // ISO 8601
 }
-
-export interface EvidenceRow {
-  claim: string;
-  tier: EvidenceTier;
-  sourceId: string | null;
-  tag: string;
-}
-
-export interface AreaSummaryResult {
-  facts: string;
-  interpretation: string;
-  unavailable: string[];
-  evidenceTable: EvidenceRow[];
-  evidenceHash: string;
-  model: string;
-  generatedAt: string;
-  badges: Array<'partial' | 'budget-limited' | 'general-knowledge'>;
-}
-
-/**
- * Citation validator result: either valid or rejected with quarantine details.
- */
-export interface ValidatedSummary {
-  valid: true;
-  facts: string;
-  interpretation: string;
-  unavailable: string[];
-  evidenceTable: EvidenceRow[];
-}
-
-export interface CitationValidationError {
-  valid: false;
-  error: 'unknown-evidence-id' | 'malformed-evidence-table' | 'schema-violation';
-  offendingRow?: EvidenceRow;
-  message: string;
-  retryPrompt?: string;              // one corrective retry prompt for Gemini
-}
-
-export type CitationValidationResult = ValidatedSummary | CitationValidationError;
 
 export const isNullIsland = (c: Wgs84Coord): boolean =>
   Math.abs(c[0]) < 0.001 && Math.abs(c[1]) < 0.001;

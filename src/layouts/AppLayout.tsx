@@ -38,6 +38,9 @@
  *
  * CHANGE NOTES:
  *   - 'use client' directive preserved at line 1 (header inserted after it)
+ *   - 2026-09-13 (Panel Layout Refactor): Delegated sidebar rendering to WorkspacePanelLayout
+ *     on isMapRoute so the 4 panels (sidebar, layer-panel, map-viewport, detail-drawer)
+ *     share a unified autoSaveId="map-workspace-layout" PanelGroup without dual sidebars.
  *   - Integrated OmniSearchPalette in header with full Cmd/Ctrl+K support
  *   - Removed duplicate floating sign-out button from header per R4
  *   - 2026-09-04 UI/UX: offline strip uses state-error token; status text 11px.
@@ -145,7 +148,7 @@ export const AppLayout = () => {
       <OnboardingModal />
       
       {/* 1. Large Screen Collapsible Sidebar Navigator */}
-      {!showFullscreenElements && (
+      {!showFullscreenElements && !isMapRoute && (
         <CollapsibleSidebar 
           isCollapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -345,7 +348,7 @@ export const AppLayout = () => {
 
         {/* Dynamic Outlet Route Layout rendering */}
         <main id="main-content" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
-          <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none">
+          <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <Suspense fallback={
               <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
                 <div className="flex flex-col items-center gap-3">

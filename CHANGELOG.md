@@ -2,6 +2,68 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] — Phase 3 Environmental + AI Intelligence (2026-09-12)
+### Added
+- `GET /api/context/air-quality` dual-source route (Open-Meteo current full gases plus CoCT PM10 historical note) with Null-Island guards and 503 unavailable semantics.
+- `POST /api/gemini` `areaSummary` action: closed evidence packet, Facts vs Interpretation split, evidence table, SHA-256 hash, deterministic template fallback.
+- Agent-core tools `env_solar`, `env_airquality` (Tier-1), `gemini_area_summary` (Tier-2), all zero-cent, registered in `tools/registry`.
+- UI: `AirQualityPanel`, `AreaSummaryPanel` in Environment tab; `SolarPotentialPanel` 503 honesty plus Tier-0 badge.
+- Contracts: `src/types/environmental.ts` (EvidenceTier, Solar/Air/Summary schemas, WGS84 asserts).
+- Docs: ADR-0009 Phase 3.
+### Fixed
+- `/api/maps/solar` no longer invents 24-panel payloads on missing key or provider error; returns structured 503 with EPSG:4326 and Null-Island validation.
+### Security
+- No `GEMINI_API_KEY` in client bundle (verified); proxy allowlist adds `air-quality-api.open-meteo.com`; public env plus Firebase-gated AI.
+
+## [Unreleased] — Phase 3 Reconciliation (2026-09-13)
+### Added
+- Summary trust converged to server-derive: client sends `{ center, erfNumber?, parcelRef?, include? }`; the server assembles the evidence pack (no client-side packet assembly).
+- Citation validator: evidenceId cross-check with one retry, else 422 quarantined.
+- Firestore cache `areaSummaries` (tenant-scoped, content-hash key, per-class TTL: solar/zoning 30d, osm 24h, environmental 30m, valuation/demographics 1y) plus `tenantQuotas` daily counter.
+- Air quality: OpenAQ measured stations merged into the Open-Meteo (CAMS) base when within ~10km (badge `measured`); Google AQ skipped for billing.
+- Solar raster PILOT bake scaffolding to Azure Blob `app-uploads/tiles/solar/` PMTiles (CBD + 2 suburbs, 25-day refresh per Google ToS).
+- StatsSA ward demographics loader as summary-fuel only (no dedicated UI).
+- Click-fencing UX on area-summary actions.
+
+## [Unreleased] — Panel Layout Refactor (`react-resizable-panels`) (2026-09-13)
+### Added
+- Workspace panel orchestration system (`src/components/layout/WorkspacePanelLayout.tsx`) powered by `react-resizable-panels` with `autoSaveId="map-workspace-layout"`.
+- Four deterministic child panels:
+  - `sidebar` (`minSize={15}`, `maxSize={30}`, `defaultSize={20}`, `collapsible={true}`)
+  - `layer-panel` (`minSize={15}`, `maxSize={25}`, `defaultSize={18}`, `collapsible={true}`)
+  - `map-viewport` (`minSize={30}`)
+  - `detail-drawer` (`minSize={20}`, `maxSize={45}`, `defaultSize={30}`, `collapsible={true}`)
+- Hybrid cookie & `localStorage` storage adapter (`workspaceLayoutStorage`) for zero-CLS server-side rendering and persistent layout recovery across sessions.
+- Accessible `WorkspaceResizeHandle` with pill affordance, enlarged hit area (`w-2.5`), focus-visible ring tokens (`focus-visible:ring-primary-500`), and separator ARIA roles.
+- Pointer-events drag shield over MapLibre GL WebGL canvas during active handle dragging to prevent event listener capture and jerky resizing.
+- Responsive mobile & tablet breakpoint (<1024px) isolating mobile slide-over sheets with backdrop overlays from desktop `autoSaveId` persistence.
+- Edge affordance re-expand buttons on the map canvas for collapsed navigation sidebar and property intelligence layer panel.
+
+### Changed
+- `AppLayout.tsx`: Delegated sidebar rendering on `/app/map` to `WorkspacePanelLayout` so all 4 workspace panels share a single `PanelGroup` with synchronized auto-save.
+- `MapPage.tsx`: Integrated `WorkspacePanelLayout` replacing manual pointer event drag resize handlers and ad-hoc flex layouts.
+- `CollapsibleSidebar.tsx`: Added `fluid` prop to allow flex expansion inside `<Panel id="sidebar">` without spring fighting.
+- `LayerPanel.tsx`: Added sticky top search bar and `overscroll-contain` to scroll container.
+- `RightDetailDrawer.tsx`: Replaced fixed `md:w-[400px]` with fluid `w-full h-full overflow-hidden` and added `overscroll-contain`.
+
+## [Unreleased] — Phase 3 Hardening + Env Tab Overhaul (2026-09-13)
+### Added
+- `SolarPotentialPanel` now renders in the Environment tab as the primary solar data card (server-proxied, Tier-1 evidence, explicit unavailable when key absent).
+- Air quality wired into `areaSummary` evidence pack: `environmental.airQuality` now populated from Open-Meteo CAMS data (was hardcoded `null` — bug).
+- `AreaSummaryPanel` now includes `airQuality` evidence entry in the server evidence table.
+### Changed
+- `AreaSummaryPanel` migrated to server-derive references model: client sends `{center, erfNumber?, parcelRef?, include?}`; server assembles the canonical evidence pack server-side (was client-assembled evidencePacket — evidence laundering risk).
+- `AreaSummaryPanel` now resolves Firebase ID token via `useAuth().user.getIdToken()` and sends `Authorization: Bearer` header (was missing — all calls returned HTTP 401).
+- Solar evidence in `areaSummary` now calls Google Solar API directly (was using Gemini LLM to fabricate a JSON stub — replaced with real `fetch()` to `solar.googleapis.com`).
+- Environment tab redesigned: `PropertySpatialContextCard → EnvironmentalSummaryCard → SolarPotentialPanel → AirQualityPanel → AreaSummaryPanel` (sequential intelligence flow).
+### Removed
+- **Solar payback calculator widget** from env tab (violated AGENTS.md: hardcoded tariff R3.20/kWh, design token violations `amber-*`/`emerald-*`/`from-amber-50`/`to-orange-50`).
+- `systemSize`/`setSystemSize` state from `RightDetailDrawer` (only used by the removed widget).
+### Fixed
+- `server.ts` TS2769: `Object.entries(freshness)` cast to `[string, string][]` so `new Date(tsStr)` compiles without type error.
+- `server.ts` TS2307: Removed broken `await import('./services/SpatialComputationService')` — file is client-only Vite module, cannot be `require()`'d in Express runtime.
+- `RightDetailDrawer` TS2352: `GeoPoint & any[]` → `[number, number]` type casts use `unknown` as intermediate.
+
 ## [2.2.0] - August 2026
 ### Added
 - Integrated **Property Media & Photos Carousel** component into `FeaturePopup` featuring multi-angle Street View POVs (Front, East, South, West) and metadata architectural previews with expand/fullscreen controls.
