@@ -53,6 +53,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     unconfigured), Express 5 string[] param normalisation.
  *   - 2026-09-13 geojson-vt v5: default export is now a class, tile
  *     indexes are built with new geojsonvt(data, opts) (was callable).
+ *   - 2026-09-13 firebase-admin v14: root namespace no longer exposes
+ *     apps/firestore; app discovery uses getApps() and Firestore access
+ *     uses getFirestore(app) + FieldValue from modular subpaths.
  *   - 2026-09-04 trust: /api/analytics/area-summary no longer emits
  *     simulated terrain values (was hardcoded 124m/12%); returns explicit
  *     earth-engine-not-implemented unavailability with provenance.
@@ -122,7 +125,7 @@ import http from 'http';
 import express from "express";
 import path from "path";
 import admin from 'firebase-admin';
-import { cert } from 'firebase-admin/app';
+import { cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { BigQuery } from '@google-cloud/bigquery';
@@ -247,7 +250,7 @@ async function startServer() {
     if (_db) return _db;
     
     if (!adminApp) {
-      const apps = (admin as any).getApps ? (admin as any).getApps() : (admin.apps || []);
+      const apps = getApps();
       if (apps && apps.length > 0 && apps[0]) {
         adminApp = ensureAdminAppCompat(apps[0]);
       }
@@ -276,7 +279,7 @@ async function startServer() {
   };
 
   try {
-    const existingApps = (admin as any).getApps ? (admin as any).getApps() : (admin.apps || []);
+    const existingApps = getApps();
     if (existingApps && existingApps.length > 0 && existingApps[0]) {
       adminApp = ensureAdminAppCompat(existingApps[0]);
       console.log("[INIT] Using existing Firebase Admin app.");
@@ -646,7 +649,7 @@ async function startServer() {
     const { email, password } = req.body || {};
     
     if (!adminApp) {
-      const apps = (admin as any).getApps ? (admin as any).getApps() : (admin.apps || []);
+      const apps = getApps();
       if (apps && apps.length > 0 && apps[0]) adminApp = ensureAdminAppCompat(apps[0]);
     }
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
@@ -1122,7 +1125,7 @@ async function startServer() {
               cacheHit = true;
               cachedSummary = data.summary;
               // increment access count
-              await adminApp.firestore().collection('areaSummaries').doc(cacheKey).update({ accessCount: admin.firestore.FieldValue.increment(1) });
+              await getFirestore(adminApp).collection('areaSummaries').doc(cacheKey).update({ accessCount: FieldValue.increment(1) });
             }
           }
         } catch {
@@ -1409,10 +1412,10 @@ Return JSON only.`;
 
         // Increment tenant quota (only on billed Gemini call)
         try {
-          await adminApp.firestore().collection('tenantQuotas').doc(quotaKey).set({
+          await getFirestore(adminApp).collection('tenantQuotas').doc(quotaKey).set({
             tenantId,
             date: new Date().toISOString().split('T')[0],
-            geminiCalls: admin.firestore.FieldValue.increment(1),
+            geminiCalls: FieldValue.increment(1),
             googleSolarCalls: 0,
             openAqCalls: 0,
             openMeteoCalls: 0,
