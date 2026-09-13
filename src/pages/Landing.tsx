@@ -3,99 +3,89 @@
  * FILE: src/pages/Landing.tsx
  * PURPOSE:
  *   Public marketing landing page for CapeWise Urban Property Intelligence.
- *   Presents the hero with real-terrain 3D MapLibre backdrop, interactive
- *   live MVP GIS property sandbox, customer solution personas, feature grid,
- *   spatial story, workflow strip, pricing, and high-converting CTAs.
- *   Sections are separated by SectionDivider geographic context markers.
+ *   Presents the hero with real-terrain 3D backdrop + interactive live MVP
+ *   GIS property sandbox, tailored customer solutions for
+ *   developers/valuers/conveyancers, feature highlights, pricing calculator,
+ *   and high-converting CTAs.
  *
  * RESPONSIBILITIES:
- *   - Compose the full landing page from section components
- *   - Insert SectionDivider geographic context markers between sections
- *   - Keep root as <div> (PublicLayout owns <main>)
+ *   - Render hero with LiveMvpGisCard interactive sandbox
+ *   - HeroSection owns its own 3D terrain backdrop (TerrainHeroMap)
+ *   - Mount CustomerSolutionsSection, PricingSection, and FeatureCards
+ *   - Lazy-load analytics preview
+ *   - Route visitors directly to interactive map (/app/map) and registration
  *
  * ARCHITECTURE ROLE:
  *   Primary public entry route ('/'); stateless marketing page composed of
- *   local section components under PublicLayout.
+ *   local section components.
  *
  * KEY ELEMENTS:
  *   - LandingPage (exported functional component)
- *   - Sections: HeroSection, CustomerSolutionsSection, FeatureCards,
- *     PricingSection, SpatialStorySection, SpatialWorkflowStrip, CTASection
- *
- * DEPENDENCIES:
- *   - @/components/landing/* section components
- *   - @/components/landing/spatial/SpatialPrimitives (SectionDivider)
+ *   - AnnouncementBanner, HeroSection, CustomerSolutionsSection,
+ *     FeatureCards, PricingSection, SpatialStorySection, AnalyticsPreview,
+ *     WorkflowSection, CTASection
  *
  * DATA FLOW:
- *   Input: None (public entry route)
- *   Output: Rendered landing sections with direct navigation paths
+ *   Input:
+ *     None (public entry route)
+ *   Output:
+ *     Rendered landing sections with direct navigation paths
  *
  * CHANGE NOTES:
- *   - 2026-09-10: Added SectionDivider geographic context markers between
- *     all major sections for spatial storytelling continuity.
- *   - 2026-09-09: AnnouncementBanner removed; AnalyticsPreview deleted;
- *     WorkflowSection replaced by SpatialWorkflowStrip.
- *   - 2026-09-06: HeroSection now owns its own 3D terrain backdrop.
- *   - 2026-09-05: root is <div> (PublicLayout owns <main>).
+ *   - Cleaned duplicate header block
+ *   - Integrated CustomerSolutionsSection and PricingSection
+ *   - Aligned with Antigravity 3.0 Evidence-Led Due Diligence architecture
+ *   - 2026-09-06: HeroMap removed. HeroSection now owns its own 3D terrain
+ *     backdrop (TerrainHeroMap over real Cape Town DEM + MapLibre GL fill-extrusion
+ *     buildings, terrain RGB, pitched camera) with HeroSceneFallback (static SVG)
+ *     for reduced-motion/no-WebGL/mobile. ThreeDMapBackground retained as a
+ *     graceful fallback component. Lazy init via IO gate prevents GPU contention
+ *     with hero LCP. Noise overlay same-origin inline SVG via .landing-noise.
+ *   - 2026-09-05 perf/a11y: root landmark is a div (PublicLayout owns <main>);
+ *     noise overlay is same-origin inline SVG via .landing-noise (no third-party).
  *
  * AI AGENT NOTES:
- *   - Keep CTA links consistent with routes in App.tsx
- *   - Do not nest <main> inside PublicLayout's <main>
+ *   - Keep CTA links consistent with the routes in App.tsx
  * ============================================================
  */
 
 import React from "react";
+import { AnnouncementBanner } from "@/components/landing/AnnouncementBanner";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { CustomerSolutionsSection } from "@/components/landing/CustomerSolutionsSection";
 import { FeatureCards } from "@/components/landing/FeatureCards";
 import { PricingSection } from "@/components/landing/PricingSection";
 import { SpatialStorySection } from "@/components/landing/SpatialStorySection";
-import { SpatialWorkflowStrip } from "@/components/landing/SpatialWorkflowStrip";
+import { WorkflowSection } from "@/components/landing/WorkflowSection";
 import { CTASection } from "@/components/landing/CTASection";
-import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
+
+// Lazy load AnalyticsPreview since it uses Recharts
+const AnalyticsPreview = React.lazy(() => import("@/components/landing/AnalyticsPreview"));
 
 export const LandingPage = () => {
-  // Root is <div>, not <main> — PublicLayout already renders
+  // NOTE: root is a <div>, not <main> — PublicLayout already renders
   // <main id="main-content"> and nested main landmarks confuse AT navigation.
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
+      <div className="relative z-50">
+        <AnnouncementBanner />
+      </div>
       <div className="relative z-10">
         <HeroSection />
-
-        <div className="px-4 sm:px-6 py-2">
-          <SectionDivider label="Industry Solutions · CoCT Cadastre · EPSG:4326" />
-        </div>
-
         <CustomerSolutionsSection />
-
-        <div className="px-4 sm:px-6 py-2">
-          <SectionDivider label="Platform Architecture · ArcGIS REST · Turf.js" />
-        </div>
-
         <FeatureCards />
-
-        <div className="px-4 sm:px-6 py-2">
-          <SectionDivider label="Spatial Intelligence · GV2025 Roll · SHA-256" />
-        </div>
-
         <PricingSection />
-
-        <div className="px-4 sm:px-6 py-2">
-          <SectionDivider label="Cape Town Spatial Story · Layer by Layer" />
-        </div>
-
         <SpatialStorySection />
 
-        <div className="px-4 sm:px-6 py-2">
-          <SectionDivider label="Deterministic Spatial Compute Chain · POC 6" />
-        </div>
+        <React.Suspense fallback={<div className="h-96 flex items-center justify-center p-6"><div className="w-8 h-8 border-4 border-primary-500/30 border-t-primary-500 rounded-full animate-spin"></div></div>}>
+          <AnalyticsPreview />
+        </React.Suspense>
 
-        <SpatialWorkflowStrip />
-
+        <WorkflowSection />
         <CTASection />
       </div>
 
-      {/* Subtle film-grain noise overlay (same-origin inline SVG; no third-party) */}
+      {/* Subtle Noise Texture Overlay (same-origin inline SVG; no third-party origin) */}
       <div className="landing-noise" aria-hidden="true" />
     </div>
   );

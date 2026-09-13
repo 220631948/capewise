@@ -19,7 +19,7 @@
  *   Persistent app shell navigation for the authenticated workspace.
  *
  * KEY ELEMENTS:
- *   - CollapsibleSidebar (exported React.FC) with isCollapsed/onToggle/fluid props.
+ *   - CollapsibleSidebar (exported React.FC) with isCollapsed/onToggle props.
  *   - navGroups computed per role/browseMode; expandedGroups state.
  *   - Embedded TenantSwitcher and SignOutButton.
  *
@@ -30,7 +30,7 @@
  *
  * DATA FLOW:
  *   Input:
- *     isCollapsed, onToggle, className, fluid props; auth/profile context.
+ *     isCollapsed, onToggle, className props; auth/profile context.
  *   Output:
  *     Navigation links; browseMode toggle; context-based rendering.
  *
@@ -45,8 +45,6 @@
  *   - TRACK R4: added Library — All Saved (/app/library); 5 Studio routes kept as deep-links
  *   - 2026-09-03: Consolidated standard navigation groups into Spatial & Planning, Pipelines & Work,
  *     and Workspace Library; merged fragmented sub-page links into unified Library workspace.
- *   - 2026-09-13: Added `fluid?: boolean` prop supporting zero-shift integration into
- *     react-resizable-panels horizontal PanelGroup (id="sidebar").
  *
  * AI AGENT NOTES:
  *   - Large presentational shell; route list is static per role group.
@@ -89,14 +87,12 @@ interface CollapsibleSidebarProps {
   isCollapsed: boolean;
   onToggle: () => void;
   className?: string;
-  fluid?: boolean;
 }
 
 export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
   isCollapsed,
   onToggle,
-  className,
-  fluid = false,
+  className
 }) => {
   const { user } = useAuth();
   const { profile, isAdmin, isSuperAdmin, isTenantAdmin, browseMode, toggleBrowseMode } = useProfile();
@@ -213,12 +209,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     <motion.aside
       id="workspace-sidebar"
       aria-label="Workspace Sidebar"
-      initial={fluid ? undefined : { width: isCollapsed ? 64 : 260 }}
-      animate={fluid ? undefined : { width: isCollapsed ? 64 : 260 }}
-      transition={fluid ? undefined : { type: 'spring', stiffness: 300, damping: 30 }}
+      initial={{ width: isCollapsed ? 64 : 260 }}
+      animate={{ width: isCollapsed ? 64 : 260 }}
+      transition={{ type: 'spring', stiffness: 300, damping: 30 }}
       className={cn(
-        "relative flex flex-col h-full bg-surface-950 border-r border-surface-900 text-surface-300 select-none z-30 font-sans shadow-2xl",
-        fluid ? "w-full" : "shrink-0",
+        "relative flex flex-col h-full bg-surface-950 border-r border-surface-900 text-surface-300 select-none z-30 font-sans shadow-2xl shrink-0",
         className
       )}
     >

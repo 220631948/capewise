@@ -82,9 +82,6 @@
  *   - 2026-09-08: Repointed legacy citymaps EGISViewer URLs for schools, health_care,
  *     libraries, parks, sports_grounds, electricity_substations, informal_trading,
  *     taxi_routes, and train_stations to live esapqa ODP FeatureServers/MapServers.
- *   - 2026-09-08: Registered wcg-provincial-cadastre (Western Cape Provincial Cadastre & Farms, 1.2M features)
- *     with vector tileUrl /api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf and PMTiles compatibility (Decision D18).
- *   - 2026-09-09: Updated wcg-provincial-cadastre URL to authoritative WCG Surveyor General MapServer on /server2/.
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -215,33 +212,6 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
     sourceId: 'erf_boundaries',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
-  },
-  {
-    id: 'wcg-provincial-cadastre',
-    aliases: ['provincial_cadastre', 'wcg_cadastre', 'western_cape_farms', 'wcg-farms'],
-    name: 'Western Cape Provincial Cadastre & Farms',
-    category: 'cadastre',
-    sourceType: 'vector',
-    geometryType: 'Polygon',
-    capabilities: caps('wcg-provincial-cadastre', 'Polygon', 'vector', { supportsEditing: false }),
-    defaultOpacity: 0.8,
-    opacity: 0.8,
-    defaultVisible: false,
-    visible: false,
-    minZoom: 10,
-    maxZoom: 22,
-    style: { color: '#d97706', fillOpacity: 0.05, lineWidth: 1.5, outlineColor: '#d97706', icon: 'map' },
-    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2',
-    tileUrl: '/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf',
-    attribution: 'Western Cape Government — Department of Agriculture',
-    legend: {
-      type: 'color',
-      items: [{ label: 'Provincial Farm / Cadastral Portion', color: '#d97706' }],
-      description: 'Western Cape provincial farm portions, agricultural holdings, and rural cadastral boundaries'
-    },
-    description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape (1.2M features)',
-    sourceId: 'wcg-provincial-cadastre',
-    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
   },
   {
     id: 'general_plans',

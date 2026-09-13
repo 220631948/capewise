@@ -40,8 +40,6 @@
  *     CustomEvents for map actions (coordinates as `{ lat, lng }`).
  *
  * CHANGE NOTES:
- *   - 2026-09-10 (Boost P0): Added capewise:gis-agent:query event listener for 1-click parcel
- *     prompt injection from RightDetailDrawer and map inspection panels.
  *   - A local `X` SVG is defined at the file bottom because `X` is NOT
  *     imported from lucide-react; replacing it with the import is safe.
  *   - Polling interval resets whenever the reports list changes.
@@ -88,17 +86,6 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
   const [phase, setPhase] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
   const [reports, setReports] = useState<GisReport[]>([]);
-
-  useEffect(() => {
-    const handleSetQuery = (e: Event) => {
-      const customEvent = e as CustomEvent<{ query?: string }>;
-      if (customEvent.detail?.query) {
-        setQuery(customEvent.detail.query);
-      }
-    };
-    window.addEventListener('capewise:gis-agent:query', handleSetQuery);
-    return () => window.removeEventListener('capewise:gis-agent:query', handleSetQuery);
-  }, []);
 
   const runAgent = async () => {
     if (!query.trim() || isProcessing) return;

@@ -2,196 +2,111 @@
  * ============================================================
  * FILE: src/components/landing/CTASection.tsx
  * PURPOSE:
- *   Landing-page closing call-to-action section. Styled as a spatial
- *   intelligence command terminal — dark glass panel with coordinate
- *   readout, animated GeoConnection accents, and two high-converting
- *   navigation buttons to the map and tenant registration.
+ *   Landing-page call-to-action section with a large headline and two
+ *   navigation buttons: "Launch Interactive Map" (/app/map) and "Start Free Trial"
+ *   (/register-tenant).
  *
  * RESPONSIBILITIES:
- *   - Render the closing CTA headline with scroll-triggered animation
- *   - Provide primary/outline navigation to /app/map and /register-tenant
- *   - Display spatial telemetry and data-source provenance as trust signals
- *   - Animate entrance decorations (reduced-motion safe)
+ *   - Render the closing CTA heading with scroll-triggered animations.
+ *   - Provide primary/outline button navigation to the map and tenant onboarding.
+ *   - Display data source provenance chip showing CoCT open data/ArcGIS FeatureServer
  *
  * ARCHITECTURE ROLE:
- *   Final marketing section; immediately precedes the PublicLayout footer.
+ *   Marketing landing-page section.
  *
  * KEY ELEMENTS:
- *   - CTASection (exported React.FC)
+ *   - CTASection (exported React.FC).
  *
  * DEPENDENCIES:
- *   - motion/react; lucide-react; react-router (Link)
- *   - @/components/ui/Button
- *   - @/components/landing/DataSourceChip
- *   - @/components/landing/spatial/SpatialPrimitives (GeoBadge, GeoConnection)
+ *   - motion/react (motion); @/components/ui/Button (asChild); react-router (Link); lucide-react.
  *
  * DATA FLOW:
- *   Input: None (static content)
- *   Output: Rendered CTA with internal navigation links
+ *   Input:
+ *     None (static content).
+ *   Output:
+ *     Rendered landing CTA with internal navigation links.
  *
  * CHANGE NOTES:
- *   - 2026-09-10: Redesigned as spatial command terminal with
- *     GeoConnection decorations, GeoBadge trust signals, and
- *     coordinate readout panel.
- *   - 2026-09-09: Replaced inline DataSourceChip with canonical import.
+ *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
+ *   - Uses Button asChild with Link for accessible routing.
+ *   - 2026-09-05: Added data source provenance chip per specs showing CoCT open data/ArcGIS FeatureServer
  *
  * AI AGENT NOTES:
- *   - Presentational only — links, no data logic
- *   - surface-* and primary-* token families only (AGENTS.md §9)
- * ============================================================
+ *   - Presentational; links only, no data logic.
  */
 
-import React from "react";
-import { motion } from "motion/react";
-import { Button } from "@/components/ui/Button";
-import { Link } from "react-router";
-import { ArrowRight, MapPin, ShieldCheck, Sparkles } from "lucide-react";
-import { DataSourceChip } from "@/components/landing/DataSourceChip";
-import {
-  GeoBadge,
-  GeoConnection,
-} from "@/components/landing/spatial/SpatialPrimitives";
+import React from 'react';
+import { motion } from 'motion/react';
+import { Button } from '@/components/ui/Button';
+import { Link } from 'react-router';
+import { ArrowRight, Sparkles } from 'lucide-react';
+
+// Data source provenance chip component
+const DataSourceChip: React.FC = () => {
+  return (
+    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
+      <span className="text-primary-400">CoCT Open Data</span>
+      <span className="text-surface-400">/</span>
+      <span className="text-primary-400">ArcGIS FeatureServer</span>
+    </div>
+  );
+};
 
 export const CTASection: React.FC = () => {
   return (
-    <section
-      className="relative z-10 overflow-hidden border-t border-surface-900 bg-surface-950/80 py-24 px-4 sm:py-32 sm:px-6"
-      aria-labelledby="cta-heading"
-    >
-      {/* Decorative spatial depth accents */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        {/* Top-left geographic radial */}
-        <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-primary-500/5 blur-3xl" />
-        {/* Bottom-right geographic radial */}
-        <div className="absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-cyan-500/5 blur-3xl" />
-        {/* Graticule-style horizontal lines */}
-        {[0, 25, 50, 75, 100].map((pct) => (
-          <div
-            key={pct}
-            className="absolute inset-x-0 h-px bg-gradient-to-r from-transparent via-surface-700/20 to-transparent"
-            style={{ top: `${pct}%` }}
-          />
-        ))}
-      </div>
-
-      <div className="relative z-10 mx-auto max-w-5xl text-center">
-        {/* Eyebrow badge */}
+    <section className="py-24 sm:py-32 px-4 sm:px-6 relative z-10 overflow-hidden border-t border-surface-900 bg-surface-950/80">
+      <div className="max-w-5xl mx-auto text-center relative z-10">
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           whileInView={{ opacity: 1, scale: 1 }}
           viewport={{ once: true }}
-          className="mb-6 flex items-center justify-center gap-3"
+          className="mb-6 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary-500/10 border border-primary-500/30 text-primary-300 text-xs font-semibold uppercase tracking-wider"
         >
-          <GeoConnection className="w-16 hidden sm:block" />
-          <span className="inline-flex items-center gap-2 rounded-full border border-primary-500/30 bg-primary-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary-300">
-            <Sparkles className="h-3.5 w-3.5 text-fynbos-gold" aria-hidden="true" />
-            Start Your Spatial Workflow Today
-          </span>
-          <GeoConnection className="w-16 hidden sm:block" />
+          <Sparkles className="w-3.5 h-3.5 text-fynbos-gold" aria-hidden="true" /> Start Your Spatial Workflow Today
         </motion.div>
 
-        {/* Primary headline */}
         <motion.h2
-          id="cta-heading"
+          initial={{ opacity: 0, scale: 0.95 }}
+          whileInView={{ opacity: 1, scale: 1 }}
+          viewport={{ once: true }}
+          className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight text-white mb-6 font-display text-balance"
+        >
+          Transform how you evaluate property in the <span className="text-primary-400">Western Cape.</span>
+        </motion.h2>
+
+        <motion.p
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ delay: 0.05 }}
-          className="mb-6 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl lg:text-6xl"
+          className="text-base sm:text-lg text-surface-300 max-w-2xl mx-auto mb-10 font-light text-balance"
         >
-          Transform how you evaluate property in the{" "}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-300 to-cyan-400">
-            Western Cape.
-          </span>
-        </motion.h2>
+          Join leading property developers, municipal valuers, and spatial planners using CapeWise for verified urban intelligence.
+        </motion.p>
 
-        <motion.p
-          initial={{ opacity: 0, y: 16 }}
+        {/* Data source provenance chip */}
+        <div className="mt-4 flex justify-center">
+          <DataSourceChip />
+        </div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 30 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ delay: 0.1 }}
-          className="mx-auto mb-8 max-w-2xl text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg"
+          className="flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6"
         >
-          Join leading property developers, municipal valuers, and spatial planners
-          using CapeWise for verified urban intelligence across the City of Cape Town.
-        </motion.p>
+<Button asChild size="lg" className="w-full sm:w-auto px-8 py-4 text-base rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 active:scale-95 border-0">
+             <Link to="/app/map">
+               Launch Interactive Map <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
+             </Link>
+           </Button>
 
-        {/* Trust signal badges */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.15 }}
-          className="mb-10 flex flex-wrap items-center justify-center gap-2"
-        >
-          <GeoBadge
-            label="CoCT Statutory Roll — GV2025"
-            variant="authority"
-            icon={ShieldCheck}
-          />
-          <GeoBadge
-            label="EPSG:4326 · MPBL Observatory"
-            variant="crs"
-          />
-          <GeoBadge
-            label="Live Data"
-            variant="live"
-            pulse
-          />
-          <div className="mt-1">
-            <DataSourceChip />
-          </div>
-        </motion.div>
-
-        {/* CTA buttons */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.2 }}
-          className="flex flex-col items-center justify-center gap-4 sm:flex-row sm:gap-6"
-        >
-          <Button
-            asChild
-            size="lg"
-            className="w-full min-h-[52px] rounded-xl border-0 bg-primary-600 px-8 py-4 text-base font-bold text-white shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            <Link to="/app/map">
-              Launch Interactive Map
-              <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
-            </Link>
-          </Button>
-          <Button
-            asChild
-            size="lg"
-            variant="outline"
-            className="w-full min-h-[52px] rounded-xl border border-surface-50/20 px-8 py-4 text-base font-semibold text-white backdrop-blur-xl transition-transform hover:scale-105 hover:border-surface-50/40 hover:bg-surface-50/5 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            <Link to="/register-tenant">
-              Start 14-Day Free Trial
-              <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
-            </Link>
-          </Button>
-        </motion.div>
-
-        {/* Spatial telemetry footer strip */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.35 }}
-          className="mt-14 flex flex-wrap items-center justify-center gap-6 border-t border-surface-800/60 pt-8 font-mono text-[11px] text-surface-400"
-        >
-          <span className="flex items-center gap-1.5">
-            <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />
-            18.4241°&thinsp;E · 33.9249°&thinsp;S
-          </span>
-          <span>·</span>
-          <span>EPSG:4326</span>
-          <span>·</span>
-          <span>MapLibre GL 6.6</span>
-          <span>·</span>
-          <span className="text-state-success">GV2025 Roll Active</span>
+<Button asChild size="lg" variant="outline" className="w-full sm:w-auto px-8 py-4 text-base rounded-xl border border-surface-50/20 hover:border-surface-50/40 hover:bg-surface-50/5 transition-transform hover:scale-105 backdrop-blur-xl text-white font-semibold">
+             <Link to="/register-tenant">
+               Start 14-Day Free Trial <ArrowRight className="w-4 h-4" aria-hidden="true" />
+             </Link>
+           </Button>
         </motion.div>
       </div>
     </section>

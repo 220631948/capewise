@@ -37,21 +37,13 @@
  * CHANGE NOTES:
  *   - Created to resolve the production Firebase Hosting -> Azure App Service backend gap.
  *   - Handles string URLs, relative paths, and Request objects.
- *   - 2026-09-09: Strictly return empty base URL when origin is localhost or 127.0.0.1
- *     so local dev hits the local Express server on port 3000 directly.
  *
  * AI AGENT NOTES:
- *   - In local development, localhost/127.0.0.1 always uses same-origin routes.
+ *   - In local development, VITE_API_BASE_URL is empty; fetch behavior is untouched.
  * ============================================================
  */
 
 export function getApiBaseUrl(): string {
-  if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') {
-      return '';
-    }
-  }
   const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
   if (!envUrl) return '';
   return String(envUrl).trim().replace(/\/+$/, '');

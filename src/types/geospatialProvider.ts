@@ -38,7 +38,6 @@
  *   - Initial creation for CapeWise Extensible Geospatial Provider Architecture
  *   - Enforces EPSG:4326 WGS84 coordinates and Null-Island [0,0] rejection guardrails
  *   - Real Data Policy: Providers surface honest unconfigured/offline states
- *   - 2026-09-09: Added open_meteo, nasa_firms, usgs_seismic, osm_overpass context sources
  *
  * AI AGENT NOTES:
  *   - Always preserve provenance tags on injected MapLibre layers
@@ -72,10 +71,6 @@ export type GeospatialLayerSource =
   | 'stac_sentinel'
   | 'open_geojson'
   | 'ogc_wms_wmts'
-  | 'open_meteo'
-  | 'nasa_firms'
-  | 'usgs_seismic'
-  | 'osm_overpass'
   | 'capewise_internal';
 
 /**

@@ -42,7 +42,6 @@
  *     as thrown errors so ActiveVectorLayer shows retryable banner instead of silent 0.
  *   - 2026-09-07: Added progressive onBatch callback and 2,500 viewport limit to eliminate 60s freeze on metro cadastre.
  *   - 2026-09-07: Bounded viewport queries to 500 features per chunk for optimal throughput (~1s initial render, 3-4s total).
- *   - 2026-09-09: Added safeParseJson and Accept headers in proxiedFetch to eliminate SyntaxError crashes on upstream HTML error responses.
  *
  * AI AGENT NOTES:
  *   - Geometry repair assumes South African extent (lon 16-33, lat -35..-22)
@@ -55,30 +54,15 @@ async function proxiedFetch(url: string, options: RequestInit = {}) {
 
   const fetchOptions: RequestInit = {
     ...options,
-    headers: {
-      'Accept': 'application/json, text/plain, */*',
-      ...(options.headers || {})
-    }
   };
+
+  // If it's a POST with urlencoded body, we need to pass it through
+  if (options.method === 'POST' && options.body instanceof URLSearchParams) {
+    // Our proxy handles POST bodies
+  }
 
   const response = await fetch(proxyUrl.toString(), fetchOptions);
   return response;
-}
-
-async function safeParseJson(response: Response): Promise<any> {
-  const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('text/html')) {
-    return { fallback: true, features: [], error: 'Upstream returned HTML instead of JSON' };
-  }
-  const text = await response.text();
-  if (!text || text.trim().startsWith('<')) {
-    return { fallback: true, features: [], error: 'Upstream returned HTML/non-JSON content' };
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return { fallback: true, features: [], error: 'Failed to parse JSON response' };
-  }
 }
 
 export async function fetchArcGISLayerAsGeoJSON(
@@ -115,7 +99,7 @@ export async function fetchArcGISLayerAsGeoJSON(
        signal
      });
       if (countReq.ok) {
-        const countData = await safeParseJson(countReq);
+        const countData = await countReq.json();
         if (countData.objectIds && Array.isArray(countData.objectIds)) {
           objectIds = countData.objectIds;
           totalCount = objectIds.length;
@@ -132,7 +116,7 @@ export async function fetchArcGISLayerAsGeoJSON(
               signal
             });
             if (countOnlyReq.ok) {
-               const res = await safeParseJson(countOnlyReq);
+               const res = await countOnlyReq.json();
                if (res.count !== undefined) {
                   totalCount = res.count;
                }
@@ -184,7 +168,7 @@ export async function fetchArcGISLayerAsGeoJSON(
              }
              throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
            }
-           const data = await safeParseJson(req);
+           const data = await req.json();
            
            if (data.fallback) {
              if (data.features && Array.isArray(data.features)) {
@@ -268,7 +252,7 @@ export async function fetchArcGISLayerAsGeoJSON(
           }
           throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
         }
-        const data = await safeParseJson(req);
+        const data = await req.json();
         
         if (data.fallback) {
           if (data.features && Array.isArray(data.features)) {

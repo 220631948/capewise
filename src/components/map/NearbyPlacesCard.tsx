@@ -32,7 +32,6 @@
  *
  * CHANGE NOTES:
  *   - Categories are mutually exclusive chips.
- *   - 2026-09-09: Added EPSG:4326 coordinate normalization and Null-Island [0,0] guard to prevent invalid API calls.
  *
  * AI AGENT NOTES:
  *   - Place data originates from the Google Places proxy.
@@ -56,7 +55,7 @@ import { PlaceChip } from './PlaceChip';
 import { cn } from '@/lib/utils';
 
 interface NearbyPlacesCardProps {
-  location: { lat: number; lng: number } | [number, number];
+  location: { lat: number; lng: number };
   radius?: number;
   className?: string;
 }
@@ -82,31 +81,17 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const lat = typeof location === 'object' && location !== null
-    ? ('lat' in location ? Number(location.lat) : (Array.isArray(location) ? Number(location[1]) : NaN))
-    : NaN;
-  const lng = typeof location === 'object' && location !== null
-    ? ('lng' in location ? Number(location.lng) : (Array.isArray(location) ? Number(location[0]) : NaN))
-    : NaN;
-
-  const isValidCoord = !isNaN(lat) && !isNaN(lng) && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-
   useEffect(() => {
     const fetchPlaces = async () => {
-      if (!isValidCoord) {
-        setPlaces([]);
-        setIsLoading(false);
-        return;
-      }
       setIsLoading(true);
       setError(null);
       try {
         const types = CATEGORIES.find(c => c.id === activeCategory)?.types || [];
-        const res = await fetch(`/api/places/nearby?lat=${lat}&lng=${lng}&radius=${radius}${types.length > 0 ? `&categories=${types.join(',')}` : ''}`);
+        const res = await fetch(`/api/places/nearby?lat=${location.lat}&lng=${location.lng}&radius=${radius}${types.length > 0 ? `&categories=${types.join(',')}` : ''}`);
         
         if (res.ok) {
           const data = await res.json();
-          setPlaces(Array.isArray(data) ? data : []);
+          setPlaces(data);
         } else {
           setError("Failed to fetch nearby places");
         }
@@ -118,7 +103,7 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
     };
 
     fetchPlaces();
-  }, [lat, lng, isValidCoord, activeCategory, radius]);
+  }, [location, activeCategory, radius]);
 
   const filteredPlaces = activeCategory === 'all' 
     ? places 

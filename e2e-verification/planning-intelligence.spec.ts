@@ -44,7 +44,6 @@
  *
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
- *   - 2026-09-10: Reconciled badge expectation with BOUNDED ADVISORY AGENT statutory labeling.
  *
  * AI AGENT NOTES:
  *   - Regression property: 5 Retreat Road, Cafda Village, Cape Town.
@@ -118,7 +117,7 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     }
 
     await expect(page.locator('h1')).toContainText('Urban Planning Intelligence');
-    await expect(page.locator('text=BOUNDED ADVISORY AGENT')).toBeVisible();
+    await expect(page.locator('text=AUTONOMOUS AGENT ACTIVE')).toBeVisible();
 
     // =========================================================================
     // 2. STUDIO 1: Urban Data Observatory (Feature 10)
@@ -196,15 +195,15 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     // 10. STUDIO 9: Statutory Pre-Screening (Feature 1)
     // =========================================================================
     await page.click('button:has-text("9. Pre-Screening")');
-    await expect(page.locator('text=Advisory Development Pre-Screening')).toBeVisible();
+    await expect(page.locator('text=AI-Assisted Development Application Pre-Screening')).toBeVisible();
     await expect(page.locator('text=Floor Space Ratio (FAR)').first()).toBeVisible();
 
     // =========================================================================
     // 11. STUDIO 10: Automated Reports (Feature 10)
     // =========================================================================
     await page.click('button:has-text("10. Automated Reports")');
-    await expect(page.locator('text=Advisory Planning Briefings')).toBeVisible();
-    const compileBtn = page.locator('button:has-text("Compile New Advisory Brief"), button:has-text("Compile New Report")');
+    await expect(page.locator('text=Automated Planning Briefings & Statutory Reports')).toBeVisible();
+    const compileBtn = page.locator('button:has-text("Compile New Report")');
     await expect(compileBtn).toBeVisible();
     await compileBtn.click();
     await expect(page.locator('text=Executive Planning Summary')).toBeVisible();
@@ -237,16 +236,16 @@ test.describe('Urban Planning Intelligence End-to-End Suite', () => {
     await expect(page.locator('text=Catchment & Climate Hazards')).toBeVisible();
 
     // Verify 1-click navigation back to planning studio
-    const openStudioBtn = page.locator('button:has-text("Open Full District Planning Studio"), a:has-text("Open Full District Planning Studio")');
+    const openStudioBtn = page.locator('a:has-text("Open Full District Planning Studio")');
     await expect(openStudioBtn).toBeVisible();
     console.log('BEFORE CLICK URL:', page.url());
     await openStudioBtn.click({ force: true });
     await page.waitForTimeout(2000);
     console.log('AFTER CLICK URL:', page.url());
 
-    // If still on map, click the persistent Planning sidebar navigation item
+    // If still on map, we can also click Planning Observatory from left sidebar or navigate
     if (!page.url().includes('/app/planning')) {
-      const sidebarPlanning = page.locator('a[href*="/app/planning"], button:has-text("Planning Observatory")').first();
+      const sidebarPlanning = page.locator('a[href*="/app/planning"], button:has-text("Planning Observatory")');
       if (await sidebarPlanning.isVisible()) {
         await sidebarPlanning.click();
       } else {

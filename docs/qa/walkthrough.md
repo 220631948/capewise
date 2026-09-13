@@ -63,19 +63,6 @@ This document provides full end-to-end evidence for the multi-agent UI/UX, mobil
   - Server `/api/gemini` returns structured HTTP 200 fallback signals (`fallback: true, text: null`) when unkeyed, gracefully enabling client-side deterministic spatial intelligence without network error noise.
 - **Outcome**: 100% watermark-free GIS viewports; 0 network failures; seamless client heuristic fallbacks.
 
-### Workstream 11: Streaming Intelligence Rail, Catchment Invariants & 1-Click Planning Studio (Boost 2.0)
-- **Components**: `UnifiedIntelligenceRail.tsx`, `MapPage.tsx`, `ParcelPlanningTab.tsx`, `capewise-quality.regression.test.ts`.
-- **Root Cause**:
-  - Event `capewise:gis-agent:query` was routed to unmounted legacy `GisAgentPanel.tsx`, leaving the streaming `UnifiedIntelligenceRail` prompt blank.
-  - 500m catchment buffer inverted coordinate arrays `[lat, lng]` into the South Atlantic Ocean and used point-in-polygon containment that discarded perimeter-crossing transit lines.
-  - Lack of a direct 1-click transition from property drawer to the 10-studio `/app/planning` suite.
-- **Remediation**:
-  - Added `initialQuery` prop & custom event listener in `UnifiedIntelligenceRail.tsx`.
-  - Added coordinate normalizer handling array `[lat, lng]` inversion and `{ lat, lon }` formats, guarded Null-Island `[0,0]`, and switched buffer analysis to `queryIntersectingFeatures`.
-  - Added 1-click button in `ParcelPlanningTab.tsx` linking to `/app/planning` with `state: { focusErf: feature }`.
-- **Outcome**: 28/28 regression tests passing; clean E2E navigation between Map and Planning.
-
-
 ---
 
 ## 3. Chrome DevTools MCP & Lighthouse Audit Scores

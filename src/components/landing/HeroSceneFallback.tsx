@@ -2,26 +2,25 @@
  * ============================================================
  * FILE: src/components/landing/HeroSceneFallback.tsx
  * PURPOSE:
- *   Static, zero-WebGL visual stand-in for TerrainHeroMap: an elegant
- *   SVG isometric Cape Town skyline, terrain strata, and orbital telemetry
- *   rings used when prefers-reduced-motion is active, WebGL is unavailable,
- *   or the viewport is mobile-sized. Renders instantly (LCP-safe) and keeps
- *   exact statutory valuation and spatial inspect-point information parity.
+ *   Static, zero-WebGL visual stand-in for the TerrainHeroMap: a pure
+ *   SVG isometric Cape Town skyline/terrain panel used when prefers-
+ *   reduced-motion is honoured, WebGL is unavailable, or the viewport is
+ *   mobile-sized. Renders instantly (LCP-safe) and keeps identical
+ *   inspect-point information density as labels, not just decoration.
  *
  * RESPONSIBILITIES:
- *   - Render deterministic isometric SVG scene (mountain, terrain strata,
- *     building massing, orbital globe meridian arcs, and inspect beacons)
- *   - Mirror HERO_INSPECT_POINTS as static visual anchors
- *   - Stay fully aria-hidden as a decorative backdrop so screen readers focus
- *     on the semantic hero copy and accessible interactive controls
+ *   - Render a deterministic isometric SVG scene (mountain, terrain
+ *     strata, tower cluster, labelled inspect points)
+ *   - Mirror HERO_INSPECT_POINTS as static chips (no camera, no map)
+ *   - Stay fully aria-hidden as a decorative layer; text labels are
+ *     conveyed through the surrounding hero copy and chip list
  *
  * ARCHITECTURE ROLE:
  *   Fallback mounted by HeroSection in place of TerrainHeroMap under
  *   reduced-motion / no-WebGL / narrow viewport conditions.
  *
  * KEY ELEMENTS:
- *   - HeroSceneFallback (exported React functional component)
- *   - HeroSceneFallbackProps interface
+ *   - HeroSceneFallback (exported React.FC)
  *
  * DEPENDENCIES:
  *   - react
@@ -31,16 +30,16 @@
  *   Input:
  *     points?: HeroInspectPoint[] (defaults to HERO_INSPECT_POINTS)
  *   Output:
- *     Static vector SVG + caption chips; zero WebGL, zero canvas, zero runtime network
+ *     Static SVG + caption chips; no network, no canvas, no JS libs
  *
  * CHANGE NOTES:
- *   - 2026-09-10: Enhanced with celestial orbital meridian arcs to reflect the
- *     dual-mode Macro Orbit / District Massing visual theme in SVG.
- *   - 2026-09-05: Initial build per approved landing 3D design spec.
+ *   - 2026-09-05: initial build per docs/superpowers/specs/2026-09-05-
+ *     capewise-landing-3d-design.md (approved).
  *
  * AI AGENT NOTES:
  *   - Pure SVG + CSS gradients only; NO canvas, NO maplibre import here.
- *   - Colors must strictly follow surface-* and primary-* token palette.
+ *   - Tokens stay surface-* / primary-*; hex inside SVG fill= is allowed
+ *     only as-isolated scene shading mirroring the token palette.
  * ============================================================
  */
 
@@ -54,6 +53,7 @@ export interface HeroSceneFallbackProps {
 const VB_W = 1200;
 const VB_H = 640;
 
+// Isometric transform helper: (x,y) ground plane -> screen.
 function iso(x: number, y: number, z: number): [number, number] {
   const cx = VB_W / 2;
   const cy = VB_H * 0.62;
@@ -74,35 +74,21 @@ function poly(points: [number, number, number][], fill: string, opacity = 1): st
 }
 
 interface Bar {
-  x: number;
-  y: number;
-  h: number;
-  w: number;
-  fillTop: string;
-  fillLeft: string;
-  fillRight: string;
+  x: number; y: number; h: number; w: number;
+  fillTop: string; fillLeft: string; fillRight: string;
   label?: string;
 }
 
 function BarBlock({ x, y, h, w, fillTop, fillLeft, fillRight, label }: Bar) {
   const hw = w / 2;
   const top: [number, number, number][] = [
-    [x - hw, y - hw, h],
-    [x + hw, y - hw, h],
-    [x + hw, y + hw, h],
-    [x - hw, y + hw, h],
+    [x - hw, y - hw, h], [x + hw, y - hw, h], [x + hw, y + hw, h], [x - hw, y + hw, h],
   ];
   const left: [number, number, number][] = [
-    [x - hw, y + hw, h],
-    [x - hw, y - hw, h],
-    [x - hw, y - hw, 0],
-    [x - hw, y + hw, 0],
+    [x - hw, y + hw, h], [x - hw, y - hw, h], [x - hw, y - hw, 0], [x - hw, y + hw, 0],
   ];
   const right: [number, number, number][] = [
-    [x + hw, y - hw, h],
-    [x + hw, y + hw, h],
-    [x + hw, y + hw, 0],
-    [x + hw, y - hw, 0],
+    [x + hw, y - hw, h], [x + hw, y + hw, h], [x + hw, y + hw, 0], [x + hw, y - hw, 0],
   ];
   return (
     <g>
@@ -165,30 +151,12 @@ export const HeroSceneFallback: React.FC<HeroSceneFallbackProps> = ({
             <stop offset="55%" stopColor="#0a1626" />
             <stop offset="100%" stopColor="#060b14" />
           </linearGradient>
-          <radialGradient id="globe-glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.15" />
-            <stop offset="100%" stopColor="#0b1020" stopOpacity="0" />
-          </radialGradient>
         </defs>
-
-        {/* Macro Orbital Globe Ring Motif (Top Right) */}
-        <g opacity="0.45">
-          <circle cx="950" cy="180" r="140" fill="url(#globe-glow)" stroke="#0e98d9" strokeWidth="1" strokeDasharray="4 6" />
-          <ellipse cx="950" cy="180" rx="140" ry="45" fill="none" stroke="#38bdf8" strokeWidth="1" strokeOpacity="0.4" />
-          <ellipse cx="950" cy="180" rx="60" ry="140" fill="none" stroke="#38bdf8" strokeWidth="1" strokeOpacity="0.4" />
-          <circle cx="950" cy="180" r="4" fill="#38bdf8" />
-          <text x="965" y="185" fill="#7dd3fc" fontSize="11" letterSpacing="0.1em" style={{ textTransform: "uppercase" }}>
-            Cape Town Orbit 18.42°E
-          </text>
-        </g>
 
         {/* Ground plane */}
         <polygon
           points={(() => {
-            const a = iso(-8, -5, 0),
-              b = iso(6, -5, 0),
-              c = iso(6, 5, 0),
-              d = iso(-8, 5, 0);
+            const a = iso(-8, -5, 0), b = iso(6, -5, 0), c = iso(6, 5, 0), d = iso(-8, 5, 0);
             return [a, b, c, d].map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ");
           })()}
           fill="url(#terr)"
@@ -220,29 +188,13 @@ export const HeroSceneFallback: React.FC<HeroSceneFallbackProps> = ({
           const d = iso(6, g - 8, 0);
           return (
             <g key={`g${i}`}>
-              <line
-                x1={a[0]}
-                y1={a[1]}
-                x2={b[0]}
-                y2={b[1]}
-                stroke="#1c3350"
-                strokeOpacity={i % 3 === 0 ? 0.45 : 0.18}
-                strokeWidth="1"
-              />
-              <line
-                x1={c[0]}
-                y1={c[1]}
-                x2={d[0]}
-                y2={d[1]}
-                stroke="#1c3350"
-                strokeOpacity={i % 3 === 0 ? 0.45 : 0.18}
-                strokeWidth="1"
-              />
+              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#1c3350" strokeOpacity={i % 3 === 0 ? 0.45 : 0.18} strokeWidth="1" />
+              <line x1={c[0]} y1={c[1]} x2={d[0]} y2={d[1]} stroke="#1c3350" strokeOpacity={i % 3 === 0 ? 0.45 : 0.18} strokeWidth="1" />
             </g>
           );
         })}
 
-        {/* 3D Buildings */}
+        {/* Buildings */}
         {BARS.map((b, i) => (
           <BarBlock key={i} {...b} />
         ))}
@@ -276,8 +228,22 @@ export const HeroSceneFallback: React.FC<HeroSceneFallbackProps> = ({
         })}
       </svg>
 
-      {/* Atmospheric grade overlay matching WebGL variant */}
+      {/* Same grade overlay as map variant */}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface-950/85 via-surface-950/20 to-surface-950/90" />
+
+      {/* Static chips (info parity with map variant) */}
+      <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2">
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-surface-50/10 bg-surface-950/70 px-3 py-2 shadow-2xl backdrop-blur-md">
+          {points.map((p) => (
+            <span
+              key={p.id}
+              className="rounded-xl border border-surface-50/10 bg-surface-800/60 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-surface-200"
+            >
+              {p.label}
+            </span>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };

@@ -25,7 +25,6 @@
  * KEY ELEMENTS:
  *   - ParcelId, ErfId, GeoPoint, LngLatTuple re-export + guards
  *   - ParcelRecord, ParcelRecordProvenance
- *   - formatSyntheticSg26: canonical 26-character Surveyor-General key generator
  *   - DealStage (10-stage), DealRecord, DealPriority, StageTransition
  *   - LayerDefinition, LayerCategory, GeometryType, SourceType
  *   - MapViewState, MapViewViewport, FeatureSelection, BufferState
@@ -48,8 +47,6 @@
  *     MapPage persistence (userPreferences/{uid}), and layer registry.
  *
  * CHANGE NOTES:
- *   - 2026-09-11 (Boost P0): Added optional sg26Code to ParcelRecord and formatSyntheticSg26
- *     helper ensuring strict 26-character SG code compliance.
  *   - ParcelRecord is a superset; every ErfRecord/ParcelData field is optional
  *     except the five core identifiers (id, erfNumber, allotmentArea, center).
  *   - DealStage is a strict lowercase snake_case union — not string, not enum.
@@ -229,7 +226,6 @@ export interface ParcelRecord {
   // Cadastre / administrative — optional for synthetic results
   objectId?: number;
   suburb?: string;
-  sg26Code?: string;
   portion?: string;
   subZone?: string;
   zoning?: string;
@@ -290,29 +286,6 @@ export interface ParcelRecord {
 
   // Allow extension for connectors not yet typed
   [key: string]: unknown;
-}
-
-/**
- * Synthesizes a valid 26-character Surveyor-General (SG26) cadastre key for Cape Town.
- * Standard South African cadastre layout:
- * - Division (4): C016 (Cape Town registration division)
- * - Allotment (4): 4-digit allotment area code (defaults to '0000')
- * - Erf (8): 8-digit zero-padded erf number
- * - Portion (5): 5-digit zero-padded portion number (defaults to '00000')
- * - Remainder (5): 5-character holding/remainder code (defaults to '00000')
- * Total length: 4 + 4 + 8 + 5 + 5 = 26 characters.
- */
-export function formatSyntheticSg26(
-  erfNumber: string | number,
-  allotment = '0000',
-  portion = '00000',
-  remainder = '00000'
-): string {
-  const cleanErf = String(erfNumber).replace(/\D+/g, '') || '0';
-  const cleanAllot = String(allotment).replace(/\D+/g, '').padStart(4, '0').slice(0, 4);
-  const cleanPortion = String(portion).replace(/\D+/g, '').padStart(5, '0').slice(0, 5);
-  const cleanRemainder = String(remainder).replace(/\s+/g, '').padStart(5, '0').slice(0, 5);
-  return `C016${cleanAllot}${cleanErf.padStart(8, '0').slice(0, 8)}${cleanPortion}${cleanRemainder}`;
 }
 
 // ============================================================

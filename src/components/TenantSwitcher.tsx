@@ -50,7 +50,6 @@
  *   - `activeTenantId` falls back to `SYSTEM_TENANTS[0].id`.
  *   - 2026-09-04 Noise reduction: Guarded tenant list fetch against permission-denied
  *     warnings to prevent console pollution.
- *   - 2026-09-11: Replaced unassociated label element with span for Municipal Boundary header to eliminate Chrome DevTools form accessibility issue.
  *
  * AI AGENT NOTES:
  *   - Only super admins may enumerate the platform `tenants` registry;
@@ -222,9 +221,9 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   return (
     <div className="relative w-full px-1">
       <div className="flex flex-col gap-1 mb-1 px-1">
-        <span className="text-[10px] uppercase font-bold tracking-widest text-surface-400 block font-mono">
+        <label className="text-[10px] uppercase font-bold tracking-widest text-surface-400 block font-mono">
           Municipal Boundary
-        </span>
+        </label>
       </div>
 
       <button

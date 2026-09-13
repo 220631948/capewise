@@ -37,13 +37,12 @@
  *   - Accessibility: added aria-label="Layer Opacity" on range input for WCAG AA compliance.
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2) for WCAG 2.5.8 compliance.
- *   - 2026-09-11 (Lighthouse Tier 0 / R1): Draw-toolbar layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame — eliminating main-thread churn during high-frequency slider drags.
  *
  * AI AGENT NOTES:
  *   - Disable mode switching mid-draw when the engine rejects it.
  * ============================================================
  */
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { 
   Square,
   PencilRuler, 
@@ -111,10 +110,6 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   onLayerOpacityChange,
   forceMinimize
 }) => {
-  const pendingOpacityRef = useRef<number | null>(null);
-  const opacityRafRef = useRef<number | null>(null);
-  const opacityCallbackRef = useRef(onLayerOpacityChange);
-  opacityCallbackRef.current = onLayerOpacityChange;
   const currentMode = activeMode || mode || 'select';
   const { current: map } = useMap();
 
@@ -303,21 +298,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                   max="1"
                   step="0.05"
                   value={layerOpacity ?? 1}
-                  onChange={(e) => {
-                    pendingOpacityRef.current = parseFloat(e.target.value);
-                    if (opacityRafRef.current !== null) {
-                      return;
-                    }
-                    opacityRafRef.current = requestAnimationFrame(() => {
-                      opacityRafRef.current = null;
-                      if (pendingOpacityRef.current === null) {
-                        return;
-                      }
-                      const next = pendingOpacityRef.current;
-                      pendingOpacityRef.current = null;
-                      opacityCallbackRef.current(next);
-                    });
-                  }}
+                  onChange={(e) => onLayerOpacityChange(parseFloat(e.target.value))}
                   className="w-24 h-6 py-2 bg-transparent cursor-pointer accent-primary-500 -rotate-90 pointer-events-auto"
                   style={{ width: '6rem' }}
                 />

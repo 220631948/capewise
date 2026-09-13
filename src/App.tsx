@@ -53,7 +53,6 @@
  *     gated to /app/* so public routes paint without that cost.
  *   - 2026-09-07 perf: Removed redundant /api/health probe on /app/* navigation
  *     to prevent duplicate network contention during initial route paint.
- *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -63,11 +62,10 @@
  */
 import React, { useEffect, lazy, Suspense } from 'react';
 import { MotionConfig } from 'motion/react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
 import { AuthProvider } from '@/contexts/AuthContext';
-import { ProfileProvider } from '@/contexts/useProfile';
 import { RequireAuth } from '@/components/RequireAuth';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
@@ -186,7 +184,6 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AuthProvider>
-      <ProfileProvider>
       <WorkspaceProvider>
         <ConnectionHealthProvider>
         <CompareProvider>
@@ -211,70 +208,66 @@ export default function App() {
                     {/* Onboarding interceptor path - secure, renders standalone outside AppLayout */}
                     <Route path="/auth/onboard" element={<RequireAuth><OnboardPage /></RequireAuth>} />
 
-                    {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
-                    <Route path="/app" element={<AppLayout />}>
+                    {/* App Routes - Map is public, others are protected, wrapped with TenantAuthGuard */}
+                    <Route path="/app" element={<TenantAuthGuard><AppLayout /></TenantAuthGuard>}>
                       <Route index element={<IndexRedirect />} />
+                      <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
                       <Route path="map" element={<MapPage />} />
+                      <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
 
-                      {/* Protected Tenant Workspace Routes */}
-                      <Route element={<TenantAuthGuard><Outlet /></TenantAuthGuard>}>
-                        <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
-                        <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
-                        
-                        {/* SuperAdmin Specific Suites */}
-                        <Route path="admin-dashboard" element={<RequireAuth><SuperAdminDashboard /></RequireAuth>} />
-                        <Route path="admin-tenants" element={<RequireAuth><TenantsPage /></RequireAuth>} />
-                        <Route path="admin-users" element={<RequireAuth><SuperAdminUsersPage /></RequireAuth>} />
-                        <Route path="admin-roles" element={<RequireAuth><SuperAdminRolesPage /></RequireAuth>} />
-                        <Route path="admin-impersonation-logs" element={<RequireAuth><ImpersonationLogsPage /></RequireAuth>} />
+                      {/* SuperAdmin Specific Suites */}
+                      <Route path="admin-dashboard" element={<RequireAuth><SuperAdminDashboard /></RequireAuth>} />
+                      <Route path="admin-tenants" element={<RequireAuth><TenantsPage /></RequireAuth>} />
+                      <Route path="admin-users" element={<RequireAuth><SuperAdminUsersPage /></RequireAuth>} />
+                      <Route path="admin-roles" element={<RequireAuth><SuperAdminRolesPage /></RequireAuth>} />
+                      <Route path="admin-impersonation-logs" element={<RequireAuth><ImpersonationLogsPage /></RequireAuth>} />
 
-                        {/* TenantAdmin Specific Suites */}
-                        <Route path="tenant-dashboard" element={<RequireAuth><TenantDashboard /></RequireAuth>} />
-                        <Route path="map3d" element={
-                          <RequireAuth>
-                            <Suspense fallback={
-                              <div className="flex h-screen w-screen items-center justify-center bg-surface-950">
-                                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
-                              </div>
-                            }>
-                              <Map3DPage />
-                            </Suspense>
-                          </RequireAuth>
-                        } />
-                        
-                        <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
-                        <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
-                        <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
-                        <Route path="team" element={<RequireAuth><TenantUsersPage /></RequireAuth>} />
-                        <Route path="team/invite" element={<RequireAuth><TenantAddUserPage /></RequireAuth>} />
-                        <Route path="team/:uid/edit" element={<RequireAuth><TenantUserRolePage /></RequireAuth>} />
-                        <Route path="roles" element={<RequireAuth><TenantRolesPage /></RequireAuth>} />
-                        <Route path="roles/new" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
-                        <Route path="roles/:roleId/edit" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
-                        <Route path="permissions" element={<RequireAuth><TenantPermissionsPage /></RequireAuth>} />
-                        <Route path="settings" element={<RequireAuth><TenantSettingsPage /></RequireAuth>} />
-                        <Route path="drawings" element={<RequireAuth><DrawingsPage /></RequireAuth>} />
-                        <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
-                        <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
-                        <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
-                        <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
-                        <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
-                        <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
-                        <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
-                        <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
-                        <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
-                        <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
-                        <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
-                        <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
-                        <Route path="data-status" element={<RequireAuth><DataStatusDashboard /></RequireAuth>} />
-                        {/* TRACK Coherence R1 (hide-not-delete dedup): feature-verification is an exact duplicate of verification.
-                            Keep the path mounted as a redirect so bookmarks/deep-links resolve to the single Diagnostics Lab.
-                            Never delete either route; canonical lab lives at /app/verification. */}
-                        <Route path="feature-verification" element={<Navigate to="../verification" replace />} />
-                        {/* TRACK Coherence R4 (add-only): unified Library reuses the 5 Studio hooks.
-                            The 5 thin routes below are preserved as deep-links; Library cross-links to them. */}
-                        <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
-                      </Route>
+                      {/* TenantAdmin Specific Suites */}
+                      <Route path="tenant-dashboard" element={<RequireAuth><TenantDashboard /></RequireAuth>} />
+                      <Route path="map3d" element={
+                        <RequireAuth>
+                          <Suspense fallback={
+                            <div className="flex h-screen w-screen items-center justify-center bg-surface-950">
+                              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                            </div>
+                          }>
+                            <Map3DPage />
+                          </Suspense>
+                        </RequireAuth>
+                      } />
+
+                      <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
+                      <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
+                      <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
+                      <Route path="team" element={<RequireAuth><TenantUsersPage /></RequireAuth>} />
+                      <Route path="team/invite" element={<RequireAuth><TenantAddUserPage /></RequireAuth>} />
+                      <Route path="team/:uid/edit" element={<RequireAuth><TenantUserRolePage /></RequireAuth>} />
+                      <Route path="roles" element={<RequireAuth><TenantRolesPage /></RequireAuth>} />
+                      <Route path="roles/new" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
+                      <Route path="roles/:roleId/edit" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
+                      <Route path="permissions" element={<RequireAuth><TenantPermissionsPage /></RequireAuth>} />
+                      <Route path="settings" element={<RequireAuth><TenantSettingsPage /></RequireAuth>} />
+                      <Route path="drawings" element={<RequireAuth><DrawingsPage /></RequireAuth>} />
+                      <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
+                      <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
+                      <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
+                      <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
+                      <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
+                      <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
+                      <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
+                      <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
+                      <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
+                      <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
+                      <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
+                      <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
+                      <Route path="data-status" element={<RequireAuth><DataStatusDashboard /></RequireAuth>} />
+                      {/* TRACK Coherence R1 (hide-not-delete dedup): feature-verification is an exact duplicate of verification.
+                          Keep the path mounted as a redirect so bookmarks/deep-links resolve to the single Diagnostics Lab.
+                          Never delete either route; canonical lab lives at /app/verification. */}
+                      <Route path="feature-verification" element={<Navigate to="../verification" replace />} />
+                      {/* TRACK Coherence R4 (add-only): unified Library reuses the 5 Studio hooks.
+                          The 5 thin routes below are preserved as deep-links; Library cross-links to them. */}
+                      <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
                     </Route>
 
                     {/* Direct root aliases for admin routes */}
@@ -296,7 +289,6 @@ export default function App() {
         </CompareProvider>
         </ConnectionHealthProvider>
         </WorkspaceProvider>
-      </ProfileProvider>
       </AuthProvider>
     </MotionConfig>
   );

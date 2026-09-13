@@ -709,7 +709,7 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
       // Try button that opens spreadsheet if exists
       const spreadsheetBtn = page.locator('button:has-text("Spreadsheet"), button:has-text("Attribute"), button[aria-label*="Spreadsheet"]').first();
       if (await spreadsheetBtn.isVisible().catch(() => false)) {
-        await spreadsheetBtn.click({ force: true });
+        await spreadsheetBtn.click();
         await page.waitForTimeout(600);
         tableVisible = await table.isVisible().catch(() => false);
       }
@@ -788,7 +788,7 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     // Approach: create a deal via UI or via event, then verify it appears
     await page.goto(`${BASE}/app/deals`, { waitUntil: 'domcontentloaded' });
     // Deals page should show pipeline
-    await expect(page.locator('h1, h2, h3').filter({ hasText: /Property Deal Pipeline|Pipeline Funnel/ }).first()).toBeVisible({ timeout: 8000 });
+    await expect(page.locator('text=Property Deal Pipeline, text=Pipeline Funnel').first()).toBeVisible({ timeout: 8000 });
     // Try to create deal via "+ New Deal" button
     const newDealBtn = page.locator('button:has-text("+ New Deal"), button:has-text("New Deal")').first();
     if (await newDealBtn.isVisible().catch(() => false)) {

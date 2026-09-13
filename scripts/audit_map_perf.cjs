@@ -103,24 +103,7 @@ async function auditMapPage() {
     localStorage.setItem('capewise_mock_user', JSON.stringify(mockUser));
     localStorage.setItem('capewise_mock_profile', JSON.stringify(mockProfile));
     localStorage.setItem('capewise_active_role', 'standard_user');
-    localStorage.setItem('capewise_tour_completed', 'true');
-    localStorage.setItem('capewise_onboarding_completed', 'true');
   });
-
-  async function dismissOnboarding() {
-    const skipped = await page.evaluate(() => {
-      const overlayButtons = Array.from(document.querySelectorAll('button'));
-      const skipBtn = overlayButtons.find(b => {
-        const t = (b.innerText || '').toString().trim();
-        const aria = b.getAttribute('aria-label') || '';
-        return /skip onboarding|skip tour|close guided tour|skip$/i.test(t) || /skip onboarding|skip tour|close guided tour/i.test(aria);
-      });
-      if (!skipBtn) return false;
-      skipBtn.click();
-      return true;
-    });
-    if (skipped) await page.waitForTimeout(300);
-  }
 
   const startTime = Date.now();
   console.log('📍 Navigating to http://localhost:3000/app/map...');
@@ -129,9 +112,6 @@ async function auditMapPage() {
 
   // Wait for map canvas mount
   await page.waitForTimeout(2500);
-
-  // Dismiss auto-open onboarding modal / guided tour if still surfaced
-  await dismissOnboarding();
 
   // 1. Extract Navigation & Web Vitals Timing
   const timing = await page.evaluate(() => {

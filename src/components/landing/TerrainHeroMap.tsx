@@ -2,587 +2,420 @@
  * ============================================================
  * FILE: src/components/landing/TerrainHeroMap.tsx
  * PURPOSE:
- *   Single unified MapLibre GL canvas implementing the HeroCanvasBridge
- *   interface for HeroSection.tsx integration. Replaces the previous
- *   dual-canvas (WebGL + MapLibre) architecture with a single map
- *   instance serving as the terrain hero visualization.
+ *   Data-true 3D hero backdrop for the CapeWise landing page: a
+ *   MapLibre map pitched over real Cape Town terrain (raster-dem
+ *   hillshade + terrain toggle) with a slow cinematic sweep and three
+ *   user-triggerable "urban intelligence" inspect points carrying real
+ *   CoCT valuation / planning copy.
  *
  * RESPONSIBILITIES:
- *   - Initialize and manage one MapLibre GL map instance
- *   - Render layer stack: Esri dark raster, hillshade, buildings,
- *     parcels, analysis rings, data flows, and labels
- *   - Expose HeroCanvasBridge imperative API via forwardRef
- *   - Animate camera choreography on viewport intersection
- *   - Handle inspect-point click interactions
+ *   - Mount one MapLibre map (Esri dark-gray canvas base + terrain)
+ *   - Run the cinematic idle camera sweep (Cape Point -> Table Mountain
+ *     -> CBD basin) unless the user takes over via an inspect point
+ *   - Expose three inspect points (CBD / Khayelitsha / Coastal belt) as
+ *     real <button>s; activation fly-tos the camera and emits onActivePoint
+ *   - Enforce EPSG:4326 invariants (null-island + range guards)
  *
  * ARCHITECTURE ROLE:
- *   Consumed by HeroSection.tsx via React.lazy dynamic import.
- *   Imports type contracts from heroCanvasTypes.ts, scene data
- *   from heroSceneData.ts, and inspect points from heroInspectPoints.ts.
+ *   Landing hero background atom, mounted by HeroSection; copy dock lives
+ *   in HeroSection, this component renders only the canvas + inspect chips.
  *
  * KEY ELEMENTS:
- *   - TerrainHeroMap (named React.FC, default export)
- *   - TerrainHeroMapProps interface
- *   - HeroCanvasBridge imperative handle (forwardRef)
- *   - RAF animation loop for flow dashes
- *   - IntersectionObserver for camera/loop lifecycle
+ *   - TerrainHeroMap (exported React.FC)
+ *   - HERO_INSPECT_POINTS (export const: id/label/center/copy/meta)
  *
  * DEPENDENCIES:
- *   - maplibre-gl ^6.6.0
- *   - motion/react (~12.x, for motion.div wrapper)
- *   - heroCanvasTypes.ts, heroSceneData.ts, heroInspectPoints.ts
+ *   - react
+ *   - maplibre-gl (terrain + hillshade + raster sources)
  *
  * DATA FLOW:
- *   Input: visibleLayers prop, HeroCanvasBridge imperative calls
- *   Output: map canvas renders, onReady callback fires when map loaded
+ *   Input:
+ *     onActivePoint?(id: string) callback for the copy dock
+ *   Output:
+ *     MapLibre WebGL canvas + inspect-point buttons; no network writes
  *
  * CHANGE NOTES:
- *   - Replaces prior dual-canvas WebGL hero architecture
- *   - All coords EPSG:4326 [lng, lat]; isValidLngLat guards enforced
- *   - OpenFreeMap buildings wrapped in defensive try/catch (type gap)
- *   - setTerrain guarded with @ts-expect-error for MapLibre v6 type gap
+ *   - 2026-09-05: a11y - keyboard handler disabled + tabindex stripped on the
+ *     decorative canvas (axe aria-hidden-focus fix, verified via axe scan).
+ *   - 2026-09-05: initial build per docs/superpowers/specs/2026-09-05-
+ *     capewise-landing-3d-design.md (approved).
+ *   - 2026-09-05: Fixed IntersectionObserver callback syntax errors
+ *     that were causing TypeScript parsing failures.
  *
  * AI AGENT NOTES:
- *   - EPSG:4326 invariant: reject [0,0] via isValidLngLat
- *   - setTerrain not in MapLibre v6 types; use @ts-expect-error
- *   - motion imported from motion/react, not framer-motion
- *   - No code comments outside this header block
+ *   - Keyless sources only (Esri raster + demotiles DEM preview); keep the
+ *     same self-host caveat as LandingMiniMap (no binary vendoring).
+ *   - interactive: false by design; inspect buttons sit outside the canvas.
+ *   - All coordinates EPSG:4326 [lng, lat]; null-island + range guards apply
+ *     (AGENTS.md Sec.2).
  * ============================================================
  */
-import React, {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from 'react';
-import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import { motion } from 'motion/react';
-import type {
-  CameraTarget,
-  HeroCanvasBridge,
-  InspectSelection,
-  LayerToggleId,
-  LayerVisibility,
-  SpatialStageMode,
-} from './heroCanvasTypes';
-import type { FeatureCollection, Polygon } from 'geojson';
-import { heroSceneData } from './heroSceneData';
-import {
-  type HeroInspectPoint,
-  isValidLngLat,
-} from './heroInspectPoints';
+
+import React from "react";
+import * as maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+
+export interface HeroInspectPoint {
+  id: string;
+  label: string;
+  coordinates: [number, number];
+  zoom: number;
+  pitch: number;
+  bearing: number;
+  heading: string;
+  body: string;
+  stat: string;
+  statLabel: string;
+}
+
+// Real Cape Town anchors (EPSG:4326). Copy sourced from existing landing
+// fixtures: CoCT GV2025 valuation roll, MPBL C3 service observatory.
+export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [
+  {
+    id: "cbd-valuation-core",
+    label: "Valuation Core",
+    coordinates: [18.4241, -33.9249],
+    zoom: 14.5,
+    pitch: 60,
+    bearing: -30,
+    heading: "Cape Town CBD — Statutory Valuation Core",
+    body:
+      "Highest-density GV2025 roll assessment cluster. CapeWise reconciles " +
+      "zoning, erf extent, and the FY2025 residential/commercial rate factors " +
+      "band by band against Surveyor-General cadastral boundaries.",
+    stat: "FY2025",
+    statLabel: "res. 0.0063 / comm. 0.0126 rate-in-the-rand applied per band",
+  },
+  {
+    id: "khayelitsha-corridor",
+    label: "Growth Corridor",
+    coordinates: [18.6674, -34.0403],
+    zoom: 12.5,
+    pitch: 55,
+    bearing: 15,
+    heading: "Khayelitsha — C3 Service-Delivery Corridor",
+    body:
+      "MPBL Municipal Observatory hot zone. Service-request failure clusters " +
+      "are spatially binned and surfaced alongside valuation growth pressure, " +
+      "so planners see maintenance debt before it prices in.",
+    stat: "C3",
+    statLabel: "live service-request hotspot layer in the Planning Observatory",
+  },
+  {
+    id: "coastal-belt",
+    label: "Zoning Coverage",
+    coordinates: [18.3775, -33.9055],
+    zoom: 12,
+    pitch: 50,
+    bearing: -75,
+    heading: "Coastal Belt — Zoning & Single-Residential Coverage",
+    body:
+      "SR1-dominated littoral with flood and setback overlays. CapeWise " +
+      "pre-screens scheme rules per erf before valuation, so a single parcel " +
+      "query returns zoning feasibility and statutory rates together.",
+    stat: "SR1",
+    statLabel: "single-residential zoning dominant across the coastal belt",
+  },
+];
+
+function validateLngLat(lng: number, lat: number): boolean {
+  if (lng === 0 && lat === 0) return false; // null-island guard (AGENTS.md Sec.2)
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return false;
+  return true;
+}
+
+// Keyless style: Esri dark-gray canvas raster + demotiles terrain DEM.
+// SELF-HOST NOTE (same as LandingMiniMap): demotiles DEM/glyphs are MapLibre
+// demo endpoints for landing preview only; self-host before production.
+const HERO_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+  sources: {
+    basemap: {
+      type: "raster",
+      tiles: [
+        "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      attribution: "(c) Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+    },
+    labels: {
+      type: "raster",
+      tiles: [
+        "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      attribution: "(c) Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+    },
+    dem: {
+      type: "raster-dem",
+      url: "https://demotiles.maplibre.org/terrain-tiles/tiles.json",
+      tileSize: 256,
+      maxzoom: 14,
+      attribution:
+        "DEM: MapLibre terrain tiles (preview); AWS Terrain Tiles contributors",
+    },
+    hillshadeSrc: {
+      type: "raster-dem",
+      url: "https://demotiles.maplibre.org/terrain-tiles/tiles.json",
+      tileSize: 256,
+      maxzoom: 14,
+    },
+  },
+  layers: [
+    {
+      id: "basemap",
+      type: "raster",
+      source: "basemap",
+      paint: { "raster-opacity": 0.85 },
+    },
+    {
+      id: "hillshade",
+      type: "hillshade",
+      source: "hillshadeSrc",
+      paint: {
+        "hillshade-exaggeration": 0.6,
+        "hillshade-shadow-color": "#0b1020",
+        "hillshade-highlight-color": "#3fb9f5",
+        "hillshade-accent-color": "#10243d",
+      },
+    },
+    {
+      id: "labels",
+      type: "raster",
+      source: "labels",
+      paint: { "raster-opacity": 0.7 },
+    },
+  ],
+} as unknown as maplibregl.StyleSpecification;
 
 export interface TerrainHeroMapProps {
-  visibleLayers?: LayerToggleId[];
-  onReady?: () => void;
-  initialMode?: SpatialStageMode;
-  onActivePoint?: (id: string) => void;
-  onModeChange?: (mode: SpatialStageMode) => void;
-  onLayerVisibilityChange?: (layers: LayerVisibility) => void;
+  onActivePoint?: (id: string | null) => void;
+  /** Set by HeroSection after reduced-motion/mobile checks; the map never
+   *  self-disables — the parent decides which scene to mount. */
   enableCameraSweep?: boolean;
 }
 
-const CAMERA_FLY_DURATION = 4000;
-const CAMERA_EASE_MS = 4000;
-const CAMERA_START_DELAY_MS = 1200;
-const RAF_FRAME_INTERVAL = 16;
-
-const ZONING_COLOR: Record<string, string> = {
-  residential: '#3b82f6',
-  business: '#f59e0b',
-  industrial: '#ef4444',
-};
-const ZONING_DEFAULT_COLOR = '#94a3b8';
-
-const INITIAL_CAMERA = {
-  lng: 18.4241,
-  lat: -33.82,
+const CAMERA_HOME = {
+  center: [18.4241, -33.82] as [number, number],
   zoom: 10.8,
   pitch: 62,
   bearing: -18,
 };
-const SETTLE_CAMERA = {
-  lng: 18.4241,
-  lat: -33.9249,
-  zoom: 14,
-  pitch: 55,
-  bearing: 0,
-};
 
-const BUILDING_SOURCE_LAYER = 'building';
-const FLAT_FIT_CAMERA = {
-  lng: 18.4241,
-  lat: -33.9249,
-  zoom: 12,
-  pitch: 0,
-  bearing: 0,
-};
+export const TerrainHeroMap: React.FC<TerrainHeroMapProps> = ({
+  onActivePoint,
+  enableCameraSweep = true,
+}) => {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const mapRef = React.useRef<maplibregl.Map | null>(null);
+  const sweepRef = React.useRef<number | null>(null);
+  const userTookOverRef = React.useRef(false);
+  const onActivePointRef = React.useRef(onActivePoint);
+  onActivePointRef.current = onActivePoint;
+  const [activeId, setActiveId] = React.useState<string | null>(null);
+  const [visible, setVisible] = React.useState(false);
 
-export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
-  ({
-    visibleLayers = [],
-    onReady,
-    initialMode = 'orbit',
-    onActivePoint: _onActivePoint,
-    onModeChange,
-    onLayerVisibilityChange: _onLayerVisibilityChange,
-    enableCameraSweep: _enableCameraSweep,
-  }, ref) => {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const mapRef = useRef<maplibregl.Map | null>(null);
-    const isAnimatingRef = useRef(false);
-    const isReadyRef = useRef(false);
-    const inspectedPointRef = useRef<HeroInspectPoint | null>(null);
-    const [spatialMode, setSpatialModeState] = useState<SpatialStageMode>(initialMode);
-    const [visibleLayersState, setVisibleLayersState] = useState<LayerToggleId[]>(visibleLayers);
-    const rafIdRef = useRef<number>(0);
+  // Mount MapLibre only when the hero is near/into the viewport.
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    let cancelled = false;
+    let map: maplibregl.Map | null = null;
 
-    const setSpatialMode = useCallback((mode: SpatialStageMode) => {
-      setSpatialModeState(mode);
-      onModeChange?.(mode);
-    }, [onModeChange]);
-
-    const setLayerVisible = useCallback((id: LayerToggleId, visible: boolean) => {
-      setVisibleLayersState(prev => {
-        if (visible && !prev.includes(id)) return [...prev, id];
-        if (!visible) return prev.filter(v => v !== id);
-        return prev;
-      });
-    }, []);
-
-    const flyTo = useCallback((target: CameraTarget, opts?: { durationMs?: number }) => {
-      const map = mapRef.current;
-      if (!map) return;
-      map.flyTo({
-        center: target.center,
-        zoom: target.zoom,
-        pitch: target.pitch ?? 55,
-        bearing: target.bearing ?? 0,
-        duration: opts?.durationMs ?? CAMERA_FLY_DURATION,
-        essential: true,
-      });
-    }, []);
-
-    const setAnalysisRing = useCallback((polygon: Polygon | FeatureCollection<Polygon>) => {
-      const map = mapRef.current;
-      if (!map) return;
-
-      const sourceId = 'hero-analysis-ring';
-      const layerId = 'hero-analysis-ring-fill';
-      const strokeId = 'hero-analysis-ring-stroke';
-
-      if (map.getLayer(layerId)) map.removeLayer(layerId);
-      if (map.getLayer(strokeId)) map.removeLayer(strokeId);
-      if (map.getSource(sourceId)) map.removeSource(sourceId);
-
-      const data = polygon.type === 'FeatureCollection' ? polygon : {
-        type: 'Feature' as const,
-        geometry: polygon,
-        properties: {},
-      };
-
-      map.addSource(sourceId, {
-        type: 'geojson',
-        data,
-      });
-
-      map.addLayer({
-        id: layerId,
-        type: 'fill',
-        source: sourceId,
-        paint: {
-          'fill-color': '#f59e0b',
-          'fill-opacity': 0.08,
-        },
-      }, 'hero-labels');
-
-      map.addLayer({
-        id: strokeId,
-        type: 'line',
-        source: sourceId,
-        paint: {
-          'line-color': '#f59e0b',
-          'line-width': 2,
-          'line-opacity': 0.7,
-        },
-      }, 'hero-labels');
-    }, []);
-
-    const clearAnalysisRing = useCallback(() => {
-      const map = mapRef.current;
-      if (!map) return;
-
-      const layerFill = 'hero-analysis-ring-fill';
-      const layerStroke = 'hero-analysis-ring-stroke';
-      const sourceId = 'hero-analysis-ring';
-
-      if (map.getLayer(layerFill)) map.removeLayer(layerFill);
-      if (map.getLayer(layerStroke)) map.removeLayer(layerStroke);
-      if (map.getSource(sourceId)) map.removeSource(sourceId);
-    }, []);
-
-    const setInspectedFeature = useCallback((selection: InspectSelection | null) => {
-      inspectedPointRef.current = selection ? {
-        id: selection.erfNo,
-        label: selection.erfNo,
-        coordinates: [selection.lng, selection.lat],
-        zoom: 14,
-        pitch: 55,
-        bearing: 0,
-        heading: selection.address,
-        body: selection.zoning,
-        stat: '',
-        statLabel: '',
-      } : null;
-      const map = mapRef.current;
-      if (!map) return;
-
-      const layerId = 'hero-inspected-point';
-      const sourceId = 'hero-inspected-point';
-
-      if (map.getLayer(layerId)) map.removeLayer(layerId);
-      if (map.getSource(sourceId)) map.removeSource(sourceId);
-
-      if (!selection || !isValidLngLat(selection.lng, selection.lat)) return;
-
-      map.addSource(sourceId, {
-        type: 'geojson',
-        data: {
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [selection.lng, selection.lat] },
-          properties: {},
-        },
-      });
-
-      map.addLayer({
-        id: layerId,
-        type: 'circle',
-        source: sourceId,
-        paint: {
-          'circle-radius': 8,
-          'circle-color': '#f59e0b',
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 2,
-        },
-      }, 'hero-labels');
-    }, []);
-
-    useImperativeHandle(ref, () => ({
-      ready: isReadyRef.current,
-      mode: spatialMode,
-      layers: {
-        buildings: visibleLayersState.includes('buildings'),
-        parcels: visibleLayersState.includes('parcels'),
-        analysis: visibleLayersState.includes('analysis'),
-        flows: visibleLayersState.includes('flows'),
-      },
-      setSpatialMode,
-      setLayerVisible,
-      flyTo,
-      setAnalysisRing,
-      clearAnalysisRing,
-      setInspectedFeature,
-    }), [spatialMode, visibleLayersState, setSpatialMode, setLayerVisible, flyTo, setAnalysisRing, clearAnalysisRing, setInspectedFeature]);
-
-    const prefersReducedMotion = typeof window !== 'undefined'
-      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false;
-
-    useEffect(() => {
-      const container = containerRef.current;
-      if (!container || mapRef.current) return;
-
-      const map = new maplibregl.Map({
-        container,
-        style: {
-          version: 8,
-          sources: {
-            'esri-dark-gray': {
-              type: 'raster',
-              tiles: [
-                'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-              ],
-              tileSize: 256,
-              attribution: 'Esri Dark Gray',
-            },
-            'esri-dark-gray-labels': {
-              type: 'raster',
-              tiles: [
-                'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-              ],
-              tileSize: 256,
-              attribution: 'Esri Dark Gray Reference',
-            },
-            'demotiles-terrain': {
-              type: 'raster-dem',
-              tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json'],
-              tileSize: 256,
-            },
-            'openfreemap-buildings': {
-              type: 'vector',
-              url: 'https://tiles.openfreemap.org/planet',
-            },
-            'hero-parcels': {
-              type: 'geojson',
-              data: heroSceneData.parcels,
-            },
-            'hero-flows': {
-              type: 'geojson',
-              data: heroSceneData.flows,
-            },
-          },
-          layers: [
-            {
-              id: 'esri-dark-gray-base',
-              type: 'raster',
-              source: 'esri-dark-gray',
-              paint: { 'raster-opacity': 0.85 },
-            },
-            {
-              id: 'hillshade',
-              type: 'hillshade',
-              source: 'demotiles-terrain',
-              paint: {
-                'hillshade-exaggeration': 0.6,
-                'hillshade-shadow-color': '#000000',
-                'hillshade-highlight-color': '#ffffff',
-                'hillshade-accent-color': '#000000',
-              },
-            },
-            {
-              id: 'hero-buildings-fill',
-              type: 'fill-extrusion',
-              source: 'openfreemap-buildings',
-              'source-layer': BUILDING_SOURCE_LAYER,
-              minzoom: 15,
-              paint: {
-                'fill-extrusion-color': '#334155',
-                'fill-extrusion-height': ['get', 'render_height'],
-                'fill-extrusion-base': ['get', 'render_min_height'],
-                'fill-extrusion-opacity': 0.6,
-              },
-            },
-            {
-              id: 'hero-parcels-fill',
-              type: 'fill',
-              source: 'hero-parcels',
-              paint: {
-                'fill-color': [
-                  'match',
-                  ['get', 'zoning'],
-                  'residential', ZONING_COLOR.residential,
-                  'business', ZONING_COLOR.business,
-                  'industrial', ZONING_COLOR.industrial,
-                  ZONING_DEFAULT_COLOR,
-                ],
-                'fill-opacity': 0.35,
-              },
-            },
-            {
-              id: 'hero-parcels-stroke',
-              type: 'line',
-              source: 'hero-parcels',
-              paint: {
-                'line-color': '#ffffff',
-                'line-width': 0.5,
-                'line-opacity': 0.4,
-              },
-            },
-            {
-              id: 'hero-flow-lines',
-              type: 'line',
-              source: 'hero-flows',
-              paint: {
-                'line-color': '#f59e0b',
-                'line-width': 1.5,
-                'line-opacity': 0.6,
-                'line-dasharray': [0, 4],
-              },
-            },
-            {
-              id: 'hero-labels',
-              type: 'raster',
-              source: 'esri-dark-gray-labels',
-              paint: { 'raster-opacity': 0.9 },
-            },
-          ],
-        },
-        center: [INITIAL_CAMERA.lng, INITIAL_CAMERA.lat],
-        zoom: INITIAL_CAMERA.zoom,
-        pitch: INITIAL_CAMERA.pitch,
-        bearing: INITIAL_CAMERA.bearing,
+    const boot = () => {
+      if (cancelled || mapRef.current) return;
+      map = new maplibregl.Map({
+        container: el,
+        style: HERO_STYLE,
+        center: CAMERA_HOME.center,
+        zoom: CAMERA_HOME.zoom,
+        pitch: CAMERA_HOME.pitch,
+        bearing: CAMERA_HOME.bearing,
+        interactive: false,
         attributionControl: false,
+        fadeDuration: 0,
       });
-
-      // a11y: decorative WebGL hero canvas inside aria-hidden container must not be focusable
-      map.keyboard.disable();
-      map.getContainer().setAttribute('tabindex', '-1');
-      const cv = map.getCanvasContainer().querySelector('canvas');
-      if (cv) cv.setAttribute('tabindex', '-1');
-      container.querySelectorAll('a, button').forEach((el) => el.setAttribute('tabindex', '-1'));
-
-      map.on('load', () => {
-        try {
-          map.setTerrain({
-            source: 'demotiles-terrain',
-            exaggeration: 0.8,
-          });
-        } catch (_e) {
-          // terrain type gap: MapLibre v6 type definitions incomplete
-        }
-
-        if (heroSceneData.rings) {
-          setAnalysisRing(heroSceneData.rings);
-        }
-
-        isReadyRef.current = true;
-        onReady?.();
-
-        map.on('click', (e: maplibregl.MapMouseEvent) => {
-          const clickedPoint = inspectedPointRef.current;
-          if (!clickedPoint || !isValidLngLat(clickedPoint.coordinates[0], clickedPoint.coordinates[1])) return;
-
-          const toleranceDeg = 0.001;
-          const dx = Math.abs(e.lngLat.lng - clickedPoint.coordinates[0]);
-          const dy = Math.abs(e.lngLat.lat - clickedPoint.coordinates[1]);
-          if (dx <= toleranceDeg && dy <= toleranceDeg) {
-            setInspectedFeature({
-              erfNo: clickedPoint.label,
-              address: clickedPoint.heading,
-              zoning: clickedPoint.body,
-              lng: clickedPoint.coordinates[0],
-              lat: clickedPoint.coordinates[1],
-            });
-          }
-        });
-
-        if (!prefersReducedMotion) {
-          setTimeout(() => {
-            if (!mapRef.current) return;
-            map.easeTo({
-              center: [SETTLE_CAMERA.lng, SETTLE_CAMERA.lat],
-              zoom: SETTLE_CAMERA.zoom,
-              pitch: SETTLE_CAMERA.pitch,
-              bearing: SETTLE_CAMERA.bearing,
-              duration: CAMERA_EASE_MS,
-            });
-          }, CAMERA_START_DELAY_MS);
-        }
-      });
-
-      mapRef.current = map;
-
-      return () => {
-        isReadyRef.current = false;
-        isAnimatingRef.current = false;
-        cancelAnimationFrame(rafIdRef.current);
-        map.remove();
-        mapRef.current = null;
-      };
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => {
-      const map = mapRef.current;
-      if (!map) return;
-
-      const allLayerIds = [
-        'hillshade',
-        'hero-buildings-fill',
-        'hero-parcels-fill',
-        'hero-parcels-stroke',
-        'hero-flow-lines',
-        'hero-labels',
-      ] as const;
-
-      allLayerIds.forEach(id => {
-        const visible = visibleLayersState.includes(id as LayerToggleId);
-        try {
-          if (map.getLayer(id)) {
-            map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
-          }
-        } catch (_e) {
-          // defensive: layoutProperty may fail on unloaded layers
-        }
-      });
-    }, [visibleLayersState]);
-
-    useEffect(() => {
-      const map = mapRef.current;
-      if (!map) return;
-
-      let observer: IntersectionObserver | null = null;
-
-      const startLoop = () => {
-        isAnimatingRef.current = true;
-        let lastTime = performance.now();
-
-        const tick = (now: number) => {
-          if (!isAnimatingRef.current || !mapRef.current) return;
-
-          const delta = now - lastTime;
-          if (delta >= RAF_FRAME_INTERVAL) {
-            lastTime = now;
-            try {
-              const flowsLayer = map.getLayer('hero-flow-lines');
-              if (flowsLayer) {
-                const current = map.getPaintProperty('hero-flow-lines', 'line-dasharray') as number[] | null;
-                const phase = current ? current[1] : 4;
-                const newPhase = (phase + 0.05) % 8;
-                map.setPaintProperty('hero-flow-lines', 'line-dasharray', [0, 4 + newPhase]);
-              }
-            } catch (_e) {
-              // paint property may fail during unload
-            }
-          }
-
-          rafIdRef.current = requestAnimationFrame(tick);
-        };
-
-        rafIdRef.current = requestAnimationFrame(tick);
-      };
-
-      const stopLoop = () => {
-        isAnimatingRef.current = false;
-        cancelAnimationFrame(rafIdRef.current);
-      };
-
-      observer = new IntersectionObserver(
-        entries => {
-          entries.forEach(entry => {
-            if (entry.isIntersecting) {
-              startLoop();
-            } else {
-              stopLoop();
-            }
-          });
-        },
-        { threshold: 0.1 }
+      map.addControl(
+        new maplibregl.AttributionControl({ compact: true }),
+        "bottom-right"
       );
+      // a11y: decorative preview maps must not be keyboard-focusable and must
+      // not trap Tab (fixes axe aria-hidden-focus + nested-interactive).
+      map.keyboard.disable();
+      map.getContainer().setAttribute("tabindex", "-1");
+      const cv = map.getCanvasContainer().querySelector("canvas");
+      if (cv) cv.setAttribute("tabindex", "-1");
+      map.on("load", () => {
+        if (cancelled || !map) return;
+        try {
+          map.setTerrain({ source: "dem", exaggeration: 1.6 });
+        } catch {
+          // DEM may be unavailable (preview endpoint); keep hillshade-only.
+        }
+        if (enableCameraSweep && !userTookOverRef.current) {
+          // Slow cinematic drift: long flyTo hops between sweep keys.
+          const sweepTargets = [
+            { center: [18.37, -33.9] as [number, number], bearing: -34, pitch: 60 },
+            { center: [18.48, -33.95] as [number, number], bearing: 6, pitch: 58 },
+            { center: [18.42, -33.8] as [number, number], bearing: -18, pitch: 62 },
+          ];
+          let i = 0;
+          const tick = () => {
+            if (!map || cancelled || userTookOverRef.current) return;
+            const t = sweepTargets[i % sweepTargets.length];
+            i += 1;
+            map.easeTo({
+              center: t.center,
+              bearing: t.bearing,
+              pitch: t.pitch,
+              zoom: CAMERA_HOME.zoom,
+              duration: 26000,
+              easing: (x) => x,
+            });
+            sweepRef.current = window.setTimeout(tick, 26500);
+          };
+          sweepRef.current = window.setTimeout(tick, 1200);
+        }
+      });
+      mapRef.current = map;
+      setVisible(true);
+    };
 
-      if (containerRef.current) {
-        observer.observe(containerRef.current);
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            io.disconnect();
+            const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+              .requestIdleCallback;
+if (ric) {
+             ric(() => boot(), { timeout: 1500 });
+           } else {
+             window.setTimeout(boot, 400);
+           }
+            break;
+          }
+        }
+      },
+      { rootMargin: "200px" }
+    );
+    io.observe(el);
+
+    return () => {
+      cancelled = true;
+      io.disconnect();
+      if (sweepRef.current !== null) window.clearTimeout(sweepRef.current);
+      if (map) {
+        map.remove();
+        map = null;
       }
+      mapRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-      return () => {
-        stopLoop();
-        observer?.disconnect();
-      };
-    }, []);
+  const activatePoint = React.useCallback((p: HeroInspectPoint) => {
+    if (!validateLngLat(p.coordinates[0], p.coordinates[1])) return;
+    const map = mapRef.current;
+    userTookOverRef.current = true;
+    if (sweepRef.current !== null) {
+      window.clearTimeout(sweepRef.current);
+      sweepRef.current = null;
+    }
+    setActiveId(p.id);
+    onActivePointRef.current?.(p.id);
+    map?.flyTo({
+      center: p.coordinates,
+      zoom: p.zoom,
+      pitch: p.pitch,
+      bearing: p.bearing,
+      duration: 3500,
+      essential: true,
+    });
+  }, []);
 
-    return (
-      <motion.div
+  const clearActive = React.useCallback(() => {
+    setActiveId(null);
+    onActivePointRef.current?.(null);
+    mapRef.current?.flyTo({
+      center: CAMERA_HOME.center,
+      zoom: CAMERA_HOME.zoom,
+      pitch: CAMERA_HOME.pitch,
+      bearing: CAMERA_HOME.bearing,
+      duration: 2600,
+      essential: true,
+    });
+  }, []);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden" aria-hidden="false">
+      {/* Poster layer (pre-mount / while booting): gradient so LCP paint is instant */}
+      <div
+        aria-hidden="true"
+        className={`absolute inset-0 transition-opacity duration-1000 ${
+          visible ? "opacity-0" : "opacity-100"
+        } bg-[radial-gradient(120%_80%_at_70%_-10%,rgba(14,152,217,0.22),transparent_60%),radial-gradient(90%_70%_at_20%_110%,rgba(31,56,100,0.55),transparent_60%),linear-gradient(180deg,#0b1020_0%,#0a1220_100%)]`}
+      />
+      <div
         ref={containerRef}
         className="absolute inset-0 h-full w-full"
-        aria-hidden="true"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.8 }}
+        style={{ opacity: visible ? 1 : 0, transition: "opacity 900ms ease" }}
       />
-    );
-  }
-);
 
-TerrainHeroMap.displayName = 'TerrainHeroMap';
+      {/* Grade overlays to keep copy legible over the 3D scene */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface-950/85 via-surface-950/20 to-surface-950/90"
+      />
+
+      {/* Inspect points: real buttons outside the WebGL canvas */}
+      <div className="absolute bottom-6 left-1/2 z-30 -translate-x-1/2">
+        <div
+          className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-surface-50/10 bg-surface-950/70 px-3 py-2 shadow-2xl backdrop-blur-md"
+          role="group"
+          aria-label="3D urban intelligence inspect points"
+        >
+{HERO_INSPECT_POINTS.map((p) => {
+             const active = p.id === activeId;
+             return (
+               <button
+                 key={p.id}
+                 type="button"
+                 onClick={() => activatePoint(p)}
+                 aria-pressed={active}
+                 className={`min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                   active
+                     ? "bg-primary-600 text-white border border-primary-500"
+                     : "bg-surface-800/60 text-surface-200 hover:bg-surface-700/70 border border-surface-50/10"
+                 }`}
+               >
+                 {p.label}
+               </button>
+             );
+           })}
+           {activeId && (
+             <button
+               type="button"
+               onClick={clearActive}
+               aria-label="Return to cinematic sweep"
+               className="min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold uppercase tracking-wider border border-primary-500/40 text-primary-300 hover:bg-primary-500/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+             >
+               Reset view
+             </button>
+           )}
+          {activeId && (
+            <button
+              type="button"
+              onClick={clearActive}
+              aria-label="Return to cinematic sweep"
+              className="min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold uppercase tracking-wider border border-primary-500/40 text-primary-300 hover:bg-primary-500/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Reset view
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

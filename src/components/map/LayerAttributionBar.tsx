@@ -44,7 +44,6 @@
  *   - Follows Tailwind 4 design system (surface-* and primary-* tokens only)
  *   - Fully accessible with ARIA live regions and keyboard navigation
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2.5) for WCAG 2.5.8 compliance.
- *   - 2026-09-09: Integrated DataAttributionModal for statutory open data licensing and provenance review.
  *
  * AI AGENT NOTES:
  *   - Do not obscure native MapLibre attribution / scale bar controls
@@ -65,7 +64,6 @@ import {
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 
 export interface ActiveInjectedLayer {
   id: string;
@@ -113,7 +111,6 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
-  const [showProvenanceModal, setShowProvenanceModal] = useState(false);
 
   if (!activeLayers || activeLayers.length === 0) {
     return null;
@@ -147,15 +144,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setShowProvenanceModal(true)}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-800 hover:bg-surface-700 text-[10px] text-surface-200 hover:text-white transition-colors border border-surface-700/80"
-              title="View statutory data provenance and legal licenses"
-            >
-              <ShieldCheck className="w-3 h-3 text-emerald-400" />
-              <span className="hidden sm:inline font-medium">Provenance</span>
-            </button>
+          <div className="flex items-center gap-1">
             <button
               onClick={() => setIsExpanded(!isExpanded)}
               className="p-1 rounded hover:bg-surface-800 text-surface-300 hover:text-surface-100 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary-500"
@@ -287,11 +276,6 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
           )}
         </AnimatePresence>
       </div>
-
-      <DataAttributionModal
-        isOpen={showProvenanceModal}
-        onClose={() => setShowProvenanceModal(false)}
-      />
     </div>
   );
 };

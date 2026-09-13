@@ -43,7 +43,6 @@
  *     results: ParcelRecord[] (aliased as ErfRecord[] for compat), isSearching, error
  *
  * CHANGE NOTES:
- *   - 2026-09-11 (Boost P0): Added sg26Code and suburb normalization to live CCT and cadastre store search suggestions.
  *   - Integrated offline-first cadastre caching layer as primary 0ms type-ahead resolver.
  *   - Preserved instant cadastre score-based ranking during activeCenter distance sort.
  *   - Enhanced suggestion deduplication by both ID and erfNumber.
@@ -75,7 +74,7 @@ import {
 } from '@/services/offlineCadastreService';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord as CanonicalParcelRecord } from '@/types/domain';
-import { isValidLngLat, formatSyntheticSg26 } from '@/types/domain';
+import { isValidLngLat } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 
 export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';
@@ -424,18 +423,14 @@ export function useErfSearch() {
         const tier2Records = (matchedTier2.map(p => {
           const valid = toValidGeoPoint(p.center.lng, p.center.lat);
           if (!valid) return null;
-          const rawErf = p.erfNumber || '';
-          const syntheticSg26 = rawErf ? formatSyntheticSg26(rawErf, p.suburb) : undefined;
           return {
             id: p.id,
             erfNumber: p.erfNumber,
             allotmentArea: p.suburb,
-            suburb: p.suburb,
             address: p.address,
             center: valid,
             status: 'demo' as const,
             zoning: p.zoningDescription,
-            sg26Code: syntheticSg26,
             geometry: { type: 'Polygon', coordinates: p.coordinates },
             parcelFeature: {
               type: 'Feature',
@@ -448,8 +443,7 @@ export function useErfSearch() {
                 MUNICNAME: p.municipality,
                 ZONING: p.zoningDescription,
                 ADRS_STRT_NAME: p.address,
-                MARKET_VALUATION: p.valuationZar,
-                SG26_CODE: syntheticSg26
+                MARKET_VALUATION: p.valuationZar
               }
             }
           };
@@ -499,25 +493,15 @@ export function useErfSearch() {
 
             const fallbackErf = erfQueryMatch?.erfNum || (props.OBJECTID ? String(props.OBJECTID) : 'Unknown');
             const erfNumber = props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || fallbackErf;
-            const suburbName = props.ADRS_SBRB || props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || 'Cape Town';
-
-            const rawSg26 = props.SG26_CODE;
-            const isValidSg26 = typeof rawSg26 === 'string' && rawSg26.length === 26;
-            const cctSg26 = isValidSg26
-              ? rawSg26
-              : (erfNumber && erfNumber !== 'Unknown' ? formatSyntheticSg26(erfNumber, suburbName) : undefined);
 
             return {
               id: `cct-${props.OBJECTID}`,
               erfNumber,
               allotmentArea: props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town',
-              suburb: suburbName,
               address: formattedAddress,
               center: valid,
               status: 'live',
               zoning: props.ZONING || props.zoning || 'Not available from source',
-              sg26Code: cctSg26,
-              properties: props,
               geometry: f.geometry,
               parcelFeature: f
             };

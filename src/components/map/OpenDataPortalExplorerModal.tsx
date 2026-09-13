@@ -49,7 +49,6 @@
  *   - Integrated GEE status check with honest unconfigured UI states and zero fake satellite data
  *   - Added Custom GeoJSON feed validator with EPSG:4326 invariants and Null-Island [0,0] rejection
  *   - Retained 100% backward compatibility for existing map layer injection callbacks
- *   - 2026-09-09: Added keyboard Escape key dismissal listener for WCAG modal compliance.
  *
  * AI AGENT NOTES:
  *   - All spatial coordinates conform strictly to EPSG:4326 [longitude, latitude]
@@ -139,18 +138,6 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [isValidatingCustomFeed, setIsValidatingCustomFeed] = useState(false);
   const [validatedCustomLayer, setValidatedCustomLayer] = useState<DiscoveredGeospatialLayer | null>(null);
   const [validatedCustomPayload, setValidatedCustomPayload] = useState<OpenDatasetFeaturePayload | null>(null);
-
-  // Keyboard accessibility: Escape key dismisses open modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Filter curated datasets
   const filteredCurated = useMemo(() => {

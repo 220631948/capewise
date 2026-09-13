@@ -50,7 +50,7 @@
  *     using requestIdleCallback to avoid blocking landing page LCP (P7b)
  *     - Protected routes (/app/*) initialize auth immediately
  *     - Public routes defer auth initialization using requestIdleCallback
- *   - 2026-09-09: Stabilized dev user restoration with userRef value guard to prevent redundant setUser calls and cascading consumer remount loops, while ensuring useAppStore remains synchronized with the dev session.
+ *     - Falls back to setTimeout if requestIdleCallback not supported
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -163,8 +163,6 @@ const getInitialDevUser = (): { user: User | null; claims: Record<string, any> |
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const initialDev = getInitialDevUser();
   const [user, setUser] = useState<User | null>(initialDev.user);
-  const userRef = React.useRef<User | null>(initialDev.user);
-  userRef.current = user;
   const [claims, setClaims] = useState<Record<string, any> | null>(initialDev.claims);
   const [loading, setLoading] = useState(initialDev.user ? false : true);
   const [isAuthReady, setIsAuthReady] = useState(initialDev.user ? true : false);
@@ -331,17 +329,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
           const cachedDevUser = localStorage.getItem('capewise_dev_user');
           if (cachedDevUser) {
             const devData = JSON.parse(cachedDevUser);
-            if (userRef.current && userRef.current.uid === devData.uid && (userRef.current as any).role === devData.role) {
-              if (!isMountedRef.current) return;
-              if (useAppStore.getState().user?.uid !== devData.uid) {
-                useAppStore.getState().setAuth(userRef.current, 'dev-mock-id-token');
-              }
-              setLoading(false);
-              setIsAuthReady(true);
-              useAppStore.getState().setAuthLoading(false);
-              if (resolveAuthReady) resolveAuthReady();
-              return;
-            }
             const mockUser = {
               uid: devData.uid,
               email: devData.email,
@@ -360,7 +347,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
               getIdToken: async () => 'dev-mock-id-token'
             } as unknown as User;
             if (!isMountedRef.current) return;
-            userRef.current = mockUser;
             setUser(mockUser);
             setClaims({
               role: devData.role,

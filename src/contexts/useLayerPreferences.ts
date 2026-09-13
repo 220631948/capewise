@@ -37,8 +37,6 @@
  *   - Sync queue drains are single-flight and merge-batched (one updateDoc
  *     per drain, last-write-wins) to prevent write amplification loops.
  *   - Stabilized updatePreferences with useCallback and functional setPreferences updater to prevent React effect cascade loops.
- *   - 2026-09-09: Stabilized loadPreferences dependency on user?.uid to eliminate load and queue drain churn on user reference updates.
- *   - 2026-09-11: Bypass remote Firestore network writes during automated Lighthouse audits to eliminate Listen/channel hangs.
  *
  * AI AGENT NOTES:
  *   - Writes go to Firestore path userPreferences/{uid}.
@@ -139,15 +137,10 @@ export function useLayerPreferences() {
       setError(null);
       
       try {
-        const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
         // Attempt IndexedDB first as a reliable offline-first cache
         const localPrefs = await getLocalPreferences(user.uid);
         if (localPrefs && isMounted) {
           setPreferences(localPrefs);
-        }
-        if (isLighthouseAudit) {
-          if (isMounted) setLoading(false);
-          return;
         }
 
         const prefRef = doc(db, 'userPreferences', user.uid);
@@ -263,7 +256,7 @@ export function useLayerPreferences() {
       isMounted = false;
       window.removeEventListener('online', handleOnline);
     };
-  }, [user?.uid]);
+  }, [user]);
 
   const updatePreferences = useCallback(async (updates: Partial<LayerPreferences>) => {
     if (!user) throw new Error("Must be logged in to update layer preferences");
@@ -284,10 +277,6 @@ export function useLayerPreferences() {
     });
 
     try {
-      const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-      if (isLighthouseAudit) {
-        return;
-      }
       if (!navigator.onLine) {
         throw new Error("Local offline state detected");
       }

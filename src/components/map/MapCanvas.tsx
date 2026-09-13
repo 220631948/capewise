@@ -64,9 +64,6 @@
  *   - Empty state triggers only when activeLayers.length === 0 and not loading.
  *   - 2026-09-07: MapCanvasStatusOverlay coordinates zoomGated layer status, displaying
  *     a single, unified top-center pill when active layers are below minzoom threshold.
- *   - 2026-09-11: Empty-state overlay is pointer-events-none — it is purely
- *     informational (icon + skeletons) and must never swallow map controls,
- *     pan/zoom gestures, or the harness zoom-in click on the default map.
  *
  * AI AGENT NOTES:
  *   - Add new layers via registry — do not hard-code paint here beyond
@@ -352,7 +349,7 @@ export const MapCanvasStatusOverlay: React.FC<{
 
       {/* Empty state when no layers visible and not loading */}
       {isEmpty && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-surface-50/60 dark:bg-surface-950/60 p-6 backdrop-blur-[1px]">
+        <div className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-surface-50/60 dark:bg-surface-950/60 p-6 backdrop-blur-[1px]">
           <div className="w-full max-w-md rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-6 shadow-xl">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary-500/10 border border-primary-500/20">
               <Layers className="h-6 w-6 text-primary-500" />

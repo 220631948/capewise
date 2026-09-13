@@ -36,7 +36,6 @@
  *   - Null queryObj skips subscription entirely
  *   - Callback and setup/cleanup errors are logged, never thrown
  *   - Added auth guard — skips subscription when auth.currentUser is null; relies on deps change to retry after auth
- *   - 2026-09-11: Bypass persistent Firestore subscriptions during automated Lighthouse audits to eliminate Listen/channel network hangs.
  *
  * AI AGENT NOTES:
  *   - listenerId must be unique per logical subscription to avoid collisions; derive from activeProject.id/tenantId and keep stable per logical stream
@@ -71,10 +70,6 @@ export function useSafeFirestoreListener(
 
   useEffect(() => {
     if (!queryObj) return;
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (isLighthouseAudit) {
-      return;
-    }
     // Auth guard: skip unauthenticated subscriptions to avoid Watch stream corruption (b815/ca9).
     // Hook will re-run when auth Hydrates and deps (user.uid/tenantId) change.
     if (!auth.currentUser) {

@@ -37,7 +37,6 @@
  *   - translateZ/perspective: translate-z-* classes are no-ops; use inline translateZ in preserve-3d parent (see docs at file end)
  *   - 2026-09-05 perf: .landing-noise (file end) renders the landing texture
  *     from a same-origin inline SVG — no third-party image origin on first paint.
- *   - 2026-09-11 (Lighthouse Tier 0 / R2): Removed the CSS `filter` from `#map-canvas`; raster saturation/contrast now handled by MapLibre paint properties with a brightened inline canvas background, removing the expensive composited filter layer.
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
@@ -140,6 +139,7 @@
 
 #map-canvas {
   @apply w-full h-full;
+  filter: saturate(1.05) contrast(1.02);
 }
 
 .maplibregl-canvas-container {
@@ -313,108 +313,3 @@ body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
 }
 
-
-/* ============================================================
- * SPATIAL INTELLIGENCE UI SYSTEM — ADD-ONLY (2026-09-10)
- * Landing 3D spatial redesign utilities.
- * All classes are additive — no existing rules modified.
- * ============================================================ */
-
-/* Geo-grid background pattern for spatial context sections */
-.spatial-grid-bg {
-  background-image:
-    linear-gradient(rgba(14, 152, 217, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(14, 152, 217, 0.04) 1px, transparent 1px);
-  background-size: 48px 48px;
-}
-
-/* Scan-line sweep animation used on spatial data cards */
-@keyframes spatial-scan {
-  0%   { transform: translateY(-100%); opacity: 0; }
-  10%  { opacity: 0.6; }
-  90%  { opacity: 0.6; }
-  100% { transform: translateY(100%); opacity: 0; }
-}
-
-.spatial-scan-line::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(14, 152, 217, 0.6), transparent);
-  animation: spatial-scan 4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-/* Terrain depth glow — applied to TerrainHeroMap wrapper */
-.terrain-depth-glow {
-  box-shadow:
-    inset 0 0 120px rgba(14, 152, 217, 0.06),
-    inset 0 -60px 80px rgba(2, 6, 23, 0.5);
-}
-
-/* GeoConnection animated dash — used in SpatialWorkflowStrip connectors */
-@keyframes geo-dash-flow {
-  0%   { stroke-dashoffset: 24; }
-  100% { stroke-dashoffset: 0; }
-}
-
-/* Spatial pulse beacon — used for live data indicators */
-@keyframes spatial-pulse-ring {
-  0%   { transform: scale(1); opacity: 0.6; }
-  100% { transform: scale(2.4); opacity: 0; }
-}
-
-.spatial-pulse-beacon {
-  position: relative;
-}
-.spatial-pulse-beacon::before {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: spatial-pulse-ring 2s ease-out infinite;
-  pointer-events: none;
-}
-
-/* Layer depth shimmer — applied to SpatialCard on hover */
-@keyframes layer-shimmer {
-  0%   { background-position: -200% center; }
-  100% { background-position: 200% center; }
-}
-
-.layer-shimmer {
-  background: linear-gradient(
-    105deg,
-    transparent 40%,
-    rgba(14, 152, 217, 0.08) 50%,
-    transparent 60%
-  );
-  background-size: 200% 100%;
-  animation: layer-shimmer 3s ease-in-out infinite;
-}
-
-/* HUD glass surface — hero command panel */
-.hud-glass {
-  background: rgba(2, 6, 23, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-}
-
-/* Zoning colour legend dot helpers (used in parcel/layer displays) */
-.zoning-residential { background-color: #3b82f6; }
-.zoning-business    { background-color: #f59e0b; }
-.zoning-industrial  { background-color: #ef4444; }
-.zoning-mixed-use   { background-color: #8b5cf6; }
-.zoning-open-space  { background-color: #22c55e; }
-
-/* Motion-reduced overrides: pause all spatial animations */
-@media (prefers-reduced-motion: reduce) {
-  .spatial-scan-line::after,
-  .layer-shimmer,
-  .spatial-pulse-beacon::before {
-    animation: none !important;
-  }
-}

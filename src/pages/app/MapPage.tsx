@@ -68,10 +68,6 @@
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
- *   - 2026-09-13 (Panel Layout Refactor): Replaced manual pointer-drag resizer and ad-hoc flex
- *     layout with WorkspacePanelLayout using react-resizable-panels (autoSaveId="map-workspace-layout");
- *     orchestrates 4 panels (CollapsibleSidebar, Property Intelligence LayerPanel, Map Viewport,
- *     RightDetailDrawer) with local persistence, map drag shielding, and mobile sheet isolation.
  *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
  *   - Performance & A11y optimization: Lazy-loaded modal/drawer components (RightDetailDrawer, AI panels, etc.) wrapped in Suspense; added aria-label on active data opacity slider.
  *   - SuperAdmin browse mode & impersonation support: allows super admin to browse general map or impersonate tenant users cleanly.
@@ -139,21 +135,7 @@
  *   - 2026-09-08: Injected maplibregl and workerUrl via @/utils/maplibreConfig into react-map-gl Map to permanently resolve GeoJSON worker 404s.
  *   - 2026-09-08: Updated glyphs endpoint from demotiles to fonts.openmaptiles.org to eliminate 404 font range errors in console.
  *   - 2026-09-08: Gated all Map child sources and layers on isMapReady to eliminate style diff failure warnings and prevent MapLibre rebuilding style from scratch on initial mount.
- *   - 2026-09-08: Memoized terrainSpecification with useMemo([showHillshade]) to prevent MapLibre terrain re-instantiation and style recreation loops on every render.
- *   - 2026-09-08 UX: Implemented Decision D-05 dynamic MapLibre camera padding (padding={dynamicCameraPadding}) responding to LayerPanel and RightDetailDrawer expansion, ensuring selected parcels remain centered and unobstructed; added Escape key dismissal hierarchy for context menus, drawers, and selections.
  *   - 2026-09-08 perf: Tree-shook @turf/turf using modular @turf/* packages; strictly gated heavy lazy modals to on-demand activation; instituted Lean Core Default layers on cold start without deferred auto-expansion timer.
- *   - 2026-09-09: Responsive mobile left panel: bounded expanded panel to max-h-[50vh] on mobile (h-14 when collapsed) to preserve visible and interactive map canvas.
- *   - 2026-09-09: Preserved single MapLibre instance lifecycle via initialViewStateRef and memoized terrainSpecification without test-telemetry pollution.
- *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
- *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment transit walking radius with robust [lat, lng]/[lng, lat] coordinate normalization, Null-Island guardrail, and true geometry intersection via queryIntersectingFeatures; wired pendingGisAgentQuery and initialQuery to UnifiedIntelligenceRail for 1-click parcel AI bridge.
- *   - 2026-09-11 (Boost P0): Added handleSaveBufferToDrawings saving volatile 500m catchment buffer to project drawings with user_drawings layer activation; added automatic buffer clearance on selected parcel deselect.
- *   - 2026-09-11: Optimized cold-start performance during automated Lighthouse audits by suppressing heavy ArcGIS layer defaults and deferring secondary OverviewMiniMap dual-WebGL initialization.
- *   - 2026-09-11: Guarded all 5 debounced preference sync effects during automated Lighthouse audits to prevent Firestore Listen/channel network connection hangs.
- *   - 2026-09-11 (Lighthouse Tier 0 / R1): Coalesced the map & layer opacity slider update through requestAnimationFrame (single setState flush per frame) in the MapPage control-data opacity slider, eliminating main-thread churn during high-frequency slider drags.
- *   - 2026-09-11 (Lighthouse Tier 0 / R1 type fix): pendingOpacityRef and the
- *     rAF coalescing flush use globalThis.Map explicitly because `Map` is bound
- *     to the react-map-gl/maplibre component in this module; revert to `new Map()`
- *     and tsc fails with TS2350/TS2554/TS2559.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -179,8 +161,6 @@ import Map, {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
-import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
-import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
 import { MapController } from "@/components/map/MapController";
@@ -225,13 +205,6 @@ import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
 import { AgentScratchpadLayers } from "@/components/map/AgentScratchpadLayers";
-import { NeighborhoodMapLayers } from "@/components/neighborhood/NeighborhoodMapLayers";
-import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
-import {
-  createZoningEnvelopeFeature,
-  get3DMassingCameraConfig,
-  get2DOverviewCameraConfig,
-} from "@/services/ZoningEnvelopeMassingService";
 
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
@@ -314,7 +287,7 @@ import { Button } from "@/components/ui/Button";
 import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
 import { VECTOR_LAYERS } from "@/hooks/useVectorLayer";
 import { AnnotationCard } from "@/components/annotations/AnnotationCard";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
+import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { MapLegend } from "@/components/map/MapLegend";
 import { getViewportBBox } from "@/utils/getViewportBBox";
@@ -431,8 +404,6 @@ export const MapPage = () => {
   // Map Moving State (for auto-hiding controls)
   const [isMapMoving, setIsMapMoving] = useState(false);
   const mapMoveTimerRef = useRef<any>(null);
-  const pendingOpacityRef = useRef<globalThis.Map<string, number>>(new globalThis.Map());
-  const opacityRafRef = useRef<number | null>(null);
 
   // Cleanup map move timer on unmount
   useEffect(() => {
@@ -440,12 +411,8 @@ export const MapPage = () => {
       if (mapMoveTimerRef.current) {
         clearTimeout(mapMoveTimerRef.current);
       }
-      if (opacityRafRef.current !== null) {
-        cancelAnimationFrame(opacityRafRef.current);
-      }
     };
   }, []);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [desktopWidth, setDesktopWidth] = useState(360);
   const [isPanelExpanded, setIsPanelExpanded] = useState(true);
   const [panelWidth, setPanelWidth] = useState(320);
@@ -568,32 +535,18 @@ export const MapPage = () => {
     setIsSpreadsheetOpen(true);
   }, []);
 
-  const [pendingGisAgentQuery, setPendingGisAgentQuery] = useState<string | null>(null);
-
-  // Listen for open spreadsheet, open geoprocessing, open data hub, and open gis agent custom events
+  // Listen for open spreadsheet and open data hub custom events
   useEffect(() => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
-    const handleOpenGisAgent = () => setShowGisAgent(true);
-    const handleGisAgentQuery = (e: Event) => {
-      const customEvent = e as CustomEvent<{ query?: string }>;
-      if (customEvent.detail?.query) {
-        setPendingGisAgentQuery(customEvent.detail.query);
-        setShowGisAgent(true);
-      }
-    };
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
     window.addEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
     window.addEventListener('capewise:open-data-hub', handleOpenDataHub);
-    window.addEventListener('capewise:open-gis-agent', handleOpenGisAgent);
-    window.addEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     return () => {
       window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
       window.removeEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
       window.removeEventListener('capewise:open-data-hub', handleOpenDataHub);
-      window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
-      window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
   }, []);
 
@@ -763,61 +716,31 @@ export const MapPage = () => {
     setEnvelopeScenario(null);
   }, []);
 
-  const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
-
   const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
     setIs3dEnvelopeActive(active);
     setEnvelopeScenario(scenario);
   }, []);
 
-  const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
-    const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive) return null;
+  const assembled3dEnvelopeGeoJson = useMemo(() => {
+    if (!is3dEnvelopeActive || assembledParcels.length === 0 || !envelopeScenario) return null;
+    const { mergedGeometry } = mergeParcelGeometries(assembledParcels);
+    if (!mergedGeometry) return null;
 
-    // 1. Primary path: Single selected parcel
-    if (selectedErf?.geometry) {
-      try {
-        const featAny = selectedErf as Record<string, any>;
-        const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
-        const envelopeFeat = createZoningEnvelopeFeature({
-          id: selectedErf.id,
-          erfNumber: selectedErf.erfNumber,
-          areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
-          geometry: selectedErf.geometry
-        });
-        return {
-          type: "FeatureCollection" as const,
-          features: [envelopeFeat]
-        };
-      } catch (err) {
-        console.warn('[MapPage] Error generating 3D massing envelope for selected parcel:', err);
-      }
-    }
-
-    // 2. Multi-parcel assembly path
-    if (assembledParcels.length > 0) {
-      const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
-      if (mergedGeometry) {
-        try {
-          const envelopeFeat = createZoningEnvelopeFeature({
-            id: 'assembled-site',
-            areaSqm: combinedAreaSqm,
-            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
-            geometry: mergedGeometry.geometry
-          });
-          return {
-            type: "FeatureCollection" as const,
-            features: [envelopeFeat]
-          };
-        } catch (err) {
-          console.warn('[MapPage] Error generating 3D massing envelope for assembled parcels:', err);
+    return {
+      type: "FeatureCollection" as const,
+      features: [
+        {
+          ...mergedGeometry,
+          properties: {
+            height: envelopeScenario.maxHeightMeters || 15,
+            baseHeight: 0,
+            color: envelopeScenario.zoningCode.startsWith("MU") ? "#6366f1" : envelopeScenario.zoningCode.startsWith("GB") ? "#0ea5e9" : "#10b981",
+            opacity: 0.75,
+          }
         }
-      }
-    }
-
-    return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, selectedErf, assembledParcels, envelopeScenario]);
+      ]
+    };
+  }, [is3dEnvelopeActive, assembledParcels, envelopeScenario]);
 
   // Drawing state
   const [drawMode, setDrawMode] = useState<DrawMode>("select");
@@ -878,22 +801,6 @@ export const MapPage = () => {
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
   const [osintDrawerInfo, setOsintDrawerInfo] = useState<{layerId: string, feature: any} | null>(null);
   const isRightDrawerActive = Boolean(drawerOpen || osintDrawerInfo);
-
-  // Dynamic Map Canvas Padding (Decision D-05): Keep parcels centered in unobstructed canvas
-  const dynamicCameraPadding = useMemo(() => {
-    if (typeof window === 'undefined' || window.innerWidth < 768) {
-      return { top: 60, bottom: isRightDrawerActive ? 300 : 20, left: 16, right: 16 };
-    }
-    const leftPad = isPanelExpanded ? panelWidth : 48;
-    const rightPad = isRightDrawerActive ? desktopWidth : 0;
-    return {
-      top: 64,
-      bottom: 24,
-      left: leftPad + 24,
-      right: rightPad + 24
-    };
-  }, [isPanelExpanded, panelWidth, isRightDrawerActive, desktopWidth]);
-
   const { saveVerification } = useOSINTVerification();
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
 
@@ -912,75 +819,6 @@ export const MapPage = () => {
   const [oamHealth, setOamHealth] = useState<'healthy'|'degraded'|'offline'>('healthy');
   const [oamErrorMsg, setOamErrorMsg] = useState<string | null>(null);
   const [customSources, setCustomSources] = useState<any[]>([]);
-
-  // Adjust MapLibre camera padding dynamically on panel expand/collapse
-  useEffect(() => {
-    if (!mapRef.current || !isMapReady || !selectedErf) return;
-    try {
-      mapRef.current.easeTo({
-        padding: dynamicCameraPadding,
-        duration: 350
-      });
-    } catch {
-      // Safe fallback if map instance is animating
-    }
-  }, [dynamicCameraPadding, isMapReady, selectedErf]);
-
-  // R3: Dynamic Camera Tilt & Perspective Coordination for 3D Massing
-  useEffect(() => {
-    if (!mapRef.current || !isMapReady) return;
-
-    if (drawerOpen && rightDrawerTab === 'massing3d' && selectedErf) {
-      let centerLng: number | undefined;
-      let centerLat: number | undefined;
-
-      if (selectedErf.center) {
-        if (Array.isArray(selectedErf.center)) {
-          centerLng = selectedErf.center[0];
-          centerLat = selectedErf.center[1];
-        } else {
-          centerLng = (selectedErf.center as any).lng;
-          centerLat = (selectedErf.center as any).lat;
-        }
-      } else if (selectedErf.geometry) {
-        try {
-          const centroid = turf.centroid(selectedErf.geometry as any);
-          centerLng = centroid.geometry.coordinates[0];
-          centerLat = centroid.geometry.coordinates[1];
-        } catch {
-          // Centroid fallback handled
-        }
-      }
-
-      if (typeof centerLng === 'number' && typeof centerLat === 'number' && !isNaN(centerLng) && !isNaN(centerLat)) {
-        try {
-          const cameraConfig = get3DMassingCameraConfig([centerLng, centerLat]);
-          mapRef.current.easeTo({
-            pitch: cameraConfig.pitch,
-            bearing: cameraConfig.bearing,
-            center: cameraConfig.center,
-            duration: cameraConfig.duration
-          });
-        } catch {
-          // Safeguard
-        }
-      }
-    } else if (!drawerOpen || rightDrawerTab === 'overview' || rightDrawerTab === 'env') {
-      try {
-        const currentPitch = mapRef.current.getPitch();
-        if (currentPitch > 5) {
-          const resetConfig = get2DOverviewCameraConfig();
-          mapRef.current.easeTo({
-            pitch: resetConfig.pitch,
-            bearing: resetConfig.bearing,
-            duration: resetConfig.duration
-          });
-        }
-      } catch {
-        // Safeguard
-      }
-    }
-  }, [drawerOpen, rightDrawerTab, selectedErf?.id, isMapReady]);
 
   // 1. Zonation Overlay GeoJSON
   const zonationOverlayGeoJson = useMemo(() => {
@@ -1468,15 +1306,11 @@ export const MapPage = () => {
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
   const [webglAvailable] = useState(() => isWebGLAvailable());
-  const isLighthouseAudit = useMemo(() => typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent)), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
     () => {
-      if (typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent))) {
-        return [];
-      }
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
         ? initialSession.activeLayers 
         : ['erf_boundaries', 'zoning_dms'];
@@ -1906,7 +1740,6 @@ export const MapPage = () => {
 
   const lastSyncedLayersRef = useRef<string>('');
   useEffect(() => {
-    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       const layersKey = JSON.stringify(activeLayers);
@@ -1919,7 +1752,7 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [activeLayers, updatePreferences, isLighthouseAudit]);
+  }, [activeLayers, updatePreferences]);
 
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
   const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
@@ -2004,7 +1837,6 @@ export const MapPage = () => {
 
   const lastSyncedOpacitiesRef = useRef<string>('');
   useEffect(() => {
-    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       const opacitiesKey = JSON.stringify(layerOpacities);
@@ -2017,11 +1849,10 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [layerOpacities, updatePreferences, isLighthouseAudit]);
+  }, [layerOpacities, updatePreferences]);
 
   const lastSyncedThemeRef = useRef<string>('');
   useEffect(() => {
-    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (mapTheme !== prefs.mapTheme && lastSyncedThemeRef.current !== mapTheme) {
@@ -2032,11 +1863,10 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [mapTheme, updatePreferences, isLighthouseAudit]);
+  }, [mapTheme, updatePreferences]);
 
   const lastSyncedBaseMapRef = useRef<string>('');
   useEffect(() => {
-    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (baseMap !== prefs.baseMap && lastSyncedBaseMapRef.current !== baseMap) {
@@ -2047,10 +1877,9 @@ export const MapPage = () => {
         return () => clearTimeout(handler);
       }
     }
-  }, [baseMap, updatePreferences, isLighthouseAudit]);
+  }, [baseMap, updatePreferences]);
 
   useEffect(() => {
-    if (isLighthouseAudit) return;
     const prefs = layerPrefsRef.current;
     if (!prefs || !initialLockRef.current) return;
     
@@ -2082,8 +1911,7 @@ export const MapPage = () => {
     viewState.zoom, 
     viewState.pitch, 
     viewState.bearing, 
-    updatePreferences,
-    isLighthouseAudit
+    updatePreferences
   ]);
 
   // GIS Agent Spatial Event Listeners
@@ -2168,48 +1996,24 @@ export const MapPage = () => {
         if (drawing) {
            featureGeometry = typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
         }
-      } else if (selectedErf?.center) {
-        const center = selectedErf.center as any;
-        let lng: number | undefined;
-        let lat: number | undefined;
-        if (Array.isArray(center) && center.length >= 2) {
-          const a = Number(center[0]);
-          const b = Number(center[1]);
-          // South Africa / Cape Town is ~ [18.4, -33.9]. If a is negative and b is positive, coords are [lat, lng]
-          if (a < 0 && b > 0) {
-            lat = a;
-            lng = b;
-          } else {
-            lng = a;
-            lat = b;
-          }
-        } else if (typeof center === 'object' && center !== null) {
-          lng = Number(center.lng ?? center.lon ?? center.longitude);
-          lat = Number(center.lat ?? center.latitude);
-        }
-        if (typeof lng === 'number' && typeof lat === 'number' && !isNaN(lng) && !isNaN(lat)) {
-          if (!(lng === 0 && lat === 0) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) {
-            featureGeometry = turf.point([lng, lat]);
-          }
-        }
       }
     }
 
     if (showBuffer && featureGeometry) {
       try {
-        const buffered = turf.buffer(featureGeometry as any, 500, { units: 'meters' });
+        const buffered = turf.buffer(featureGeometry as any, 50, { units: 'meters' });
         setBufferFeature(buffered);
         
-        // Analyze buffer with true geometry intersection
+        // Analyze buffer
         setIsAnalyzingBuffer(true);
         setTimeout(() => {
           const map = mapRef.current?.getMap();
-          if (map && buffered) {
+          if (map) {
             const features = map.queryRenderedFeatures();
             const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
             if (targetPolygon) {
-              const { grouped } = queryIntersectingFeatures(targetPolygon, features);
-              setBufferResults(grouped);
+              const results = queryFeaturesInPolygon(targetPolygon, features);
+              setBufferResults(results);
             }
           }
           setIsAnalyzingBuffer(false);
@@ -2224,62 +2028,6 @@ export const MapPage = () => {
       setBufferResults([]);
     }
   }, [showBuffer, selectedErf, selectedDrawingId, drawings]);
-
-  // Auto-clear volatile buffer when selected parcel is cleared
-  useEffect(() => {
-    if (!selectedErf) {
-      setShowBuffer(false);
-      setBufferFeature(null);
-      setBufferResults([]);
-    }
-  }, [selectedErf]);
-
-  const [isSavingBuffer, setIsSavingBuffer] = useState(false);
-
-  const handleSaveBufferToDrawings = useCallback(async () => {
-    if (!bufferFeature || !selectedErf) return;
-    setIsSavingBuffer(true);
-    try {
-      const targetGeom = (bufferFeature.type === 'FeatureCollection' ? bufferFeature.features[0]?.geometry : bufferFeature.geometry) || bufferFeature;
-      const erfNum = selectedErf.erfNumber || (selectedErf as any)?.properties?.PRTY_NMBR || 'Parcel';
-      const address = selectedErf.address || `ERF ${erfNum}`;
-
-      const newId = await createDrawing({
-        title: `500m Catchment: ERF ${erfNum}`,
-        geometryType: (targetGeom.type as 'Polygon') || 'Polygon',
-        geometry: targetGeom,
-        style: {
-          strokeColor: '#8b5cf6',
-          strokeWidth: 2,
-          fillColor: '#8b5cf6',
-          fillOpacity: 0.15,
-        },
-        privacy: 'private',
-        sourceRefs: [address],
-        parcelId: selectedErf.id || null,
-        projectId: activeProject?.id || null,
-      });
-
-      if (!activeLayers.includes('user_drawings')) {
-        setActiveLayers(prev => [...prev, 'user_drawings']);
-      }
-
-      toast({
-        title: 'Catchment Buffer Saved',
-        description: `500m catchment buffer for ERF ${erfNum} saved to project drawings.`,
-      });
-      return newId;
-    } catch (err: any) {
-      console.error('Failed to save buffer to drawings:', err);
-      toast({
-        title: 'Save Buffer Failed',
-        description: err?.message || 'Could not save buffer to project drawings.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsSavingBuffer(false);
-    }
-  }, [bufferFeature, selectedErf, createDrawing, activeProject?.id, activeLayers, toast]);
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
@@ -2766,32 +2514,14 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChange('lasso');
       if (e.key === '4') handleSelectionModeChange('box');
       if (e.key === 'Escape') {
-        if (contextMenu) {
-          setContextMenu(null);
-          return;
-        }
-        if (osintDrawerInfo) {
-          setOsintDrawerInfo(null);
-          return;
-        }
-        if (drawerOpen) {
-          setDrawerOpen(false);
-          return;
-        }
-        if (popupInfo || selectedErf) {
-          setPopupInfo(null);
-          setSelectedErf(null);
-          return;
-        }
         if (spatialSelection.selectedCount > 0) {
-          spatialSelection.clear();
-          return;
+          // Single escape clears selection if in select mode; double behaviour handled separately
         }
       }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection.mode, spatialSelection.selectedCount, spatialSelection.clear, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf]);
+  }, [spatialSelection.mode, spatialSelection.selectedCount]);
 
   const handleDeleteDrawing = async () => {
     if (selectedDrawingId) {
@@ -2960,7 +2690,7 @@ export const MapPage = () => {
         if (bbox && bbox.length === 4 && mapRef.current) {
           mapRef.current.fitBounds(
             [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
-            { padding: dynamicCameraPadding, maxZoom: 19.5, duration: 1200 }
+            { padding: 120, maxZoom: 19.5, duration: 1200 }
           );
           return;
         }
@@ -2985,8 +2715,7 @@ export const MapPage = () => {
       mapRef.current.flyTo({
         center: flyCenter,
         zoom: 18.5,
-        duration: 1200,
-        padding: dynamicCameraPadding
+        duration: 1200
       });
     }
   };
@@ -3291,7 +3020,7 @@ export const MapPage = () => {
   const mapStyle = useMemo(() => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
     sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
     layers: [
       {
@@ -3318,15 +3047,10 @@ export const MapPage = () => {
     "suburb-anomaly-symbol"
   ], [activeLayers]);
 
-  const terrainSpecification = useMemo(
-    () => (showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
-    [showHillshade]
-  );
-
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
     sprite: "https://demotiles.maplibre.org/styles/osm-bright-gl-style/sprite",
     layers: [
       {
@@ -3385,19 +3109,17 @@ export const MapPage = () => {
   }
 
   return (
-    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="flex flex-col h-full w-full bg-surface-50 overflow-hidden">
+    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="flex flex-col md:flex-row h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
-      <WorkspacePanelLayout
-        className="flex-1 min-h-0"
-        sidebarContent={
-          <CollapsibleSidebar
-            isCollapsed={sidebarCollapsed}
-            onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
-            fluid={true}
-          />
-        }
-        layerPanelContent={
-          <div className="w-full h-full flex flex-col bg-surface-50 overflow-hidden">
+      {/* Left Side: Resizable & Collapsible Property Intelligence Panel */}
+      <div
+        className={cn(
+          "border-r border-surface-200 bg-surface-50 flex flex-col shrink-0 overflow-hidden relative transition-all duration-300",
+          isMapFullscreen ? "hidden" : "flex"
+        )}
+        style={{ width: !isPanelExpanded ? '48px' : (window.innerWidth < 768 ? '100%' : `${panelWidth}px`) }}
+      >
+          <div className="w-full h-full flex flex-col bg-surface-50">
             {/* Header */}
             <div className={cn(
               "p-4 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
@@ -3494,7 +3216,7 @@ export const MapPage = () => {
                   >
                     <button
                       type="button"
-                      aria-label="Search addresses, erven, layers... (⌘K)"
+                      aria-label="Search addresses, erven, layers..."
                       className="flex items-center gap-3 flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
                     >
                       <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
@@ -3962,12 +3684,13 @@ export const MapPage = () => {
               </>
             )}
           </div>
-        }
-        mapViewportContent={
-          <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
-            {/* Dynamic Right Offset Helper for Drawer Layering */}
-            {(() => null)()}
-            <div className="flex-1 relative w-full h-full">
+      </div>
+
+      {/* Main View Area (Map + Top Controls) */}
+      <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden">
+        {/* Dynamic Right Offset Helper for Drawer Layering */}
+        {(() => null)()}
+        <div className="flex-1 relative w-full h-full">
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
@@ -4052,7 +3775,6 @@ export const MapPage = () => {
                     <label htmlFor="active-data-opacity-slider" className="sr-only">Active Data Opacity</label>
                     <input
                       id="active-data-opacity-slider"
-                      name="active-data-opacity"
                       type="range"
                       aria-label="Active Data Opacity"
                       min="0"
@@ -4061,28 +3783,15 @@ export const MapPage = () => {
                       value={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
                       onChange={(e) => {
                         const newOpacity = parseFloat(e.target.value);
-                        if (activeLayers.length === 0) {
-                          return;
-                        }
-                        activeLayers.forEach(id => pendingOpacityRef.current.set(id, newOpacity));
-                        if (opacityRafRef.current !== null) {
-                          return;
-                        }
-                        opacityRafRef.current = requestAnimationFrame(() => {
-                          opacityRafRef.current = null;
-                          if (pendingOpacityRef.current.size === 0) {
-                            return;
-                          }
-                          const pending = new globalThis.Map(pendingOpacityRef.current);
-                          pendingOpacityRef.current.clear();
+                        if (activeLayers.length > 0) {
                           setLayerOpacities(prev => {
                             const next = { ...prev };
-                            pending.forEach((opacity, id) => {
-                              next[id] = opacity;
+                            activeLayers.forEach(id => {
+                              next[id] = newOpacity;
                             });
                             return next;
                           });
-                        });
+                        }
                       }}
                       className="w-full h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500"
                       title="Adjust Opacity for all active layers"
@@ -4155,7 +3864,6 @@ export const MapPage = () => {
                     mapLib={maplibregl}
                     workerUrl={maplibreWorkerUrl}
                     attributionControl={false}
-                    padding={dynamicCameraPadding}
                     {...({ preserveDrawingBuffer: true } as any)}
                     initialViewState={initialViewStateRef.current}
                     onMove={onMove}
@@ -4166,7 +3874,7 @@ export const MapPage = () => {
                       setIsMapLoading(false);
                       setIsMapReady(true);
                     }}
-                    terrain={terrainSpecification}
+                    terrain={showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined}
                     onContextMenu={(evt) => {
                       evt.preventDefault();
                       const { lng, lat } = evt.lngLat;
@@ -5098,26 +4806,17 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion Layer */}
-        {parcel3dMassingEnvelopeGeoJson && (
-          <Source id="capewise-zoning-envelope-src" type="geojson" data={parcel3dMassingEnvelopeGeoJson}>
+        {/* 3D Massing & Building Envelope Extrusion */}
+        {assembled3dEnvelopeGeoJson && (
+          <Source id="capewise-3d-envelope-src" type="geojson" data={assembled3dEnvelopeGeoJson}>
             <Layer
-              id="capewise-zoning-envelope-extrusion"
+              id="capewise-3d-envelope-extrusion"
               type="fill-extrusion"
               paint={{
                 'fill-extrusion-color': ['get', 'color'],
                 'fill-extrusion-height': ['get', 'height'],
                 'fill-extrusion-base': ['get', 'baseHeight'],
-                'fill-extrusion-opacity': 0.45
-              }}
-            />
-            <Layer
-              id="capewise-zoning-envelope-outline"
-              type="line"
-              paint={{
-                'line-color': '#0284c7',
-                'line-width': 2.5,
-                'line-opacity': 0.9
+                'fill-extrusion-opacity': 0.75
               }}
             />
           </Source>
@@ -5473,9 +5172,6 @@ export const MapPage = () => {
                 </Source>
               )}
 
-              {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
-              <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
-
               {activeLayers.includes("imported_geojson") && importedLayers.map(layer => {
                 const data = layer.geojson || (layer.features ? { type: "FeatureCollection", features: layer.features } : null);
                 if (!data) return null;
@@ -5541,7 +5237,7 @@ export const MapPage = () => {
                         filter={['has', 'point_count']}
                         layout={{
                           'text-field': '{point_count_abbreviated}',
-                          'text-font': ['Noto Sans Bold'],
+                          'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
                           'text-size': 12
                         }}
                         paint={{
@@ -5663,7 +5359,7 @@ export const MapPage = () => {
                       "text-field": ["get", "title"],
                       "text-size": 12,
                       "text-anchor": "center",
-                      "text-font": ["Noto Sans Bold"]
+                      "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"]
                    } as any}
                    paint={{
                       "text-color": ["coalesce", ["get", "stroke"], "#000"],
@@ -6012,7 +5708,7 @@ export const MapPage = () => {
               }}
               className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
             >
-              {isMapReady && !isLighthouseAudit && (
+              {isMapReady && (
                 <Suspense fallback={null}>
                   <OverviewMiniMap
                     mainViewState={viewState}
@@ -6394,7 +6090,6 @@ export const MapPage = () => {
                   <UnifiedIntelligenceRail
                     isOpen={showGisAgent}
                     onClose={() => setShowGisAgent(false)}
-                    initialQuery={pendingGisAgentQuery || undefined}
                     viewportCenter={
                       mapRef.current?.getCenter()
                         ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
@@ -6560,59 +6255,103 @@ export const MapPage = () => {
                </p>
             </div>
           )}
-              </div>
-            </div>
+        </div>
+
+        {/* Right Side: Detail Drawer Overlay */}
+    <AnimatePresence mode="wait">
+      {(drawerOpen || osintDrawerInfo) && (
+            <motion.div
+              key={osintDrawerInfo ? 'osint' : 'detail'}
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={{ type: "spring", damping: 30, stiffness: 300, mass: 0.8 }}
+              style={{ width: window.innerWidth < 768 ? '100%' : `${desktopWidth}px` }}
+              className="absolute bottom-0 left-0 right-0 max-h-[70vh] z-40 shadow-2xl rounded-t-xl md:inset-y-0 md:right-0 md:left-auto md:max-h-full md:rounded-l-xl md:rounded-tr-none md:shadow-[-10px_0_30px_rgba(0,0,0,0.05)] md:absolute bg-surface-50 flex flex-col pointer-events-auto overflow-hidden"
+            >
+              {/* Desktop drag resize trigger handle (Jakob's Law) */}
+          <div
+            className="hidden md:block absolute left-0 top-0 bottom-0 w-1 px-0.5 cursor-ew-resize bg-surface-200/50 hover:bg-emerald-500 active:bg-emerald-600 transition-colors z-50 select-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize detail panel. Use left and right arrow keys to adjust width."
+            aria-valuemin={320}
+            aria-valuemax={800}
+            aria-valuenow={desktopWidth}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+              e.preventDefault();
+              setDesktopWidth((w) => Math.max(320, Math.min(800, w + (e.key === 'ArrowRight' ? -16 : 16))));
+            }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              const startWidth = desktopWidth;
+              const startX = e.clientX;
+              const drawerElement = e.currentTarget.parentElement;
+
+              let animationFrameId: number | null = null;
+
+              const handlePointerMove = (moveEvent: PointerEvent) => {
+                const deltaX = moveEvent.clientX - startX;
+                const finalWidth = Math.max(320, Math.min(800, startWidth - deltaX));
+
+                if (animationFrameId) cancelAnimationFrame(animationFrameId);
+                animationFrameId = requestAnimationFrame(() => {
+                  if (drawerElement) {
+                    drawerElement.style.setProperty('--drawer-width', `${finalWidth}px`);
+                    drawerElement.style.width = 'var(--drawer-width)';
+                  }
+                });
+              };
+
+              const handlePointerUp = () => {
+                if (animationFrameId) cancelAnimationFrame(animationFrameId);
+                const finalWidthStr = drawerElement?.style.getPropertyValue('--drawer-width');
+                if (finalWidthStr) {
+                  setDesktopWidth(parseInt(finalWidthStr, 10));
+                }
+
+                document.removeEventListener('pointermove', handlePointerMove);
+                document.removeEventListener('pointerup', handlePointerUp);
+              };
+
+              document.addEventListener('pointermove', handlePointerMove, { passive: true });
+              document.addEventListener('pointerup', handlePointerUp, { passive: true });
+            }}
+          >
+            <div className="w-full h-full border-l border-dashed border-surface-300 group-hover:border-emerald-500" />
           </div>
-        }
-        detailDrawerContent={
-          <Suspense fallback={null}>
-            {osintDrawerInfo ? (
-              <OsintDrawer
-                isOpen={!!osintDrawerInfo && !osintPending}
-                onClose={() => setOsintDrawerInfo(null)}
-                featureInfo={osintDrawerInfo}
-                onInitiateLocationCorrection={() => {
-                  setOsintPending(osintDrawerInfo);
-                }}
-              />
-            ) : (
-              <RightDetailDrawer
-                isOpen={drawerOpen}
-                setIsOpen={setDrawerOpen}
-                feature={selectedErf}
-                showBuffer={showBuffer}
-                setShowBuffer={setShowBuffer}
-                bufferResults={bufferResults}
-                isAnalyzingBuffer={isAnalyzingBuffer}
-                bufferFeature={bufferFeature}
-                onSaveBufferToDrawings={handleSaveBufferToDrawings}
-                isSavingBuffer={isSavingBuffer}
-                assembledParcels={assembledParcels}
-                onRemoveAssembledParcel={handleRemoveAssembledParcel}
-                onClearAssembly={handleClearAssembly}
-                onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
-                onToggle3dEnvelope={handleToggle3dEnvelope}
-                is3dEnvelopeActive={is3dEnvelopeActive}
-                activeTab={rightDrawerTab}
-                onTabChange={setRightDrawerTab}
-              />
-            )}
-          </Suspense>
-        }
-        isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
-        isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo)}
-        onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
-        onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
-        onToggleDetail={(open) => {
-          if (!open) {
-            setDrawerOpen(false);
-            setOsintDrawerInfo(null);
-          } else {
-            setDrawerOpen(true);
-          }
-        }}
-      />
+
+              <Suspense fallback={null}>
+                <RightDetailDrawer
+                  isOpen={drawerOpen && !osintDrawerInfo}
+                  setIsOpen={setDrawerOpen}
+                  feature={selectedErf}
+                  showBuffer={showBuffer}
+                  setShowBuffer={setShowBuffer}
+                  bufferResults={bufferResults}
+                  isAnalyzingBuffer={isAnalyzingBuffer}
+                  assembledParcels={assembledParcels}
+                  onRemoveAssembledParcel={handleRemoveAssembledParcel}
+                  onClearAssembly={handleClearAssembly}
+                  onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                  onToggle3dEnvelope={handleToggle3dEnvelope}
+                  is3dEnvelopeActive={is3dEnvelopeActive}
+                />
+                <OsintDrawer
+                  isOpen={!!osintDrawerInfo && !osintPending}
+                  onClose={() => setOsintDrawerInfo(null)}
+                  featureInfo={osintDrawerInfo}
+                  onInitiateLocationCorrection={() => {
+                     setOsintPending(osintDrawerInfo);
+                  }}
+                />
+              </Suspense>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {bookmarkDialogOpen && (
         <Suspense fallback={null}>
@@ -6799,6 +6538,7 @@ export const MapPage = () => {
         variant="destructive"
         onConfirm={confirmDialog.onConfirm}
       />
+      </div>
     </div>
   );
 };

@@ -40,14 +40,13 @@
  *   - 2026-09-07 perf: Set INITIAL_SERVICES status to 'operational' (optimistic default).
  *     Deferred initial checkAllServices via requestIdleCallback (6000ms timeout) so
  *     6s+ ArcGIS ?f=json probes do not block initial map load and LCP budget.
- *   - 2026-09-08: Memoized getServiceStatus and ConnectionHealthContext value with useMemo to eliminate unneeded re-render cascades in AppLayout and child routes.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
  *   - Keep health check timeouts under 3000ms.
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { CCT_OPEN_DATA_CONFIG } from '@/source_connectors/cctOpenDataClient';
@@ -264,18 +263,12 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     };
   }, [checkAllServices]);
 
-  const getServiceStatus = useCallback((id: string) => {
+  const getServiceStatus = (id: string) => {
     return services.find(s => s.id === id)?.status || 'offline';
-  }, [services]);
-
-  const value = useMemo(() => ({
-    services,
-    checkAllServices,
-    getServiceStatus
-  }), [services, checkAllServices, getServiceStatus]);
+  };
 
   return (
-    <ConnectionHealthContext.Provider value={value}>
+    <ConnectionHealthContext.Provider value={{ services, checkAllServices, getServiceStatus }}>
       {children}
     </ConnectionHealthContext.Provider>
   );

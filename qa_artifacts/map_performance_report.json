@@ -1,49 +1,49 @@
 {
-  "timestamp": "2026-09-11T09:08:09.444Z",
+  "timestamp": "2026-09-06T10:07:32.195Z",
   "route": "/app/map",
   "status": 200,
-  "loadDurationMs": 320,
+  "loadDurationMs": 1280,
   "scores": {
-    "performance": 97,
+    "performance": 91,
     "accessibility": 100,
     "bestPractices": 100,
     "seo": 100
   },
   "webVitals": {
-    "ttfb": "2 ms",
-    "firstPaint": "148 ms",
-    "firstContentfulPaint": "148 ms",
-    "domContentLoaded": "314 ms",
-    "completeLoad": "1791 ms"
+    "ttfb": "24 ms",
+    "firstPaint": "444 ms",
+    "firstContentfulPaint": "444 ms",
+    "domContentLoaded": "1270 ms",
+    "completeLoad": "1302 ms"
   },
   "domAndMemory": {
-    "domNodeCount": 650,
-    "jsHeapUsedMB": 25,
-    "totalJSHeapMB": 39,
-    "jsEventListeners": 999,
-    "layoutCount": 15,
-    "recalcStyleCount": 58
+    "domNodeCount": 167,
+    "jsHeapUsedMB": 49,
+    "totalJSHeapMB": 57,
+    "jsEventListeners": 193,
+    "layoutCount": 8,
+    "recalcStyleCount": 36
   },
   "accessibility": {
-    "totalButtons": 50,
+    "totalButtons": 7,
     "buttonsWithoutAccessibleName": 0,
     "totalImages": 0,
     "imagesWithoutAlt": 0,
-    "totalInputs": 1,
+    "totalInputs": 2,
     "inputsWithoutLabel": 0,
-    "headingsFound": 4
+    "headingsFound": 1
   },
   "interactions": {
     "omniSearchShortcutWorked": true,
-    "zoomControlWorked": true
+    "zoomControlWorked": false
   },
   "network": {
-    "totalRequests": 103,
+    "totalRequests": 117,
     "failedRequests": 0
   },
   "consoleDiagnostics": {
-    "totalMessages": 11,
+    "totalMessages": 9,
     "errors": 0,
-    "warnings": 4
+    "warnings": 0
   }
 }

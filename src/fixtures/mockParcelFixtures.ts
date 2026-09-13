@@ -41,7 +41,6 @@
  *   - All coordinates are EPSG:4326 [lng, lat] per AGENTS.md §2
  *   - Null-Island [0,0] explicitly excluded — guard rejects it elsewhere
  *   - Fixtures are deliberately small (8 features) for deterministic tests
- *   - 2026-09-08 (Decision D-04): Added explicit provenance ('ESTIMATED') and provenanceNote metadata to all fixture records so mock data never disguises itself as real statutory data.
  *
  * AI AGENT NOTES:
  *   - Do NOT import this file in live vector loaders — only in fixture-
@@ -64,8 +63,6 @@ export interface MockParcelFixtureProperties {
   category: string;
   layerId: string;
   isMockFixture: true;
-  provenance: 'ESTIMATED' | 'UNAVAILABLE';
-  provenanceNote: string;
 }
 
 export type MockParcelFeature = GeoJSON.Feature<GeoJSON.Geometry, MockParcelFixtureProperties>;
@@ -97,9 +94,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 540,
         category: 'cadastre',
         layerId: 'wcgp-cadastre-vector',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     },
     {
@@ -126,9 +121,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 620,
         category: 'cadastre',
         layerId: 'wcgp-cadastre-vector',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     },
     {
@@ -155,9 +148,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 710,
         category: 'zoning',
         layerId: 'wcgp-zoning',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     },
     {
@@ -178,9 +169,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 1200,
         category: 'infrastructure',
         layerId: 'schools',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     },
     {
@@ -201,9 +190,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 300,
         category: 'infrastructure',
         layerId: 'health_care',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     },
     {
@@ -228,9 +215,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 0,
         category: 'infrastructure',
         layerId: 'electricity_substations',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     },
     {
@@ -257,9 +242,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 850000,
         category: 'heritage',
         layerId: 'heritage_protection_overlay',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     },
     {
@@ -286,9 +269,7 @@ export const MOCK_PARCEL_FIXTURES: GeoJSON.FeatureCollection<GeoJSON.Geometry, M
         AREA_SQM: 560,
         category: 'cadastre',
         layerId: 'wcgp-cadastre-vector',
-        isMockFixture: true,
-        provenance: 'ESTIMATED',
-        provenanceNote: 'Dev test fixture — synthetic data for offline/test validation. Not statutory municipal record.'
+        isMockFixture: true
       }
     }
   ]
@@ -305,8 +286,6 @@ export function toMockParcelRecords(): Array<{
   valuationZar: number;
   extentM2: number;
   center: { lng: number; lat: number };
-  provenance: 'ESTIMATED' | 'UNAVAILABLE';
-  provenanceNote: string;
   feature: MockParcelFeature;
 }> {
   return MOCK_PARCEL_FEATURES.map((f) => {
@@ -330,8 +309,6 @@ export function toMockParcelRecords(): Array<{
       valuationZar: f.properties.VALUATION,
       extentM2: f.properties.AREA_SQM,
       center: { lng, lat },
-      provenance: f.properties.provenance,
-      provenanceNote: f.properties.provenanceNote,
       feature: f
     };
   });

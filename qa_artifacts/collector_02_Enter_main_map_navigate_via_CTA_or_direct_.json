@@ -1,5 +1,12 @@
 {
-  "consoleErrors": [],
+  "consoleErrors": [
+    "%o\n\n%s\n\n%s\n Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37) The above error occurred in the <AuthProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary.",
+    "ErrorBoundary caught an error: Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37)",
+    "ErrorBoundary ComponentStack:\n\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:158:32)\n    at MotionConfig (http://localhost:3000/node_modules/.vite/deps/es-cWKuHFZZ.js?v=b63497a8:9524:25)\n    at App (http://localhost:3000/src/App.tsx?t=1788626421412:238:2)\n    at ErrorBoundary (http://localhost:3000/src/main.tsx?t=1788626423116:67:3)",
+    "%o\n\n%s\n\n%s\n Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37) The above error occurred in the <AuthProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary.",
+    "ErrorBoundary caught an error: Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37)",
+    "ErrorBoundary ComponentStack:\n\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:158:32)\n    at MotionConfig (http://localhost:3000/node_modules/.vite/deps/es-cWKuHFZZ.js?v=b63497a8:9524:25)\n    at App (http://localhost:3000/src/App.tsx?t=1788626421412:238:2)\n    at ErrorBoundary (http://localhost:3000/src/main.tsx?t=1788626423116:67:3)"
+  ],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
@@ -27,7 +34,71 @@
     },
     {
       "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "error",
+      "text": "%o\n\n%s\n\n%s\n Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37) The above error occurred in the <AuthProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary."
+    },
+    {
+      "type": "error",
+      "text": "ErrorBoundary caught an error: Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37)"
+    },
+    {
+      "type": "error",
+      "text": "ErrorBoundary ComponentStack:\n\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:158:32)\n    at MotionConfig (http://localhost:3000/node_modules/.vite/deps/es-cWKuHFZZ.js?v=b63497a8:9524:25)\n    at App (http://localhost:3000/src/App.tsx?t=1788626421412:238:2)\n    at ErrorBoundary (http://localhost:3000/src/main.tsx?t=1788626423116:67:3)"
+    },
+    {
+      "type": "log",
       "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "error",
+      "text": "%o\n\n%s\n\n%s\n Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37) The above error occurred in the <AuthProvider> component. React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary."
+    },
+    {
+      "type": "error",
+      "text": "ErrorBoundary caught an error: Error: useLocation() may be used only in the context of a <Router> component.\n    at invariant$1 (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:165:79)\n    at useLocation (http://localhost:3000/node_modules/.vite/deps/development-BTKGE5iw.js?v=b63497a8:3988:2)\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:186:19)\n    at Object.react_stack_bottom_frame (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:12866:12)\n    at renderWithHooks (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:4213:19)\n    at updateFunctionComponent (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:5569:16)\n    at beginWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:6140:20)\n    at runWithFiberInDEV (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:851:66)\n    at performUnitOfWork (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8429:92)\n    at workLoopSync (http://localhost:3000/node_modules/.vite/deps/react-dom_client.js?v=b63497a8:8325:37)"
+    },
+    {
+      "type": "error",
+      "text": "ErrorBoundary ComponentStack:\n\n    at AuthProvider (http://localhost:3000/src/contexts/AuthContext.tsx:158:32)\n    at MotionConfig (http://localhost:3000/node_modules/.vite/deps/es-cWKuHFZZ.js?v=b63497a8:9524:25)\n    at App (http://localhost:3000/src/App.tsx?t=1788626421412:238:2)\n    at ErrorBoundary (http://localhost:3000/src/main.tsx?t=1788626423116:67:3)"
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "debug",
+      "text": "[vite] hot updated: /src/index.css"
+    },
+    {
+      "type": "debug",
+      "text": "[vite] hot updated: /src/components/landing/HeroSection.tsx"
     }
   ]
 }

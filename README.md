@@ -1,517 +1,113 @@
-<!--
-/**
- * ============================================================
- * FILE: README.md
- * PURPOSE:
- *   Canonical onboarding and reference documentation for the
- *   CapeWise Urban Property Intelligence repository. Describes
- *   the product vision, technology stack, architecture,
- *   deployment topology, design system, and contributor
- *   guidelines for humans and AI agents.
- *
- * RESPONSIBILITIES:
- *   - Serve as the single entry-point document for the codebase
- *   - Document stack claims, deployment paths, and env contracts
- *   - Remain truthful to AGENTS.md and the verified codebase
- *
- * ARCHITECTURE ROLE:
- *   Consumed by humans, CI, and AI agents on first contact with
- *   the repo; cross-referenced by AGENTS.md and HANDOVER.md.
- *
- * KEY ELEMENTS:
- *   - Overview and key capabilities
- *   - Technology stack (frontend/backend/infrastructure)
- *   - Getting started and environment variables
- *   - Architecture decisions, API reference, deployment
- *   - Design system, contributor guidance, known limitations
- *
- * DEPENDENCIES:
- *   - AGENTS.md (system contract: stack, headers, governance)
- *   - Verified repository source (server.ts, src/types, package.json)
- *
- * DATA FLOW:
- *   Input: repository state and AGENTS.md invariants
- *   Output: onboarding truth for humans and AI agents
- *
- * CHANGE NOTES:
- *   - 2026-09-11: aligned with AGENTS.md sections 8 and 11
- *     (hosting topology, azure-only upload path, CI/CD gates);
- *     corrected the resolveStorageProviderId() reference to
- *     src/types/storage.ts; removed the Apache-2.0 claim (no
- *     LICENSE file exists); documented that the
- *     firebase-hosting-merge.yml workflow is inert pending the
- *     FIREBASE_SERVICE_ACCOUNT secret.
- *   - The "Last updated" footer remains; the commit placeholder
- *     is literal text and is not an unresolved template.
- *
- * AI AGENT NOTES:
- *   - Canonical stack and hosting claims live in AGENTS.md
- *     sections 8 and 11; do not restate stale hosting/storage
- *     claims in this file.
- *   - Env-var documentation must be sourced from code and
- *     AGENTS.md, never from .env.example.
- *   - Keep the free-license claim removed: the repo has no
- *     LICENSE file and the project is proprietary.
- * ============================================================
- */
--->
-# CapeWise Urban Property Intelligence
+# Cape Town & Western Cape Property Intelligence Platform
+
+An enterprise-grade, project-aware geospatial workspace and property intelligence platform for the City of Cape Town and Western Cape region. This application provides professionals with a high-performance, AI-assisted environment for urban analysis, property monitoring, and spatial insights.
 
-A multi-tenant enterprise GIS platform focused on the City of Cape Town (CoCT), South Africa. Integrates statutory municipal valuation rolls, real-time spatial buffer computation, zoning registries, and advanced comparable sales models for urban property intelligence.
+## 🚀 Key Capabilities
 
-## Overview
-
-CapeWise provides sophisticated spatial analysis tools for property professionals, urban planners, and GIS analysts. The platform combines official CoCT data with modern web GIS technologies to deliver actionable insights through an intuitive web interface.
-
-### Key Capabilities
-
-- **Parcel Intelligence**: Access detailed property records including ERF numbers, zoning, addresses, and valuation bands
-- **Spatial Analysis**: Perform buffer analysis, intersection calculations, and proximity queries
-- **Zoning & Planning**: View official CoCT zoning regulations and land use designations
-- **Valuation Modeling**: Calculate municipal rates and taxes using statutory CoCT valuation bands
-- **3D Visualization**: Explore terrain and building massing through **unified single-canvas MapLibre GL JS** with fill extrusion for building heights. The prior dual-canvas architecture (separate WebGL + MapLibre instances) has been consolidated into one `TerrainHeroMap` instance serving as the unified terrain hero visualization, with lazy-loaded WebGL canvas and static SVG fallback for reduced-motion and mobile environments.
-- **Multi-tenancy**: Secure isolation between organizations with role-based access control
-- **Data Import**: Upload custom spatial datasets via secure Azure Blob Storage integration
-- **MapLibre GL JS**: High-performance vector tile rendering with custom styling and 3D capabilities
-- **Express API Backend**: Robust Node.js server handling authentication, data processing, and third-party integrations
-- **Firebase Authentication**: Secure user management with custom role claims (super_admin, tenant_admin, standard_user)
-- **Azure Blob Storage**: Production-ready file uploads with SAS token security
-- **Drizzle ORM**: Type-safe SQL query builder with PostgreSQL support
-- **Algolia Integration**: Fast, relevant search functionality for property and document discovery
-- **AI Agent Framework**: Rule-based spatial reasoning engine for automated GIS workflows
-
-## Technology Stack
-
-### Frontend
-- **React 19** with **Vite 6** build tool
-- **Tailwind CSS 4** for utility-first styling
-- **MapLibre GL JS 6.6** for interactive maps and 3D terrain visualization
-- **Framer Motion** for accessible animations
-- **Radix UI** for accessible primitive components
-- **React Router v7** for client-side routing
-- **Zustand** for state management
-- **Turf.js** for client-side spatial calculations
-- **Lucide Icons** for consistent iconography
-- **TypeScript** for type safety
-
-### Backend
-- **Node.js** with **Express 5**
-- **Firebase Admin SDK** for authentication and Firestore (development)
-- **Azure Storage Blob** for production file uploads
-- **PostgreSQL** via **node-postgres** (pg) and **Drizzle ORM**
-- **Google Cloud BigQuery** for analytics workloads
-- **Algolia Search** for full-text search
-- **Google Gemini AI** for natural language processing
-
-### Infrastructure & Deployment
-- **Frontend**: Static SPA hosted via Firebase Hosting (production, `https://capewise-fd-dev.web.app`); local development via Vite
-- **API**: Express server deployed to Azure App Service
-- **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US)
-  - Firebase Storage is NOT provisioned — `resolveStorageProviderId()` falls back to Azure, so Azure is the only working upload path
-- **Database**: 
-  - Development: Firestore (local emulator or Firebase project)
-  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `POSTGRES_URL`)
-- **CI/CD**: GitHub Actions for ESLint, TypeScript type-checking, gitleaks secret scanning, CodeQL, and production builds
-- **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore
-
-## Getting Started
-
-### Prerequisites
-- Node.js >= 20.x
-- pnpm or npm
-- Git
-- Google Cloud Platform account (for Maps API key in development)
-- Firebase project (for local development)
-- Azure Storage account (for production-like uploads)
-
-### Installation
-```bash
-# Clone the repository
-git clone <repository-url>
-cd capewise
-
-# Install dependencies
-npm install
-
-# Set up environment variables
-cp .env.example .env.local
-# Edit .env.local with your configuration
-```
-
-### Environment Variables
-Create a `.env.local` file in the root directory with the following variables:
-
-| Variable | Description | Example/Format |
-|----------|-------------|----------------|
-| `VITE_API_BASE_URL` | Base URL for API requests (dev) | `http://localhost:4000/api` |
-| `VITE_GOOGLE_MAPS_PLATFORM_KEY` | Google Maps Platform API key | `AIzaSy...` |
-| `VITE_STORAGE_PROVIDER` | Storage provider (`firebase` or `azure`) | `azure` |
-| `VITE_AZURE_STORAGE_CONTAINER` | Azure Blob container name | `app-uploads` |
-| `AZURE_STORAGE_CONNECTION_STRING` | Azure Storage connection string (server-only) | `DefaultEndpointsProtocol=https;` |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Path to GCP service account key (for BigQuery) | `./gcp-key.json` |
-| `FIREBASE_PROJECT_ID` | Firebase project ID (for local dev) | `capewise-fd-dev` |
-| `FIREBASE_PRIVATE_KEY` | Firebase private key (for local dev) | `-----BEGIN PRIVATE KEY-----\n...` |
-| `FIREBASE_CLIENT_EMAIL` | Firebase service account email | `firebase-adminsdk@project-id.iam.gserviceaccount.com` |
-| `POSTGRES_URL` | PostgreSQL connection string (for Drizzle) | `postgres://user:pass@host:5432/db` |
-| `ALGOLIA_APP_ID` | Algolia application ID | `XXXXXXXXXX` |
-| `ALGOLIA_SEARCH_KEY` | Algolia search-only API key | `xxxxxxxxxxxxxxxxxxxxxxxx` |
-| `ALGOLIA_ADMIN_KEY` | Algolia admin API key | `xxxxxxxxxxxxxxxxxxxxxxxx` |
-| `GEMINI_API_KEY` | Google Gemini API key | `xxxxxxxxxxxxxxxxxxxxxxxx` |
-
-### Development
-```bash
-# Start the development server (Vite frontend + Express backend)
-npm run dev
-
-# Frontend only (if API is running separately)
-# npm run dev:frontend
-
-# API only
-# npm run dev:api
-```
-
-The application will be available at:
-- Frontend: http://localhost:5173
-- API: http://localhost:4000
-- Health check: http://localhost:4000/api/health
-
-### Building for Production
-```bash
-# Create production builds
-npm run build
-
-# Preview production build locally
-npm run preview
-```
-
-The build output will be in the `dist/` directory.
-
-### Linting and Type Checking
-```bash
-# Run ESLint and TypeScript compiler
-npm run lint
-```
-
-### Database Operations
-```bash
-# Seed the database with sample data
-npm run seed
-
-# Clean build artifacts
-npm run clean
-```
-
-## Architecture
-
-### High-Level Structure
-```
-capewise/
-├── src/                  # Frontend React application
-│   ├── components/       # Reusable UI components
-│   ├── contexts/         # React Context providers
-│   ├── layouts/          # Page layouts (PublicLayout, AppLayout)
-│   ├── pages/            # Route components
-│   ├── services/         # Service classes (SpatialComputationService, etc.)
-│   ├── utils/            # Utility functions and configuration
-│   ├── agent-core/       # Rule-based spatial reasoning engine
-│   ├── index.css         # Tailwind CSS configuration and design tokens
-│   ├── main.tsx          # React entry point
-│   └── App.tsx           # Application shell and routing
-├── server.ts             # Express API entry point
-├── scripts/              # Utility scripts (seed, etc.)
-├── firebase/             # Firebase configuration (local development)
-├── .firebaserc           # Firebase project aliases
-├── firebase-applet-config.json # Firebase app configuration
-└── package.json          # Project dependencies and scripts
-```
-
-### Key Architectural Decisions
-
-1. **Spatial Data Invariants (EPSG:4326)**:
-   - All coordinates stored and transmitted as `[longitude, latitude]` in WGS84
-   - Null-island protection ([0,0] coordinates rejected)
-   - Range validation: longitude `[-180, 180]`, latitude `[-90, 90]`
-
-2. **Map Projections**:
-   - Storage & interchange: EPSG:4326 (WGS84)
-   - Rendering: EPSG:3857 (Web Mercator) via MapLibre GL JS
-   - Automatic reprojection between storage and render
-
-3. **Tenancy & Security**:
-   - Three-tier role model:
-     - `super_admin`: Platform-wide access
-     - `tenant_admin`: Organization-scoped access
-     - `standard_user`: Project-scoped analyst access
-   - Firestore security rules prevent role escalation
-   - Azure AD authentication for production (planned)
-   - Custom Firebase ID token verification for API security
-
-4. **Map State Persistence**:
-   - User preferences (view state, theme, basemap, layer opacities) stored in Firestore under `userPreferences/{uid}`
-   - Debounced updates (2000ms) to prevent excessive writes
-
-5. **Hybrid Vector Tiling**:
-   - Static parcels (~700k) served as PMTiles from Azure Blob Storage
-   - Dynamic agent layers served via Express `geojson-vt` middleware
-   - Azure Blob account: `capewisefddev`, container: `app-uploads`
-
-6. **3D Terrain Visualization**:
-   - **Single unified canvas**: One `TerrainHeroMap` instance (MapLibre GL JS) serving as the unified terrain hero visualization — replaces the prior dual-canvas architecture
-   - MapLibre GL JS fill-extrusion layer for building heights
-   - Terrain visualization via DEM rasters and custom shaders
-   - Dynamic camera control for cinematic spatial storytelling
-   - Set terrain guarded with `@ts-expect-error` for MapLibre v6 type gap
-   - Static SVG fallback for reduced-motion and mobile environments
-
-7. **Agent Framework**:
-   - Rule-based spatial reasoning engine (`src/agent-core/`)
-   - Deterministic planner with LLM fallback (Gemini 3 Flash)
-   - Tool execution with evidence tiering (computed, open data, intelligence)
-   - Cost tracking and budget enforcement per query
-   - Streaming results via Server-Sent Events
-
-## API Reference
-
-### Authentication Endpoints
-All API routes require Firebase ID token verification unless noted.
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/auth/verify` | Verify Firebase ID token and return user profile |
-| `POST` | `/api/storage/azure/sas` | Generate SAS URL for Azure Blob upload (requires valid Firebase token) |
-| `GET`  | `/api/health` | Health check endpoint (returns 200 OK) |
-| `POST` | `/api/agent/run` | Execute spatial agent query (synchronous) |
-| `POST` | `/api/agent/stream` | Execute spatial agent query (streaming via SSE) |
-
-### Spatial Agent Tools
-The agent framework includes the following tools:
-
-#### Core Spatial Tools
-- `spatial_buffer`: Create buffer around point/line/polygon geometries
-- `spatial_intersection`: Calculate intersection of two geometries
-- `cct_parcels`: Query CoCT Land Parcels feature server
-- `cct_zoning`: Query CoCT Zoning feature server
-- `cct_valuations`: Get parcel registry data (address, erf, zoning, ward)
-- `osm_query`: Execute Overpass QL queries against OpenStreetMap
-- `osm_geocoder`: Forward/reverse geocoding via Nominatim
-
-#### Analysis Tools
-- `coctFY2025()`: Return current fiscal year valuation bands (residential/commercial rates)
-- Municipal rate calculation: Apply rebates, compute monthly rates from valuation
-
-### Data Models
-
-#### Parcel Properties (from CoCT Land Parcels)
-- `OBJECTID`: Unique identifier
-- `PRTY_NMBR`: ERF number
-- `ADR_NO`: Street number
-- `STR_NAME`: Street name
-- `OFC_SBRB_NAME`: Official suburb name
-- `WARD_NAME`: Ward name
-- `ZONING`: Zoning code
-- `SL_LAND_PRCL_KEY`: Join key to Zoning layer
-- `Shape__Area`: Area in square meters
-- `Shape__Length`: Perimeter in meters
-
-#### Zoning Properties (from CoCT Zoning)
-- `LU_IZNG_CD_KEY`: International zoning code key
-- `INT_ZONE_DESC`: Zoning description
-- `SL_LAND_PRCL_KEY`: Join key to Parcels layer
-- `Shape__Area`: Area in square meters
-
-#### Municipal Valuation Bands (CoCT FY2025)
-See `src/services/SpatialComputationService.ts` for current bands:
-- Residential rate factor: 0.0063
-- Commercial rate factor: 0.0126
-- Standard rebate: varies by band
-- Fixed service charges: water, electricity, refuse
-
-## Deployment
-
-### Development
-- Frontend: Vite dev server with hot module replacement
-- API: Express server via `tsx server.ts`
-- Database: Local Firebase emulator or actual Firebase project
-- Storage: Firebase Storage (development) with fallback to Azure
-
-### Production
-- Frontend (production host): Firebase Hosting — static SPA only
-  - Deploy with `npm run build` then `firebase deploy --only hosting`
-  - `firebase-hosting-merge.yml` is inert until the `FIREBASE_SERVICE_ACCOUNT` secret is provisioned
-- API: Express (`server.ts`, `/api/*`) on Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net`
-  - Dev runs `tsx server.ts`; production bundles to `dist/server.cjs`
-  - Health probe: `/api/health` returns 200
-  - SPA routes `/api/*` to this host via `VITE_API_BASE_URL` + the browser interceptor installed in `src/main.tsx`
-- Storage: Azure Blob Storage (Hot LRS, East US)
-  - Account: `capewisefddev`
-  - Container: `app-uploads`
-  - Browser uploads PUT directly to blob using a short-lived, server-minted SAS token (`POST /api/storage/azure/sas`, gated by Firebase ID token)
-  - `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit or expose
-- Database: PostgreSQL via Drizzle ORM (`src/db/`)
-  - Connection string in `POSTGRES_URL` environment variable
-- Authentication:
-  - Production: Firebase Authentication with custom claims (`super_admin`, `tenant_admin`, `standard_user`)
-  - Azure AD B2C planned
-- Monitoring:
-  - Azure Monitor for API performance
-  - Custom diagnostic endpoints for Google Maps API usage
-  - Lighthouse CI for performance budgets
-
-### Environment-Specific Behavior
-The frontend detects deployment environment via:
-- `VITE_STORAGE_PROVIDER`: `firebase` (dev) or `azure` (prod)
-- API URL: Configured via `VITE_API_BASE_URL`
-- Storage provider resolution: `resolveStorageProviderId()` in `src/types/storage.ts`
-
-## Design System
-
-### Color Tokens
-All colors sourced from `src/index.css` (Tailwind CSS 4 `@theme`):
-
-#### Neutrals (Surface)
-- `surface-50` to `surface-950` - Automatic dark mode switching
-- **Never use**: `white`, `black`, `slate-*`, `zinc-*` for surfaces/borders
-
-#### Primary
-- `primary-500`: `#0e98d9` (ocean blue) - aliased as `indigo-*`
-- Use `primary-*` tokens exclusively
-
-#### Semantic Status
-- `state-success`: `#10b981` (emerald)
-- `state-warning`: `#f59e0b` (amber)
-- `state-error`: `#ef4444` (red)
-- `state-info`: `#3b82f6` (blue)
-- `focus-ring`: `--tw-ring-color` CSS variable
-
-#### Botanical Accents
-- `fynbos-green`: `#10b981` (emerald) - native vegetation
-- `fynbos-gold`: `#fbbf24` (amber) - protea flower
-
-### Typography
-- **Headings**: Use display weights for hierarchy
-- **Body**: `font-sans` (system UI) with sensible defaults
-- **Metrics**: `font-mono` for numeric data
-- **Labels**: `font-semibold` for clarity
-- **Constraints**: Only use valid Tailwind scales (50,100,...,900,950)
-
-### Components
-- **SpatialCard**: Glass-surface container with accent variants (`accent-blue`, `accent-green`, `accent-amber`)
-- **SpatialSectionHeader**: Section title with spatial icon prefix
-- **LayerChip**: Compact badge for toggling map layers
-- **GeoBadge**: Small circular indicator for geographic features
-- **SpatialMetric**: Statistic display with sparkline and comparative value
-- **GeoConnection**: Animated line showing relationships between locations
-- **SectionDivider**: Thin line with spatial texture
-- **SpatialStepBadge**: Numbered badge for workflow steps
-- **InsightCard**: Card for presenting analytical findings
-
-### Motion & Animation
-- Prefers-reduced-motion respected via `motion/react` `<Config reducedMotion="user">`
-- Purposeful animations: terrain reveal, layer transitions, camera movements
-- No decorative or distracting animations
-- All animations have clear affordances and spatial meaning
-
-## Guidelines for Contributors
-
-### File Headers
-Every source file **MUST** include a FILE: documentation header as the first comment. See `src/components/ui/Button.tsx` for reference.
-
-### Spatial Data
-- Always use `[longitude, latitude]` coordinate order
-- Validate coordinates before spatial operations
-- Reject null-island ([0,0]) calculations with structured errors
-- Use Turf.js for client-side calculations when appropriate
-
-### Design System
-- Import design tokens from `src/index.css` only
-- Use `primary-*`, `surface-*`, `state-*`, `focus-ring` tokens
-- Never use raw hex values or restricted palettes (`slate-*`, `zinc-*`)
-- Validate color shades: only 50,100,200,...,900,950 are valid
-
-### Accessibility
-- All interactive elements must be keyboard accessible
-- Provide visible focus outlines
-- Ensure color contrast ratios meet WCAG 2.1 AA
-- Use semantic HTML elements
-- Provide alternative text for non-decorative imagery
-- Respect `prefers-reduced-motion` media query
-
-### Performance
-- Lazy-load non-critical routes and components
-- Optimize images (WebP, appropriate dimensions)
-- Minimize WebGL draw calls in map components
-- Avoid layout shifts
-- Keep JavaScript bundle size under budget
-- Use `requestIdleCallback` for low-priority work
-
-### Testing
-- Write unit tests for utility functions and pure components
-- Integration tests for critical user flows
-- End-to-end tests for authentication and key workflows
-- Test accessibility with axe-core
-- Test spatial calculations with known fixtures
-
-## Known Limitations
-
-### Current State
-- **Firebase Storage**: Not fully provisioned in production; Azure Blob Storage is the primary upload path
-- **BigQuery Integration**: Configured but not fully utilized in all analytics workflows
-- **Azure AD Authentication**: Planned for production; currently using Firebase Authentication
-- **PostgreSQL Migration**: Development still uses Firestore; production PostgreSQL schema is being finalized
-- **3D Building Data**: Relies on OpenStreetMap heights; official CoCT building footprint data integration pending
-- **Multispectral Imagery**: STAC API integration in place; Sentinel-2 L2A COG processing requires further tuning
-
-### Documentation Gaps
-- Detailed API reference for all endpoints
-- Comprehensive guide to spatial agent tool development
-- Enterprise deployment checklist (Azure AD, monitoring, alerting)
-- User manual for advanced spatial analysis workflows
-- Administrator guide for tenant management and billing
-
-## Project Status
-
-| Aspect | Status |
-|--------|--------|
-| **Core GIS Functionality** | ✅ Implemented |
-| **Property Valuation Engine** | ✅ Implemented (uses CoCT FY2025 bands) |
-| **Spatial Analysis Tools** | ✅ Implemented (buffer, intersection, etc.) |
-| **3D Terrain & Building Visualization** | ✅ Implemented (MapLibre GL JS fill extrusion) |
-| **Multi-tenancy & Role-Based Access** | ✅ Implemented |
-| **Custom Data Import (Azure Blob)** | ✅ Implemented |
-| **AI Agent Framework** | ✅ Implemented (rule-based with LLM fallback) |
-| **Production PostgreSQL Database** | 🔧 Migration in progress |
-| **Azure AD Authentication** | 🔧 Planned |
-| **Advanced Analytics (BigQuery)** | 🔧 Partially implemented |
-| **Official CoCT Building Footprints** | 🔧 Planned |
-| **Enterprise Monitoring & Alerting** | 🔧 Planned |
-
-## Competitive Intelligence & Strategic Backlog
-
-CapeWise maintains an evidence-backed competitive intelligence engine benchmarking against Tier-1 (Lightstone, Property24, Propple), Tier-2 (DEEDSOnline, Prop Data), and Tier-3 (DeedsWeb, CCT CityMap) platforms:
-
-- [Competitive Landscape & Market Drivers](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-landscape.md)
-- [Feature-by-Feature Capability Matrix](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-matrix.md)
-- [City of Cape Town & Western Cape Competitor Deep Dive](file:///home/mr/Desktop/firebase-project/docs/competitive/cape-town-competitors.md)
-- [Competitor Feature Gaps & CPS Scoring](file:///home/mr/Desktop/firebase-project/docs/competitive/competitor-feature-gaps.md)
-- [Competitive Research & Source Verification Ledger](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-research-ledger.md)
-- [Product Evolution Backlog Matrix](file:///home/mr/Desktop/firebase-project/docs/product/product-backlog-matrix.md)
-
-## License
-
-This project is proprietary — All rights reserved. No license is currently provided.
-
-## Acknowledgments
-
-- City of Cape Town Open Data Portal for providing municipal valuation rolls, zoning, and parcel data
-- OpenStreetMap contributors for foundational geographic data
-- MapLibre GL JS team for open-source mapping library
-- Tailwind CSS and Radix UI teams for excellent developer experience
-- Firebase and Azure teams for cloud platform support
-
-## Support
-
-For issues, questions, or contributions, please refer to the project's issue tracker or contact the maintainers.
+### 1. Project-Based Map Workspace
+- **Persistent Sessions**: Every map interaction, annotation, and viewport state is linked to a Project.
+- **Auto-Save Map State**: Viewport coordinates, zoom, pitch, and bearing are automatically saved and restored per-project using a debounced hook.
+
+### 2. Advanced Geospatial Visualization
+- **Google Maps & Street View Integration**: Immersive 2D and 3D experiences using the Maps JavaScript API and Photorealistic 3D Tiles, with an interactive full-screen Street View modal featuring POV orientation and pitch controls.
+- **Interactive Property Media Carousel**: Embedded photo gallery inside parcel popovers featuring multi-angle Street View POVs (Front, East, South, West) and metadata architectural previews with expand controls.
+- **Smart Collision Detection**: Dynamic map bounds collision avoidance ensuring parcel summary popovers remain seamlessly positioned within visible canvas boundaries regardless of click position.
+- **3D Spatial Orientation HUD**: Live MapCompass overlay tracking bearing and pitch, with single-click Reset-North alignment.
+- **Hybrid Vector & Raster Rendering**: Built-in support for MapLibre GL for vector parcel layers and Google Maps for high-resolution satellite/terrain basemaps.
+
+### 3. Municipal Intelligence & AI Analytics Pipeline
+- **CoCT Statutory Valuation Engine**: Real-time property tax and service charge calculations adhering to City of Cape Town sliding-scale tariff bands and zoning rules.
+- **Automated PDF Property Reports**: One-click generation and downloading of formatted property intelligence documents including valuation trends, zoning limits, coordinates, and ownership categories.
+- **Area & Parcel Summaries**: Natural language geospatial summaries for selected properties and search radii.
+- **Gemini Intelligence**: Uses Gemini Pro & Flash (`@google/genai`) to synthesize spatial data into actionable insights, zoning compliance reviews, and comparable property assessments.
+- **Agent Core (POC 6)**: Deterministic rule-based NL-query engine (`src/agent-core/`) answering natural-language spatial questions over CoCT open data and OSM with evidence-tiered citations, step traces, and budget enforcement — served via `POST /api/agent/run`, demoable with `npx tsx scripts/poc6-demo.ts`.
+
+### 4. Advanced System Enhancements
+- **Fully Responsive AppLayout**: Polished desktop, tablet, and mobile viewing modes with collapsible navigation drawers.
+- **Voice Intelligence**: Hands-free property lookup capabilities via Web Speech API integration in the global search bar.
+- **Robust Cache Management**: IndexedDB offline capability and proxy GIS fallbacks to withstand intermittent municipal server outages.
+- **Data Analytics Sidebar**: Integrated visualizations for property valuation trends, historical pricing models, and zoning constraints using Recharts.
+- **Improved Spatial Workflows**: Resizable drawer controls to inspect individual features without losing analytical map context, including property comparisons.
+
+## 🛠️ Technical Stack
+
+- **Frontend**: React 19, TypeScript, Vite, React Router 7.
+- **Styling**: Tailwind CSS v4, Motion (animations), Lucide icons.
+- **Mapping**: `@vis.gl/react-google-maps`, `react-map-gl`, `maplibre-gl`.
+- **Backend / Services**: Node.js 20+ (CI pins 20; local dev 24), Express 5, Firebase (Auth, Firestore, Storage, Functions nodejs24).
+- **Object storage (opt-in offload)**: Azure Blob (`@azure/storage-blob`, private container, server-minted SAS) with Firebase Storage as default/fallback — see [Deployment](#-deployment).
+- **AI**: Gemini API (`@google/genai` proxy + Firebase AI Logic SDK).
+
+## 📦 Prerequisites
+
+- **Node.js**: v20.0.0 or higher (CI pins Node 20; local dev runs 24).
+- **npm**: v10.0.0 or higher.
+- **Firebase CLI**: `npm install -g firebase-tools`
+- **GCP Project**: Access to a Google Cloud Project. Billing (Blaze) is only required for Blaze-gated services (e.g. a future App Hosting backend) — Hosting/Auth/Firestore/Functions deploy on the free tier.
+
+## 🏃‍♂️ Quick Start
+
+1. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+
+2. **Configure Environment Variables**:
+   Create a `.env` file based on `.env.example`. Required variables:
+   - `GEMINI_API_KEY`: Google AI Studio API key.
+   - `GOOGLE_MAPS_PLATFORM_KEY`: Maps platform key (with Maps JS and 3D Tiles enabled).
+   - `FIREBASE_SERVICE_ACCOUNT_KEY`: Service account JSON string.
+   - `VITE_FIREBASE_*`: Client configuration.
+
+3. **Development Server**:
+   ```bash
+   npm run dev
+   ```
+
+### 🚀 Local Development & Google Antigravity Export
+This project is designed with a full-stack architecture (Express + Vite) fully compatible with standard Node.js environments:
+
+1. **Export**: Use the "Export to GitHub/ZIP" option in the AI Studio settings menu.
+2. **Setup**: Once unzipped, ensure you have `node` (v22+) and `npm` installed.
+3. **Local Dev**: Install dependencies (`npm install`) and run the local development server (`npm run dev`). The server automatically proxies API calls and serves the frontend.
+4. **Deploy**: Use `firebase deploy` to host on production GCP/Firebase infrastructure.
+
+
+## 🛠️ Deployment
+
+**Live site:** `https://capewise-fd-dev.web.app` (Firebase project `capewise-fd-dev`, see `.firebaserc`).
+
+1. **Build** (Vite SPA into `dist/` + esbuild `server.ts` → `dist/server.cjs`):
+   ```bash
+   npm run build
+   ```
+
+2. **Release static hosting** (versioned; rollback via Firebase console):
+   ```bash
+   firebase deploy --only hosting
+   ```
+
+> **Backend gap (known):** `firebase.json` serves the static SPA only. The Express API (`server.ts`, `/api/*`) has **no production host** — there is no `apphosting.yaml`/Cloud Run backend, so `/api/*` calls fail on the live site until an App Hosting (or equivalent) backend is provisioned. Cloud Functions (`functions/`, `nodejs24`) deploy separately via `firebase deploy --only functions`.
+
+3. **Object storage — provider flag:**
+   - Default: Firebase Storage (`VITE_STORAGE_PROVIDER` unset or `firebase`).
+   - Opt-in Azure Blob offload: set `VITE_STORAGE_PROVIDER=azure` (client) and `AZURE_STORAGE_CONNECTION_STRING` + `AZURE_STORAGE_CONTAINER` (server env only — never commit secrets).
+   - Azure account: `capewisefddev` (StorageV2 Hot LRS, East US) → blob endpoint `https://capewisefddev.blob.core.windows.net/`, private container `app-uploads`. Browser uploads use short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated, `users/{uid}/` confined) and auto-fall back to Firebase on failure.
+   - Account CORS allows `PUT` from `https://capewise-fd-dev.web.app`, `https://capewise-fd-dev.firebaseapp.com`, and localhost dev origins (`:3000`, `:5173`, `:5000`).
+
+## 🧩 Troubleshooting
+
+- **Firestore Offline Errors**: Check if multiple tabs are open; persistence is disabled if exclusive access is not granted.
+- **Google Maps API Errors**: Ensure API key is whitelisted for `localhost:3000` (dev) and your production domain in Google Cloud Console.
+- **Missing API Domain Whitelist**: Add your domain to the Credentials page in Google Cloud Console (HTTP referrers).
+
+## 📝 Contribution Guidelines
+
+1. Fork the repository.
+2. Create feature branch (`git checkout -b feature/amazing-feature`).
+3. Commit changes (`git commit -m 'Add amazing feature'`).
+4. Push to branch (`git push origin feature/amazing-feature`).
+5. Open a Pull Request.
 
 ---
-*Last updated: September 2026*
-*Documentation reflects the state of the repository at commit: $(git rev-parse --short HEAD)*
+Built for professionals. Dedicated to the Western Cape.

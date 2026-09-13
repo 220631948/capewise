@@ -26,8 +26,8 @@
  *     CctZoningSource, OdpParkingSource, OdpRailwaySource,
  *     OdpRoadCenterlineSource, OdpSplitZoningSource, OdpLibrariesSource,
  *     OdpHealthSource, OdpMyCitiStopsSource, OdpParksSource,
- *     EnvironmentalNdviSource, WcgpCadastreSource, WcgProvincialCadastreSource,
- *     WcgpZoningSource, WcgpAdminBoundariesSource, FloodRiskSource, ComplianceRiskSource
+ *     EnvironmentalNdviSource, WcgpCadastreSource, WcgpZoningSource,
+ *     WcgpAdminBoundariesSource, FloodRiskSource, ComplianceRiskSource
  *   - getSourceById(id): MapSourceContract | undefined (linear find)
  *   - getSourcesByCategory(category): MapSourceContract[]
  *
@@ -68,7 +68,7 @@ import { SaDeedsSource, Property24Source } from './DataSources';
 import { CctErfBoundariesSource, CctZoningSource } from './CctSources';
 import { OdpParkingSource, OdpRailwaySource, OdpRoadCenterlineSource, OdpSplitZoningSource, OdpLibrariesSource, OdpHealthSource, OdpMyCitiStopsSource, OdpParksSource } from './OdpAmenitySources';
 import { EnvironmentalNdviSource } from './EnvironmentalSources';
-import { WcgpCadastreSource, WcgProvincialCadastreSource, WcgpZoningSource, WcgpAdminBoundariesSource } from './WcgpSources';
+import { WcgpCadastreSource, WcgpZoningSource, WcgpAdminBoundariesSource } from './WcgpSources';
 import { FloodRiskSource, ComplianceRiskSource } from './RiskSources';
 
 export const ALL_SOURCES: MapSourceContract[] = [
@@ -88,7 +88,6 @@ export const ALL_SOURCES: MapSourceContract[] = [
   OdpParksSource,
   EnvironmentalNdviSource,
   WcgpCadastreSource,
-  WcgProvincialCadastreSource,
   WcgpZoningSource,
   WcgpAdminBoundariesSource,
   

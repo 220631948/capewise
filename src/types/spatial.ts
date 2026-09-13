@@ -30,7 +30,6 @@
  *   - ZoningCode enum (residential / commercial / mixed / industrial)
  *   - ValuationBand / MunicipalValuationBand for CoCT rate formulas
  *   - RiskRating enum (low / medium / high) for property notes
- *   - CmaFilterOptions, CmaCandidate, CmaAnalysisResult for CMA Studio
  *   - spatialValidity() guard function
  *   - nullIslandGuard() guard function
  *
@@ -41,12 +40,11 @@
  *   Input:
  *     Coordinate pairs from Firestore reads, Turf.js outputs,
  *     Google Geocoder API responses, PostGIS WKB conversions
- *   Output:
- *     Validated Wgs84Coord tuples, typed Feature objects for
- *     MapLibre/Mapbox vector sources, validated valuation bands
+   Output:
+     Validated Wgs84Coord tuples, typed Feature objects for
+     MapLibre/Mapbox vector sources, validated valuation bands
  *
  * CHANGE NOTES:
- *   - 2026-09-11: Added CmaFilterOptions, CmaCandidate, and CmaAnalysisResult contracts.
  *   - 2026-08-27: Initial spatial contract extraction from
  *     LandingMiniMap and LiveMvpGisCard sandbox code
  *   - 2026-08-27: Added null-island guard and EPSG:4326 ordering
@@ -304,37 +302,6 @@ export interface SpatialValidationResult {
   coordinateCount?: number;
   hasSelfIntersection: boolean;
   boundingBox?: unknown;
-}
-
-// ============================================================
-// CMA Comparable Sales Studio Contracts
-// ============================================================
-
-export interface CmaFilterOptions {
-  radiusKm?: number;
-  strictZoning?: boolean;
-  maxMonths?: number;
-}
-
-export interface CmaCandidate {
-  id: string;
-  distanceKm: number;
-  zoning: string;
-  zoningMatch: boolean;
-  monthsAgo: number;
-  areaSqm: number;
-  valuation: number;
-  pricePerM2: number;
-  score: number;
-  [key: string]: unknown;
-}
-
-export interface CmaAnalysisResult<T extends CmaCandidate = CmaCandidate> {
-  filtered: T[];
-  avgPricePerM2: number;
-  subjectPricePerM2: number;
-  valuationVariancePercent: number;
-  sampleSize: number;
 }
 
 // ============================================================
