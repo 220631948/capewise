@@ -1,0 +1,61 @@
+# ============================================================
+# FILE: .github/workflows/pr-labeler.yml
+# PURPOSE:
+#   Auto-label pull requests by touched paths using the rules in
+#   .github/labeler.yml (area:frontend, area:api, area:ci, ...).
+#   Runs on pull_request (same-repo branches only in this repo).
+#
+# RESPONSIBILITIES:
+#   - Apply path-based labels so reviewers can triage at a glance
+#
+# ARCHITECTURE ROLE:
+#   Read-only except label writes; complements CODEOWNERS-style
+#   routing (no teams exist, so labels carry the triage load).
+#
+# KEY ELEMENTS:
+#   - jobs.label (actions/labeler)
+#
+# DEPENDENCIES:
+#   - actions/labeler@v7.0.0 (verified 2026-09-13)
+#   - .github/labeler.yml (glob rules)
+#
+# DATA FLOW:
+#   Input:
+#     pull_request event payload
+#   Output:
+#     Labels on the PR
+#
+# CHANGE NOTES:
+#   - Uses pull_request (not pull_request_target): all PR branches
+#     live in-repo, so no fork-execution risk
+#   - Keep job permission at pull-requests: write (labeling only)
+#
+# AI AGENT NOTES:
+#   - When adding repo areas, update labeler.yml, not this file
+# ============================================================
+name: PR Labeler
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    name: Apply path labels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Apply labels by path
+        uses: actions/labeler@v7.0.0

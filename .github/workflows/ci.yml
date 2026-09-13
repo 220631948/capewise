@@ -20,8 +20,8 @@
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
-#   - gitleaks/gitleaks-action@v2
+#   - actions/checkout@v7, actions/setup-node@v7 (Node 22)
+#   - gitleaks/gitleaks-action@v3
 #
 # DATA FLOW:
 #   Input:
@@ -34,6 +34,7 @@
 #     "CI & Security Checks" context string
 #   - Gate has no if:always on purpose: skipped is not success,
 #     so a failed validate keeps the merge blocked
+#   - Concurrency cancels superseded runs per workflow+ref
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@latest)
@@ -52,6 +53,10 @@ on:
 permissions:
   contents: read
   pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
