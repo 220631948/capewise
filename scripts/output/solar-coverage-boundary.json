@@ -1,0 +1,34 @@
+{
+  "extentPolygon": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          18.4041,
+          -34
+        ],
+        [
+          18.6533,
+          -34
+        ],
+        [
+          18.6533,
+          -33.88
+        ],
+        [
+          18.4041,
+          -33.88
+        ],
+        [
+          18.4041,
+          -34
+        ]
+      ]
+    ]
+  },
+  "bakedAt": "2026-09-13T08:14:15.866Z",
+  "validUntil": "2026-10-08T08:14:15.866Z",
+  "tileScheme": "PMTiles",
+  "sourceProvider": "google-solar-dataLayers",
+  "attribution": "Google Maps Platform — Solar API dataLayers (pilot bake). Subject to Google Maps Platform Terms of Service."
+}

@@ -43,14 +43,36 @@ NL Query: "parcels within 500m of rail stations in Cape Town CBD"
 
 ## Phase 2 — Evidence + Multi-Source Queries
 
-| # | Task | Priority |
+| # | Task | Priority | Status |
+|---|---|---|---|
+| 2.1 | OSM Overpass tool (`osm_query`) | — | ✅ |
+| 2.2 | OSM Nominatim geocoder tool (`osm_geocoder`) | — | ✅ |
+| 2.3 | EvidenceEngine (Tier 0/1/2 persistence to Firestore) | High | In Progress |
+| 2.4 | Per-tenant budget estimator + guardrails (D10) | High | In Progress |
+| 2.5 | CARTO MCP client + execute_query tool | Medium | Backlog |
+| 2.6 | CARTO Workflow publish-as-tool integration | Medium | Backlog |
+
+## Phase 3 — Environmental + AI Intelligence (ADR-0009)
+
+**Status:** Hardened 2026-09-13. All routes + UI + evidence pack wired end-to-end.
+
+| # | Item | Status |
 |---|---|---|
-| 2.1 | OSM Overpass tool (`osm_query`) | ✅ |
-| 2.2 | OSM Nominatim geocoder tool (`osm_geocoder`) | ✅ |
-| 2.3 | EvidenceEngine (Tier 0/1/2 persistence to Firestore) | High |
-| 2.4 | Per-tenant budget estimator + guardrails (D10) | High |
-| 2.5 | CARTO MCP client + execute_query tool | Medium |
-| 2.6 | CARTO Workflow publish-as-tool integration | Medium |
+| E1 | `/api/maps/solar` structured 503 + `GET /api/context/air-quality` + `areaSummary` | ✅ |
+| E2 | Server-derive summary trust (evidence pack assembled server-side) | ✅ |
+| E3 | Air quality: Open-Meteo (CAMS) base + OpenAQ measured merge (~10km); Google AQ skipped | ✅ |
+| E4 | Auth: `areaSummary` ID-token gated; client sends `Authorization: Bearer` | ✅ |
+| E5 | Citation validator (evidenceId cross-check + retry, 422 quarantine) | ✅ |
+| E6 | Firestore `areaSummaries` cache + `tenantQuotas` daily counter | ✅ |
+| E7 | Click-fencing UX | ✅ |
+| E8 | Solar raster PILOT bake (Azure Blob `app-uploads/tiles/solar/` PMTiles) | Pilot |
+| E9 | StatsSA ward demographics (summary-fuel only) | ✅ |
+| E10 | `SolarPotentialPanel` in env tab (replaces hardcoded payback widget) | ✅ (2026-09-13) |
+| E11 | `AirQualityPanel` in env tab | ✅ |
+| E12 | `AreaSummaryPanel` references model + auth token + env tab integration | ✅ (2026-09-13) |
+| E13 | AQ wired into `areaSummary` evidence pack (was `null`) | ✅ (2026-09-13) |
+| E14 | Solar evidence in pack uses real Google Solar API (not Gemini LLM fabrication) | ✅ (2026-09-13) |
+| E15 | server.ts TS errors fixed (TS2769 freshness cast, TS2307 bad import) | ✅ (2026-09-13) |
 
 ## Phase 3 — Remote Sensing (STAC/COG)
 

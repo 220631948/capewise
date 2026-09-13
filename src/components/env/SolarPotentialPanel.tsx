@@ -31,6 +31,8 @@
  * CHANGE NOTES:
  *   - Estimates use 400W per panel and 1500 kWh/m²·yr assumptions.
  *   - Returns null when data.solarPotential is missing.
+ *   - Phase 3: 503 unavailable renders explicit card (no invented numbers);
+ *     heuristic fallback badged Tier-0 with assumption disclaimer.
  *
  * AI AGENT NOTES:
  *   - Values are rough estimates, not authoritative solar engineering output.
@@ -48,6 +50,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState<string | null>(null);
 
   useEffect(() => {
     if (!center || typeof center.lat !== 'number' || typeof center.lng !== 'number' || isNaN(center.lat) || isNaN(center.lng)) return;
@@ -55,7 +58,12 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
     const fetchSolar = async () => {
       setLoading(true);
       setError(null);
+      setUnavailable(null);
       try {
+        if (Math.abs(center.lng) < 0.001 && Math.abs(center.lat) < 0.001) {
+          setUnavailable('Invalid location: Null-Island coordinates rejected.');
+          return;
+        }
         const res = await fetch('/api/maps/solar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -70,6 +78,10 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
           // Keep null
         }
 
+        if (res.status === 503 || json?.status === 'unavailable') {
+          setUnavailable(json?.message || 'Solar provider unavailable. No values invented.');
+          return;
+        }
         if (!res.ok) {
            throw new Error(json?.error?.message || json?.error || 'Failed to fetch solar data');
         }
@@ -94,6 +106,28 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
      );
   }
 
+  if (unavailable) {
+     return (
+       <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
+          <div className="flex items-center gap-2 text-surface-500 mb-2">
+            <Sun className="h-4 w-4" />
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
+            <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">Tier-1 · unavailable</span>
+          </div>
+          <p className="text-xs text-surface-600 dark:text-surface-400">{unavailable}</p>
+          <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy. No heuristic values shown.</p>
+       </Card>
+     );
+  }
+
+  if (error) {
+     return (
+       <Card className="p-4 bg-surface-50 border border-state-error/30 shadow-none">
+          <p className="text-xs text-state-error">Solar lookup failed: {error}</p>
+       </Card>
+     );
+  }
+
   // Fallback heuristic model for Cape Town Mediterranean Solar Regime (~1850 kWh/m2/yr)
   const isFallback = !data?.solarPotential;
   const panelsCount = data?.solarPotential?.maxArrayPanelsCount || 14;
@@ -110,9 +144,9 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
            <Sun className="h-4 w-4 text-amber-500" />
            <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
          </div>
-         <span className="text-[9px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-           {isFallback ? 'CoCT Solar Model' : 'Google Maps API'}
-         </span>
+          <span className="text-[9px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
+            {isFallback ? 'Tier-0 · CoCT Solar Model' : 'Tier-1 · Google Maps API'}
+          </span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 mb-3">
@@ -130,6 +164,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
       
       <p className="text-[10px] text-surface-600 dark:text-surface-400 leading-relaxed text-center px-2">
         Based on ~{panelsCount} viable solar panels on clear roof space ({Math.round(roofArea)} m²).
+        {isFallback && ' Heuristic estimate: 400W/panel, 1500 kWh/m²·yr. Not authoritative engineering.'}
       </p>
     </Card>
   );

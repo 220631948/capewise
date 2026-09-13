@@ -68,6 +68,10 @@
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
+ *   - 2026-09-13 (Panel Layout Refactor): Replaced manual pointer-drag resizer and ad-hoc flex
+ *     layout with WorkspacePanelLayout using react-resizable-panels (autoSaveId="map-workspace-layout");
+ *     orchestrates 4 panels (CollapsibleSidebar, Property Intelligence LayerPanel, Map Viewport,
+ *     RightDetailDrawer) with local persistence, map drag shielding, and mobile sheet isolation.
  *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
  *   - Performance & A11y optimization: Lazy-loaded modal/drawer components (RightDetailDrawer, AI panels, etc.) wrapped in Suspense; added aria-label on active data opacity slider.
  *   - SuperAdmin browse mode & impersonation support: allows super admin to browse general map or impersonate tenant users cleanly.
@@ -175,6 +179,8 @@ import Map, {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
+import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
+import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
 import { MapController } from "@/components/map/MapController";
@@ -438,6 +444,7 @@ export const MapPage = () => {
       }
     };
   }, []);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [desktopWidth, setDesktopWidth] = useState(360);
   const [isPanelExpanded, setIsPanelExpanded] = useState(true);
   const [panelWidth, setPanelWidth] = useState(320);
@@ -3377,23 +3384,19 @@ export const MapPage = () => {
   }
 
   return (
-    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="flex flex-col md:flex-row h-full w-full bg-surface-50 overflow-hidden">
+    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
-      {/* Left Side: Resizable & Collapsible Property Intelligence Panel */}
-      <div 
-        className={cn(
-          "border-r border-surface-200 bg-surface-50 flex flex-col shrink-0 overflow-hidden relative transition-all duration-300",
-          isMapFullscreen ? "hidden" : "flex",
-          "w-full md:w-auto",
-          !isPanelExpanded ? "h-14 md:h-full" : "max-h-[50vh] md:max-h-none border-b md:border-b-0"
-        )}
-        style={{
-          width: typeof window !== 'undefined' && window.innerWidth < 768
-            ? '100%'
-            : (!isPanelExpanded ? '48px' : `${panelWidth}px`)
-        }}
-      >
-          <div className="w-full h-full flex flex-col bg-surface-50">
+      <WorkspacePanelLayout
+        className="flex-1 min-h-0"
+        sidebarContent={
+          <CollapsibleSidebar
+            isCollapsed={sidebarCollapsed}
+            onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
+            fluid={true}
+          />
+        }
+        layerPanelContent={
+          <div className="w-full h-full flex flex-col bg-surface-50 overflow-hidden">
             {/* Header */}
             <div className={cn(
               "p-4 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
@@ -3958,13 +3961,12 @@ export const MapPage = () => {
               </>
             )}
           </div>
-      </div>
-
-      {/* Main View Area (Map + Top Controls) */}
-      <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden">
-        {/* Dynamic Right Offset Helper for Drawer Layering */}
-        {(() => null)()}
-        <div className="flex-1 relative w-full h-full">
+        }
+        mapViewportContent={
+          <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
+            {/* Dynamic Right Offset Helper for Drawer Layering */}
+            {(() => null)()}
+            <div className="flex-1 relative w-full h-full">
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
@@ -6554,108 +6556,59 @@ export const MapPage = () => {
                </p>
             </div>
           )}
-        </div>
-
-        {/* Right Side: Detail Drawer Overlay */}
-    <AnimatePresence mode="wait">
-      {(drawerOpen || osintDrawerInfo) && (
-            <motion.div
-              key={osintDrawerInfo ? 'osint' : 'detail'}
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 300, mass: 0.8 }}
-              style={{ width: window.innerWidth < 768 ? '100%' : `${desktopWidth}px` }}
-              className="absolute bottom-0 left-0 right-0 max-h-[70vh] z-40 shadow-2xl rounded-t-xl md:inset-y-0 md:right-0 md:left-auto md:max-h-full md:rounded-l-xl md:rounded-tr-none md:shadow-[-10px_0_30px_rgba(0,0,0,0.05)] md:absolute bg-surface-50 flex flex-col pointer-events-auto overflow-hidden"
-            >
-              {/* Desktop drag resize trigger handle (Jakob's Law) */}
-          <div
-            className="hidden md:block absolute left-0 top-0 bottom-0 w-1 px-0.5 cursor-ew-resize bg-surface-200/50 hover:bg-emerald-500 active:bg-emerald-600 transition-colors z-50 select-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize detail panel. Use left and right arrow keys to adjust width."
-            aria-valuemin={320}
-            aria-valuemax={800}
-            aria-valuenow={desktopWidth}
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-              e.preventDefault();
-              setDesktopWidth((w) => Math.max(320, Math.min(800, w + (e.key === 'ArrowRight' ? -16 : 16))));
-            }}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              const startWidth = desktopWidth;
-              const startX = e.clientX;
-              const drawerElement = e.currentTarget.parentElement;
-
-              let animationFrameId: number | null = null;
-
-              const handlePointerMove = (moveEvent: PointerEvent) => {
-                const deltaX = moveEvent.clientX - startX;
-                const finalWidth = Math.max(320, Math.min(800, startWidth - deltaX));
-                
-                if (animationFrameId) cancelAnimationFrame(animationFrameId);
-                animationFrameId = requestAnimationFrame(() => {
-                  if (drawerElement) {
-                    drawerElement.style.setProperty('--drawer-width', `${finalWidth}px`);
-                    drawerElement.style.width = 'var(--drawer-width)';
-                  }
-                });
-              };
-
-              const handlePointerUp = () => {
-                if (animationFrameId) cancelAnimationFrame(animationFrameId);
-                const finalWidthStr = drawerElement?.style.getPropertyValue('--drawer-width');
-                if (finalWidthStr) {
-                  setDesktopWidth(parseInt(finalWidthStr, 10));
-                }
-                
-                document.removeEventListener('pointermove', handlePointerMove);
-                document.removeEventListener('pointerup', handlePointerUp);
-              };
-
-              document.addEventListener('pointermove', handlePointerMove, { passive: true });
-              document.addEventListener('pointerup', handlePointerUp, { passive: true });
-            }}
-          >
-            <div className="w-full h-full border-l border-dashed border-surface-300 group-hover:border-emerald-500" />
+              </div>
+            </div>
           </div>
-
-              <Suspense fallback={null}>
-                <RightDetailDrawer
-                  isOpen={drawerOpen && !osintDrawerInfo}
-                  setIsOpen={setDrawerOpen}
-                  feature={selectedErf}
-                  showBuffer={showBuffer}
-                  setShowBuffer={setShowBuffer}
-                  bufferResults={bufferResults}
-                  isAnalyzingBuffer={isAnalyzingBuffer}
-                  bufferFeature={bufferFeature}
-                  onSaveBufferToDrawings={handleSaveBufferToDrawings}
-                  isSavingBuffer={isSavingBuffer}
-                  assembledParcels={assembledParcels}
-                  onRemoveAssembledParcel={handleRemoveAssembledParcel}
-                  onClearAssembly={handleClearAssembly}
-                  onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
-                  onToggle3dEnvelope={handleToggle3dEnvelope}
-                  is3dEnvelopeActive={is3dEnvelopeActive}
-                  activeTab={rightDrawerTab}
-                  onTabChange={setRightDrawerTab}
-                />
-                <OsintDrawer
-                  isOpen={!!osintDrawerInfo && !osintPending}
-                  onClose={() => setOsintDrawerInfo(null)}
-                  featureInfo={osintDrawerInfo}
-                  onInitiateLocationCorrection={() => {
-                     setOsintPending(osintDrawerInfo);
-                  }}
-                />
-              </Suspense>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+        }
+        detailDrawerContent={
+          <Suspense fallback={null}>
+            {osintDrawerInfo ? (
+              <OsintDrawer
+                isOpen={!!osintDrawerInfo && !osintPending}
+                onClose={() => setOsintDrawerInfo(null)}
+                featureInfo={osintDrawerInfo}
+                onInitiateLocationCorrection={() => {
+                  setOsintPending(osintDrawerInfo);
+                }}
+              />
+            ) : (
+              <RightDetailDrawer
+                isOpen={drawerOpen}
+                setIsOpen={setDrawerOpen}
+                feature={selectedErf}
+                showBuffer={showBuffer}
+                setShowBuffer={setShowBuffer}
+                bufferResults={bufferResults}
+                isAnalyzingBuffer={isAnalyzingBuffer}
+                bufferFeature={bufferFeature}
+                onSaveBufferToDrawings={handleSaveBufferToDrawings}
+                isSavingBuffer={isSavingBuffer}
+                assembledParcels={assembledParcels}
+                onRemoveAssembledParcel={handleRemoveAssembledParcel}
+                onClearAssembly={handleClearAssembly}
+                onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                onToggle3dEnvelope={handleToggle3dEnvelope}
+                is3dEnvelopeActive={is3dEnvelopeActive}
+                activeTab={rightDrawerTab}
+                onTabChange={setRightDrawerTab}
+              />
+            )}
+          </Suspense>
+        }
+        isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
+        isLayerOpen={isPanelExpanded && !isMapFullscreen}
+        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo)}
+        onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
+        onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
+        onToggleDetail={(open) => {
+          if (!open) {
+            setDrawerOpen(false);
+            setOsintDrawerInfo(null);
+          } else {
+            setDrawerOpen(true);
+          }
+        }}
+      />
 
       {bookmarkDialogOpen && (
         <Suspense fallback={null}>
@@ -6842,7 +6795,6 @@ export const MapPage = () => {
         variant="destructive"
         onConfirm={confirmDialog.onConfirm}
       />
-      </div>
     </div>
   );
 };

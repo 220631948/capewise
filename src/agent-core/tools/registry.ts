@@ -22,6 +22,7 @@
  *   - CapeWiseTool export aliases (re-export for convenience)
  *   - createDefaultRegistry
  *   - findTool
+ *   - Phase 3 env + AI tools (env_solar, env_airquality, gemini_area_summary)
  *
  * DEPENDENCIES:
  *   - ./spatialBuffer (spatialBufferTool)
@@ -44,6 +45,8 @@
  *     registration order matters for cost sorting; keep cheap tools first.
  *   - 2026-09-06: Registered Phase 2 OSM tools (osm_query from Overpass,
  *     osm_geocoder from Nominatim); both are zero-cent Tier-1 egress tools.
+ *   - 2026-09-12 (Phase 3): Registered env_solar, env_airquality (Tier-1,
+ *     zero-cent), gemini_area_summary (Tier-2, zero-cent, auth-gated).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -62,6 +65,9 @@ import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
 import { stacSentinelNdviTool } from './stacSentinelNdvi';
+import { envSolarTool } from './envSolar';
+import { envAirQualityTool } from './envAirQuality';
+import { geminiAreaSummaryTool } from './geminiAreaSummary';
 
 export type {
   CapeWiseTool,
@@ -85,6 +91,9 @@ export function createDefaultRegistry(
     widen(createOsmQueryTool(deps)),
     widen(createOsmGeocoderTool(deps)),
     widen(stacSentinelNdviTool),
+    widen(envSolarTool),
+    widen(envAirQualityTool),
+    widen(geminiAreaSummaryTool),
     widen(evidenceCompileTool),
   ];
 }
