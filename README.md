@@ -43,6 +43,11 @@
  *     FIREBASE_SERVICE_ACCOUNT secret.
  *   - The "Last updated" footer remains; the commit placeholder
  *     is literal text and is not an unresolved template.
+ *   - 2026-09-13: dependency truth refresh (MapLibre 6.9, React
+ *     Router 8, firebase-admin 14, geojson-vt 5, motion 13) after
+ *     the dependabot major-bump merge wave; added mermaid topology
+ *     + CI diagrams, install profiles, and an Automation section
+ *     indexing .github/ enterprise workflows and Jules sync.
  *
  * AI AGENT NOTES:
  *   - Canonical stack and hosting claims live in AGENTS.md
@@ -58,6 +63,17 @@
 # CapeWise Urban Property Intelligence
 
 A multi-tenant enterprise GIS platform focused on the City of Cape Town (CoCT), South Africa. Integrates statutory municipal valuation rolls, real-time spatial buffer computation, zoning registries, and advanced comparable sales models for urban property intelligence.
+
+```mermaid
+flowchart LR
+    U[User browser] --> SPA[Firebase Hosting SPA<br/>Vite + React 19]
+    U --> API[Azure App Service API<br/>Express 5 dist/server.cjs]
+    SPA -->|/api/*| API
+    API --> BLOB[Azure Blob app-uploads<br/>PMTiles + uploads via SAS]
+    API --> FS[(Firestore dev<br/>PostgreSQL prod via Drizzle)]
+    API --> COCT[CoCT open data<br/>ArcGIS FeatureServers]
+    API --> OSM[Overpass + Nominatim<br/>Tier-1 ODbL evidence]
+```
 
 ## Overview
 
@@ -85,10 +101,10 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 ### Frontend
 - **React 19** with **Vite 6** build tool
 - **Tailwind CSS 4** for utility-first styling
-- **MapLibre GL JS 6.6** for interactive maps and 3D terrain visualization
+- **MapLibre GL JS 6.9** for interactive maps and 3D terrain visualization
 - **Framer Motion** for accessible animations
 - **Radix UI** for accessible primitive components
-- **React Router v7** for client-side routing
+- **React Router v8** for client-side routing
 - **Zustand** for state management
 - **Turf.js** for client-side spatial calculations
 - **Lucide Icons** for consistent iconography
@@ -117,12 +133,19 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 ## Getting Started
 
 ### Prerequisites
-- Node.js >= 20.x
-- pnpm or npm
-- Git
+- Node.js 22 LTS recommended (`>= 20.x` minimum; CI pins 22)
+- npm (lockfile-driven; no pnpm/yarn workspaces in this repo)
+- Git + GitHub CLI (`gh`, authenticated) for PR workflows
 - Google Cloud Platform account (for Maps API key in development)
 - Firebase project (for local development)
 - Azure Storage account (for production-like uploads)
+
+### Install profiles
+| Profile | Command | When |
+|---|---|---|
+| Reproducible CI/dev install | `npm ci` | Fresh clones, CI, before gates |
+| Add a dependency | `npm install <pkg>@<range>` then commit the lockfile | Dependency bumps (lockfile regenerated, never hand-edited) |
+| Clean rebuild | `npm run clean && npm ci` | After major bumps or weird resolver states |
 
 ### Installation
 ```bash
@@ -362,6 +385,33 @@ The frontend detects deployment environment via:
 - `VITE_STORAGE_PROVIDER`: `firebase` (dev) or `azure` (prod)
 - API URL: Configured via `VITE_API_BASE_URL`
 - Storage provider resolution: `resolveStorageProviderId()` in `src/types/storage.ts`
+
+## Automation & Scheduled Workflows
+
+```mermaid
+flowchart TB
+    PR[Pull request] --> LINT[CI and Security Checks<br/>gitleaks + eslint + tsc + build]
+    PR --> TITLE[PR Title Lint<br/>Conventional Commits]
+    PR --> LABEL[PR Labeler<br/>area:* by path]
+    PR --> SEC[Security Scan<br/>dependency review]
+    LINT --> GATE{gate: CI and Security Checks}
+    GATE -->|success| MERGE[Merge to main]
+    MERGE --> DEPLOY[deploy-production.yml<br/>Azure API + Firebase SPA + smoke test]
+    DB[Dependabot weekly] -->|patch/minor + green| AUTO[dependabot-automerge]
+    CRON[Weekly schedule] --> AUDIT[npm audit high+]
+    JULES[Jules scheduled tasks] --> SYNC[scripts/sync-jules-prs.sh daily<br/>local rebase + gates, never pushes]
+```
+
+| Piece | Lives in | What it does |
+|---|---|---|
+| Reusable setup + gates | `.github/actions/setup-node-npm`, `run-gates` | Node 22 + `npm ci`; eslint + `tsc` |
+| PR hygiene | `pr-labeler.yml`, `pr-title-lint.yml`, `labeler.yml` | Path labels; Conventional Commits titles |
+| Security | `security-scan.yml`, `codeql.yml` | Dependency review, weekly `npm audit`, SAST |
+| Releases | `deploy-production.yml`, `release.yml`, `release.yml` | Gated prod deploy; manual tag + release |
+| Bot maintenance | `dependabot.yml`, `dependabot-automerge.yml` | Weekly bumps; auto-merge patch/minor when green |
+| Issue/PR standards | `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE/`, `SECURITY.md` | Forms, checklist, disclosure policy |
+| Agent rules | `copilot-instructions.md` | Distilled AGENTS.md contracts |
+| Jules PR sync | `scripts/sync-jules-prs.sh`, `docs/jules-sync.md` | Daily local fetch/rebase/gate of Jules PRs |
 
 ## Design System
 

@@ -72,6 +72,8 @@ test-results/
 # against accidental untracking and document intent).
 !README.md
 !CHANGELOG.md
+!.github/*.md
+!.github/**/*.md
 
 # Firebase emulator persistence
 .firebase/

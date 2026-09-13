@@ -1,0 +1,79 @@
+# ============================================================
+# FILE: .github/workflows/dependabot-automerge.yml
+# PURPOSE:
+#   Auto-enable squash auto-merge on Dependabot PRs that are
+#   patch or minor bumps. Required status checks still gate the
+#   actual merge, so this only removes the human click, never the
+#   green build. Major bumps are always left for human review.
+#
+# RESPONSIBILITIES:
+#   - Detect dependabot actor + semver patch/minor from PR title
+#   - Enable --auto squash merge (checks still enforced)
+#
+# ARCHITECTURE ROLE:
+#   Reduces review toil evidenced by the standing dependabot queue;
+#   complements the Protect Default Branch ruleset (never bypasses).
+#
+# KEY ELEMENTS:
+#   - jobs.automerge (actor gate + semver gate + gh pr merge --auto)
+#
+# DEPENDENCIES:
+#   - gh CLI (preinstalled on ubuntu-latest runners)
+#
+# DATA FLOW:
+#   Input:
+#     pull_request event (dependabot actor only)
+#   Output:
+#     Auto-merge enabled flag, or skip log line
+#
+# CHANGE NOTES:
+#   - Group-update titles ("with N updates") carry no versions and
+#     are skipped by construction
+#   - Uses pull_request (not pull_request_target): branches are in-repo
+#
+# AI AGENT NOTES:
+#   - Never widen to major bumps or non-bot actors without a PR review
+# ============================================================
+name: Dependabot Automerge
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  automerge:
+    name: Auto-merge patch/minor bot updates
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Enable auto-merge for patch/minor only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ "$PR_TITLE" =~ bump\ .*\ from\ ([0-9]+)\.([0-9]+)\.[0-9]+.*\ to\ ([0-9]+)\.([0-9]+)\.[0-9]+ ]]; then
+            from_major="${BASH_REMATCH[1]}"
+            from_minor="${BASH_REMATCH[2]}"
+            to_major="${BASH_REMATCH[3]}"
+            to_minor="${BASH_REMATCH[4]}"
+            if [[ "$from_major" == "$to_major" ]]; then
+              echo "Patch/minor bot update ($from_major.$from_minor -> $to_major.$to_minor); enabling auto-merge."
+              gh pr merge "$PR_NUMBER" --auto --squash
+              exit 0
+            fi
+            echo "Major bump detected; leaving for human review."
+          else
+            echo "No single-package version range in title; leaving for human review."
+          fi

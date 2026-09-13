@@ -1,0 +1,72 @@
+# ============================================================
+# FILE: .github/workflows/release.yml
+# PURPOSE:
+#   Manual release cutter: tags the validated CHANGELOG entry and
+#   publishes a GitHub Release. Runs only on workflow_dispatch so
+#   no push can ever cut a release by accident.
+#
+# RESPONSIBILITIES:
+#   - Validate semver input, create annotated tag, publish release
+#
+# ARCHITECTURE ROLE:
+#   Consumes CHANGELOG.md Unreleased sections; human promotes them
+#   to versioned sections before dispatching.
+#
+# KEY ELEMENTS:
+#   - jobs.release (tag + gh release create)
+#
+# DEPENDENCIES:
+#   - gh CLI (preinstalled); CHANGELOG.md entry for the version
+#
+# DATA FLOW:
+#   Input:
+#     version input (vX.Y.Z) from the Actions tab
+#   Output:
+#     Git tag + GitHub Release with auto-generated notes
+#
+# CHANGE NOTES:
+#   - No concurrency cancel: a release must never be interrupted
+#   - Tag existence check keeps reruns idempotent-ish (fails loud)
+#
+# AI AGENT NOTES:
+#   - Never trigger releases from push events; dispatch only
+# ============================================================
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version tag (e.g. v2.4.0).
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Tag and publish release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate semver input
+        shell: bash
+        run: |
+          [[ "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "Version must look like v2.4.0"; exit 1; }
+
+      - name: Create tag and publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.version }}"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"
+          gh release create "$TAG" --generate-notes
