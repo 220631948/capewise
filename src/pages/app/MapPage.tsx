@@ -225,6 +225,7 @@ import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
 import { AgentScratchpadLayers } from "@/components/map/AgentScratchpadLayers";
+import { NeighborhoodMapLayers } from "@/components/neighborhood/NeighborhoodMapLayers";
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import {
   createZoningEnvelopeFeature,
@@ -5471,6 +5472,9 @@ export const MapPage = () => {
                   />
                 </Source>
               )}
+
+              {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
+              <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
 
               {activeLayers.includes("imported_geojson") && importedLayers.map(layer => {
                 const data = layer.geojson || (layer.features ? { type: "FeatureCollection", features: layer.features } : null);
