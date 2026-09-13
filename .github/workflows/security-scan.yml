@@ -1,0 +1,59 @@
+# ============================================================
+# FILE: .github/workflows/security-scan.yml
+# PURPOSE:
+#   Weekly dependency security scanning via npm audit, failing on
+#   high+ advisories. (PR-time dependency review was removed: it
+#   requires GitHub Advanced Security, which this repo does not
+#   have — verified live 2026-09-13.)
+#
+# RESPONSIBILITIES:
+#   - Surface weekly audit debt as a visible red scheduled run
+#
+# ARCHITECTURE ROLE:
+#   Complements ci.yml gitleaks (secret scanning) and CodeQL (SAST).
+#
+# KEY ELEMENTS:
+#   - jobs.weekly-audit (scheduled npm audit, fail on high)
+#
+# DEPENDENCIES:
+#   - ./.github/actions/setup-node-npm (weekly job toolchain)
+#
+# DATA FLOW:
+#   Input:
+#     PR diff (review) / weekly schedule (audit)
+#   Output:
+#     Failed check naming the offending advisory
+#
+# CHANGE NOTES:
+#   - Weekly audit is intentionally failing-loud while known
+#     high advisories (e.g. TS7-era peer fallout) remain untriaged
+#   - No Trivy/image job: repo ships no container images
+#
+# AI AGENT NOTES:
+#   - Allow-list a CVE only via fail_on_severity tuning, never by
+#     deleting this workflow; record the reason in the PR instead
+# ============================================================
+name: Security Scan
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weekly-audit:
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Audit for high+ advisories
+        shell: bash
+        run: npm audit --audit-level=high

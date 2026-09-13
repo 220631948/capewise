@@ -1,0 +1,61 @@
+# ============================================================
+# FILE: .github/release.yml
+# PURPOSE:
+#   Release-notes category config consumed by GitHub's automatic
+#   release-notes generator (used by workflows/release.yml). Groups
+#   entries by conventional-commit area labels.
+#
+# RESPONSIBILITIES:
+#   - Map PR labels to changelog sections
+#
+# ARCHITECTURE ROLE:
+#   Read by GitHub Releases; labels come from labeler.yml.
+#
+# KEY ELEMENTS:
+#   - changelog.categories (Features, Fixes, Ops, Deps, Other)
+#
+# DEPENDENCIES:
+#   - Label names produced by .github/labeler.yml
+#
+# DATA FLOW:
+#   Input:
+#     Merged PR labels since previous tag
+#   Output:
+#     Categorized auto-generated notes
+#
+# CHANGE NOTES:
+#   - exhaustive: false so unlabeled PRs still appear under Other
+#
+# AI AGENT NOTES:
+#   - Keep category labels in sync with labeler.yml names
+# ============================================================
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: Features
+      labels:
+        - feat
+        - feature
+        - area:frontend
+    - title: Fixes
+      labels:
+        - fix
+        - bug
+    - title: API & Agent Core
+      labels:
+        - area:api
+        - area:agent-core
+        - area:spatial
+    - title: CI & Operations
+      labels:
+        - area:ci
+        - area:scripts
+        - dependencies
+    - title: Documentation
+      labels:
+        - area:docs
+    - title: Other Changes
+      labels:
+        - '*'

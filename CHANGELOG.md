@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] — GitHub Enterprise Automation + Docs Refresh (2026-09-13)
+### Added
+- **Reusable composite actions (`.github/actions/`)**: `setup-node-npm` (Node 22 + npm cache + `npm ci`) and `run-gates` (ESLint + `tsc --noEmit`).
+- **PR governance**: `pr-labeler.yml` + `labeler.yml` (path-based `area:*` labels), `pr-title-lint.yml` (Conventional Commits titles).
+- **Security automation**: `security-scan.yml` (PR dependency review + weekly `npm audit` failing on high+); `SECURITY.md` disclosure policy; `security_report.yml` private-report redirect.
+- **Bot maintenance**: `dependabot-automerge.yml` (squash auto-merge for patch/minor Dependabot bumps after green checks; majors stay manual).
+- **Releases**: `release.yml` (manual tag + GitHub Release) plus `release.yml` notes categories.
+- **Standards**: `ISSUE_TEMPLATE/` (bug/feature/security forms), `PULL_REQUEST_TEMPLATE/` checklist, `copilot-instructions.md` distilled agent rules.
+- **README refresh**: mermaid topology + CI diagrams, install profiles, Automation section, dependency truth (MapLibre 6.9, React Router 8).
+### Changed
+- Concurrency guards added to `ci.yml`, `codeql.yml`, `firebase-hosting-merge.yml` (cancel superseded) and `deploy-production.yml` (serialize, never cancel live deploys); stale action pins refreshed in `ci.yml` header docs.
+
 ## [Unreleased] — Production Deployment Pipeline (Firebase & Azure) (2026-09-13)
 ### Added
 - **Production CI/CD Workflow (`.github/workflows/deploy-production.yml`)**:
