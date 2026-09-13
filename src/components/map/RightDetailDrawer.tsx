@@ -49,6 +49,9 @@
  *   - @/components/property/ParcelOverlaysList, ParcelNextActionPanel, ParcelNotesPanel (extracted, registry-driven)
  *   - @/components/valuation/ValuationExplainPanel (CoCT formula, confidence, demo labels)
  *   - ./PropertySpatialContextCard (real-time atmospheric, fire, seismic & transit dossier)
+ *   - @/components/env/AirQualityPanel (Phase 3 dual-source AQI)
+ *   - @/components/env/SolarPotentialPanel (Phase 3 server-proxied solar, Tier-1)
+ *   - @/components/ai/AreaSummaryPanel (Phase 3 server-derive references model, Tier-2)
  *   - Recharts, @turf/turf, react-to-print, PropertyPDFReport,
  *     generatePropertyPDFReport
  *   - Server proxies: /api/maps/elevation, area-summary analytics
@@ -62,6 +65,14 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-13 (Panel Layout Refactor): Adapted root container to fluid w-full h-full
+ *     overflow-hidden for seamless embedding inside react-resizable-panels WorkspacePanelLayout;
+ *     added overscroll-contain to inner scroll container to isolate scroll chaining.
+ *   - 2026-09-13 (Phase 3): Env tab: added SolarPotentialPanel (server-proxied Google Solar,
+ *     Tier-1 or explicit unavailable); removed hardcoded payback calculator widget (violated
+ *     AGENTS.md rate-hardcoding and design-token rules); migrated AreaSummaryPanel to
+ *     server-derive references model (center/erfNumber only — server assembles evidence pack);
+ *     added Firebase ID token forwarding for the auth-gated areaSummary action.
  *   - 2026-09-11 (Boost P0/P1): Enforced canonical coctFY2025() in Rates & Services Scorecard;
  *     surfaced Cape Flats low-lying stormwater hazard indicator via canonical riskService;
  *     integrated DMS 2015 Statutory Development Rights envelope via ZoningEnvelopeMassingService;
@@ -141,14 +152,16 @@ import { TransactionAnomalyPanel } from '@/components/transactions/TransactionAn
 import { MarketSegmentsPanel } from '@/components/segments/MarketSegmentsPanel';
 import { ForecastPanel } from '@/components/forecast/ForecastPanel';
 import { EnvironmentalSummaryCard } from './EnvironmentalSummaryCard';
+import { AirQualityPanel } from '@/components/env/AirQualityPanel';
+import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
+import { AreaSummaryPanel } from '@/components/ai/AreaSummaryPanel';
 import { InsightPanel } from '@/components/ai/InsightPanel';
-import { NearbyPlacesCard } from './NearbyPlacesCard';
-import { PropertyStreetViewFrame } from './PropertyStreetViewFrame';
+import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
 import { PropertyContextSummary } from './PropertyContextSummary';
 import { PropertySpatialContextCard } from './PropertySpatialContextCard';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
-import { FileStack, ChevronRight, Mountain, ShieldAlert, BookOpen, Camera, Waves, Filter, SlidersHorizontal } from 'lucide-react';
+import { FileStack, ChevronRight, Mountain, BookOpen, Camera, Waves, Filter, SlidersHorizontal } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
@@ -269,7 +282,6 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
-  const [systemSize, setSystemSize] = useState(8);
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
   const { deals } = useDeals();
   const { toast } = useToast();
@@ -561,7 +573,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   }, [feature?.geometry, isDrawing]);
 
   return (
-    <div className={cn("fixed inset-y-0 right-0 w-full md:w-[400px] md:relative bg-surface-50 flex flex-col h-full z-20 outline-none shadow-xl md:shadow-none", className)}>
+    <div className={cn("fixed inset-y-0 right-0 w-full md:relative md:w-full bg-surface-50 flex flex-col h-full z-20 outline-none shadow-xl md:shadow-none overflow-hidden", className)}>
       <div className="md:hidden w-full h-5 flex items-center justify-center shrink-0 pt-2">
         <div className="w-10 h-1.5 bg-surface-200 rounded-full cursor-pointer hover:bg-surface-300" onClick={() => setIsOpen(false)} />
       </div>
@@ -649,7 +661,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-6">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-4 flex flex-col gap-6">
         <DrawerErrorBoundary>
         {!feature ? (
           <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
@@ -1654,92 +1666,49 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
             
             {activeTab === 'env' && (
               <div className="h-full space-y-4 font-sans animate-in fade-in">
-                  <PropertySpatialContextCard feature={feature} />
-                  <EnvironmentalSummaryCard 
-                    featureId={String(feature.id)} 
-                    feature={feature}
-                    onLinkToMap={() => setActiveTab('overview')}
-                 />
-                 
-                 {/* Solar Payback Calculator widget */}
-                 <div className="bg-gradient-to-br from-amber-50 to-orange-50/30 p-4 rounded-xl border border-amber-100 mt-2 space-y-4">
-                    <div className="flex items-center gap-1.5 text-amber-800">
-                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                       <h4 className="text-xs font-bold uppercase tracking-wider">Solar Potential Payback Program</h4>
-                    </div>
-                    
-                    {(() => {
-                       const systemCost = systemSize * 15500;
-                       const actualAnnualGen = systemSize * 1550;
-                       const standardTariff = 3.20;
-                       const annualSavings = actualAnnualGen * standardTariff;
-                       const paybackPeriod = systemCost / annualSavings;
-
-                       return (
-                         <div className="space-y-3">
-                            <p className="text-[11px] text-surface-600 leading-relaxed">
-                               Per-parcel kWh annual horizontal yields. City of Cape Town average is 1,550 kWh generated per installation kWp:
-                            </p>
-
-                            <div className="space-y-1">
-                               <div className="flex justify-between text-[10px] font-bold text-surface-700">
-                                  <span>Solar Array Size</span>
-                                  <span className="text-amber-600">{systemSize} kWp</span>
-                               </div>
-                               <input 
-                                 type="range" 
-                                 aria-label="Solar Array Size"
-                                 min="3" 
-                                 max="40" 
-                                 value={systemSize} 
-                                 onChange={(e) => setSystemSize(parseInt(e.target.value))}
-                                 className="w-full accent-amber-500 h-1.5 bg-surface-200 rounded-lg cursor-pointer"
-                               />
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-2.5 pt-1">
-                               <div className="bg-surface-50 p-2.5 rounded-lg border border-amber-100">
-                                  <span className="text-[9px] uppercase font-bold text-surface-400 block">Est System Budget</span>
-                                  <span className="text-xs font-bold text-surface-900">R {systemCost.toLocaleString('en-ZA')}</span>
-                               </div>
-                               <div className="bg-surface-50 p-2.5 rounded-lg border border-amber-100 border-amber-100">
-                                  <span className="text-[9px] uppercase font-bold text-surface-400 block">Annual CT Offset</span>
-                                  <span className="text-xs font-bold text-emerald-600">R {Math.round(annualSavings).toLocaleString('en-ZA')} /yr</span>
-                               </div>
-                               <div className="bg-surface-50 p-2.5 rounded-lg border border-amber-100 col-span-2 flex justify-between items-center bg-gradient-to-r from-emerald-50/50 to-white">
-                                  <span className="text-[9px] uppercase font-extrabold text-emerald-800">System Payback ROI</span>
-                                  <span className="text-xs font-extrabold text-emerald-700">{paybackPeriod.toFixed(1)} Years</span>
-                               </div>
-                            </div>
-                         </div>
-                       );
-                    })()}
-                 </div>
+                <PropertySpatialContextCard feature={feature} />
+                <EnvironmentalSummaryCard
+                  featureId={String(feature.id)}
+                  feature={feature}
+                  onLinkToMap={() => setActiveTab('overview')}
+                />
+                {feature?.center && (
+                  <>
+                    {/* Solar Potential — server-proxied Google Solar API, Tier-1 or explicit unavailable */}
+                    <SolarPotentialPanel
+                      center={
+                        Array.isArray(feature.center)
+                          ? { lat: (feature.center as unknown as [number, number])[1], lng: (feature.center as unknown as [number, number])[0] }
+                          : feature.center
+                      }
+                    />
+                    {/* Air Quality — dual-source Open-Meteo + OpenAQ, Tier-1 */}
+                    <AirQualityPanel
+                      center={
+                        Array.isArray(feature.center)
+                          ? { lat: (feature.center as unknown as [number, number])[1], lng: (feature.center as unknown as [number, number])[0] }
+                          : feature.center
+                      }
+                    />
+                    {/* AI Area Summary — server-derive references model, Tier-2 interpretation */}
+                    <AreaSummaryPanel
+                      center={
+                        Array.isArray(feature.center)
+                          ? [(feature.center as unknown as [number, number])[0], (feature.center as unknown as [number, number])[1]]
+                          : [feature.center.lng, feature.center.lat]
+                      }
+                      erfNumber={(feature as any).erfNumber ?? String(feature.id)}
+                      parcelRef={(feature as any).parcelRef}
+                      include={['parcel', 'zoning', 'osm', 'environmental', 'valuation']}
+                    />
+                  </>
+                )}
               </div>
             )}
             
-            {activeTab === 'amenities' && feature?.center && (
-              <div className="h-full animate-in fade-in space-y-6">
-                {/* Street-Level Visual Reference */}
-                <PropertyStreetViewFrame 
-                  location={feature.center} 
-                  propertyId={String(feature.id)}
-                  address={feature.address || (feature as any).formatted_address}
-                  autoLoad={true}
-                />
-                
-                {/* Nearby Places & Category Points of Interest */}
-                <NearbyPlacesCard location={feature.center} radius={1000} />
-                
-                <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-                   <div className="flex items-center gap-2 mb-3">
-                      <ShieldAlert className="w-4 h-4 text-amber-500" />
-                      <h5 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Accessibility Audit</h5>
-                   </div>
-                   <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed">
-                      This property has a high accessibility score due to its proximity to the MyCiTi transit corridor and multiple healthcare facilities. 
-                   </p>
-                </div>
+            {activeTab === 'amenities' && feature && (
+              <div className="h-full animate-in fade-in">
+                <NeighborhoodProfile feature={feature} />
               </div>
             )}
             

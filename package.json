@@ -10,7 +10,11 @@
     "preview": "vite preview",
     "seed": "tsx scripts/seed.ts",
     "clean": "rm -rf dist",
-    "lint": "eslint src/ && tsc --noEmit"
+    "lint": "eslint src/ && tsc --noEmit",
+    "deploy:hosting": "./scripts/deploy-firebase.sh",
+    "deploy:azure": "./scripts/deploy-azure.sh",
+    "deploy:all": "./scripts/deploy-all.sh",
+    "smoke": "tsx scripts/smoke-test-deployment.ts"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.33.0",
@@ -78,6 +82,7 @@
     "react-is": "^19.2.8",
     "react-map-gl": "^8.1.2",
     "react-markdown": "^10.1.0",
+    "react-resizable-panels": "^2.1.7",
     "react-router": "^7.18.2",
     "react-router-dom": "^7.18.3",
     "react-to-print": "^3.3.0",
