@@ -49,6 +49,7 @@
  *   - 2026-09-05 a11y: visibility toggle buttons expose aria-label matching
  *     their Hide/Show title (icon-only buttons named for AT).
  *   - 2026-09-11 (Lighthouse Tier 0 / R1): Per-layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame to the latest callback — eliminating main-thread churn during high-frequency slider drags.
+ *   - 2026-09-13: Panel layout refactor: search bar made sticky with backdrop-blur; scroll container upgraded to overscroll-contain; container hardened for react-resizable-panels id="layer-panel".
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -816,7 +817,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       )}
 
 
-      <div className="px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50 dark:bg-surface-950">
+      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-xs">
         <div className="relative flex-1 group">
           <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
@@ -842,7 +843,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-6">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
         {/* Active Layers Section (Drag to Reorder) */}
         {!searchTerm && activeLayers.length > 0 && (
           <section className="bg-surface-50 -mx-4 px-4 py-3 border-y border-surface-200">

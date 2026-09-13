@@ -103,6 +103,8 @@ All AI calls are proxied through server-side endpoints in `server.ts` to keep cr
 * `POST /api/gemini/zoning`: Detailed zoning compliance audit.
 * `POST /api/gemini/comparables`: Automated comparative market sales estimation.
 * `GET /api/streetview/static`: Proxies Google Street View Static API with heading, pitch, and FOV controls.
+* `POST /api/places/nearbySearch`: Google Places (New) Nearby Search proxy with strict field masks, allowlisted radius {800, 1500, 3000}m, tenant-safe 30-day Firestore caching, and CBD fixture mode.
+* `GET /api/places/details/:placeId`: Google Places (New) Place Details proxy with strict field masks and tenant caching.
 
 ---
 
@@ -114,10 +116,16 @@ All AI calls are proxied through server-side endpoints in `server.ts` to keep cr
 | `src/components/map/MapController.tsx` | Main map canvas hosting MapLibre GL, layer toggles, buffer analysis tools, and 3D terrain switches. |
 | `src/components/map/MapCompass.tsx` | Real-time spatial orientation HUD tracking bearing and pitch with North-reset. |
 | `src/components/map/StreetViewModal.tsx` | Fullscreen interactive Google Street View panorama viewer with POV angle adjustments. |
+| `src/components/neighborhood/NeighborhoodProfile.tsx` | Neighborhood profile & amenity intelligence panel in RightDetailDrawer (`amenities` tab) with explicit trigger and radius selector. |
+| `src/components/neighborhood/AccessibilitySummary.tsx` | Non-composite proximity indicators, explicit unconfigured route notice, and transit reality caveats. |
+| `src/components/neighborhood/NeighborhoodMapLayers.tsx` | MapLibre GL overlay rendering category-colored amenity circles and radius buffer polygon. |
+| `src/services/neighborhoodProfile.ts` | Domain proximity calculation, Turf geodesic straight-line distances, and dual-tier evidence compilation. |
+| `src/agent-core/tools/neighborhoodProfile.ts` | Autonomous agent tool `neighborhood_profile` registered in agent-core registry. |
 | `src/components/report/PropertyPDFReport.tsx` | Formal printable property report template conforming to CoCT municipal standards. |
 | `src/utils/pdfGenerator.ts` | Automated client-side PDF document compiler and downloader using `html2pdf.js` / `react-to-print`. |
 | `src/utils/capeTownMunicipalSearch.ts` | Comprehensive search index and tariff valuation engine for CoCT suburbs and Erf records. |
 | `src/types/spatial.ts` | Domain TypeScript interfaces governing geometries, user preferences, and valuation models. |
+| `src/types/neighborhood.ts` | TypeScript domain contracts for PlaceRecord, CategorySummary, and NeighborhoodProfileResult. |
 
 ---
 
