@@ -1254,7 +1254,7 @@ export function getLayer(id: string): CanonicalLayerDefinition | undefined {
 export const getLayerById = getLayer;
 
 export function getLayersByCategory(category: RegistryLayerCategory): CanonicalLayerDefinition[] {
-  return MAP_LAYERS_BY_CATEGORY.get(category) ?? [];
+  return [...(MAP_LAYERS_BY_CATEGORY.get(category) ?? [])];
 }
 
 export function getVisibleLayers(): CanonicalLayerDefinition[] {
