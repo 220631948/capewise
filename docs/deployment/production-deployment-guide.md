@@ -1,3 +1,47 @@
+<!--
+============================================================
+FILE: docs/deployment/production-deployment-guide.md
+PURPOSE:
+  Production deployment runbook for the CapeWise dual-cloud split
+  topology (Firebase Hosting SPA + Azure App Service API + Blob).
+  Documents CI/CD triggers, local deploy scripts, Azure settings,
+  smoke gates, rollback, and troubleshooting.
+
+RESPONSIBILITIES:
+  - Declare production endpoints, secrets, and pipeline stages
+  - Mirror scripts/smoke-test-deployment.ts assertions truthfully
+
+ARCHITECTURE ROLE:
+  Human/operator runbook consumed alongside
+  .github/workflows/deploy-production.yml and scripts/deploy-*.sh.
+
+KEY ELEMENTS:
+  - Sections 1-7: topology, CI/CD, local runbook, Azure config,
+    smoke gates, rollback, troubleshooting
+
+DEPENDENCIES:
+  - .github/workflows/deploy-production.yml
+  - scripts/deploy-all.sh, deploy-azure.sh, deploy-firebase.sh
+  - scripts/smoke-test-deployment.ts (16 assertions)
+
+DATA FLOW:
+  Input:
+    Operator intent (deploy target, emergency skip-tests flag)
+  Output:
+    Deployed SPA/API verified by the 5 smoke gates in section 5
+
+CHANGE NOTES:
+  - Section 5 must mirror smoke-test assertions exactly: health
+    asserts status ok + ISO timestamp (no mode field); Null-Island
+    accepts spatial_threshold_failure OR invalid_coordinates
+  - Endpoint/secret changes must stay in sync with the workflow file
+
+AI AGENT NOTES:
+  - Never commit Azure connection strings or publish profiles here
+  - Trunk protection applies: changes land via feature branch + PR
+============================================================
+-->
+
 # CapeWise Production Deployment Guide & Runbook
 
 **Last Updated:** 2026-09-13  
@@ -132,10 +176,10 @@ az webapp config appsettings set --resource-group capewise-storage-rg --name cap
 ## 5. Post-Deployment Verification (Smoke Testing)
 
 The automated script `scripts/smoke-test-deployment.ts` validates 5 mission-critical gates:
-1. **Azure API Health Check**: `GET /api/health` returns HTTP 200 with `status: "ok"` and `mode: "production"`.
+1. **Azure API Health Check**: `GET /api/health` returns HTTP 200 with `status: "ok"` and an ISO `timestamp` string.
 2. **Firebase SPA Delivery**: `GET https://capewise-fd-dev.web.app` returns HTTP 200 containing `#root` mount element and `CapeWise` branding.
 3. **Places API Proxy (Fixture Mode)**: `POST /api/places/nearbySearch` returns verified Cape Town CBD amenities.
-4. **Null-Island Spatial Rejection**: Proves live API rejects `[0, 0]` coordinates with HTTP 400 `invalid_coordinates`.
+4. **Null-Island Spatial Rejection**: Proves live API rejects `[0, 0]` coordinates with HTTP 400 (`spatial_threshold_failure` or `invalid_coordinates`).
 5. **Radius Allowlist Enforcement**: Proves live API rejects unallowlisted radius (e.g. 500m) with HTTP 400 `invalid_radius`.
 
 Run manually at any time:
