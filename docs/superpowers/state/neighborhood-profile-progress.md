@@ -10,8 +10,14 @@
 - [x] **Slice 0 — Audit and Decisions**: COMPLETED
   - Artifact created: `docs/decisions/neighborhood-profile-audit.md`
   - All 8 audit items answered with zero source files modified.
-- [ ] **Slice 1 — Backend Contracts and Places Proxy**: READY TO START
-- [ ] **Slice 2 — Spatial and Accessibility Computation**: PENDING
+- [x] **Slice 1 — Backend Contracts and Places Proxy**: COMPLETED
+  - Created `src/services/neighborhood/categoryMap.ts` (`CATEGORY_PLACE_TYPES`, `NEARBY_FIELD_MASK`, `DETAILS_FIELD_MASK`, `ALLOWED_RADII = [800, 1500, 3000]`).
+  - Created `src/types/neighborhood.ts` (contracts for `PlaceRecord`, `CategorySummary`, `NearestCategoryIndicator`, `NeighborhoodProfileResult`, and structured errors).
+  - Created `src/services/neighborhood/fixtures.ts` (Cape Town CBD verified POI fixtures across all 9 categories).
+  - Refactored `server.ts`: mounted `POST /api/places/nearbySearch` and `GET /api/places/details/:placeId` with auth/tenant context, radius allowlist, budget limiter, tenant-scoped 30-day cache, and fixture mode. Purged legacy mock retreat places.
+  - Created `scripts/test-neighborhood-slice1.ts` (42/42 passing assertions).
+  - Verified `npx tsc --noEmit` (0 errors), `npx eslint --quiet` (0 errors).
+- [ ] **Slice 2 — Spatial and Accessibility Computation**: READY TO START
 - [ ] **Slice 3 — Panel UI (No Map Yet)**: PENDING
 - [ ] **Slice 4 — Map Layer**: PENDING
 - [ ] **Slice 5 — Agent-Core Integration**: PENDING
@@ -19,34 +25,47 @@
 
 ---
 
-## 2. Files Touched in Slice 0
+## 2. Files Touched in Slices 0 & 1
 - `docs/decisions/neighborhood-profile-audit.md` (created)
-- `docs/superpowers/state/neighborhood-profile-progress.md` (created)
+- `docs/superpowers/state/neighborhood-profile-progress.md` (updated)
+- `src/services/neighborhood/categoryMap.ts` (created)
+- `src/types/neighborhood.ts` (created)
+- `src/services/neighborhood/fixtures.ts` (created)
+- `server.ts` (modified: added `/api/places/nearbySearch`, `/api/places/details/:placeId`, purged mock retreat fallbacks)
+- `scripts/test-neighborhood-slice1.ts` (created)
 
 ---
 
-## 3. Decisions Made in Slice 0
-1. `/api/places/nearbySearch`, `/api/places/details/:placeId`, and `/api/analysis/accessibility` identified in `server.ts`.
-2. Radius allowlist strictly enforced to `{800, 1500, 3000}` (default 1500; invalid values return 400).
-3. Max 20 results per category; request budget <=9 per profile generation.
-4. Google Places is classified as `provider` evidence, NOT Tier 1.
-5. No composite accessibility score in v1; raw per-category proximity indicators only.
-6. Routes API confirmed unconfigured; `routeDistanceMeters: null` with `routeUnavailableReason: 'routes_api_unconfigured'`.
-7. Cache key in Firestore `placeCache` will include `tenantId`, `(parcelId, radius, categorySet)`, and `fetchedAt` with durably stored `place.id`.
-8. Agent-core tool `neighborhood_profile` will be exposed in Slice 5 returning structured evidence items and category indicators only.
+## 3. Decisions Made in Slice 1
+1. Radius allowlist strictly enforced: `{800, 1500, 3000}` (default 1500; invalid values return 400 `invalid_radius`).
+2. Category request budget strictly enforced: `<=9` categories per profile request (exceeding returns 400 `budget_exceeded`).
+3. Results per category capped at 20 (`maxResultCount <= 20`).
+4. Google Places API (New) field mask prefix enforced: `places.` for Nearby Search, no prefix for single Place Details.
+5. Cache key in Firestore incorporates `tenantId` (`tenant_${tenantId}_parcel_${parcelId}_r${radius}_cat_${catHash}`) with 30-day TTL.
+6. Google Places evidence classified as tier: `'provider'` (distinct from municipal/OSM Tier 1).
+7. Fixture mode supported via `x-places-fixture: true` header or `PLACES_FIXTURE_MODE=true` env var.
+8. Unconfigured Routes API strictly yields `routeDistanceMeters: null`, `routeDurationMinutes: null`, and `routeUnavailableReason: 'routes_api_unconfigured'`.
 
 ---
 
 ## 4. Commands Run & Results
-- Verified absence of `GOOGLE_MAPS_PLATFORM_KEY` via node process inspection (returned `false`).
-- Checked git status: zero source files modified in Slice 0.
+- `npx tsc --noEmit`: 0 errors
+- `npx eslint --quiet server.ts "src/services/neighborhood/" "src/types/neighborhood.ts" scripts/test-neighborhood-slice1.ts`: 0 errors
+- `npx tsx scripts/test-neighborhood-slice1.ts`: 42 / 42 passing assertions
 
 ---
 
 ## 5. Next Concrete Action
-Proceed to **Slice 1 — Backend contracts and Places proxy**:
-- Create `src/types/neighborhood.ts` with strict contracts.
-- Create `src/services/neighborhood/categoryMap.ts` (`CATEGORY_PLACE_TYPES`, `NEARBY_FIELD_MASK`).
-- Refactor `server.ts` routes (`POST /api/places/nearbySearch`, `GET /api/places/details/:placeId`) with auth context, tenant-scoped caching, radius allowlist, budget limiter, and fixture mode.
-- Write test suite `scripts/test-neighborhood-slice1.ts`.
-- Verify with `tsc`, `eslint`, and real live nearby search.
+Proceed to **Slice 2 — Spatial and Accessibility Computation**:
+- Create `src/services/neighborhoodProfile.ts` implementing `calculateNeighborhoodProfile`:
+  - Parcel geometry validation (GeoJSON Polygon/MultiPolygon or point centroid).
+  - Turf `pointOnFeature` representative coordinate calculation.
+  - Turf `circle` or `buffer` generation for map search envelope.
+  - Turf `distance` straight-line calculation (meters).
+  - Nearest place indicator per category (school, healthcare, transit, parks, shopping, food, emergency, government, recreation).
+  - Zero composite score in v1; transparent per-category proximity indicators only.
+  - `routeDistanceMeters: null` throughout with `routeUnavailableReason`.
+  - GeoJSON FeatureCollection generation with category styling properties for MapLibre rendering.
+  - Structured `EvidenceItem[]` generation for evidence engine.
+- Create automated test suite `scripts/test-neighborhood-slice2.ts`.
+- Run verification gate: `tsc`, `eslint`, and test suite execution.
