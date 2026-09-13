@@ -295,10 +295,14 @@ export const MapController: React.FC<MapControllerProps> = ({
             return (
               <button
                 key={type.id}
+                type="button"
                 onClick={() => {
                   setBaseMap(type.id);
                   recordApiCall(3); // BaseMap switch increments API tracking
                 }}
+                aria-label={`Switch to ${type.label} basemap`}
+                aria-pressed={isSel}
+                title={`Switch basemap projection to ${type.label}`}
                 className={cn(
                   "py-1.5 px-0.5 rounded-lg text-[10px] font-bold text-center border transition-all cursor-pointer font-mono",
                   isSel
