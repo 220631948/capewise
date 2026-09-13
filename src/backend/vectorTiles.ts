@@ -48,6 +48,8 @@
  *     sliced the tile and only vt-pbf encoding is strictly required.
  *   - Scaling note in code: datasets near/over 1M points should move
  *     geometry extraction to Dataflow/BigQuery instead.
+ *   - 2026-09-13 geojson-vt v5: default export is now a class, tile
+ *     indexes are built with new geojsonvt(data, opts) (was callable).
  *
  * AI AGENT NOTES:
  *   - Never feed [lat, lng]; the pipeline expects [longitude, latitude].
@@ -168,7 +170,7 @@ export function getTilePbf(clusterIndex: supercluster, z: number, x: number, y: 
   };
 
   // Generate Mapbox Vector Tile
-  const tileIndex = geojsonvt(tileGeoJson, { maxZoom: 16, indexMaxZoom: 16 });
+  const tileIndex = new geojsonvt(tileGeoJson, { maxZoom: 16, indexMaxZoom: 16 });
   const vtTile = tileIndex.getTile(0, 0, 0); // geojson-vt operates on the tile bounds directly if we pass pre-sliced?
   // Wait, supercluster already sliced the tile. We just need to encode it with vt-pbf.
   // Proper conversion:
