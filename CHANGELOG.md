@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] — Production Deployment Pipeline (Firebase & Azure) (2026-09-13)
+### Added
+- **Production CI/CD Workflow (`.github/workflows/deploy-production.yml`)**:
+  - Unified multi-cloud deployment pipeline triggering on push to `main`/`master` or manual `workflow_dispatch`.
+  - Comprehensive pre-flight gate: TypeScript typechecking, ESLint static analysis, and automated test execution.
+  - Azure App Service deployment (`azure/webapps-deploy@v3`) for Express API bundle (`dist/server.cjs`).
+  - Firebase Hosting deployment (`FirebaseExtended/action-hosting-deploy@v0`) for Vite SPA bundle (`dist/`).
+  - Post-deploy smoke test gate probing live endpoints with automatic retry and exponential backoff.
+- **Local Deployment Tooling (`scripts/`)**:
+  - `scripts/deploy-azure.sh`: Assembles lean Node 22 runtime package and deploys to `capewise-fd-dev-api` via Azure CLI.
+  - `scripts/deploy-firebase.sh`: Builds and deploys SPA static assets to `capewise-fd-dev.web.app` via Firebase CLI.
+  - `scripts/deploy-all.sh`: Dual-cloud orchestrator building once and deploying both targets sequentially.
+  - `scripts/smoke-test-deployment.ts`: Automated 16-point smoke test validating Azure health probe, Firebase SPA delivery, Places proxy fixture resolution, Null-Island guardrails, and radius allowlists.
+- **Operations & Runbook Documentation**:
+  - Created `docs/deployment/production-deployment-guide.md` covering architecture topology, GitHub secrets, Azure app settings, manual releases, and instant rollback runbooks.
+- **Convenience npm Scripts**: Added `deploy:hosting`, `deploy:azure`, `deploy:all`, and `smoke` to `package.json`.
+
 ## [Unreleased] — Neighborhood Profile & Accessibility Intelligence (2026-09-13)
 ### Added
 - **Neighborhood Profile & Accessibility Capability**: End-to-end amenity intelligence and proximity workflow for Cape Town properties.
