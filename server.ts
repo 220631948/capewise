@@ -2589,10 +2589,30 @@ Your answers MUST adhere to the following rules:
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
-    // Auth context would normally come from middleware verifying the requesting user's token
-    const { email, password, displayName, role, tenantId, requestedByUid } = req.body;
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    const { email, password, displayName, role, tenantId } = req.body;
 
     try {
+      // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      let callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      const isTenantAdmin = callerRole === 'tenant_admin';
+
+      if (!isSuper && !isTenantAdmin) {
+        return res.status(403).json({ error: "Forbidden: Only administrators can create users" });
+      }
+
+      if (!isSuper && callerTenantId !== tenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot create user for a different tenant" });
+      }
+
       // 1. Create user with password
       const user = await adminApp.auth().createUser({
         email,
