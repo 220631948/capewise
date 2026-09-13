@@ -85,6 +85,8 @@
  *   - 2026-09-08: Registered wcg-provincial-cadastre (Western Cape Provincial Cadastre & Farms, 1.2M features)
  *     with vector tileUrl /api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf and PMTiles compatibility (Decision D18).
  *   - 2026-09-09: Updated wcg-provincial-cadastre URL to authoritative WCG Surveyor General MapServer on /server2/.
+ *   - 2026-09-13 (⚡ Bolt): Optimized layer lookups (resolveCanonicalId, getLayer, getLayersByCategory)
+ *     from O(N) array iteration to O(1) static Map indexing (MAP_LAYER_BY_ID & MAP_LAYERS_BY_CATEGORY).
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -1219,6 +1221,18 @@ export const CANONICAL_ID_OVERRIDES: Record<string, string> = {
   'ee_ndvi': 'ee_ndvi',
 };
 
+// ⚡ Bolt Optimization: O(1) Static Lookup Maps for layer lookups
+const MAP_LAYER_BY_ID = new Map<string, CanonicalLayerDefinition>(
+  MAP_LAYER_REGISTRY.map(l => [l.id, l])
+);
+
+const MAP_LAYERS_BY_CATEGORY = MAP_LAYER_REGISTRY.reduce((acc, layer) => {
+  const cat = layer.category;
+  if (!acc.has(cat)) acc.set(cat, []);
+  acc.get(cat)!.push(layer);
+  return acc;
+}, new Map<RegistryLayerCategory, CanonicalLayerDefinition[]>());
+
 // ============================================================
 // Lookup helpers
 // ============================================================
@@ -1226,21 +1240,21 @@ export const CANONICAL_ID_OVERRIDES: Record<string, string> = {
 /** Resolve any alias or legacy id to its canonical id; returns original when unknown. */
 export function resolveCanonicalId(id: string): string {
   if (!id) return id;
-  if (MAP_LAYER_REGISTRY.some(l => l.id === id)) return id;
+  if (MAP_LAYER_BY_ID.has(id)) return id;
   return LAYER_ALIASES[id] ?? CANONICAL_ID_OVERRIDES[id] ?? id;
 }
 
 /** Get a layer by canonical id or any registered alias. */
 export function getLayer(id: string): CanonicalLayerDefinition | undefined {
   const canonical = resolveCanonicalId(id);
-  return MAP_LAYER_REGISTRY.find(l => l.id === canonical);
+  return MAP_LAYER_BY_ID.get(canonical);
 }
 
 /** @deprecated Use getLayer — kept for callers expecting legacy name. */
 export const getLayerById = getLayer;
 
 export function getLayersByCategory(category: RegistryLayerCategory): CanonicalLayerDefinition[] {
-  return MAP_LAYER_REGISTRY.filter(l => l.category === category);
+  return [...(MAP_LAYERS_BY_CATEGORY.get(category) ?? [])];
 }
 
 export function getVisibleLayers(): CanonicalLayerDefinition[] {
