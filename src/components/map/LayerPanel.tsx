@@ -48,12 +48,14 @@
  *     accessible name matches visible text, eliminating Lighthouse label-content-name-mismatch.
  *   - 2026-09-05 a11y: visibility toggle buttons expose aria-label matching
  *     their Hide/Show title (icon-only buttons named for AT).
+ *   - 2026-09-11 (Lighthouse Tier 0 / R1): Per-layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame to the latest callback — eliminating main-thread churn during high-frequency slider drags.
+ *   - 2026-09-13: Panel layout refactor: search bar made sticky with backdrop-blur; scroll container upgraded to overscroll-contain; container hardened for react-resizable-panels id="layer-panel".
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
  * ============================================================
  */
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Search,
   X,
@@ -181,6 +183,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
       <input
         id={`layer-opacity-control-${id}`}
+        name={`layer-opacity-control-${id}`}
         type="range"
         min="0"
         max="1"
@@ -259,6 +262,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   onOpacityChange = (layerId: string, opacity: number) => {},
   showInlineHeader = false
 }: LayerPanelProps) => {
+  const pendingOpacityRef = useRef<Map<string, number>>(new Map());
+  const opacityRafRef = useRef<number | null>(null);
+  const opacityCallbackRef = useRef(onOpacityChange);
+  opacityCallbackRef.current = onOpacityChange;
   const [isOpen, setIsOpen] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
@@ -707,13 +714,29 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
                     <input
                       id={`layer-active-opacity-${layer.id}`}
+                      name={`layer-active-opacity-${layer.id}`}
                       type="range"
                       min="0"
                       max="1"
                       step="0.05"
                       value={layerOpacities[layer.id] ?? 1}
                       onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => { e.stopPropagation(); onOpacityChange(layer.id, parseFloat(e.target.value));}}
+                      onChange={(e) => {
+                        e.stopPropagation();
+                        pendingOpacityRef.current.set(layer.id, parseFloat(e.target.value));
+                        if (opacityRafRef.current !== null) {
+                          return;
+                        }
+                        opacityRafRef.current = requestAnimationFrame(() => {
+                          opacityRafRef.current = null;
+                          if (pendingOpacityRef.current.size === 0) {
+                            return;
+                          }
+                          const pending = new Map(pendingOpacityRef.current);
+                          pendingOpacityRef.current.clear();
+                          pending.forEach((opacity, layerId) => opacityCallbackRef.current(layerId, opacity));
+                        });
+                      }}
                       className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
@@ -794,12 +817,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       )}
 
 
-      <div className="px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50 dark:bg-surface-950">
+      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-xs">
         <div className="relative flex-1 group">
           <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
           <input
             id="layer-panel-search"
+            name="layer-panel-search"
             type="text"
             placeholder="Search layers..."
             value={searchTerm}
@@ -819,7 +843,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-6">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
         {/* Active Layers Section (Drag to Reorder) */}
         {!searchTerm && activeLayers.length > 0 && (
           <section className="bg-surface-50 -mx-4 px-4 py-3 border-y border-surface-200">
@@ -1148,14 +1172,16 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  >
                    <Globe className="w-3 h-3 mr-1" /> URL
                  </Button>
-                 <label htmlFor="geojson-import-input" className="sr-only">Import GeoJSON file</label>
-                 <input 
-                   id="geojson-import-input"
-                   type="file" 
-                   accept=".geojson,application/geo+json"
-                   aria-label="Import GeoJSON file"
-                   className="hidden"
-                   onChange={async (e) => {
+                  <label htmlFor="geojson-import-input" className="sr-only">
+                    Import GeoJSON file
+                    <input 
+                      id="geojson-import-input"
+                      name="geojson-import"
+                      type="file" 
+                      accept=".geojson,application/geo+json"
+                      aria-label="Import GeoJSON file"
+                      className="hidden"
+                      onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (file && profile.tenantId) {
                          try {
@@ -1171,6 +1197,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       }
                    }}
                  />
+                 </label>
               </div>
 
               {isImporting && (

@@ -3,173 +3,59 @@
  * ============================================================
  * FILE: bin/capewise-mcp.ts
  * PURPOSE:
- *   Outbound stdio MCP server for the CapeWise platform (Decision D19).
- *   Exposes CapeWise geospatial analysis and urban property tools directly
- *   to local AI desktops (Claude Desktop, Cursor, Antigravity) via the
- *   Model Context Protocol (MCP) standard JSON-RPC 2.0 interface.
+ *   CLI binary entry point exposing CapeWise spatial intelligence and cadastre tools
+ *   via standard Model Context Protocol (MCP) over StdioServerTransport. Enables
+ *   desktop AI assistants (Cursor, Claude Desktop, Antigravity) to query Cape Town
+ *   cadastre, zoning bulk envelopes, municipal rates, transit, and NDVI directly.
  *
  * RESPONSIBILITIES:
- *   - Listen on process.stdin for JSON-RPC 2.0 requests.
- *   - Respond to initialize, notifications/initialized, tools/list, and tools/call.
- *   - Route tool invocations to the agent-core tool registry with isolated context.
- *   - Return structured content blocks and diagnostic errors to process.stdout.
- *   - Log debug traces exclusively to process.stderr (keeping stdout clean for JSON-RPC).
+ *   - Initialize standard CapeWise MCP server with 6-tool spatial intelligence suite
+ *   - Bind to standard I/O (stdin/stdout) via official StdioServerTransport
+ *   - Route debug and lifecycle logging strictly to process.stderr (stdout reserved for JSON-RPC)
+ *   - Handle process termination signals (SIGINT, SIGTERM) cleanly
  *
  * ARCHITECTURE ROLE:
- *   CLI binary entry point for local MCP execution. Complements the remote
- *   SSE transport (/api/mcp/sse) in server.ts to form the Dual-Transport MCP
- *   layer.
+ *   Local desktop execution counterpart to remote Express SSE transport (/api/mcp/sse)
+ *   fulfilling the Dual-Transport architecture (Decision D19, AGENTS.md §13).
  *
  * KEY ELEMENTS:
- *   - main(): Stdio message framing and JSON-RPC dispatch loop
- *   - handleRpc(request, registry): JSON-RPC method router
+ *   - main(): Async entry point configuring StdioServerTransport and connecting McpServer
+ *   - process.stderr logging: Non-interfering operational diagnostics
  *
  * DEPENDENCIES:
- *   - readline (node:readline)
- *   - crypto (node:crypto)
- *   - ../src/agent-core/index.ts (createDefaultRegistry)
+ *   - @modelcontextprotocol/sdk/server/stdio.js (StdioServerTransport)
+ *   - ../src/mcp/capewiseMcpServer.ts (createCapewiseMcpServer)
  *
  * DATA FLOW:
- *   Input: JSON-RPC lines on process.stdin
- *   Output: JSON-RPC responses on process.stdout
+ *   Input:
+ *     JSON-RPC 2.0 frames on process.stdin
+ *   Output:
+ *     JSON-RPC 2.0 responses on process.stdout, diagnostics on process.stderr
  *
  * CHANGE NOTES:
- *   - 2026-09-07: Initial Dual-Transport CLI implementation per Decision D19.
+ *   - 2026-09-10: Upgraded to official @modelcontextprotocol/sdk StdioServerTransport
+ *     and integrated 6-tool spatial suite (search_parcels, get_property_dossier,
+ *     compute_zoning_envelope, calculate_municipal_rates, query_overpass_transit, get_satellite_ndvi)
  *
  * AI AGENT NOTES:
- *   - NEVER write debug logs or info text to process.stdout; stdout is reserved
- *     strictly for valid JSON-RPC framing. All logs go to process.stderr.
+ *   - Never write to process.stdout directly; stdout is strictly reserved for JSON-RPC protocol framing
+ *   - Diagnostic messages must always go to process.stderr
  * ============================================================
  */
 
-import readline from 'node:readline';
-import crypto from 'node:crypto';
-import { createDefaultRegistry } from '../src/agent-core/index.ts';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { createCapewiseMcpServer } from '../src/mcp/capewiseMcpServer.ts';
 
-const deps = {
-  fetch: globalThis.fetch.bind(globalThis),
-  now: () => new Date(),
-  newId: () => crypto.randomUUID(),
-};
-
-const registry = createDefaultRegistry(deps);
-
-function sendResponse(id: string | number | null, result?: unknown, error?: { code: number; message: string; data?: unknown }) {
-  const payload = {
-    jsonrpc: '2.0',
-    id: id ?? null,
-    ...(error ? { error } : { result }),
-  };
-  process.stdout.write(JSON.stringify(payload) + '\n');
+async function main() {
+  process.stderr.write('[capewise-mcp] Initializing CapeWise MCP Stdio Transport...\n');
+  const server = createCapewiseMcpServer();
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  process.stderr.write('[capewise-mcp] CapeWise MCP Stdio Server connected and operational.\n');
 }
 
-async function handleRpc(msg: { id?: string | number; method?: string; params?: Record<string, unknown> }) {
-  const { id = null, method, params = {} } = msg;
-
-  if (!method) {
-    sendResponse(id, undefined, { code: -32600, message: 'Invalid Request: missing method' });
-    return;
-  }
-
-  if (method === 'initialize') {
-    sendResponse(id, {
-      protocolVersion: '2024-11-05',
-      capabilities: {
-        tools: {},
-      },
-      serverInfo: {
-        name: 'capewise-mcp',
-        version: '1.0.0',
-      },
-    });
-    return;
-  }
-
-  if (method === 'notifications/initialized') {
-    // Client acknowledgment; no response needed for notifications
-    return;
-  }
-
-  if (method === 'ping') {
-    sendResponse(id, {});
-    return;
-  }
-
-  if (method === 'tools/list') {
-    const tools = registry.map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: t.inputSchema,
-    }));
-    sendResponse(id, { tools });
-    return;
-  }
-
-  if (method === 'tools/call') {
-    const toolName = params.name as string;
-    const toolArgs = (params.arguments as Record<string, unknown>) ?? {};
-    const tool = registry.find((t) => t.name === toolName);
-
-    if (!tool) {
-      sendResponse(id, undefined, { code: -32601, message: `Tool '${toolName}' not found in registry` });
-      return;
-    }
-
-    try {
-      const toolRes = await tool.handler(toolArgs, {
-        userId: 'mcp-cli-user',
-        tenantId: 'default',
-        sessionId: 'mcp-cli',
-        traceId: crypto.randomUUID(),
-        budgetRemainingCent: 500,
-      });
-
-      const content = toolRes.content.map((c) => {
-        if (c.type === 'text') return { type: 'text', text: c.text };
-        return { type: 'text', text: JSON.stringify(c.data, null, 2) };
-      });
-
-      sendResponse(id, { content, isError: false });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      sendResponse(id, {
-        content: [{ type: 'text', text: `Tool error: ${message}` }],
-        isError: true,
-      });
-    }
-    return;
-  }
-
-  sendResponse(id, undefined, { code: -32601, message: `Method '${method}' not implemented` });
-}
-
-function main() {
-  process.stderr.write('[capewise-mcp] Server starting on stdio...\n');
-
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-    terminal: false,
-  });
-
-  rl.on('line', (line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
-
-    try {
-      const parsed = JSON.parse(trimmed);
-      handleRpc(parsed).catch((err) => {
-        process.stderr.write(`[capewise-mcp] Error handling RPC: ${err}\n`);
-      });
-    } catch {
-      sendResponse(null, undefined, { code: -32700, message: 'Parse error: invalid JSON' });
-    }
-  });
-
-  process.on('SIGINT', () => {
-    process.stderr.write('[capewise-mcp] Received SIGINT, shutting down.\n');
-    process.exit(0);
-  });
-}
-
-main();
+main().catch((err: unknown) => {
+  const message = err instanceof Error ? err.stack || err.message : String(err);
+  process.stderr.write(`[capewise-mcp] Fatal error in stdio server: ${message}\n`);
+  process.exit(1);
+});

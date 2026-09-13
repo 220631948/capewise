@@ -82,6 +82,11 @@
  *   - 2026-09-08: Repointed legacy citymaps EGISViewer URLs for schools, health_care,
  *     libraries, parks, sports_grounds, electricity_substations, informal_trading,
  *     taxi_routes, and train_stations to live esapqa ODP FeatureServers/MapServers.
+ *   - 2026-09-08: Registered wcg-provincial-cadastre (Western Cape Provincial Cadastre & Farms, 1.2M features)
+ *     with vector tileUrl /api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf and PMTiles compatibility (Decision D18).
+ *   - 2026-09-09: Updated wcg-provincial-cadastre URL to authoritative WCG Surveyor General MapServer on /server2/.
+ *   - 2026-09-13 (⚡ Bolt): Optimized layer lookups (resolveCanonicalId, getLayer, getLayersByCategory)
+ *     from O(N) array iteration to O(1) static Map indexing (MAP_LAYER_BY_ID & MAP_LAYERS_BY_CATEGORY).
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -212,6 +217,33 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
     sourceId: 'erf_boundaries',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
+  },
+  {
+    id: 'wcg-provincial-cadastre',
+    aliases: ['provincial_cadastre', 'wcg_cadastre', 'western_cape_farms', 'wcg-farms'],
+    name: 'Western Cape Provincial Cadastre & Farms',
+    category: 'cadastre',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('wcg-provincial-cadastre', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.8,
+    opacity: 0.8,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 10,
+    maxZoom: 22,
+    style: { color: '#d97706', fillOpacity: 0.05, lineWidth: 1.5, outlineColor: '#d97706', icon: 'map' },
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2',
+    tileUrl: '/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf',
+    attribution: 'Western Cape Government — Department of Agriculture',
+    legend: {
+      type: 'color',
+      items: [{ label: 'Provincial Farm / Cadastral Portion', color: '#d97706' }],
+      description: 'Western Cape provincial farm portions, agricultural holdings, and rural cadastral boundaries'
+    },
+    description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape (1.2M features)',
+    sourceId: 'wcg-provincial-cadastre',
+    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
   },
   {
     id: 'general_plans',
@@ -1189,6 +1221,18 @@ export const CANONICAL_ID_OVERRIDES: Record<string, string> = {
   'ee_ndvi': 'ee_ndvi',
 };
 
+// ⚡ Bolt Optimization: O(1) Static Lookup Maps for layer lookups
+const MAP_LAYER_BY_ID = new Map<string, CanonicalLayerDefinition>(
+  MAP_LAYER_REGISTRY.map(l => [l.id, l])
+);
+
+const MAP_LAYERS_BY_CATEGORY = MAP_LAYER_REGISTRY.reduce((acc, layer) => {
+  const cat = layer.category;
+  if (!acc.has(cat)) acc.set(cat, []);
+  acc.get(cat)!.push(layer);
+  return acc;
+}, new Map<RegistryLayerCategory, CanonicalLayerDefinition[]>());
+
 // ============================================================
 // Lookup helpers
 // ============================================================
@@ -1196,21 +1240,21 @@ export const CANONICAL_ID_OVERRIDES: Record<string, string> = {
 /** Resolve any alias or legacy id to its canonical id; returns original when unknown. */
 export function resolveCanonicalId(id: string): string {
   if (!id) return id;
-  if (MAP_LAYER_REGISTRY.some(l => l.id === id)) return id;
+  if (MAP_LAYER_BY_ID.has(id)) return id;
   return LAYER_ALIASES[id] ?? CANONICAL_ID_OVERRIDES[id] ?? id;
 }
 
 /** Get a layer by canonical id or any registered alias. */
 export function getLayer(id: string): CanonicalLayerDefinition | undefined {
   const canonical = resolveCanonicalId(id);
-  return MAP_LAYER_REGISTRY.find(l => l.id === canonical);
+  return MAP_LAYER_BY_ID.get(canonical);
 }
 
 /** @deprecated Use getLayer — kept for callers expecting legacy name. */
 export const getLayerById = getLayer;
 
 export function getLayersByCategory(category: RegistryLayerCategory): CanonicalLayerDefinition[] {
-  return MAP_LAYER_REGISTRY.filter(l => l.category === category);
+  return [...(MAP_LAYERS_BY_CATEGORY.get(category) ?? [])];
 }
 
 export function getVisibleLayers(): CanonicalLayerDefinition[] {

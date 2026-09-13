@@ -64,6 +64,8 @@
  *     solar_utility_yield corrected to canonical solar_potential (legacy id
  *     kept as alias); ee layers, crime and solar carry a labeled-demo note;
  *     active layers without legend symbology get a no-legend note.
+ *   - 2026-09-08: Default MapLegend to collapsed to maximize initial map canvas; added Escape key dismissal handler and 44px min-touch-target toggle rail.
+ *   - 2026-09-09: Restored and persisted open state via localStorage (capewise_map_legend_open); added dedicated 44px close (X) and minimize (ChevronDown) buttons.
  *
  * AI AGENT NOTES:
  *   - To change a zoning color, edit ThematicStyles.ZONING_PALETTE only;
@@ -74,7 +76,7 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical } from 'lucide-react';
+import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
@@ -104,9 +106,32 @@ interface MapLegendProps {
 }
 
 export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, forceMinimize }) => {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return localStorage.getItem('capewise_map_legend_open') === 'true';
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
   const [legendTab, setLegendTab] = useState<'active' | 'reference'>('active');
   const [wasOpenBeforeMinimize, setWasOpenBeforeMinimize] = useState(false);
+
+  const setPersistedOpen = (next: boolean) => {
+    setIsOpen(next);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('capewise_map_legend_open', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (next) {
+      window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-legend' } }));
+    }
+  };
 
   // React to forceMinimize from the ActiveOverlayRegistry
   React.useEffect(() => {
@@ -130,6 +155,20 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     };
   }, []);
+
+  // Keyboard accessibility: Escape key dismisses open legend
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   // Registry-driven legend groups (P1): swatch labels/colors are read from
   // mapLayerRegistry `legend` fields and ThematicStyles palettes — never
@@ -323,23 +362,44 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       className
     )}>
       {/* Legend Title Bar */}
-      <button 
-        onClick={() => {
-          const next = !isOpen;
-          setIsOpen(next);
-          if (next) {
-            window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'map-legend' } }));
-          }
-        }}
-        aria-label="Toggle map legend panel"
-        className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
-      >
-        <h3 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
-          <Layers className="h-3.5 w-3.5 text-primary-500" />
-          Map Legend
-        </h3>
-        {isOpen ? <ChevronDown className="h-3.5 w-3.5 text-surface-400" /> : <ChevronUp className="h-3.5 w-3.5 text-surface-400" />}
-      </button>
+      {!isOpen ? (
+        <button 
+          onClick={() => setPersistedOpen(true)}
+          aria-label="Expand map legend panel"
+          className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
+        >
+          <h3 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
+            <Layers className="h-3.5 w-3.5 text-primary-500" />
+            Map Legend
+          </h3>
+          <ChevronUp className="h-3.5 w-3.5 text-surface-400" />
+        </button>
+      ) : (
+        <div className="px-3 py-1.5 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full min-h-[44px]">
+          <h3 className="text-[10px] uppercase font-bold tracking-widest text-surface-700 dark:text-surface-300 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
+            <Layers className="h-3.5 w-3.5 text-primary-500" />
+            Map Legend
+          </h3>
+          <div className="flex items-center gap-0.5">
+            <button
+              onClick={() => setPersistedOpen(false)}
+              aria-label="Minimize Map Legend"
+              title="Minimize Map Legend"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={() => setPersistedOpen(false)}
+              aria-label="Close Map Legend"
+              title="Close Map Legend"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {isOpen && (
         <>

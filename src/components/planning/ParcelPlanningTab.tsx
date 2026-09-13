@@ -48,6 +48,7 @@
  *     Link-greater-Button and added labeled inputs with 44px targets.
  *   - 2026-09-04: Added Suitability & Cryptographic Dossier trigger button
  *     linking to SpatialSuitabilityStudioDrawer.
+ *   - 2026-09-10: Added 1-click Link to /app/planning workspace passing focusErf state.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -480,6 +481,19 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
       {/* Statutory Disclaimer Notice */}
       <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 leading-relaxed italic">
         {screeningResult?.advisoryDisclaimer || 'Advisory Planning Aid: Does not constitute formal municipal approval or statutory authorization under the City of Cape Town Municipal Planning By-Law.'}
+      </div>
+
+      {/* 5. 1-Click Navigation to Full District Planning Studio */}
+      <div className="pt-2">
+        <button
+          type="button"
+          onClick={() => navigate('/app/planning', { state: { focusErf: feature } })}
+          className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs transition-colors shadow-md shadow-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5" aria-hidden />
+          <span>Open Full District Planning Studio</span>
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+        </button>
       </div>
     </div>
   );

@@ -31,11 +31,11 @@
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "MapPage location.state updated: null"
     },
     {
       "type": "log",
@@ -43,27 +43,11 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
-    },
-    {
-      "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
-      "type": "log",
-      "text": "MapPage location.state updated: null"
-    },
-    {
       "type": "warning",
-      "text": "Unable to perform style diff: Style is not done loading..  Rebuilding the style from scratch."
-    },
-    {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
+      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
     }
   ]
 }

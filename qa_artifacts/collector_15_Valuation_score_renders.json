@@ -1,5 +1,7 @@
 {
-  "consoleErrors": [],
+  "consoleErrors": [
+    "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
+  ],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
@@ -31,11 +33,7 @@
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "log",
@@ -63,19 +61,15 @@
     },
     {
       "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
       "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "debug",
@@ -99,19 +93,11 @@
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
-      "text": "System Health: OK. Workspace Ready."
-    },
-    {
-      "type": "log",
       "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
@@ -119,31 +105,15 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
-    },
-    {
-      "type": "log",
       "text": "MapPage location.state updated: null"
     },
     {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
+      "type": "error",
+      "text": "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
     },
     {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "warning",
-      "text": "Unable to perform style diff: Style is not done loading..  Rebuilding the style from scratch."
-    },
-    {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
-    },
-    {
-      "type": "warning",
-      "text": "[]Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content."
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
     }
   ]
 }

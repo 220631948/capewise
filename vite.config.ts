@@ -59,6 +59,7 @@
  *     React runtime; consolidated vendor-map + vendor-geo into vendor-gis per spec.
  *   - 2026-09-08 PERF TRACK: Separated vendor-draw (mapbox-gl-draw) and vendor-turf
  *     (@turf/*) from vendor-gis to isolate on-demand drawing/analysis tools from core map rendering.
+ *   - 2026-09-11 PERF TRACK: Separated vendor-d3 from heavy chart bundles; removed static vendor-charts manualChunk so recharts is on-demand codesplit, eliminating duplicate React CJS packaging and removing 457 KB chart payload from initial page loads.
  *   - chunkSizeWarningLimit raised to 2500 kB (maplibre-gl itself is ~1 MB
  *     minified and cannot be split further without upstream changes).
  *   - `define` inlines GOOGLE_MAPS_PLATFORM_KEY at build time (empty string
@@ -95,11 +96,15 @@ function manualChunks(id: string): string | undefined {
   // ── React core & router (vendor-react) ─────────────────────────────────────
   if (
     id.includes('/node_modules/react/') ||
+    id.endsWith('/node_modules/react') ||
     id.includes('/node_modules/react-dom/') ||
+    id.endsWith('/node_modules/react-dom') ||
     id.includes('/node_modules/react-router/') ||
     id.includes('/node_modules/react-router-dom/') ||
     id.includes('/node_modules/react-is/') ||
-    id.includes('/node_modules/scheduler/')
+    id.includes('/node_modules/scheduler/') ||
+    id.includes('/node_modules/use-sync-external-store/') ||
+    id.includes('/node_modules/prop-types/')
   ) {
     return 'vendor-react';
   }
@@ -127,14 +132,12 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-gis';
   }
-  // ── Charts & data visualisation ────────────────────────────────────────────
+  // ── D3 scales & color interpolation (vendor-d3) ─────────────────────────────
   if (
-    id.includes('/recharts/') ||
     id.includes('/d3/') ||
-    id.includes('/d3-') ||
-    id.includes('/@react-spring/')
+    id.includes('/d3-')
   ) {
-    return 'vendor-charts';
+    return 'vendor-d3';
   }
   // ── Firebase client SDK ────────────────────────────────────────────────────
   if (
@@ -196,8 +199,6 @@ export default defineConfig(({mode}) => {
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, './src'),
-        'react': path.resolve(import.meta.dirname, './node_modules/react'),
-        'react-dom': path.resolve(import.meta.dirname, './node_modules/react-dom'),
       },
     },
     server: { 
@@ -214,8 +215,14 @@ export default defineConfig(({mode}) => {
           '**/.ai-memory/**',
           '**/.omg/**',
           '**/dist/**',
-          '**/functions/lib/**',
+          '**/functions/**',
+          '**/docs/**',
+          '**/scripts/**',
+          '**/.agents/**',
+          '**/brain/**',
+          '**/.brain/**',
           '**/.mcp.json',
+          '**/*.md',
           '**/*.log',
           '**/*.tmp',
         ],

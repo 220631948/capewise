@@ -35,21 +35,24 @@
  * CHANGE NOTES:
  *   - StreetViewCard internally calls the streetview proxy endpoints.
  *   - address is optional; header falls back to coordinates.
+ *   - 2026-09-08 (Decision D-02): Added on-demand "Check Street View Coverage" toggle with 44px touch targets to prevent unnecessary quota usage and avoid viewport obstruction.
+ *   - 2026-09-09: Added EPSG:4326 coordinate normalization and Null-Island [0,0] guard to prevent invalid upstream requests.
  *
  * AI AGENT NOTES:
  *   - Do not bypass StreetViewCard to call streetview endpoints directly.
  *   - Keep coordinate handling in [lng, lat] order when passing geometry.
  * ============================================================
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { StreetViewCard } from './StreetViewCard';
 import { Camera, ShieldCheck, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface PropertyStreetViewFrameProps {
-  location: { lat: number, lng: number };
+  location: { lat: number; lng: number } | [number, number];
   propertyId?: string;
   address?: string;
+  autoLoad?: boolean;
   className?: string;
 }
 
@@ -57,48 +60,112 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
   location,
   propertyId,
   address,
+  autoLoad = false,
   className
 }) => {
+  const [isActive, setIsActive] = useState(autoLoad);
+
+  const lat = typeof location === 'object' && location !== null
+    ? ('lat' in location ? Number(location.lat) : (Array.isArray(location) ? Number(location[1]) : NaN))
+    : NaN;
+  const lng = typeof location === 'object' && location !== null
+    ? ('lng' in location ? Number(location.lng) : (Array.isArray(location) ? Number(location[0]) : NaN))
+    : NaN;
+
+  const isValidCoord = !isNaN(lat) && !isNaN(lng) && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+  if (!isValidCoord) {
+    return (
+      <div className={cn("p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2", className)}>
+        <div className="flex items-center gap-2 text-surface-500">
+          <Camera className="w-4 h-4 text-surface-400" />
+          <h4 className="text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-300">Street-Level Frontage</h4>
+        </div>
+        <p className="text-xs text-surface-500">No valid geospatial coordinate available for street view lookup.</p>
+      </div>
+    );
+  }
+
+  if (!isActive) {
+    return (
+      <div className={cn("p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-3", className)}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="p-2 bg-primary-500/10 rounded-lg text-primary-600 dark:text-primary-400">
+              <Camera className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Street-Level Frontage</h4>
+              <p className="text-[10px] text-surface-500 mt-0.5">Google Street View coverage check</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 px-2 py-0.5 bg-surface-200/50 dark:bg-surface-800 rounded-full text-[9px] font-mono text-surface-600 dark:text-surface-400">
+            {lat.toFixed(4)}, {lng.toFixed(4)}
+          </div>
+        </div>
+
+        <button
+          onClick={() => setIsActive(true)}
+          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+          aria-label="Check Street View Coverage"
+        >
+          <Camera className="w-4 h-4" />
+          Check Street View Coverage
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={cn("space-y-3", className)}>
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
-           <div className="p-1.5 bg-primary-50 rounded-lg">
-             <Camera className="w-4 h-4 text-primary-600" />
-           </div>
-           <div>
-             <h3 className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">Perspective</h3>
-             <p className="text-[10px] text-surface-500 mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
-           </div>
+          <div className="p-1.5 bg-primary-50 dark:bg-primary-950/60 rounded-lg">
+            <Camera className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+          </div>
+          <div>
+            <h3 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Perspective</h3>
+            <p className="text-[10px] text-surface-500 mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 px-2 py-1 bg-emerald-50 rounded-full border border-emerald-100">
-           <ShieldCheck className="w-3 h-3 text-emerald-500" />
-           <span className="text-[9px] font-bold text-emerald-700 uppercase">Static Proxy Secure</span>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 px-2 py-1 bg-emerald-50 dark:bg-emerald-950/40 rounded-full border border-emerald-100 dark:border-emerald-800">
+            <ShieldCheck className="w-3 h-3 text-emerald-500" />
+            <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">Static Proxy Secure</span>
+          </div>
+          <button
+            onClick={() => setIsActive(false)}
+            className="text-[10px] text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 p-1 rounded-md transition-colors"
+            title="Hide Frontage"
+            aria-label="Hide Frontage"
+          >
+            Hide
+          </button>
         </div>
       </div>
 
       <StreetViewCard 
-        lat={location.lat} 
-        lng={location.lng} 
+        lat={lat} 
+        lng={lng} 
         propertyId={propertyId}
         className="w-full"
       />
 
       {address && (
-         <div className="flex items-center justify-between gap-4 py-2 px-3 bg-surface-50 rounded-lg border border-surface-200">
-            <div className="flex flex-col gap-0.5 min-w-0">
-               <span className="text-[9px] font-bold text-surface-400 uppercase">Target Address</span>
-               <span className="text-[10px] font-medium text-surface-700 truncate">{address}</span>
-            </div>
-            <a 
-              href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${location.lat},${location.lng}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-1 px-2 hover:bg-surface-200 rounded flex items-center gap-1 text-[10px] font-bold text-surface-600 transition-colors"
-            >
-               Maps <ExternalLink className="w-3 h-3" />
-            </a>
-         </div>
+        <div className="flex items-center justify-between gap-4 py-2 px-3 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800">
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <span className="text-[9px] font-bold text-surface-400 uppercase">Target Address</span>
+            <span className="text-[10px] font-medium text-surface-700 dark:text-surface-300 truncate">{address}</span>
+          </div>
+          <a 
+            href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-1 px-2 hover:bg-surface-200 dark:hover:bg-surface-800 rounded flex items-center gap-1 text-[10px] font-bold text-surface-600 dark:text-surface-400 transition-colors min-h-[44px]"
+          >
+            Maps <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
       )}
     </div>
   );
