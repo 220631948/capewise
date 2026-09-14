@@ -47,6 +47,11 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-09-14 (Task 5 Property Intelligence Package): Upgraded parcel search result preview cards:
+ *     - Added cadastral extent / area pill (in m²) on second line alongside formatted address
+ *     - Added DataConfidenceTier badge (ConfidenceBadge) with VERIFIED (cadastre) / ESTIMATED (places) provenance
+ *     - Organized visual hierarchy into clear two-line layout: Erf/Name + instant/zoning/confidence/suburb/flood badges top row, address + extent bottom row, valuation + navigation arrow right column
+ *     - Synchronized keyboard and mouse selection tracking seamlessly
  *   - 2026-09-11 (Boost P0): Enhanced autocomplete dropdown with instant SG26 code, suburb pill, color-coded zoning badge, and low-lying stormwater hazard indicators.
  *   - Added 0ms offline cadastre layer resolver displaying '⚡ Instant Cadastre' badge
  *   - Instant cadastre responds to 1+ char input and deduplicates against Algolia/Erf hits
@@ -101,6 +106,8 @@ import { useToast } from '@/components/ui/useToast';
 import { isValidLngLat, assertValidLngLat, formatSyntheticSg26 } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { DataConfidenceTier } from '@/types/confidence';
+import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { cn } from '@/lib/utils';
 
 export type FilterMode = 'all' | 'address' | 'places' | 'ai' | 'layers';
@@ -292,6 +299,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           zoningDescription: h.zoningDescription,
           lastValuation: h.valuationZar,
           extentM2: h.extentM2,
+          extentSqm: h.extentM2,
+          areaSqm: h.extentM2,
           sg26Code: syntheticSg26,
           center: guarded.center,
           lng: guarded.lng,
@@ -387,6 +396,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               zoningDescription: p.zoningDescription,
               lastValuation: p.valuationZar,
               valuationZar: p.valuationZar,
+              extentM2: (p as any).extentM2,
+              extentSqm: (p as any).extentM2 || (p as any).extentSqm,
+              areaSqm: (p as any).extentM2 || (p as any).areaSqm,
               center: p.center,
               lng: p.center.lng,
               lat: p.center.lat,
@@ -513,6 +525,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       geometry: r.geometry || (guarded.lng && guarded.lat ? { type: 'Point' as const, coordinates: [guarded.lng, guarded.lat] } : undefined),
       properties: r.properties || r,
       zoning: r.zoning,
+      extentSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
+      areaSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
       sg26Code: r.sg26Code || (r.erfNumber && !isNaN(Number(r.erfNumber)) ? `C01600000000${String(r.erfNumber).padStart(8, '0')}00000` : undefined),
       _isErf: true,
     };
@@ -639,7 +653,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       municipality: hit.municipality || 'City of Cape Town',
       zoning: hit.zoning || hit.zoningCode || 'SR1',
       lastValuation: hit.lastValuation || hit.valuationZar || hit.price || 2500000,
-      areaSqm: hit.areaSqm || hit.extentSqm || 500,
+      areaSqm: hit.areaSqm || hit.extentSqm || hit.extentM2 || hit.properties?.SHAPE_Area || 500,
       center: lng && lat ? { lng, lat } : undefined,
       geometry: hit.geometry || (lng && lat ? { type: 'Point', coordinates: [lng, lat] } : undefined),
       properties: hit
@@ -751,6 +765,40 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const isStormwaterRisk = (hit: any): boolean => {
     const sub = String(hit.suburb || hit.allotmentArea || hit.formattedAddress || hit.address || '');
     return isCapeFlatsLowLyingCatchment(sub, undefined, Boolean(hit.floodHazardArea));
+  };
+
+  // Helper for extracting extent/area in m² formatted with .toLocaleString() m²
+  const extractAreaSqm = (hit: any): string | null => {
+    const rawArea =
+      hit.extentSqm ??
+      hit.areaSqm ??
+      hit.extentM2 ??
+      hit.properties?.SHAPE_Area ??
+      hit.properties?.OFC_AREA ??
+      hit.properties?.['SHAPE.STArea()'] ??
+      hit.properties?.extentSqm ??
+      hit.properties?.areaSqm ??
+      hit.properties?.extentM2;
+
+    if (rawArea === undefined || rawArea === null || rawArea === '') return null;
+    const num = typeof rawArea === 'number' ? rawArea : parseFloat(String(rawArea));
+    if (isNaN(num) || num <= 0) return null;
+    return `${Math.round(num).toLocaleString()} m²`;
+  };
+
+  // Helper for determining data confidence tier
+  const extractConfidenceTier = (hit: any): DataConfidenceTier => {
+    const isEstimated = Boolean(hit._isGooglePlace || hit.id?.startsWith?.('area-code-'));
+    const isVerified =
+      !isEstimated &&
+      Boolean(
+        hit._isInstantCadastre ||
+        hit.isOffline ||
+        hit.provenance === 'offline_cadastre' ||
+        hit.properties?.isOfflineCadastre ||
+        hit.sg26Code
+      );
+    return isVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
   };
 
   const totalSearching = isSearching || isGoogleSearching;
@@ -1057,23 +1105,30 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     const zoningBadge = extractZoningBadge(hit);
                     const isLowLying = isStormwaterRisk(hit);
                     const suburbName = hit.suburb || hit.allotmentArea || hit.properties?.Town_name;
+                    const areaFormatted = extractAreaSqm(hit);
+                    const confidenceTier = extractConfidenceTier(hit);
 
                     return (
                       <div
                         key={hit.objectID || hit.id || idx}
                         onClick={() => handleSelectHit(hit)}
+                        onMouseEnter={() => setSelectedIndex(idx)}
                         className={cn(
                           "flex items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group",
                           selectedIndex === idx && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
                         )}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
                             <Building className="w-4 h-4" />
                           </div>
-                          <div className="flex flex-col min-w-0 space-y-0.5">
+                          <div className="flex flex-col min-w-0 space-y-1 flex-1">
+                            {/* Top row: Erf/Name, Instant badge, Zoning badge, Confidence badge, Suburb pill, Low-lying indicator */}
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">
+                              <span
+                                className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate"
+                                title={sg26 ? `Surveyor-General Key: ${sg26}` : undefined}
+                              >
                                 {hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || `Parcel ${hit.objectID || hit.id}`)}
                               </span>
                               {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
@@ -1082,21 +1137,27 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                               {hit._isGooglePlace && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20">Google</span>
+                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
+                                  Google
+                                </span>
                               )}
                               {zoningBadge && (
-                                <span className={cn("text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0", zoningBadge.style)}>
+                                <span
+                                  aria-label={`Zoning: ${zoningBadge.code}`}
+                                  className={cn("text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0", zoningBadge.style)}
+                                >
                                   {zoningBadge.code}
                                 </span>
                               )}
+                              <ConfidenceBadge
+                                tier={confidenceTier}
+                                size="sm"
+                                source={hit._isGooglePlace ? 'Google Places' : 'CoCT Cadastre'}
+                                className="shrink-0"
+                              />
                               {suburbName && (
                                 <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300/40 dark:border-surface-700/50 shrink-0 truncate max-w-[120px]">
                                   {suburbName}
-                                </span>
-                              )}
-                              {sg26 && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/50 dark:bg-surface-800/50 text-surface-500 dark:text-surface-400 border border-surface-300/30 dark:border-surface-700/30 shrink-0 truncate max-w-[130px]" title={`Surveyor-General Key: ${sg26}`}>
-                                  SG: {sg26.length > 14 ? `${sg26.substring(0, 12)}…` : sg26}
                                 </span>
                               )}
                               {isLowLying && (
@@ -1105,11 +1166,24 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                             </div>
-                            <span className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
-                              {hit.formattedAddress || hit.address?.street || hit.address || hit.suburb || 'City of Cape Town'}
-                            </span>
+                            {/* Bottom row: Formatted address + Area (m²) pill */}
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
+                                {hit.formattedAddress || hit.address?.street || hit.address || hit.suburb || 'City of Cape Town'}
+                              </span>
+                              {areaFormatted && (
+                                <span
+                                  className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-800/80 text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700 shrink-0"
+                                  title={`Cadastral Extent: ${areaFormatted}`}
+                                  aria-label={`Area: ${areaFormatted}`}
+                                >
+                                  {areaFormatted}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
+                        {/* Right column: Last valuation (if available) + Arrow icon */}
                         <div className="flex items-center gap-2 shrink-0 ml-3">
                           {hit.lastValuation && (
                             <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
