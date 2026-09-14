@@ -36,6 +36,8 @@
  *   - Extent box derives from the main viewport bbox.
  *   - Accessibility: added aria-label to minimize/maximize button for WCAG AA compliance
  *   - Supports className and style props for responsive dynamic docking without collision.
+ *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
+ *     + pmtiles protocol init regardless of mount context (entry config-free).
  *
  * AI AGENT NOTES:
  *   - Debounce extent updates during map pan.
@@ -43,6 +45,7 @@
  */
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Map, { Source, Layer } from 'react-map-gl/maplibre';
+import '@/utils/maplibreConfig';
 import { Minimize2, Maximize2, Compass } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
