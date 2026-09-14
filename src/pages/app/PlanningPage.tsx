@@ -54,6 +54,7 @@
  *     report job progress with cancel/retry, bounded agent-activity panel,
  *     top-25 MCDA pagination note (no city-scale raw GeoJSON in browser).
  *   - 2026-09-11 (Boost P0): Added missing id, role="tabpanel", and aria-labelledby to all 10 studio panels; added id to studio tab buttons; enhanced badge contrast to satisfy WCAG 2.2 AA (Lighthouse Accessibility 96, Agentic Browsing 98).
+ *   - 2026-09-14 (UDZ Tax Evolution): Added Studio 11: SARS Section 13quad UDZ Tax Incentive Studio with UdzTaxSimulatorStudio.
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326.
@@ -127,9 +128,11 @@ import {
   RefreshCw,
   ThumbsUp,
   Download,
-  Layers
+  Layers,
+  Percent
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 
 type StudioTab = 
   | 'observatory' 
@@ -141,7 +144,8 @@ type StudioTab =
   | 'climate' 
   | 'community' 
   | 'screening' 
-  | 'reports';
+  | 'reports'
+  | 'tax_udz';
 
 export const PlanningPage: React.FC = () => {
   const location = useLocation();
@@ -373,7 +377,7 @@ export const PlanningPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Sub-Tabs Bar (10 Studios) */}
+      {/* Navigation Sub-Tabs Bar (11 Studios) */}
       <div role="tablist" aria-label="Planning studios" className="px-6 bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0">
         {[
           { id: 'observatory', label: '1. Observatory', icon: LayoutDashboard },
@@ -386,6 +390,7 @@ export const PlanningPage: React.FC = () => {
           { id: 'community', label: '8. Civic Voice', icon: Users },
           { id: 'screening', label: '9. Pre-Screening', icon: Building2 },
           { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
+          { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -400,7 +405,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory','housing','infrastructure','accessibility','change','hotspots','climate','community','screening','reports'];
+                const order: StudioTab[] = ['observatory','housing','infrastructure','accessibility','change','hotspots','climate','community','screening','reports','tax_udz'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1166,6 +1171,46 @@ export const PlanningPage: React.FC = () => {
                 </details>
               </div>
             )}
+          </div>
+        )}
+
+        {/* STUDIO 11: SARS SECTION 13QUAD UDZ TAX STUDIO */}
+        {activeTab === 'tax_udz' && (
+          <div id="studio-panel-tax_udz" role="tabpanel" aria-labelledby="studio-tab-tax_udz" className="space-y-6 animate-in fade-in">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+              <div>
+                <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                  <Percent className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                  SARS Section 13quad UDZ Tax Incentive Studio
+                </h2>
+                <p className="text-xs text-surface-500 mt-0.5">
+                  Simulate accelerated depreciation write-offs, tax cash flow savings, and spatial eligibility across Cape Town's 3 promulgated Urban Development Zones.
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
+                className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5 text-purple-600" />
+                <span>View UDZ Zones on Map</span>
+              </Button>
+            </div>
+
+            <div className="p-6 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-sm">
+              <UdzTaxSimulatorStudio
+                feature={activeParcel}
+                coord={
+                  activeParcel?.center
+                    ? [activeParcel.center.lng, activeParcel.center.lat]
+                    : (activeParcel as any)?.centroidLng && (activeParcel as any)?.centroidLat
+                    ? [(activeParcel as any).centroidLng, (activeParcel as any).centroidLat]
+                    : [18.4241, -33.9249]
+                }
+                onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
+              />
+            </div>
           </div>
         )}
 

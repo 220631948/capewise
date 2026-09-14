@@ -87,6 +87,7 @@
  *   - 2026-09-09: Updated wcg-provincial-cadastre URL to authoritative WCG Surveyor General MapServer on /server2/.
  *   - 2026-09-13 (⚡ Bolt): Optimized layer lookups (resolveCanonicalId, getLayer, getLayersByCategory)
  *     from O(N) array iteration to O(1) static Map indexing (MAP_LAYER_BY_ID & MAP_LAYERS_BY_CATEGORY).
+ *   - 2026-09-14: Registered cct-udz-boundary (CoCT Urban Development Zones) for SARS Section 13quad accelerated tax depreciation under zoning category.
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -343,6 +344,36 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     attribution: 'City of Cape Town',
     legend: { type: 'color', items: [{ label: 'Overlay zone', color: '#0284c7' }] },
     description: 'Additional zoning overlay controls',
+  },
+  {
+    id: 'cct-udz-boundary',
+    aliases: ['udz', 'urban_development_zone', 'sars_13quad', 'udz_boundary'],
+    name: 'CoCT Urban Development Zones (UDZ)',
+    category: 'zoning',
+    sourceType: 'geojson',
+    geometryType: 'Polygon',
+    capabilities: caps('cct-udz-boundary', 'Polygon', 'geojson', { supportsFiltering: true }),
+    defaultOpacity: 0.65,
+    opacity: 0.65,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 9,
+    maxZoom: 22,
+    style: { color: '#8b5cf6', fillOpacity: 0.18, lineWidth: 2, outlineColor: '#7c3aed', icon: 'shield' },
+    url: '/api/layers/udz',
+    attribution: 'City of Cape Town & National Treasury (SARS Section 13quad)',
+    legend: {
+      type: 'color',
+      items: [
+        { label: 'Inner City & Foreshore UDZ', color: '#7c3aed' },
+        { label: 'Woodstock & Salt River UDZ', color: '#9333ea' },
+        { label: 'Voortrekker Road Corridor UDZ', color: '#a855f7' }
+      ],
+      description: 'Promulgated SARS Section 13quad Urban Development Zones for accelerated depreciation'
+    },
+    description: 'Statutory CoCT Urban Development Zone demarcations qualifying for accelerated tax depreciation under SARS Section 13quad.',
+    sourceId: 'cct-udz-boundary',
+    metadata: { statute: 'Income Tax Act Section 13quad', authority: 'SARS / CoCT' }
   },
   {
     id: 'land_use_overlay',
