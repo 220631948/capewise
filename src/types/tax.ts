@@ -36,6 +36,9 @@
  *   - 2026-09-14 (Review Hardening): Added UdzAcquisitionMode supporting Section 13quad(3)
  *     developer deemed cost ratios (55% new, 30% refurbishment), completed flag on
  *     SarsComplianceRequirement, and deemedQualifyingPercent on calculation results.
+ *   - 2026-09-14 (UDZ Task 2): Added boundaryQuality ('indicative-approximate' literal)
+ *     + provenanceNote to UdzZoneBoundary and UdzEligibilityResult — bundled polygons
+ *     are hand-drawn approximations, never statutory demarcations.
  *
  * AI AGENT NOTES:
  *   - Strictly adheres to SARS Section 13quad statutory rules.
@@ -90,6 +93,18 @@ export interface UdzZoneBoundary {
   name: string;
   subcouncils: string[];
   description: string;
+  /**
+   * Data-quality flag for the bundled polygon. The shipped geometries are
+   * hand-drawn approximations for advisory simulation — never statutory
+   * demarcations. Kept as a literal so any future official dataset import
+   * must consciously change this contract.
+   */
+  boundaryQuality: 'indicative-approximate';
+  /**
+   * Human-readable provenance pointer naming the official sources callers
+   * must verify against (Government Gazette notice + SARS UDZ page).
+   */
+  provenanceNote: string;
   geometry: {
     type: 'Polygon';
     coordinates: number[][][]; // [lon, lat][]
@@ -102,6 +117,13 @@ export interface UdzEligibilityResult {
   zoneName: string | null;
   distanceMeters: number; // 0 if inside
   nearestZoneName: string;
+  /**
+   * Provenance passthrough from the matched/nearest UdzZoneBoundary:
+   * bundled polygons are indicative approximations, not statutory demarcations.
+   */
+  boundaryQuality: 'indicative-approximate';
+  /** Provenance passthrough: verify-against-official-sources pointer. */
+  provenanceNote: string;
   statutoryAct: string;
   authority: string;
   gazettedNotice: string;

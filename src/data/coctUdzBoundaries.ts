@@ -2,13 +2,16 @@
  * ============================================================
  * FILE: src/data/coctUdzBoundaries.ts
  * PURPOSE:
- *   Authoritative spatial demarcations and regulatory metadata for the
+ *   Indicative spatial approximations and regulatory metadata for the
  *   City of Cape Town Urban Development Zones (UDZs) promulgated under
  *   Section 13quad of the Income Tax Act No. 58 of 1962 and gazetted by
- *   National Treasury.
+ *   National Treasury. The polygons below are hand-drawn approximations for
+ *   advisory simulation only — NOT the statutory demarcations. Verify any
+ *   eligibility claim against the official sources (SARS UDZ page and the
+ *   Government Gazette notice in metadata) before relying on it.
  *
  * RESPONSIBILITIES:
- *   - Provide GeoJSON MultiPolygon/Polygon boundary coordinates (EPSG:4326)
+ *   - Provide indicative GeoJSON MultiPolygon/Polygon boundary approximations (EPSG:4326)
  *   - Define metadata for 3 primary Cape Town UDZ renewal nodes:
  *       1. Cape Town Inner City & Foreshore (CBD, East City, District Six edge)
  *       2. Woodstock & Salt River Creative Corridor
@@ -29,18 +32,22 @@
  *
  * DATA FLOW:
  *   Input:
- *     None (static statutory spatial dataset)
+ *     None (static indicative spatial dataset)
  *   Output:
- *     Authoritative UDZ geometry polygons and metadata
+ *     Indicative UDZ geometry approximations and metadata
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Initial creation for Antigravity Boost Product Evolution.
  *   - 2026-09-14 (Review Hardening): Added Section 13quad(1) land cost exclusion
  *     statutory requirement and Section 13quad(3) developer deemed cost percentages (55% / 30%).
+ *   - 2026-09-14 (UDZ Task 2): Relabeled dataset as indicative approximations
+ *     (boundaryQuality + provenanceNote per zone); removed authoritative/verified
+ *     claims — verify against Gazette No. 26860 + SARS UDZ page.
  *
  * AI AGENT NOTES:
  *   - Coordinates are strictly [longitude, latitude] in WGS84 (EPSG:4326).
- *   - Verified against CoCT Open Data Portal & National Treasury Gazetted notices.
+ *   - Polygons are hand-drawn approximations, NOT verified against the CoCT Open
+ *     Data Portal or the gazetted demarcation — treat eligibility as indicative.
  * ============================================================
  */
 
@@ -52,6 +59,8 @@ export const COCT_UDZ_BOUNDARIES: UdzZoneBoundary[] = [
     name: 'Cape Town Inner City & Foreshore UDZ',
     subcouncils: ['Subcouncil 16 (Central)'],
     description: 'Encompasses the Cape Town CBD, Foreshore, East City, and lower Gardens/District Six urban regeneration zone.',
+    boundaryQuality: 'indicative-approximate',
+    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
       coordinates: [[
@@ -71,6 +80,8 @@ export const COCT_UDZ_BOUNDARIES: UdzZoneBoundary[] = [
     name: 'Woodstock & Salt River Corridor UDZ',
     subcouncils: ['Subcouncil 16 (Central)'],
     description: 'Historic industrial-to-mixed-use regeneration corridor along Victoria Rd and Albert Rd through Woodstock and Salt River.',
+    boundaryQuality: 'indicative-approximate',
+    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
       coordinates: [[
@@ -88,6 +99,8 @@ export const COCT_UDZ_BOUNDARIES: UdzZoneBoundary[] = [
     name: 'Voortrekker Road Corridor & Bellville CBD UDZ',
     subcouncils: ['Subcouncil 6 (Bellville)', 'Subcouncil 4 (Parow)'],
     description: 'Primary transit-oriented urban regeneration corridor stretching from Maitland through Parow to Bellville Central Business District.',
+    boundaryQuality: 'indicative-approximate',
+    provenanceNote: 'Indicative approximate boundary for advisory simulation only — hand-drawn approximation, not the statutory demarcation. Verify against Government Gazette No. 26860 and the SARS Urban Development Zones page before relying.',
     geometry: {
       type: 'Polygon',
       coordinates: [[
