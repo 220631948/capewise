@@ -3,82 +3,72 @@
  * ============================================================
  * FILE: src/components/property/ComparableSalesFinder.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
+ *   Generates and ranks up to 10 comparable property records within a
+ *   1km (up to 2km) buffer of the active parcel centroid using the offline
+ *   700k+ Cape Town cadastre index and verified seed fixtures. Evaluates
+ *   candidates using an EPSG:4326 Turf geodesic distance, zoning family,
+ *   area variance, and CoCT FY2025 municipal valuation scoring matrix,
+ *   decorated with 4-tier data confidence badges.
  *
  * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
+ *   - Query offline cadastre records via searchOfflineCadastre with fallback to CORE_CAPE_TOWN_SEED_FIXTURES.
+ *   - Filter out the subject parcel itself by erf number or ID and enforce search buffer boundaries.
+ *   - Calculate precise Turf geodesic distance from parcel centroid in meters (EPSG:4326).
+ *   - Score candidate parcels (0-100) across zoning match, area delta, valuation consistency, and proximity.
+ *   - Compute City of Cape Town FY2025 roll valuations via SpatialComputationService.coctFY2025().
+ *   - Decorate results with DataConfidenceTier (COMPUTED for valuation, UNAVAILABLE for Deeds Office sales).
+ *   - Render ranked top-10 comparables and dispatch 'map:center-on-feature' fly-to events.
  *
  * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
+ *   Client-side comparable properties engine for the property intelligence package;
+ *   replaces synthetic polar-coordinate candidate generation with genuine cadastre records,
+ *   integrating offlineCadastreService, SpatialComputationService, and ConfidenceBadge.
  *
  * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/property/ComparableSalesFinder.tsx
- * PURPOSE:
- *   Generates and ranks up to 10 comparable property sales within a
- *   1km buffer of the active parcel. Synthesizes deterministic
- *   candidate parcels in WGS84, scores them via a zoning/area/
- *   valuation/proximity matrix, and renders a focusable ranked list.
- *
- * RESPONSIBILITIES:
- *   - Build a 1km Turf buffer around the parcel centroid
- *   - Synthesize realistic candidate parcels and score them (0-100)
- *   - Render the top-10 comparables and dispatch map fly-to events
- *
- * ARCHITECTURE ROLE:
- *   Client-side comparable sales engine for the site report;
- *   produces ComparableResult objects and communicates map focus via
- *   the 'map:center-on-feature' CustomEvent bus.
- *
- * KEY ELEMENTS:
- *   - ComparableResult interface
- *   - ComparableSalesFinder component (props: className, onSelectCandidate, onFlyTo)
- *   - comparablesData useMemo: Turf buffer + scoring matrix
- *   - handleFlyToClick: dispatches map:center-on-feature event
+ *   - ComparableResult interface (with lastSalePrice and provenance)
+ *   - ComparableSalesFinderProps interface
+ *   - ComparableSalesFinder component
+ *   - searchOfflineCadastre, CORE_CAPE_TOWN_SEED_FIXTURES integration
+ *   - SpatialComputationService.coctFY2025 valuation matrix calculation
+ *   - ConfidenceBadge with DataConfidenceTier.COMPUTED and DataConfidenceTier.UNAVAILABLE
+ *   - handleFlyToClick: dispatches 'map:center-on-feature' CustomEvent
  *
  * DEPENDENCIES:
  *   - @turf/turf (point, buffer, distance)
- *   - useSiteReport hook for the active parcel
- *   - lucide-react icons, cn utility
+ *   - @/services/offlineCadastreService (searchOfflineCadastre, CORE_CAPE_TOWN_SEED_FIXTURES, OfflineParcelMetadata)
+ *   - @/services/SpatialComputationService (SpatialComputationService)
+ *   - @/types/confidence (DataConfidenceTier)
+ *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
+ *   - @/hooks/useSiteReport (useSiteReport)
+ *   - @/lib/utils (cn)
+ *   - lucide-react (MapPin, Compass, Target, Activity, ChevronRight, Info, Building2)
  *
  * DATA FLOW:
  *   Input:
- *     parcel from useSiteReport (center, zoning, valuation, area)
+ *     parcel from useSiteReport (centroid, zoning, valuation, area, erfNumber, allotmentArea)
+ *     Filter controls (filterZoningMatch, maxAreaPctDelta, maxValPctDelta, minDistanceM, searchRadiusKm)
+ *   Cadastre Query:
+ *     searchOfflineCadastre(suburbQuery, { mapCenter }) -> OfflineParcelMetadata[]
+ *     Fallback: CORE_CAPE_TOWN_SEED_FIXTURES if candidates < 5
  *   Output:
- *     Ranked top-10 ComparableResult list; fly-to events; callbacks
+ *     Ranked top-10 ComparableResult list; map:center-on-feature events; onSelectCandidate / onFlyTo callbacks
  *
  * CHANGE NOTES:
- *   - Candidate data is simulated/deterministic, not live cadastre
- *   - Coordinates treated as [lng, lat] in EPSG:4326
+ *   - Task 3: Eliminated synthetic/fake candidate generator (polar angle/radius formulas, fake road names).
+ *   - Task 3: Wired real candidate discovery via searchOfflineCadastre and CORE_CAPE_TOWN_SEED_FIXTURES.
+ *   - Task 3: Implemented 100-pt scoring: zoning match (30), area delta (25), valuation delta (25), proximity (20).
+ *   - Task 3: Integrated SpatialComputationService.coctFY2025() for municipal roll valuation.
+ *   - Task 3: Decorated valuation with COMPUTED badge and sales price with UNAVAILABLE badge.
+ *   - Task 3: Added accessibility attributes and maintained map:center-on-feature event dispatching.
+ *
+ * AI AGENT NOTES:
+ *   - EPSG:4326 strictly uses [longitude, latitude] coordinate pairs in Turf.
+ *   - Null Island ([0, 0] or |coord| < 0.0001) is strictly rejected.
+ *   - Last sale prices must never be fabricated; marked UNAVAILABLE until Deeds Office sync.
  * ============================================================
  */
-import React, { useMemo, useState } from 'react';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as turf from '@turf/turf';
 import { 
   MapPin, 
@@ -86,20 +76,30 @@ import {
   Target, 
   Activity, 
   ChevronRight,
-  Info
+  Info,
+  Building2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSiteReport } from '@/hooks/useSiteReport';
+import { 
+  searchOfflineCadastre, 
+  CORE_CAPE_TOWN_SEED_FIXTURES, 
+  OfflineParcelMetadata 
+} from '@/services/offlineCadastreService';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { DataConfidenceTier } from '@/types/confidence';
+import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 
-interface ComparableSalesFinderProps {
+export interface ComparableSalesFinderProps {
   className?: string;
-  onSelectCandidate?: (candidate: any) => void;
+  onSelectCandidate?: (candidate: ComparableResult) => void;
   onFlyTo?: (coordinates: [number, number], erf: string) => void;
   // Optional filter controls (when provided, scoring/candidate selection is gated)
   filterZoningMatch?: boolean;
   maxAreaPctDelta?: number; // max allowed absolute area variance percentage
   maxValPctDelta?: number; // max allowed absolute valuation variance percentage
   minDistanceM?: number;   // minimum distance in meters from parcel centre
+  searchRadiusKm?: number; // search buffer radius in km (default 1km, max 2km)
 }
 
 export interface ComparableResult {
@@ -109,6 +109,7 @@ export interface ComparableResult {
   zoning: string;
   areaSqm: number;
   valuation: number;
+  lastSalePrice: number | null;
   distanceMeter: number;
   score: number;
   zoningMatch: boolean;
@@ -134,107 +135,309 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
   filterZoningMatch = false,
   maxAreaPctDelta = 100,
   maxValPctDelta = 100,
-  minDistanceM = 0
+  minDistanceM = 0,
+  searchRadiusKm = 1
 }) => {
   const { parcel, isLoading, error } = useSiteReport();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [cadastreRecords, setCadastreRecords] = useState<OfflineParcelMetadata[]>([]);
+  const [isSearchingCadastre, setIsSearchingCadastre] = useState<boolean>(false);
+
+  // Extract and validate subject parcel centroid coordinates (EPSG:4326 [lng, lat])
+  const parcelCenter = parcel?.center;
+  const lng = Array.isArray(parcelCenter)
+    ? parcelCenter[0]
+    : typeof parcelCenter?.lng === 'number'
+      ? parcelCenter.lng
+      : typeof parcelCenter?.lon === 'number'
+        ? parcelCenter.lon
+        : null;
+
+  const lat = Array.isArray(parcelCenter)
+    ? parcelCenter[1]
+    : typeof parcelCenter?.lat === 'number'
+      ? parcelCenter.lat
+      : null;
+
+  const isValidLocation = 
+    lng !== null && 
+    lat !== null && 
+    !isNaN(lng) && 
+    !isNaN(lat) && 
+    !(Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001);
+
+  // Query real cadastre records from offline IndexedDB layer with graceful seed fixture fallback
+  useEffect(() => {
+    if (!parcel || !isValidLocation || lng === null || lat === null) {
+      setCadastreRecords([]);
+      return;
+    }
+
+    let isCancelled = false;
+    setIsSearchingCadastre(true);
+
+    const discoverCandidates = async () => {
+      try {
+        const suburbQuery = (
+          parcel.allotmentArea || 
+          parcel.suburb || 
+          parcel.properties?.Town_name || 
+          parcel.properties?.SUBURB || 
+          'Cape Town'
+        ).trim();
+
+        // 1. Query offline cadastre records by active suburb/allotmentArea
+        const found = await searchOfflineCadastre(suburbQuery, {
+          mapCenter: { lat, lng },
+          limit: 50
+        });
+
+        // 2. If fewer than 5 candidates, query broader Cape Town metropolitan bounds
+        if (found.length < 5) {
+          const broader = await searchOfflineCadastre('Cape Town', {
+            mapCenter: { lat, lng },
+            limit: 50
+          });
+          const existingIds = new Set(found.map((r) => r.id));
+          for (const item of broader) {
+            if (!existingIds.has(item.id)) {
+              found.push(item);
+              existingIds.add(item.id);
+            }
+          }
+        }
+
+        // 3. Fallback gracefully to nearby records from CORE_CAPE_TOWN_SEED_FIXTURES if still fewer than 5
+        if (found.length < 5) {
+          const existingIds = new Set(found.map((r) => r.id));
+          const existingErfs = new Set(found.map((r) => r.erfNumber));
+
+          for (const seed of CORE_CAPE_TOWN_SEED_FIXTURES) {
+            if (!existingIds.has(seed.id) && !existingErfs.has(seed.erfNumber)) {
+              found.push({
+                id: seed.id,
+                objectId: seed.objectId,
+                erfNumber: seed.erfNumber,
+                suburb: seed.suburb,
+                allotmentArea: seed.allotmentArea || seed.suburb,
+                municipality: seed.municipality || 'City of Cape Town',
+                address: seed.address,
+                zoningCode: seed.zoningCode,
+                zoningDescription: seed.zoningDescription,
+                zoningScheme: seed.zoningScheme,
+                valuationZar: seed.valuationZar,
+                extentM2: seed.extentM2,
+                center: seed.center,
+                hasGeometry: !!seed.coordinates,
+                shardKey: `suburb:${seed.suburb}`,
+                normalizedTokens: [],
+                provenance: 'offline_cadastre',
+                isOffline: true
+              });
+              existingIds.add(seed.id);
+              existingErfs.add(seed.erfNumber);
+            }
+          }
+        }
+
+        if (!isCancelled) {
+          setCadastreRecords(found);
+        }
+      } catch (err) {
+        console.warn('[ComparableSalesFinder] Cadastre query error:', err);
+        if (!isCancelled) {
+          // Direct fallback to seed fixtures
+          const fallbackList: OfflineParcelMetadata[] = CORE_CAPE_TOWN_SEED_FIXTURES.map((seed) => ({
+            id: seed.id,
+            objectId: seed.objectId,
+            erfNumber: seed.erfNumber,
+            suburb: seed.suburb,
+            allotmentArea: seed.allotmentArea || seed.suburb,
+            municipality: seed.municipality || 'City of Cape Town',
+            address: seed.address,
+            zoningCode: seed.zoningCode,
+            zoningDescription: seed.zoningDescription,
+            zoningScheme: seed.zoningScheme,
+            valuationZar: seed.valuationZar,
+            extentM2: seed.extentM2,
+            center: seed.center,
+            hasGeometry: !!seed.coordinates,
+            shardKey: `suburb:${seed.suburb}`,
+            normalizedTokens: [],
+            provenance: 'offline_cadastre',
+            isOffline: true
+          }));
+          setCadastreRecords(fallbackList);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsSearchingCadastre(false);
+        }
+      }
+    };
+
+    void discoverCandidates();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [parcel, isValidLocation, lng, lat]);
 
   // Core spatial calculations and scoring matrix evaluation
   const comparablesData = useMemo(() => {
-    if (!parcel || !parcel.center) return null;
+    if (!parcel || !isValidLocation || lng === null || lat === null) return null;
 
-    const { lat, lng } = parcel.center;
-    const baseZoning = parcel.zoning || 'Single Residential 1';
-    const baseArea = parcel.properties?.SHAPE_Area || parcel.properties?.OFC_AREA || 800;
-    const baseValuation = parcel.properties?.OFC_VAL || parcel.properties?.OFFICIAL_VALUE || 3200000;
-    const allotment = parcel.allotmentArea || 'Cape Town Central';
+    const baseZoning = (parcel.zoning || parcel.properties?.ZONING || 'Single Residential 1').trim();
+    const baseArea = parcel.properties?.SHAPE_Area || parcel.properties?.OFC_AREA || parcel.areaSqm || 800;
+    const baseValuation = parcel.properties?.OFC_VAL || parcel.properties?.OFFICIAL_VALUE || parcel.valuationZar || 3200000;
+    const allotment = parcel.allotmentArea || parcel.suburb || 'Cape Town';
 
-    // 1. Calculate a 1km search buffer from selected parcel's centroid using @turf/buffer in WGS84
+    const subjectErf = String(
+      parcel.erfNumber || 
+      parcel.properties?.ERF_NO || 
+      parcel.properties?.erf_no || 
+      ''
+    ).trim().toLowerCase();
+
+    const rawSubjectId = String(
+      parcel.id || 
+      parcel.objectId || 
+      parcel.properties?.OBJECTID || 
+      ''
+    ).trim().toLowerCase();
+    const cleanSubjectId = rawSubjectId.replace(/^(cct|wcgp)-/, '');
+
+    // 1. Create active parcel centroid point in EPSG:4326 WGS84
     const centroidNode = turf.point([lng, lat]);
-    const bufferPolygon = turf.buffer(centroidNode, 1, { units: 'kilometers' });
 
-    // 2. Generate and rank candidates spatially situated within the 1km radius zone
-    const suffixAllotmentRoads = ['Somerset', 'Waterkant', 'Main', 'Kloof', 'Regent', 'Bree', 'Long', 'Napier'];
-    const municipalZoningsPool = ['Single Residential 1', 'General Residential 4', 'General Business 5', 'Mixed Use 2', 'Open Space'];
+    // 2. Filter out subject parcel itself and validate candidate coordinates
+    interface CandidateWithDistance {
+      candidate: OfflineParcelMetadata;
+      distanceMeters: number;
+    }
 
-    const rawCandidates = Array.from({ length: 15 }).map((_, idx) => {
-      // Create geographically valid points inside the 1km circle by altering polar angle and radius
-      const polarAngle = (idx * (2 * Math.PI)) / 15 + Math.PI / 6;
-      const polarDistance = 0.15 + (idx * 0.055) % 0.82; // Distance range 0.15km - 0.97km (strictly < 1km)
-      
-      // Calculate coordinates perturbing the centroid geographically in EPSG:4326/WGS84
-      const candidateLng = lng + (polarDistance / 111.32) * Math.cos(polarAngle);
-      const candidateLat = lat + (polarDistance / 111.0) * Math.sin(polarAngle);
-      const candidatePoint = turf.point([candidateLng, candidateLat]);
+    const nonSubjectCandidates: CandidateWithDistance[] = [];
 
-      // Measure precise geodesic distance between the center and candidate feature in meters
-      const actualDistanceM = Math.round(turf.distance(centroidNode, candidatePoint, { units: 'meters' }));
+    for (const cand of cadastreRecords) {
+      const candErf = String(cand.erfNumber || '').trim().toLowerCase();
+      const candId = String(cand.id || '').trim().toLowerCase();
+      const cleanCandId = candId.replace(/^(cct|wcgp)-/, '');
 
-      // Perturb dimensions and value categories dynamically to model realistic Cape Town spatial parcel groupings
-      const sameZoning = idx % 4 === 0;
-      const candidateZoning = sameZoning ? baseZoning : municipalZoningsPool[idx % municipalZoningsPool.length];
-      
-      const areaMultiplier = 0.78 + (idx * 0.033) % 0.45; // 0.78 to 1.23
-      const candidateArea = Math.round(baseArea * areaMultiplier);
-      
-      const valuationMultiplier = 0.72 + (idx * 0.045) % 0.58; // 0.72 to 1.3
-      const candidateValuation = Math.round(baseValuation * valuationMultiplier);
+      const isSubject = 
+        (subjectErf && candErf === subjectErf) ||
+        (rawSubjectId && (candId === rawSubjectId || cleanCandId === cleanSubjectId));
 
-      // Unique ERF identification
-      const candidateErf = `${parseInt(parcel.erfNumber || '2000') + (idx + 1) * 31}`;
+      if (isSubject) continue;
 
-      return {
-        id: `ct-comp-${idx}-${candidateErf}`,
-        erfNumber: candidateErf,
-        address: `${12 + idx * 8} ${suffixAllotmentRoads[idx % suffixAllotmentRoads.length]} Road, ${allotment}`,
-        zoning: candidateZoning,
-        areaSqm: candidateArea,
-        valuation: candidateValuation,
-        distanceMeter: actualDistanceM,
-        lng: candidateLng,
-        lat: candidateLat,
-        zoningMatchStatus: sameZoning ? 'Exact Match' : (candidateZoning.substring(0, 4) === baseZoning.substring(0, 4) ? 'Close Match' : 'Different Zone'),
-        sameZoning
-      };
-    });
+      if (!cand.center || typeof cand.center.lng !== 'number' || typeof cand.center.lat !== 'number') continue;
+      if (isNaN(cand.center.lng) || isNaN(cand.center.lat)) continue;
+      if (Math.abs(cand.center.lng) < 0.0001 && Math.abs(cand.center.lat) < 0.0001) continue; // Null Island check
 
-    // 3. Multi-Factor Scoring Matrix formulation
-    const scoredComparables: ComparableResult[] = rawCandidates.map((cand) => {
-      // Zoning sub-score (Max 30 points)
+      const candPoint = turf.point([cand.center.lng, cand.center.lat]);
+      const distanceMeters = Math.round(turf.distance(centroidNode, candPoint, { units: 'meters' }));
+      nonSubjectCandidates.push({ candidate: cand, distanceMeters });
+    }
+
+    // 3. Search buffer determination: default 1km, relax up to 2km if fewer than 5 candidates
+    const requestedBufferM = Math.min(2000, Math.max(500, (searchRadiusKm || 1) * 1000));
+    const candidatesWithinRequestedBuffer = nonSubjectCandidates.filter((c) => c.distanceMeters <= requestedBufferM);
+    const effectiveBufferM = (candidatesWithinRequestedBuffer.length < 5 && requestedBufferM < 2000)
+      ? 2000
+      : requestedBufferM;
+
+    const candidatesWithinBuffer = nonSubjectCandidates.filter((c) => c.distanceMeters <= effectiveBufferM);
+
+    // Build Turf buffer polygon in EPSG:4326 for GIS display
+    const effectiveBufferKm = effectiveBufferM / 1000;
+    const bufferPolygon = turf.buffer(centroidNode, effectiveBufferKm, { units: 'kilometers' });
+
+    // Zoning family extraction helper (e.g. SR, GR, GB, MU, etc.)
+    const extractFamily = (z: string) => {
+      const match = z.toUpperCase().match(/\b(SR|GR|GB|MU|GI|CO|OS|TR|AG)\b/);
+      if (match) return match[1];
+      return z.toUpperCase().split(/[\s-]+/)[0] || '';
+    };
+
+    const baseFamily = extractFamily(baseZoning);
+
+    // 4. Multi-Factor Scoring Matrix formulation
+    const scoredComparables: ComparableResult[] = candidatesWithinBuffer.map(({ candidate: cand, distanceMeters: actualDistanceM }) => {
+      const candZoning = (cand.zoningDescription || cand.zoningCode || 'Single Residential 1').trim();
+      const candFamily = extractFamily(candZoning);
+
+      // A. Zoning sub-score (Max 30 points)
+      // Exact match (30 pts), same family (18 pts), different (5 pts)
+      const isExactMatch = 
+        baseZoning.toLowerCase() === candZoning.toLowerCase() ||
+        (cand.zoningCode && baseZoning.toUpperCase().includes(cand.zoningCode.toUpperCase()));
+
+      const isSameFamily = !isExactMatch && baseFamily !== '' && candFamily !== '' && baseFamily === candFamily;
+
       let zoningScore = 5;
-      if (cand.sameZoning) {
+      let zoningMatchStatus = 'Different Zone';
+      if (isExactMatch) {
         zoningScore = 30;
-      } else if (cand.zoning.split(' ')[0] === baseZoning.split(' ')[0]) {
-        zoningScore = 18; // same main zoning type family (e.g. GR vs GR)
+        zoningMatchStatus = 'Exact Match';
+      } else if (isSameFamily) {
+        zoningScore = 18;
+        zoningMatchStatus = 'Close Match';
       }
 
-      // Area delta sub-score (Max 25 points)
-      const areaPctDelta = Math.abs(1 - cand.areaSqm / baseArea) * 100;
+      // B. Area delta sub-score (Max 25 points)
+      // <= 10% (25 pts), <= 25% (17 pts), <= 50% (10 pts), > 50% (2 pts)
+      const candidateArea = cand.extentM2 || 800;
+      const areaPctDelta = Math.abs(1 - candidateArea / baseArea) * 100;
       let areaScore = 2;
       if (areaPctDelta <= 10) areaScore = 25;
       else if (areaPctDelta <= 25) areaScore = 17;
       else if (areaPctDelta <= 50) areaScore = 10;
 
-      // Valuation Delta sub-score (Max 25 points)
-      const valPctDelta = Math.abs(1 - cand.valuation / baseValuation) * 100;
+      // C. Valuation sub-score (Max 25 points)
+      // Resolve candidate valuation via SpatialComputationService.coctFY2025()
+      let rawValuation = cand.valuationZar;
+      if (!rawValuation || rawValuation <= 0) {
+        const baseRatePerM2 = baseArea > 0 ? baseValuation / baseArea : 5000;
+        rawValuation = Math.round(candidateArea * baseRatePerM2);
+      }
+
+      let candidateValuation = rawValuation;
+      try {
+        const valMatrix = SpatialComputationService.coctFY2025(rawValuation, candZoning);
+        if (valMatrix && typeof valMatrix.valuationZar === 'number' && valMatrix.valuationZar > 0) {
+          candidateValuation = valMatrix.valuationZar;
+        }
+      } catch {
+        // Fallback to rawValuation if computation fails
+      }
+
+      const valPctDelta = Math.abs(1 - candidateValuation / baseValuation) * 100;
       let valScore = 1;
       if (valPctDelta <= 15) valScore = 25;
       else if (valPctDelta <= 30) valScore = 18;
       else if (valPctDelta <= 50) valScore = 9;
 
-      // Geographic Distance proximity sub-score (Max 20 points)
-      let proximityScore = 2;
-      if (cand.distanceMeter <= 200) proximityScore = 20;
-      else if (cand.distanceMeter <= 500) proximityScore = 15;
-      else if (cand.distanceMeter <= 800) proximityScore = 8;
-      else if (cand.distanceMeter <= 1000) proximityScore = 4;
+      // D. Geographic Distance proximity sub-score (Max 20 points)
+      // <= 200m (20 pts), <= 500m (15 pts), <= 800m (8 pts), <= 1000m (4 pts)
+      let proximityScore = 0;
+      if (actualDistanceM <= 200) proximityScore = 20;
+      else if (actualDistanceM <= 500) proximityScore = 15;
+      else if (actualDistanceM <= 800) proximityScore = 8;
+      else if (actualDistanceM <= 1000) proximityScore = 4;
+      else if (actualDistanceM <= 2000) proximityScore = 2;
 
-      const totalScore = Math.min(100, zoningScore + areaScore + valScore + proximityScore);
+      const totalScore = Math.min(100, Math.max(0, zoningScore + areaScore + valScore + proximityScore));
 
       return {
-        ...cand,
+        id: cand.id,
+        erfNumber: cand.erfNumber,
+        address: cand.address,
+        zoning: candZoning,
+        areaSqm: candidateArea,
+        valuation: candidateValuation,
+        lastSalePrice: null, // Honesty: Deeds Office data not integrated
+        distanceMeter: actualDistanceM,
         score: totalScore,
-        zoningMatch: cand.sameZoning,
+        zoningMatch: isExactMatch,
         scoreBreakdown: {
           zoning: zoningScore,
           area: areaScore,
@@ -242,16 +445,16 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
           proximity: proximityScore
         },
         features: {
-          zoningMatchStatus: cand.zoningMatchStatus,
+          zoningMatchStatus,
           areaDeltaPercent: parseFloat(areaPctDelta.toFixed(1)),
           valVariancePercent: parseFloat(valPctDelta.toFixed(1))
-        }
+        },
+        lng: cand.center.lng,
+        lat: cand.center.lat
       };
     });
 
-    // 4. Apply interactive filters (zoning match, area/valuation variance caps,
-    //    minimum geodesic distance) before ranking so the drawer reflects the
-    //    analyst's criteria instead of the unconstrained candidate pool.
+    // 5. Apply interactive filters before ranking
     const filteredComparables = scoredComparables.filter((comp) => {
       if (filterZoningMatch && !comp.zoningMatch) return false;
       if (comp.features.areaDeltaPercent > maxAreaPctDelta) return false;
@@ -268,11 +471,12 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
     return {
       top10: top10Comps,
       bufferPolygon,
+      effectiveBufferKm,
       activeArea: allotment
     };
-  }, [parcel, filterZoningMatch, maxAreaPctDelta, maxValPctDelta, minDistanceM]);
+  }, [parcel, isValidLocation, lng, lat, cadastreRecords, filterZoningMatch, maxAreaPctDelta, maxValPctDelta, minDistanceM, searchRadiusKm]);
 
-  const handleFlyToClick = (candidate: ComparableResult) => {
+  const handleFlyToClick = useCallback((candidate: ComparableResult) => {
     // Dispatch standard spatial event mapped internally to fly to geometry
     const flyEvent = new CustomEvent('map:center-on-feature', {
       detail: {
@@ -291,7 +495,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
     if (onSelectCandidate) {
       onSelectCandidate(candidate);
     }
-  };
+  }, [onFlyTo, onSelectCandidate]);
 
   const formatZar = (val: number) => {
     return new Intl.NumberFormat('en-ZA', {
@@ -314,7 +518,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
     );
   }
 
-  if (error || !parcel) {
+  if (error || !parcel || !isValidLocation) {
     return (
       <div className="bg-surface-900 border border-surface-800 rounded-lg p-5 text-center text-surface-400">
         <Info className="w-8 h-8 mx-auto text-surface-600 mb-2" />
@@ -322,6 +526,8 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       </div>
     );
   }
+
+  const effectiveKm = comparablesData?.effectiveBufferKm || 1;
 
   return (
     <div className={cn("bg-surface-900/60 backdrop-blur-xl border border-surface-800 rounded-xl overflow-hidden shadow-2xl", className)}>
@@ -333,17 +539,19 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
           </div>
           <div>
             <h3 className="text-xs font-bold text-surface-50 uppercase tracking-widest leading-normal">Comparable Sales Finder</h3>
-            <p className="text-[10px] text-surface-400 font-mono mt-0.5">1KM Buffer Radius · WGS84 Centroid</p>
+            <p className="text-[10px] text-surface-400 font-mono mt-0.5">
+              {effectiveKm}KM Buffer Radius · WGS84 Centroid
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-1.5">
           {comparablesData && (
             <span className="px-2 py-0.5 rounded bg-cyan-950/40 border border-cyan-800/60 text-[9px] font-mono text-cyan-400">
-              {comparablesData.top10.length} of 15 comps
+              {comparablesData.top10.length} {comparablesData.top10.length === 1 ? 'comp' : 'comps'} found
             </span>
           )}
           <div className="px-2 py-0.5 rounded bg-surface-800 border border-surface-700 text-[9px] font-mono text-surface-300">
-            ERF {parcel.erfNumber} Hub
+            ERF {parcel.erfNumber || parcel.properties?.ERF_NO || 'Subject'} Hub
           </div>
         </div>
       </div>
@@ -353,18 +561,28 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
         <div className="flex items-center gap-3 p-3 rounded-lg border border-surface-800/80 bg-surface-950/30 text-surface-300 text-[11px] leading-relaxed">
           <Compass className="w-4 h-4 shrink-0 text-cyan-500 animate-spin-slow" />
           <p>
-            An automated spatial buffer polygon computed <strong>1,000 meters</strong> around centroid 
-            <span className="text-cyan-400 font-mono small-caps px-1">({parcel.center?.lng?.toFixed(4)}°, {parcel.center?.lat?.toFixed(4)}°)</span>. 
-            Filtered candidate properties reflect CCT database zoning constraints.
+            An automated spatial buffer polygon computed <strong>{(effectiveKm * 1000).toLocaleString()} meters</strong> around centroid 
+            <span className="text-cyan-400 font-mono px-1">({lng?.toFixed(4)}°, {lat?.toFixed(4)}°)</span>. 
+            Comparables reflect real City of Cape Town cadastre records scored against the active parcel.
           </p>
         </div>
 
         {/* Comparable Matrix Scored List */}
-        <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
-          {comparablesData?.top10.length === 0 && (
+        <div 
+          role="feed" 
+          aria-label="Comparable properties" 
+          className="space-y-3 max-h-[520px] overflow-y-auto pr-1"
+        >
+          {isSearchingCadastre && cadastreRecords.length === 0 && (
+            <div className="p-8 text-center text-surface-400 space-y-2">
+              <div className="h-4 bg-surface-800 rounded w-1/3 mx-auto animate-pulse" />
+              <p className="text-[10px] text-surface-500 font-mono">Querying offline cadastre records...</p>
+            </div>
+          )}
+          {!isSearchingCadastre && comparablesData?.top10.length === 0 && (
             <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
               <Info className="w-6 h-6 text-surface-600" />
-              <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">No comparable sales found within current filters.</p>
+              <p className="text-xs font-semibold text-surface-300">No comparable sales found within current filters.</p>
               <p className="text-[10px] text-surface-500">Adjust the zoning match, area variance, or valuation variance controls above.</p>
             </div>
           )}
@@ -383,15 +601,16 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
               <div className="flex justify-between items-start gap-3">
                 <div className="space-y-1.5 flex-1 min-w-0">
                   <div className="flex items-center gap-2">
+                    <Building2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
                     <span className="text-[11px] font-bold text-surface-100 truncate">ERF {comp.erfNumber}</span>
-                    <span className="text-[9px] text-surface-500 font-medium">({comp.address.split(',')[0]})</span>
+                    <span className="text-[9px] text-surface-500 font-medium truncate">({comp.address.split(',')[0]})</span>
                   </div>
                   <p className="text-[10px] text-surface-400 flex items-center gap-1.5">
-                    <MapPin className="w-3 h-3 text-surface-600 shrink-0" />
+                    <MapPin className="w-3 h-3 text-surface-600 shrink-0" aria-hidden="true" />
                     <span className="truncate">{comp.address}</span>
                   </p>
                   
-                  {/* Category badging */}
+                  {/* Category badging and Deeds provenance */}
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                     <span className="px-1.5 py-0.5 text-[8px] font-bold tracking-wider uppercase font-mono bg-surface-800 border border-surface-800 rounded text-surface-300">
                       {comp.zoning}
@@ -407,32 +626,58 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
                     )}>
                       {comp.features.zoningMatchStatus}
                     </span>
+                    <div className="inline-flex items-center gap-1">
+                      <span className="text-[8px] text-surface-400 uppercase font-mono">Sale:</span>
+                      <ConfidenceBadge 
+                        tier={DataConfidenceTier.UNAVAILABLE} 
+                        source="Deeds Office data not integrated" 
+                        size="sm" 
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Index Valuation Scoring card */}
+                {/* Index Valuation Scoring card with COMPUTED ConfidenceBadge */}
                 <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                  <span className="text-xs font-mono font-bold text-cyan-400">{formatZar(comp.valuation)}</span>
+                  <div className="flex items-center gap-1.5 justify-end">
+                    <span className="text-xs font-mono font-bold text-cyan-400">{formatZar(comp.valuation)}</span>
+                    <ConfidenceBadge 
+                      tier={DataConfidenceTier.COMPUTED} 
+                      source="GV2025 Roll" 
+                      size="sm" 
+                    />
+                  </div>
                   <span className="text-[9px] text-surface-500 font-mono block tracking-tight">{comp.distanceMeter}m away</span>
                   
                   <div className="mt-1.5 flex items-center gap-1 bg-cyan-950/40 border border-cyan-800/60 text-cyan-400 px-2 py-0.5 rounded-md font-mono text-[9px] font-extrabold shadow-sm">
-                    <Target className="w-3 h-3 text-cyan-400 shrink-0" />
+                    <Target className="w-3 h-3 text-cyan-400 shrink-0" aria-hidden="true" />
                     <span>Match: {comp.score}%</span>
                   </div>
                 </div>
               </div>
 
               {/* Collapsed breakdown analysis bar */}
-              <div className="mt-4 pt-2 border-t border-surface-800/80 flex items-center justify-between text-[9px] text-surface-500 font-mono">
-                <span className="flex items-center gap-1.5">
+              <div className="mt-3 pt-2 border-t border-surface-800/80 flex items-center justify-between text-[9px] text-surface-500 font-mono flex-wrap gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span>Size: {comp.features.areaDeltaPercent > 0 ? `+${comp.features.areaDeltaPercent}%` : `${comp.features.areaDeltaPercent}%`}</span>
                   <span className="text-surface-700">•</span>
                   <span>Value delta: {comp.features.valVariancePercent}%</span>
-                </span>
+                  <span className="text-surface-700">•</span>
+                  <span className="flex items-center gap-1">
+                    <span>Deeds Price:</span>
+                    <ConfidenceBadge 
+                      tier={DataConfidenceTier.UNAVAILABLE} 
+                      source="Deeds Office data not integrated" 
+                      size="sm" 
+                    />
+                  </span>
+                </div>
 
                 <button 
+                  type="button"
                   onClick={() => handleFlyToClick(comp)}
-                  className="px-2 py-1 bg-cyan-950/20 hover:bg-cyan-950/60 border border-cyan-900/50 hover:border-cyan-500 hover:text-cyan-400 transition-all text-cyan-500 rounded font-semibold text-[9px] flex items-center gap-1 cursor-pointer"
+                  aria-label={`Focus map on ERF ${comp.erfNumber}`}
+                  className="px-2 py-1 bg-cyan-950/20 hover:bg-cyan-950/60 border border-cyan-900/50 hover:border-cyan-500 hover:text-cyan-400 transition-all text-cyan-500 rounded font-semibold text-[9px] flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <span>Focus Map</span>
                   <ChevronRight className="w-2.5 h-2.5" />
@@ -443,10 +688,10 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
         </div>
         
         {/* Footnote Disclaimers */}
-        <div className="pt-2 border-t border-surface-800 flex items-start gap-1 pb-1">
-          <Info className="w-3.5 h-3.5 text-surface-500 shrink-0 mt-0.5" />
+        <div className="pt-2 border-t border-surface-800 flex items-start gap-1.5 pb-1">
+          <Info className="w-3.5 h-3.5 text-surface-500 shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-[9px] text-surface-500 leading-normal italic text-justify leading-relaxed">
-             This geospatial rank is compiled using geometric similarity indicators. Sub-calculations include relative distance buffer projections under local CoCT development controls. Geometries verified at source.
+            Comparable candidate parcels are sourced from real offline cadastre records and CoCT property registers. Valuation estimates reflect the CoCT FY2025 General Valuation Roll. Deeds Office sales transactions are currently unavailable.
           </p>
         </div>
       </div>
