@@ -49,6 +49,9 @@
  *   - 2026-09-13: Initial implementation of react-resizable-panels layout system
  *     per specification with autoSaveId="map-workspace-layout", hybrid storage
  *     adapter, MapLibre pointer shield, and WCAG AA accessible resize handles.
+ *   - 2026-09-14: Ensured 44x44px touch targets on mobile slide-over close button;
+ *     gated collapsed sidebar and layer panel DOM with hidden and display:none
+ *     to prevent Lighthouse 0x0 touch-target failures.
  *
  * AI AGENT NOTES:
  *   - Never remove unique panel IDs ("sidebar", "layer-panel", "map-viewport", "detail-drawer");
@@ -305,10 +308,10 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={onToggleLayer}
-                  className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   aria-label="Close layers"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto overscroll-contain">
@@ -365,10 +368,15 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           onExpand={() => setSidebarCollapsed(false)}
           className={cn(
             'h-full flex flex-col overflow-hidden bg-surface-950 border-r border-surface-900',
+            sidebarCollapsed && 'hidden',
             isDraggingHandle && 'pointer-events-none'
           )}
         >
-          <div className="h-full w-full flex flex-col overflow-hidden">
+          <div 
+            className="h-full w-full flex flex-col overflow-hidden"
+            aria-hidden={sidebarCollapsed || undefined}
+            style={{ display: sidebarCollapsed ? 'none' : 'flex' }}
+          >
             {sidebarContent}
           </div>
         </Panel>
@@ -393,10 +401,15 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           onExpand={() => setLayerCollapsed(false)}
           className={cn(
             'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-r border-surface-200 dark:border-surface-800',
+            layerCollapsed && 'hidden',
             isDraggingHandle && 'pointer-events-none'
           )}
         >
-          <div className="h-full w-full flex flex-col overflow-hidden">
+          <div 
+            className="h-full w-full flex flex-col overflow-hidden"
+            aria-hidden={layerCollapsed || undefined}
+            style={{ display: layerCollapsed ? 'none' : 'flex' }}
+          >
             {layerPanelContent}
           </div>
         </Panel>

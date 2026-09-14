@@ -165,7 +165,11 @@
  *     tools/lasso/box/radius activate identically on the deferred chunk.
  *   - 2026-09-14 a11y (LR touch-target audit): collapse button min-h/min-w
  *     44px + header py-1; collapsed rail buttons p-3 (44px targets);
- *     floating GIS controls gap-6 (24px target spacing).
+ *     floating GIS controls gap-6 (24px target spacing); top-7 offset
+ *     for >28px separation from header actions; hidden lg:inline-flex on
+ *     desktop-only collapse button.
+ *   - 2026-09-14 perf: deferred MapLibre WebGL canvas initialization via
+ *     requestIdleCallback / post-paint microtask to prioritize FCP and LCP.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -512,6 +516,26 @@ export const MapPage = () => {
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
+
+  // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
+  const [canMountMap, setCanMountMap] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('requestIdleCallback' in window) {
+      const handle = (window as any).requestIdleCallback(() => {
+        setCanMountMap(true);
+      }, { timeout: 150 });
+      return () => {
+        if ('cancelIdleCallback' in window) {
+          (window as any).cancelIdleCallback(handle);
+        }
+      };
+    } else {
+      const timer = setTimeout(() => setCanMountMap(true), 50);
+      return () => clearTimeout(timer);
+    }
+  }, []);
 
   useEffect(() => {
     const handler = (e: any) => {
@@ -3515,7 +3539,7 @@ export const MapPage = () => {
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer" 
+                className="hidden lg:inline-flex min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer shrink-0" 
                 onClick={() => setIsPanelExpanded(!isPanelExpanded)}
                 title={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
                 aria-label={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
@@ -4077,7 +4101,7 @@ export const MapPage = () => {
             <div 
               id="floating-gis-controls" 
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className="absolute top-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
+              className="absolute top-7 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
               {!isToolsOpen ? (
@@ -4252,8 +4276,16 @@ export const MapPage = () => {
                 </div>
               ) : (
                 <UnifiedMapContainer className={cn("w-full h-full relative", isMapMoving && "map-is-moving")} id="unified-map-wrapper">
-                  <Map
-                    ref={mapRef}
+                  {!canMountMap ? (
+                    <div className="w-full h-full relative bg-surface-100 dark:bg-surface-900 flex items-center justify-center">
+                      <div className="flex flex-col items-center gap-3">
+                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                        <span className="text-xs font-mono text-surface-500">Initializing GIS Map Canvas...</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <Map
+                      ref={mapRef}
                     id="map-canvas"
                     mapLib={maplibregl}
                     workerUrl={maplibreWorkerUrl}
@@ -5823,7 +5855,8 @@ export const MapPage = () => {
               <ScaleControl position="bottom-left" maxWidth={200} unit="metric" />
               <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '180px', marginBottom: '8px' }} />
             </Map>
-            <MapCanvasStatusOverlay activeLayers={activeLayers} />
+          )}
+          <MapCanvasStatusOverlay activeLayers={activeLayers} />
 
             {/* === Spatial Selection Toolbar (ArcGIS Pro-inspired) === */}
             <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
