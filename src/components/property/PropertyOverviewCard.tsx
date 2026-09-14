@@ -33,7 +33,22 @@
  *   - formatSyntheticSg26 from @/types/domain
  *   - SpatialComputationService for coctFY2025 calculation
  *   - UdzTaxService for Section 13quad eligibility
+ *   - HeritageService for CoCT HPOZ status evaluation
  *   - Lucide icons, cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     feature (ErfRecord) and action callbacks (onAskAi, onGenerateReport, onCompare, etc.)
+ *   Output:
+ *     Interactive summary card with identity chips, metric badges, and workflow actions
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-14: Added CoCT Heritage Protection Overlay Zone (HPOZ) status chip
+ *     in Zone A identity header next to UDZ badge with dynamic confidence badges (Task 1).
+ *
+ * AI AGENT NOTES:
+ *   - Preserves strict EPSG:4326 coordinate checks.
+ *   - Evaluates HeritageService non-throwing safe degradation.
  *
  * ACCESSIBILITY:
  *   - Semantic headings (h3) and section landmark
@@ -69,6 +84,7 @@ import { ValuationMatrixResult } from '@/types/spatial';
 import { formatSyntheticSg26 } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import { HeritageService } from '@/services/planning/HeritageService';
 import { cn } from '@/lib/utils';
 
 export interface PropertyOverviewCardProps {
@@ -127,6 +143,16 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
     try {
       return UdzTaxService.checkEligibility([lng, lat]);
+    } catch {
+      return null;
+    }
+  }, [lng, lat]);
+
+  // Heritage Protection Overlay Status
+  const heritageStatus = useMemo(() => {
+    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    try {
+      return HeritageService.checkHeritageStatus([lng, lat]);
     } catch {
       return null;
     }
@@ -252,6 +278,24 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               >
                 <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                 {udzEligibility.isEligible ? 'UDZ Qualified' : 'Outside UDZ'}
+              </span>
+            )}
+            {heritageStatus && heritageStatus.status === 'inside' && (
+              <span
+                className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5"
+                title={`Declared Heritage Protection Overlay Zone: ${heritageStatus.zoneName} (${heritageStatus.grade}). Permit required under NHRA Section 34.`}
+              >
+                <span>🏛️ HPOZ: {heritageStatus.zoneName}</span>
+                <ConfidenceBadge tier={DataConfidenceTier.VERIFIED} source="CoCT HPOZ Register" size="sm" />
+              </span>
+            )}
+            {heritageStatus && heritageStatus.status === 'buffer_50m' && (
+              <span
+                className="rounded-full border border-yellow-500/30 bg-yellow-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-yellow-700 dark:text-yellow-300 inline-flex items-center gap-1.5"
+                title={`Within 50m buffer of ${heritageStatus.zoneName}. Heritage visual impact advisory review applies.`}
+              >
+                <span>🏛️ Near HPOZ (50m)</span>
+                <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT HPOZ Register (50m Buffer)" size="sm" />
               </span>
             )}
           </div>

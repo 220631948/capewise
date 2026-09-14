@@ -21,6 +21,7 @@
  *
  * KEY ELEMENTS:
  *   - ParcelPlanningTab (exported React.FC)
+ *   - DevelopmentRightsCard integration (statutory DMS 2015 rights & HPOZ)
  *   - Development proposal form state and pre-screen evaluation
  *   - Development potential breakdown bars
  *   - Statutory disclaimer card
@@ -30,6 +31,7 @@
  *   - @/types/planning (ScreeningAssessment, ParcelPotentialProfile)
  *   - @/services/planning/PlanningScreeningService
  *   - @/services/planning/ParcelPotentialService
+ *   - ./DevelopmentRightsCard
  *   - lucide-react, @/components/ui/Button
  *
  * DATA FLOW:
@@ -49,6 +51,7 @@
  *   - 2026-09-04: Added Suitability & Cryptographic Dossier trigger button
  *     linking to SpatialSuitabilityStudioDrawer.
  *   - 2026-09-10: Added 1-click Link to /app/planning workspace passing focusErf state.
+ *   - 2026-09-14: Mounted DevelopmentRightsCard at top of planning tab (Task 4).
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -62,6 +65,7 @@ import { PlanningScreeningService } from '@/services/planning/PlanningScreeningS
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { DevelopmentProposalInput, ScreeningAssessment, ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
+import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import {
   Building2,
   AlertTriangle,
@@ -198,6 +202,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      {/* Statutory Development Rights & HPOZ Clearance Card */}
+      <DevelopmentRightsCard feature={feature} />
+
       {/* 1. Development Potential Score Hero Card */}
       <div className="p-4 rounded-xl border border-primary-500/30 bg-gradient-to-br from-primary-500/10 via-surface-50 to-surface-100 dark:from-primary-950/40 dark:via-surface-900 dark:to-surface-950 shadow-sm relative overflow-hidden">
         <div className="flex items-start justify-between">
