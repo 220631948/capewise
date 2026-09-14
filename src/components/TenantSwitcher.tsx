@@ -45,6 +45,7 @@
  * CHANGE NOTES:
  *   - Tenancy switch performs an atomic custom token exchange.
  *   - Accessibility: increased label contrast to text-surface-400 for WCAG AA compliance on dark backgrounds.
+ *   - 2026-09-12 (Palette): Enhanced keyboard navigation & ARIA attributes on toggle buttons (semantic button in collapsed view, focus-visible states, aria-label, aria-expanded).
  *   - Ordering matters: claims first, then profile, then re-auth. Do not
  *     reorder or impersonation/tenancy can desync.
  *   - `activeTenantId` falls back to `SYSTEM_TENANTS[0].id`.
@@ -208,13 +209,17 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   if (isCollapsed) {
     return (
       <div className="flex items-center justify-center p-1">
-        <div 
+        <button
+          type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="w-10 h-10 rounded-xl bg-surface-900 border border-surface-800 text-teal-400 flex items-center justify-center cursor-pointer hover:bg-surface-800 hover:border-surface-700 transition-all shadow-md" 
+          disabled={isSwitching !== null}
+          aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
+          aria-expanded={isOpen}
+          className="w-10 h-10 rounded-xl bg-surface-900 border border-surface-800 text-teal-400 flex items-center justify-center cursor-pointer hover:bg-surface-800 hover:border-surface-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary-500 transition-all shadow-md disabled:opacity-70 disabled:cursor-not-allowed"
           title={activeTenant.name}
         >
           {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <Building2 className="w-5 h-5 text-teal-400" />}
-        </div>
+        </button>
       </div>
     );
   }
@@ -228,10 +233,13 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       </div>
 
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
         disabled={isSwitching !== null}
+        aria-label={`Switch municipal tenant. Current: ${activeTenant.name}`}
+        aria-expanded={isOpen}
         className={cn(
-          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-950/80 border-surface-800 text-left text-xs text-surface-200 hover:bg-surface-900 hover:border-surface-700 active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
+          "w-full flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border bg-surface-950/80 border-surface-800 text-left text-xs text-surface-200 hover:bg-surface-900 hover:border-surface-700 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary-500 active:scale-[0.98] transition-all cursor-pointer group shadow-sm",
           isSwitching ? "opacity-70 cursor-not-allowed" : ""
         )}
       >
