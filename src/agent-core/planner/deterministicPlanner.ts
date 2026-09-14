@@ -5,8 +5,8 @@
  *   Deterministic, rule-based intent planner for the CapeWise agent. It maps
  *   a natural-language query (English only) plus structured hints (center,
  *   radiusMeters, erfNo) to an AgentPlan of tool steps. V0 is intentionally
- *   small: three intents (parcels_in_buffer, zoning_at_point,
- *   valuation_lookup) and an explicit fallback (unknown).
+ *   small: four intents (parcels_in_buffer, zoning_at_point,
+ *   valuation_lookup, tax_udz_inquiry) and an explicit fallback (unknown).
  *
  * RESPONSIBILITIES:
  *   - Normalize the query and classify intent by keyword rules.
@@ -16,6 +16,8 @@
  *       parcels_in_buffer -> [spatial_buffer, cct_parcels(buffer), spatial_intersection, evidence_compile]
  *       zoning_at_point   -> [cct_zoning, evidence_compile]
  *       valuation_lookup  -> [cct_valuations, evidence_compile]
+ *       tax_udz_inquiry   -> [tax_udz_simulator, evidence_compile]
+ *     (tax step input comes from extractTaxInputs with validated defaults).
  *   - Return a drop-through plan for 'unknown' with a single text evidence_carry
  *     step so the loop can still answer with a general-knowledge badge (D14).
  *
@@ -28,9 +30,11 @@
  *   - plan(query, hints): (RunRequest) => AgentPlan
  *   - classifyIntent(query): AgentIntent
  *   - extractRadiusMeters(query): number | undefined
+ *   - extractTaxInputs(query): { capexZar, projectType }
  *
  * DEPENDENCIES:
  *   - ../types (AgentPlan, AgentIntent, AgentPlanStep, RunRequest, LngLat)
+ *   - ../../types/tax (UdzProjectType, type-only)
  *
  * DATA FLOW:
  *   Input:
@@ -42,6 +46,9 @@
  *   - 2026-09-06: V0 rules cover the POC 6 demo query only; keyword lists are
  *     conservative so the fallback path remains reachable.
  *   - 2026-09-14: Added tax_udz_inquiry intent mapping to tax_udz_simulator tool.
+ *   - 2026-09-14 (UDZ Task 3): extractTaxInputs parses capex/projectType from
+ *     the NL query (validated defaults R10m/refurbishment); plan() tax branch
+ *     consumes it instead of hardcoded inputs.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -56,6 +63,7 @@ import type {
   AgentPlanStep,
   RunRequest,
 } from '../types';
+import type { UdzProjectType } from '../../types/tax';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
@@ -107,6 +115,93 @@ export function extractRadiusMeters(query: string): number | undefined {
   if (!match) return undefined;
   const value = Number(match[1]);
   return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export const DEFAULT_TAX_CAPEX_ZAR = 10_000_000;
+export const MAX_TAX_CAPEX_ZAR = 10_000_000_000;
+
+// Simple bounded amount pattern (no nested quantifiers): optional `R`
+// prefix, digits with optional commas/decimals and optional sign (so
+// `R-5m` is seen and rejected, not silently re-read as `5m`), optional
+// k/m/b or thousand/million/billion multiplier, word boundary so
+// `13quad` never parses as an amount.
+const TAX_AMOUNT_PATTERN =
+  /(?:R\s?)?(-?\d[\d,]*\.?\d*)\s*(billion|million|thousand|[kmb])?\b/gi;
+
+const TAX_AMOUNT_MULTIPLIERS: Record<string, number> = {
+  k: 1_000,
+  thousand: 1_000,
+  m: 1_000_000,
+  million: 1_000_000,
+  b: 1_000_000_000,
+  billion: 1_000_000_000,
+};
+
+const TAX_REFURB_KEYWORDS = [
+  'refurbish',
+  'renovat',
+  'convert',
+  'upgrade',
+  'fit-out',
+  'fit out',
+];
+
+const TAX_NEW_BUILD_KEYWORDS = [
+  'new build',
+  'new erection',
+  'erect',
+  'construct',
+  'develop',
+];
+
+const TAX_LOW_COST_KEYWORDS = [
+  'low-cost',
+  'low cost',
+  'affordable',
+  'rdp',
+  'low-income',
+  'low income',
+];
+
+function extractTaxCapexZar(query: string): number {
+  for (const match of query.matchAll(TAX_AMOUNT_PATTERN)) {
+    const raw = match[1].replace(/,/g, '');
+    if (raw === '' || raw === '.' || raw === '-' || raw === '-.') continue;
+    const amount = Number(raw);
+    if (!Number.isFinite(amount)) continue;
+    const suffix = (match[2] ?? '').toLowerCase();
+    const multiplier = suffix === '' ? 1 : TAX_AMOUNT_MULTIPLIERS[suffix];
+    if (multiplier === undefined || !Number.isFinite(multiplier)) continue;
+    const value = Math.round(amount * multiplier);
+    if (Number.isFinite(value) && value > 0 && value <= MAX_TAX_CAPEX_ZAR) {
+      return value;
+    }
+  }
+  return DEFAULT_TAX_CAPEX_ZAR;
+}
+
+function extractTaxProjectType(query: string): UdzProjectType {
+  const norm = query.toLowerCase();
+  if (TAX_LOW_COST_KEYWORDS.some((k) => norm.includes(k))) {
+    return 'low_cost_residential';
+  }
+  if (TAX_REFURB_KEYWORDS.some((k) => norm.includes(k))) {
+    return 'refurbishment';
+  }
+  if (TAX_NEW_BUILD_KEYWORDS.some((k) => norm.includes(k))) {
+    return 'new_erection';
+  }
+  return 'refurbishment';
+}
+
+export function extractTaxInputs(query: string): {
+  capexZar: number;
+  projectType: UdzProjectType;
+} {
+  return {
+    capexZar: extractTaxCapexZar(query),
+    projectType: extractTaxProjectType(query),
+  };
 }
 
 export function plan(request: RunRequest): AgentPlan {
@@ -161,12 +256,13 @@ export function plan(request: RunRequest): AgentPlan {
       rationale: 'Fetch parcel valuation attributes near the queried point.',
     });
   } else if (intent === 'tax_udz_inquiry') {
+    const { capexZar, projectType } = extractTaxInputs(query);
     steps.push({
       stepId: '1',
       toolName: 'tax_udz_simulator',
       input: {
-        capexZar: 10000000,
-        projectType: 'refurbishment',
+        capexZar,
+        projectType,
         coord: center,
       },
       rationale: 'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
