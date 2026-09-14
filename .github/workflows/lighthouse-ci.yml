@@ -1,0 +1,268 @@
+# ============================================================
+# FILE: .github/workflows/lighthouse-ci.yml
+# PURPOSE:
+#   Runs Lighthouse CI on a clean GitHub Actions runner to capture
+#   reliable Performance + Accessibility baselines for the landing
+#   page (/) and the map page (/app/map). Executes 3 runs per page
+#   per device preset (desktop, mobile) and uploads raw JSON +
+#   computed median/min/max Markdown report as artifacts.
+#
+# RESPONSIBILITIES:
+#   - Provision clean ubuntu-latest runner (isolated from noisy host)
+#   - Build production bundle (client + server)
+#   - Start Express server on localhost:3001 with CORS_ORIGINS
+#   - Run Lighthouse 3× per URL/device via npx lighthouse
+#   - Compute median scores and publish artifacts
+#
+# ARCHITECTURE ROLE:
+#   Separate from main CI gate; runs on workflow_dispatch and
+#   optionally on scheduled trigger. Does not block merges.
+#
+# KEY ELEMENTS:
+#   - job.lighthouse (matrix over urls × devices × run-index)
+#   - artifact: lighthouse-json-<url>-<device>-<run>.json
+#   - artifact: budget-report.md (Markdown table)
+#
+# DEPENDENCIES:
+#   - actions/checkout@v7, actions/setup-node@v7 (Node 22)
+#   - lighthouse@13 (devDependency)
+#   - server.ts must respect CORS_ORIGINS env var
+#
+# DATA FLOW:
+#   Input:  built dist/, server.ts, CORS_ORIGINS=http://localhost:3001
+#   Output: JSON per run, budget-report.md, summary comment
+#
+# CHANGE NOTES:
+#   - 2026-09-14: Created per interview decision to mitigate
+#     high-load environment (load avg 21–31) by using clean GH runner.
+#   - Uses `--max-wait-for-load=120000` and serial runs to avoid
+#     DevTools protocol races observed locally.
+#   - Mobile runs omit `--preset=mobile` (invalid in LH 13); default
+#     preset is mobile emulation.
+#
+# AI AGENT NOTES:
+#   - Keep Node version in sync with ci.yml (22).
+#   - Server must be killed after each run set to free port.
+#   - Do not rename job "lighthouse" — referenced by artifact names.
+# ============================================================
+
+name: Lighthouse CI Baselines
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Daily at 03:00 UTC to catch regressions
+    - cron: '0 3 * * *'
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lighthouse:
+    name: Lighthouse (${{ matrix.url }}, ${{ matrix.device }}, run ${{ matrix.run }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        url: ['/', '/app/map']
+        device: ['desktop', 'mobile']
+        run: [1, 2, 3]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Start server on :3001
+        id: server
+        env:
+          CORS_ORIGINS: http://localhost:3001
+        run: |
+          # Start server in background
+          nohup node dist/server.cjs > server.log 2>&1 &
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> $GITHUB_ENV
+          # Wait for server to be ready
+          for i in {1..30}; do
+            if curl -sf http://localhost:3001/ >/dev/null; then
+              echo "Server ready"
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -sf http://localhost:3001/ >/dev/null; then
+            echo "Server failed to start"
+            cat server.log
+            kill $SERVER_PID
+            exit 1
+          fi
+
+      - name: Run Lighthouse
+        id: lh
+        env:
+          URL: http://localhost:3001${{ matrix.url }}
+          DEVICE: ${{ matrix.device }}
+          RUN_INDEX: ${{ matrix.run }}
+        run: |
+          # Determine flags
+          if [ "$DEVICE" = "mobile" ]; then
+            # LH 13: no --preset=mobile flag; default is mobile emulation
+            PRESET_FLAGS=""
+          else
+            PRESET_FLAGS="--preset=desktop"
+          fi
+
+          # Output file name
+          SAFE_URL=$(echo "${{ matrix.url }}" | sed 's|/|-|g' | sed 's|^-||')
+          OUTFILE="lighthouse-${SAFE_URL}-${DEVICE}-run${RUN_INDEX}.json"
+
+          # Run Lighthouse
+          npx lighthouse "$URL" \
+            --only-categories=performance,accessibility \
+            $PRESET_FLAGS \
+            --max-wait-for-load=120000 \
+            --output=json \
+            --output-path="$OUTFILE" \
+            --quiet \
+            --chrome-flags="--headless --no-sandbox --disable-gpu --disable-dev-shm-usage" \
+            2>&1 | tee lighthouse.log
+
+          # Verify JSON exists
+          if [ ! -f "$OUTFILE" ]; then
+            echo "Lighthouse JSON not produced"
+            cat lighthouse.log
+            exit 1
+          fi
+
+          echo "OUTFILE=$OUTFILE" >> $GITHUB_OUTPUT
+
+      - name: Upload Lighthouse JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-${{ matrix.url }}-${{ matrix.device }}-run${{ matrix.run }}
+          path: ${{ steps.lh.outputs.OUTFILE }}
+          retention-days: 14
+
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -n "$SERVER_PID" ]; then
+            kill $SERVER_PID 2>/dev/null || true
+          fi
+
+  aggregate:
+    name: Aggregate & Report
+    needs: lighthouse
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download all Lighthouse artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lighthouse-*
+          path: lighthouse-raw
+          merge-multiple: true
+
+      - name: Compute median/min/max and generate Markdown report
+        id: report
+        run: |
+          # Node script to parse all JSON and produce budget-report.md
+          cat > compute-report.mjs <<'EOF'
+          import fs from 'fs';
+          import path from 'path';
+
+          const files = fs.readdirSync('lighthouse-raw').filter(f => f.endsWith('.json'));
+          const data = {};
+
+          for (const f of files) {
+            const json = JSON.parse(fs.readFileSync(path.join('lighthouse-raw', f), 'utf8'));
+            // Parse filename: lighthouse-<url>-<device>-run<n>.json
+            const match = f.match(/^lighthouse-(.+)-run(\d+)\.json$/);
+            if (!match) continue;
+            const key = match[1]; // e.g., "desktop" or "app-map-mobile"
+            const run = parseInt(match[2], 10);
+            if (!data[key]) data[key] = [];
+            data[key].push({
+              run,
+              perf: json.categories?.performance?.score ?? null,
+              a11y: json.categories?.accessibility?.score ?? null,
+              fcp: json.audits?.['first-contentful-paint']?.numericValue ?? null,
+              lcp: json.audits?.['largest-contentful-paint']?.numericValue ?? null,
+              tbt: json.audits?.['total-blocking-time']?.numericValue ?? null,
+              cls: json.audits?.['cumulative-layout-shift']?.numericValue ?? null,
+              si: json.audits?.['speed-index']?.numericValue ?? null,
+            });
+          }
+
+          function median(arr) {
+            const sorted = [...arr].filter(v => v !== null).sort((a,b)=>a-b);
+            if (!sorted.length) return null;
+            const mid = Math.floor(sorted.length / 2);
+            return sorted.length % 2 ? sorted[mid] : (sorted[mid-1] + sorted[mid]) / 2;
+          }
+
+          let md = '# Lighthouse Performance & Accessibility Budget Report\n\n';
+          md += `Generated: ${new Date().toISOString()}\n\n`;
+          md += '| Page | Device | Runs | Perf (med) | A11y (med) | FCP ms (med) | LCP ms (med) | TBT ms (med) | CLS (med) | SI ms (med) | Perf min/max | A11y min/max |\n';
+          md += '|------|--------|------|------------|------------|--------------|--------------|--------------|-----------|-------------|--------------|--------------|\n';
+
+          for (const [key, runs] of Object.entries(data)) {
+            const [pagePart, device] = key.split('-').slice(-2);
+            // Reconstruct page: could be "root" or "app-map"
+            const page = key.replace(`-${device}`, '');
+            const perfScores = runs.map(r => r.perf);
+            const a11yScores = runs.map(r => r.a11y);
+            const fcpVals = runs.map(r => r.fcp);
+            const lcpVals = runs.map(r => r.lcp);
+            const tbtVals = runs.map(r => r.tbt);
+            const clsVals = runs.map(r => r.cls);
+            const siVals = runs.map(r => r.si);
+
+            md += `| ${page} | ${device} | ${runs.length} | ` +
+              `${(median(perfScores)*100).toFixed(0)} | ` +
+              `${(median(a11yScores)*100).toFixed(0)} | ` +
+              `${median(fcpVals)?.toFixed(0) ?? 'n/a'} | ` +
+              `${median(lcpVals)?.toFixed(0) ?? 'n/a'} | ` +
+              `${median(tbtVals)?.toFixed(0) ?? 'n/a'} | ` +
+              `${median(clsVals)?.toFixed(3) ?? 'n/a'} | ` +
+              `${median(siVals)?.toFixed(0) ?? 'n/a'} | ` +
+              `${(Math.min(...perfScores.filter(v=>v!==null))*100).toFixed(0)}-${(Math.max(...perfScores.filter(v=>v!==null))*100).toFixed(0)} | ` +
+              `${(Math.min(...a11yScores.filter(v=>v!==null))*100).toFixed(0)}-${(Math.max(...a11yScores.filter(v=>v!==null))*100).toFixed(0)} |\n`;
+          }
+
+          fs.writeFileSync('budget-report.md', md);
+          console.log('Report written to budget-report.md');
+          EOF
+          node compute-report.mjs
+
+      - name: Upload budget report
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-report
+          path: budget-report.md
+          retention-days: 30
+
+      - name: Post budget report as job summary
+        run: |
+          cat budget-report.md >> $GITHUB_STEP_SUMMARY
