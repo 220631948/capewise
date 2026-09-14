@@ -1,26 +1,26 @@
 {
-  "timestamp": "2026-09-07T15:34:30.766Z",
+  "timestamp": "2026-09-14T15:32:00.235Z",
   "viewport": "1440x900",
-  "canvasMountTimeMs": 5745,
+  "canvasMountTimeMs": 10515,
   "performance": {
-    "domInteractive": 102,
-    "domComplete": 1696,
-    "loadEventEnd": 1697,
-    "firstContentfulPaint": 184,
+    "domInteractive": 176,
+    "domComplete": 3003,
+    "loadEventEnd": 3003,
+    "firstContentfulPaint": 216,
     "memoryUsage": {
-      "usedJSHeapSize": 111,
-      "totalJSHeapSize": 133
+      "usedJSHeapSize": 112,
+      "totalJSHeapSize": 145
     }
   },
   "accessibility": {
-    "totalButtons": 63,
+    "totalButtons": 55,
     "unnamedButtons": 0,
     "totalImages": 1,
     "unlabelledImages": 0,
     "hasMainLandmark": true,
     "hasNavLandmark": true,
-    "statusPillsCount": 3,
-    "elementsWithAriaCount": 81,
+    "statusPillsCount": 5,
+    "elementsWithAriaCount": 77,
     "issues": []
   },
   "layerIntegrity": {
