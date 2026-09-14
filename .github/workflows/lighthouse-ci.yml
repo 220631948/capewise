@@ -49,6 +49,8 @@
 name: Lighthouse CI Baselines
 
 on:
+  push:
+    branches: [ feat/planning-scheme-heritage-package ]
   workflow_dispatch:
   schedule:
     # Daily at 03:00 UTC to catch regressions
