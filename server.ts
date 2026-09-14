@@ -119,6 +119,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
   *     cct-udz-boundary, and added geminiLimiter rate limiting on /api/gemini.
   *   - 2026-09-14 (UDZ Task 2): Relabeled UDZ boundary copy as indicative-approximate
   *     with provenance (no authoritative/verified polygon claims); fixed trailing whitespace.
+  *   - 2026-09-14 (TD-1 dossier-trust task 2): ID-gated /api/gemini chat/insights
+  *     (Authorization Bearer + verifyIdToken, 401 on missing/invalid, AFTER
+  *     input validation and BEFORE any model call); parseQuery stays public.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -1017,6 +1020,22 @@ async function startServer() {
     } else if (action === 'chat') {
       if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
+      }
+    }
+
+    // TD-1 (Resolved 2026-09-14): ID-gate expensive chat/insights actions —
+    // mirror the areaSummary token-gate pattern. Runs AFTER input validation
+    // above and BEFORE any model call below. parseQuery stays public
+    // (cheap model + limiter + validation).
+    if (action === 'chat' || action === 'insights') {
+      const idToken = req.headers.authorization?.split('Bearer ')[1];
+      if (!idToken) {
+        return res.status(401).json({ error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
+      }
+      try {
+        await adminApp.auth().verifyIdToken(idToken);
+      } catch {
+        return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
     }
     
