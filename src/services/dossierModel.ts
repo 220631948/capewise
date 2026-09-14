@@ -25,9 +25,12 @@
  *   - DossierRiskTrend, DossierHistoryPoint, DossierDataQuality, DossierModel
  *   - FLOOD_FLAG_RISK_SCORE (fixed ordinal band marker, not a measurement)
  *   - buildDossierModel(properties, lngLat): DossierModel
+ *   - DossierTaxSection, DOSSIER_TAX_ILLUSTRATIVE_CAPEX_ZAR
+ *   - buildTaxSection(properties, lngLat): DossierTaxSection (real UDZ engine)
  *
  * DEPENDENCIES:
- *   - None (pure TypeScript, no imports)
+ *   - @/services/tax/UdzTaxService (checkEligibility, calculateAmortization)
+ *   - @/types/tax (UdzEligibilityResult, UdzAmortizationResult)
  *
  * DATA FLOW:
  *   Input:
@@ -42,6 +45,10 @@
  *     ERF-digit risk math, the hardcoded 1.8km coast distance, the R1.85M
  *     fallback value, and the invented 3.8% p.a. history previously computed
  *     inline in PropertyPDFReport.
+ *   - 2026-09-14 (Task 3 tax section): added buildTaxSection() wrapping the
+ *     real UdzTaxService engine (eligibility + fixed R10m refurbishment
+ *     illustration). Invalid/missing coords degrade to coordValid false —
+ *     never throws, never invents.
  *   - Flood-flag parcels keep a derived band (score 78 / High); every other
  *     parcel reports riskScore null + trend 'unknown'.
  *   - History is [] unless an official value exists; caller-supplied series
@@ -51,9 +58,18 @@
  *   - NEVER add fallback money, distances, rates, or digit-math here; P0
  *     TRUST rule (property-data-integrity): unknown must stay null/unknown.
  *   - NEVER widen the risk rule beyond zoning-includes-OS / floodRisk-High.
- *   - Keep this module import-free so tsx suites and tests stay hermetic.
+ *   - NEVER reimplement UDZ math here — buildTaxSection delegates to
+ *     UdzTaxService and only guards/transports its output.
+ *   - buildDossierModel itself stays I/O-free; buildTaxSection is sync and
+ *     hermetic (no network) but pulls turf transitively via UdzTaxService.
  * ============================================================
  */
+
+import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import type {
+  UdzAmortizationResult,
+  UdzEligibilityResult,
+} from '@/types/tax';
 
 export type DossierRiskTrend = 'High' | 'Moderate' | 'Low' | 'unknown';
 
@@ -262,4 +278,97 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
           : 'unavailable',
     },
   };
+}
+
+/**
+ * Fixed illustrative capital expenditure (ZAR) for the dossier UDZ
+ * amortization example. A constant — never a parcel measurement — so the
+ * rendered section is always labeled illustrative, never official.
+ */
+export const DOSSIER_TAX_ILLUSTRATIVE_CAPEX_ZAR = 10000000;
+
+export interface DossierTaxSection {
+  /** False when lngLat is missing, malformed, out-of-bounds, or [0,0]. */
+  coordValid: boolean;
+  /** Real UdzTaxService eligibility output, or null when coords are invalid. */
+  eligibility: UdzEligibilityResult | null;
+  /**
+   * Real UdzTaxService amortization for the fixed R10m refurbishment.
+   * ALWAYS illustrative (constant capex, not parcel data) — renderers must
+   * label it "ILLUSTRATIVE — not tax advice".
+   */
+  illustration: UdzAmortizationResult | null;
+  /** Passthrough of the matched/nearest zone's boundary quality flag. */
+  boundaryQuality: 'indicative-approximate' | null;
+  /** Passthrough provenance pointer (verify against Gazette No. 26860). */
+  provenanceNote: string | null;
+}
+
+/**
+ * Local EPSG:4326 validity check mirroring assertValidWgs84Coord, but
+ * boolean (never throws) so bad coords degrade to coordValid false.
+ */
+function isValidWgs84Coord(lngLat: unknown): lngLat is [number, number] {
+  if (!Array.isArray(lngLat) || lngLat.length !== 2) return false;
+  const [lng, lat] = lngLat;
+  if (typeof lng !== 'number' || typeof lat !== 'number') return false;
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return false;
+  if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false;
+  return true;
+}
+
+/**
+ * Build the dossier UDZ tax section from the real UdzTaxService engine.
+ * Invalid or missing coords yield coordValid false with nulls — never
+ * throws, never invents eligibility or figures.
+ */
+export function buildTaxSection(
+  properties: any,
+  lngLat: [number, number],
+): DossierTaxSection {
+  void properties;
+  if (!isValidWgs84Coord(lngLat)) {
+    return {
+      coordValid: false,
+      eligibility: null,
+      illustration: null,
+      boundaryQuality: null,
+      provenanceNote: null,
+    };
+  }
+
+  const eligibility = safeCheckEligibility([lngLat[0], lngLat[1]]);
+  const illustration = safeIllustrativeAmortization();
+
+  return {
+    coordValid: true,
+    eligibility,
+    illustration,
+    boundaryQuality: eligibility?.boundaryQuality ?? null,
+    provenanceNote: eligibility?.provenanceNote ?? null,
+  };
+}
+
+/** Engine eligibility guarded so dossier rendering never throws. */
+function safeCheckEligibility(coord: [number, number]): UdzEligibilityResult | null {
+  try {
+    return UdzTaxService.checkEligibility(coord);
+  } catch {
+    return null;
+  }
+}
+
+/** Fixed R10m refurbishment illustration guarded so it never throws. */
+function safeIllustrativeAmortization(): UdzAmortizationResult | null {
+  try {
+    return UdzTaxService.calculateAmortization({
+      capexZar: DOSSIER_TAX_ILLUSTRATIVE_CAPEX_ZAR,
+      projectType: 'refurbishment',
+      marginalTaxRatePercent: 27,
+      discountRatePercent: 10,
+    });
+  } catch {
+    return null;
+  }
 }
