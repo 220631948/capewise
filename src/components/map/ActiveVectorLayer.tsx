@@ -52,6 +52,8 @@
  *     overlays (loading, zoom-gating) to MapCanvasStatusOverlay to prevent overlapping pills.
  *     Fixed useVectorTiles branch evaluation and source-layer mapping ('properties' for cadastre).
  *   - 2026-09-08: Passed layerId to validate so schema rules scope appropriately to layer type.
+ *   - 2026-09-14: Added thematic color mapping for CoCT Urban Development Zones (cct-udz-boundary)
+ *     matching authoritative corridor demarcations in mapLayerRegistry.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -128,19 +130,34 @@ export const ActiveVectorLayer: React.FC<{
   }, [data]);
 
   const thematicFill = useMemo(() => {
+    if (layerId === 'cct-udz-boundary' || layerId === 'udz') {
+      return [
+        'match',
+        ['get', 'id'],
+        'udz-cct-inner-city', '#7c3aed',
+        'udz-cct-woodstock-saltriver', '#9333ea',
+        'udz-cct-voortrekker-bellville', '#a855f7',
+        config?.color || '#8b5cf6'
+      ] as any;
+    }
     if (THEMATIC_LAYER_IDS.has(layerId)) return buildZoningFillExpression(config?.color || '#3b82f6') as any;
     if (LAND_USE_TIER_IDS.has(layerId)) return config?.color || '#3b82f6';
     return null;
   }, [layerId, config?.color]);
   const isCadastre = layerId === 'erf_boundaries' || layerId.includes('cadastre');
-  const isThematic = THEMATIC_LAYER_IDS.has(layerId);
+  const isThematic = THEMATIC_LAYER_IDS.has(layerId) || layerId === 'cct-udz-boundary' || layerId === 'udz';
   const effectiveFillOpacity = useMemo(() => {
     if (isCadastre) return ZONING_OPACITY.cadastreFill * opacity;
     if (isThematic) return Math.min(ZONING_OPACITY.fill, ZONING_OPACITY.fillMaxWithSlider) * opacity;
     const base = (config as any)?.fillOpacity ?? 0.35;
     return Math.min(base, ZONING_OPACITY.fillMaxWithSlider) * opacity;
   }, [isCadastre, isThematic, config, opacity]);
-  const thematicOutline = useMemo(() => buildZoningOutlineExpression(!!themeConfig?.highContrast), [themeConfig?.highContrast]);
+  const thematicOutline = useMemo(() => {
+    if (layerId === 'cct-udz-boundary' || layerId === 'udz') {
+      return '#7c3aed';
+    }
+    return buildZoningOutlineExpression(!!themeConfig?.highContrast);
+  }, [layerId, themeConfig?.highContrast]);
   const processedData = useMemo(() => ({
     ...data,
     features: validFeatures
