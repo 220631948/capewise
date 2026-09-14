@@ -125,6 +125,8 @@ import { Button } from '@/components/ui/Button';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { Card } from '@/components/ui/Card';
 import { ErfRecord } from '@/hooks/useErfSearch';
+import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { DataConfidenceTier } from '@/types/confidence';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ValuationExplainPanel } from '@/components/valuation/ValuationExplainPanel';
 import { useDeals } from '@/hooks/useDeals';
@@ -899,10 +901,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   const propType = String(feature.propertyType ?? (feature as unknown as { property_type?: string }).property_type ?? feature.properties?.LU_PRTY_USE_DESC ?? 'Not classified');
                   const isDemoArea = String(feature.id ?? '').startsWith('area-code-') || String(feature.id ?? '').startsWith('wcgp-');
                   const relatedDeals = deals.filter(d => String(d.parcelId) === String(feature.id) || String(d.parcelId) === erf || String(d.erfNumber) === erf).slice(0, 3);
-                  const overlays: Array<{ label: string; value: string; provenance: 'live' | 'demo'; hint?: string }> = [
-                    { label: 'Zoning (DMS 2015)', value: `${zoning} · ${zoningCat}`, provenance: feature.zoningFeature ? 'live' : 'demo', hint: feature.zoningFeature ? 'Source: CCT zoning layer' : 'DEMO · deterministic by erf' },
-                    { label: 'Land-use', value: String((feature.properties?.LU_PRTY_USE_DESC as string | undefined) ?? (feature as unknown as { landUse?: string }).landUse ?? 'Residential'), provenance: feature.properties?.LU_PRTY_USE_DESC ? 'live' : 'demo' },
-                    { label: 'Heritage overlay', value: (() => { const id = String(feature.id); const isHpo = (id.charCodeAt(0) + id.length) % 3 === 0; return isHpo ? 'Hpo — Table Mountain fringe (DEMO)' : 'No overlay'; })(), provenance: 'demo', hint: 'DEMO · overlay not yet live-joined' },
+                  const overlays: Array<{ label: string; value: string; tier: DataConfidenceTier; source?: string; hint?: string }> = [
+                    { label: 'Zoning (DMS 2015)', value: `${zoning} · ${zoningCat}`, tier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED, hint: feature.zoningFeature ? 'Source: CCT zoning layer' : 'Deterministic by erf', source: feature.zoningFeature ? 'CCT Zoning Layer' : 'Deterministic Algorithm' },
+                    { label: 'Land-use', value: String((feature.properties?.LU_PRTY_USE_DESC as string | undefined) ?? (feature as unknown as { landUse?: string }).landUse ?? 'Residential'), tier: feature.properties?.LU_PRTY_USE_DESC ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED, source: feature.properties?.LU_PRTY_USE_DESC ? 'LU_PRTY_USE_DESC' : 'AI Estimated' },
+                    { label: 'Heritage overlay', value: 'Data unavailable', tier: DataConfidenceTier.UNAVAILABLE, source: 'System', hint: 'Data not yet available' },
                   ];
                   const nextAction = relatedDeals.length > 0 ? `Advance ${relatedDeals[0].projectName} from ${DEAL_STAGE_LABELS[relatedDeals[0].stage as never] ?? relatedDeals[0].stage} → next stage` : 'Create deal to track acquisition · then run valuation & due diligence';
                   return (
@@ -950,7 +952,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                           {overlays.map(o => (
                             <div key={o.label} className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-700 dark:bg-surface-800/40">
-                              <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{o.label} <span className={cn('ml-1 rounded-full border px-1 py-0 text-[9px] font-bold', o.provenance==='live' ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300')}>{o.provenance==='live'?'LIVE':'DEMO'}</span></p>
+                              <div className="flex items-center justify-between mb-1">
+                                <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{o.label}</p>
+                                <ConfidenceBadge tier={o.tier} source={o.source} className="ml-1" />
+                              </div>
                               <p className="mt-1 text-xs font-semibold text-surface-900 dark:text-surface-100 leading-tight">{o.value}</p>
                               {o.hint && <p className="text-[11px] text-surface-500">{o.hint}</p>}
                             </div>
