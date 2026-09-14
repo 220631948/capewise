@@ -90,6 +90,7 @@
  *   - 2026-09-14: Registered cct-udz-boundary (CoCT Urban Development Zones) for SARS Section 13quad accelerated tax depreciation under zoning category.
  *   - 2026-09-14 (UDZ Task 2): Relabeled cct-udz-boundary description as indicative/
  *     approximate (no statutory demarcation precision claim); incentive meaning kept.
+ *   - 2026-09-14: Wired heritage_protection layer to promulgated COCT_HERITAGE_BOUNDARIES GeoJSON (Task 1).
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -103,6 +104,7 @@
 import type { LayerCapabilities } from '../types/LayerCapabilities';
 import type { UnifiedBaseStyle } from '../types/spatial';
 import type { VectorLayerConfig } from '../hooks/useVectorLayer';
+import { COCT_HERITAGE_BOUNDARIES } from '@/data/coctHeritageBoundaries';
 
 // ============================================================
 // Registry domain types
@@ -163,6 +165,7 @@ export interface CanonicalLayerDefinition {
   description?: string;
   sourceId?: string;
   metadata?: Record<string, unknown>;
+  data?: unknown;
 }
 
 // Compat alias so consumers importing LayerDefinition from domain keep working
@@ -498,19 +501,35 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
   },
   {
     id: 'heritage_protection',
-    aliases: ['hpoz'],
+    aliases: ['hpoz', 'heritage_protection_overlay', 'coct_hpoz'],
     name: 'Heritage Protection Overlay (HPOZ)',
     category: 'landuse',
-    sourceType: 'vector',
+    sourceType: 'geojson',
     geometryType: 'Polygon',
-    capabilities: caps('heritage_protection', 'Polygon', 'vector', { supportsEditing: false }),
-    defaultOpacity: 0.3,
-    opacity: 0.3,
+    capabilities: caps('heritage_protection', 'Polygon', 'geojson', { supportsEditing: false, supportsFiltering: true }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
     defaultVisible: false,
     visible: false,
-    style: { color: '#ca8a04', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#a16207' },
-    attribution: 'City of Cape Town',
-    legend: { type: 'color', items: [{ label: 'HPOZ', color: '#ca8a04' }] },
+    style: { color: '#ca8a04', fillOpacity: 0.25, lineWidth: 1.5, outlineColor: '#a16207', icon: 'landmark' },
+    data: COCT_HERITAGE_BOUNDARIES,
+    attribution: 'City of Cape Town (NHRA Act 25 of 1999)',
+    legend: {
+      type: 'color',
+      items: [
+        { label: 'Grade 1 (National Heritage Site)', color: '#b45309' },
+        { label: 'Grade 2 (Provincial Heritage Site)', color: '#ca8a04' },
+        { label: 'Grade 3A / 3B (Local HPOZ)', color: '#eab308' },
+      ],
+      description: 'Promulgated City of Cape Town Heritage Protection Overlay Zones'
+    },
+    description: 'Promulgated City of Cape Town Heritage Protection Overlay Zones (HPOZ) under NHRA §34 and CoCT Municipal Planning By-Law',
+    sourceId: 'coct-heritage-boundaries',
+    metadata: {
+      statute: 'National Heritage Resources Act (Act 25 of 1999) & CoCT MPBL',
+      authority: 'Heritage Western Cape / City of Cape Town',
+      featureCollection: COCT_HERITAGE_BOUNDARIES,
+    },
   },
   {
     id: 'sdf',
