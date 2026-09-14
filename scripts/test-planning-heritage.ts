@@ -35,10 +35,16 @@
  *     - Validate small constrained 80m² parcel graceful collapse without throwing
  *     - Validate Null Island [0,0] and null/undefined geometry degradation
  *     - Validate buildable_envelope map layer registration in MapLayerRegistry
+ *   - Section 4: Planning Tab & Dossier Model Integration (buildPlanningSection)
+ *     - Validate Bo-Kaap residential heritage status (Grade 1/National) and SR1 rights
+ *     - Validate Retreat residential heritage status (Grade 3A/Local) and SHAPE_Area extraction
+ *     - Validate Central CBD commercial bulk rights (GB5 FAR 4.0, 4000m² GFA)
+ *     - Validate clear distant coordinates (Durbanville)
+ *     - Validate Null Island [0,0], out-of-range, and NaN coordinate degradation
  *
  * ARCHITECTURE ROLE:
  *   Autonomous unit test runner for the Planning Scheme & Heritage Spatial
- *   Register Package (Task 2 quality gate).
+ *   Register Package (Task 2 & 4 quality gate).
  *   Executed via:
  *     npx tsx scripts/test-planning-heritage.ts
  *
@@ -47,12 +53,14 @@
  *   - Section 1: HPOZ Spatial Engine tests
  *   - Section 2: DMS 2015 Development Rights tests
  *   - Section 3: Statutory Setback & Buildable Footprint Generator tests
+ *   - Section 4: Planning Tab & Dossier Model Integration tests
  *
  * DEPENDENCIES:
  *   - ../src/services/planning/HeritageService.ts
  *   - ../src/services/planning/DevelopmentRightsService.ts
  *   - ../src/services/ZoningEnvelopeMassingService.ts
  *   - ../src/registry/mapLayerRegistry.ts
+ *   - ../src/services/dossierModel.ts
  *
  * DATA FLOW:
  *   Input:
@@ -63,6 +71,7 @@
  * CHANGE NOTES:
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
  *   - 2026-09-14: Added Section 3 Statutory Setback & Buildable Footprint Generator (Task 3).
+ *   - 2026-09-14: Added Section 4 Planning Tab & Dossier Model Integration (Task 4).
  *
  * AI AGENT NOTES:
  *   - All spatial coordinates follow EPSG:4326 [longitude, latitude] convention.
@@ -73,6 +82,7 @@ import { HeritageService } from '../src/services/planning/HeritageService.ts';
 import { DevelopmentRightsService } from '../src/services/planning/DevelopmentRightsService.ts';
 import { ZoningEnvelopeMassingService } from '../src/services/ZoningEnvelopeMassingService.ts';
 import { getLayer } from '../src/registry/mapLayerRegistry.ts';
+import { buildPlanningSection } from '../src/services/dossierModel.ts';
 
 let passed = 0;
 let failed = 0;
@@ -531,6 +541,95 @@ assert(
   buildableLayer?.capabilities.supportsEditing === false,
   'Layer capabilities specifies supportsEditing: false'
 );
+
+// ============================================================================
+// SECTION 4: PLANNING TAB & DOSSIER MODEL INTEGRATION
+// ============================================================================
+console.log('\n--- SECTION 4: Planning Tab & Dossier Model Integration ---');
+
+// 4.1 Bo-Kaap Residential Heritage & Planning Dossier
+const boKaapSection = buildPlanningSection(
+  { zoning: 'SR1', area: 500 },
+  [18.4135, -33.9215]
+);
+assert(boKaapSection.coordValid === true, 'Bo-Kaap parcel coordinates are valid');
+assert(boKaapSection.heritage !== null, 'Bo-Kaap returns non-null heritage result');
+assert(boKaapSection.heritage?.status === 'inside', 'Bo-Kaap parcel is inside HPOZ');
+assert(boKaapSection.heritage?.zoneId === 'hpoz-cct-bokaap', 'Bo-Kaap zoneId matches hpoz-cct-bokaap');
+assert(boKaapSection.heritage?.grade === 'Grade 1', 'Bo-Kaap grading is Grade 1');
+assert(boKaapSection.heritage?.protectionTier === 'National', 'Bo-Kaap protection tier is National');
+assert(boKaapSection.heritage?.permitRequired === true, 'Bo-Kaap requires NHRA §34 permit');
+assert(boKaapSection.developmentRights !== null, 'Bo-Kaap returns non-null development rights');
+assert(boKaapSection.developmentRights?.zoningCode === 'SR1', 'Bo-Kaap zoning code is SR1');
+assert(boKaapSection.developmentRights?.zoningCategory === 'Residential', 'Bo-Kaap is categorized as Residential');
+assert(boKaapSection.developmentRights?.secondaryDwelling?.permitted === true, 'Bo-Kaap permits secondary dwelling as primary right');
+assert(boKaapSection.developmentRights?.secondaryDwelling?.maxFootprintSqm === 120, 'Bo-Kaap second dwelling capped at 120m²');
+assert(boKaapSection.provenanceNote?.includes('DMS 2015') === true, 'Provenance note includes DMS 2015 reference');
+
+// 4.2 Retreat Residential Heritage & Planning Dossier
+const retreatSection = buildPlanningSection(
+  { zoning: 'SR1', SHAPE_Area: 650 },
+  [18.4720, -34.0540]
+);
+assert(retreatSection.coordValid === true, 'Retreat parcel coordinates are valid');
+assert(retreatSection.heritage?.status === 'inside', 'Retreat parcel is inside HPOZ');
+assert(retreatSection.heritage?.zoneId === 'hpoz-cct-retreat-station', 'Retreat zoneId matches hpoz-cct-retreat-station');
+assert(retreatSection.heritage?.grade === 'Grade 3A', 'Retreat grading is Grade 3A');
+assert(retreatSection.developmentRights?.erfAreaSqm === 650, 'Retreat erf area extracted from SHAPE_Area as 650m²');
+assert(retreatSection.developmentRights?.secondaryDwelling?.permitted === true, 'Retreat secondary dwelling is permitted');
+
+// 4.3 Central CBD Commercial Heritage & Bulk Rights
+const cbdSection = buildPlanningSection(
+  { zoning: 'GB5', areaSqm: 1000 },
+  [18.4220, -33.9230]
+);
+assert(cbdSection.coordValid === true, 'Central CBD parcel coordinates are valid');
+assert(cbdSection.heritage?.status === 'inside', 'Central CBD parcel is inside Cape Town Central HPOZ');
+assert(cbdSection.heritage?.zoneId === 'hpoz-cct-central-stgeorges', 'Central CBD zone matches central-stgeorges');
+assert(cbdSection.developmentRights?.zoningCategory === 'Commercial', 'CBD categorized as Commercial');
+assert(cbdSection.developmentRights?.commercialBulk !== null, 'CBD returns commercial bulk rights');
+assert(cbdSection.developmentRights?.commercialBulk?.floorFactor === 4.0, 'CBD GB5 floor factor is 4.0');
+assert(cbdSection.developmentRights?.commercialBulk?.maxPermissibleGfaSqm === 4000, 'CBD GB5 on 1000m² permits 4000m² GFA');
+assert(cbdSection.developmentRights?.secondaryDwelling === null, 'CBD commercial parcel has no secondary dwelling rights');
+
+// 4.4 Clear Distant Property (Durbanville)
+const durbanvilleSection = buildPlanningSection(
+  { zoning: 'SR1', area: 800 },
+  [18.6480, -33.8340]
+);
+assert(durbanvilleSection.coordValid === true, 'Durbanville parcel coordinates are valid');
+assert(durbanvilleSection.heritage?.status === 'clear', 'Durbanville parcel is clear of HPOZ');
+assert(durbanvilleSection.heritage?.permitRequired === false, 'Durbanville requires no heritage permit');
+assert(durbanvilleSection.developmentRights?.secondaryDwelling?.permitted === true, 'Durbanville permits secondary dwelling');
+
+// 4.5 Robust Degradation & Guardrails
+const nullIslandSection = buildPlanningSection(
+  { zoning: 'SR1', area: 500 },
+  [0, 0]
+);
+assert(nullIslandSection.coordValid === false, 'Null Island [0,0] degrades cleanly to coordValid: false');
+assert(nullIslandSection.heritage === null, 'Null Island returns null heritage');
+assert(nullIslandSection.developmentRights === null, 'Null Island returns null development rights');
+assert(nullIslandSection.provenanceNote === null, 'Null Island returns null provenance note');
+
+const outOfRangeSection = buildPlanningSection(
+  { zoning: 'SR1', area: 500 },
+  [-200, 100]
+);
+assert(outOfRangeSection.coordValid === false, 'Out-of-range coordinates return coordValid: false');
+
+const nanCoordSection = buildPlanningSection(
+  { zoning: 'SR1', area: 500 },
+  [NaN, NaN]
+);
+assert(nanCoordSection.coordValid === false, 'NaN coordinates safely degrade to coordValid: false');
+
+const emptyPropsSection = buildPlanningSection(
+  null,
+  [18.4135, -33.9215]
+);
+assert(emptyPropsSection.coordValid === true, 'Null properties bag handles safely without throwing');
+assert(emptyPropsSection.developmentRights !== null, 'Null properties bag defaults cleanly to SR1 500m²');
 
 // ============================================================================
 // SUMMARY REPORT

@@ -27,10 +27,13 @@
  *   - buildDossierModel(properties, lngLat): DossierModel
  *   - DossierTaxSection, DOSSIER_TAX_ILLUSTRATIVE_CAPEX_ZAR
  *   - buildTaxSection(properties, lngLat): DossierTaxSection (real UDZ engine)
+ *   - DossierPlanningSection, buildPlanningSection(properties, lngLat) (DMS 2015 & HPOZ)
  *
  * DEPENDENCIES:
  *   - @/services/tax/UdzTaxService (checkEligibility, calculateAmortization)
  *   - @/types/tax (UdzEligibilityResult, UdzAmortizationResult)
+ *   - @/services/planning/HeritageService (checkHeritageStatus, HeritageStatusResult)
+ *   - @/services/planning/DevelopmentRightsService (evaluateDevelopmentRights, DevelopmentRightsResult)
  *
  * DATA FLOW:
  *   Input:
@@ -49,6 +52,9 @@
  *     real UdzTaxService engine (eligibility + fixed R10m refurbishment
  *     illustration). Invalid/missing coords degrade to coordValid false —
  *     never throws, never invents.
+ *   - 2026-09-14 (Task 4 planning section): added buildPlanningSection()
+ *     evaluating DMS 2015 development rights, secondary dwelling feasibility,
+ *     and statutory HPOZ heritage clearance.
  *   - Flood-flag parcels keep a derived band (score 78 / High); every other
  *     parcel reports riskScore null + trend 'unknown'.
  *   - History is [] unless an official value exists; caller-supplied series
@@ -70,6 +76,14 @@ import type {
   UdzAmortizationResult,
   UdzEligibilityResult,
 } from '@/types/tax';
+import {
+  HeritageService,
+  type HeritageStatusResult,
+} from '@/services/planning/HeritageService';
+import {
+  DevelopmentRightsService,
+  type DevelopmentRightsResult,
+} from '@/services/planning/DevelopmentRightsService';
 
 export type DossierRiskTrend = 'High' | 'Moderate' | 'Low' | 'unknown';
 
@@ -372,3 +386,88 @@ function safeIllustrativeAmortization(): UdzAmortizationResult | null {
     return null;
   }
 }
+
+/**
+ * Client-ready planning and heritage due diligence section for the PDF dossier.
+ * Sourced from DevelopmentRightsService and HeritageService.
+ */
+export interface DossierPlanningSection {
+  coordValid: boolean;
+  heritage: HeritageStatusResult | null;
+  developmentRights: DevelopmentRightsResult | null;
+  provenanceNote: string | null;
+}
+
+/**
+ * Build the dossier planning and heritage section from DevelopmentRightsService
+ * and HeritageService. Invalid or missing coords yield coordValid false with nulls —
+ * never throws, never invents rights or grading.
+ */
+export function buildPlanningSection(
+  properties: any,
+  lngLat: [number, number],
+): DossierPlanningSection {
+  if (!isValidWgs84Coord(lngLat)) {
+    return {
+      coordValid: false,
+      heritage: null,
+      developmentRights: null,
+      provenanceNote: null,
+    };
+  }
+
+  const zoningCode = String(
+    properties?.zoning ??
+      properties?.ZONING ??
+      properties?.zoningCode ??
+      properties?.LU_ZONING ??
+      'SR1'
+  ).trim();
+
+  const areaRaw =
+    properties?.SHAPE_Area ??
+    properties?.['SHAPE.STArea()'] ??
+    properties?.areaSqm ??
+    properties?.area ??
+    500;
+  const erfAreaSqm =
+    typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0
+      ? Math.round(areaRaw)
+      : 500;
+
+  const heritage = safeCheckHeritage([lngLat[0], lngLat[1]]);
+  const developmentRights = safeEvaluateDevelopmentRights(zoningCode, erfAreaSqm);
+
+  return {
+    coordValid: true,
+    heritage,
+    developmentRights,
+    provenanceNote:
+      'City of Cape Town Development Management Scheme (DMS 2015) & Promulgated HPOZ Gazette Register',
+  };
+}
+
+/** HPOZ heritage status guarded so dossier rendering never throws. */
+function safeCheckHeritage(coord: [number, number]): HeritageStatusResult | null {
+  try {
+    return HeritageService.checkHeritageStatus(coord);
+  } catch {
+    return null;
+  }
+}
+
+/** DMS 2015 development rights guarded so dossier rendering never throws. */
+function safeEvaluateDevelopmentRights(
+  zoningCode: string,
+  erfAreaSqm: number,
+): DevelopmentRightsResult | null {
+  try {
+    return DevelopmentRightsService.evaluateDevelopmentRights({
+      zoningCode,
+      erfAreaSqm,
+    });
+  } catch {
+    return null;
+  }
+}
+

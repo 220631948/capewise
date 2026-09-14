@@ -13,6 +13,8 @@
  *   - Render cadastral overview and valuation profile sections
  *   - Render UDZ tax position (Section 4) from buildTaxSection() with
  *     indicative-boundary warning; illustration always labeled advisory
+ *   - Render statutory development rights and HPOZ clearance (Section 5)
+ *     from buildPlanningSection() with DMS 2015 advisory disclaimer
  *   - Render unknown states wherever official records are absent
  *
  * ARCHITECTURE ROLE:
@@ -25,10 +27,11 @@
  *   - historicalTrends: official-anchored series only, else empty (unknown)
  *   - riskScore / riskTrend from the flood-flag signal only, else unknown
  *   - taxSection: real UdzTaxService eligibility + R10m illustrative amortization
+ *   - planningSection: DMS 2015 rights, second dwelling feasibility, HPOZ clearance
  *
  * DEPENDENCIES:
  *   - lucide-react icons
- *   - @/services/dossierModel (buildDossierModel, buildTaxSection)
+ *   - @/services/dossierModel (buildDossierModel, buildTaxSection, buildPlanningSection)
  *
  * DATA FLOW:
  *   Input:
@@ -51,6 +54,9 @@
  *     (Advisory)" from buildTaxSection() — real eligibility plus a fixed
  *     R10m illustrative amortization, always labeled illustrative with an
  *     indicative-boundaries warning box; props unchanged.
+ *   - 2026-09-14 (Task 4 planning section): added Section 5 "Statutory
+ *     Development Rights & Heritage Clearance (Advisory)" from
+ *     buildPlanningSection() with DMS 2015 rights and HPOZ clearance.
  *
  * AI AGENT NOTES:
  *   - Do not reintroduce Recharts inside hidden printable containers
@@ -59,11 +65,13 @@
  *     must stay rendered as "Unknown — insufficient data".
  *   - Section 4 math comes only from buildTaxSection()/UdzTaxService; the
  *     R10m capex is a fixed illustrative constant, never parcel data.
+ *   - Section 5 data comes only from buildPlanningSection() with explicit
+ *     statutory disclaimers.
  * ============================================================
  */
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark } from 'lucide-react';
-import { buildDossierModel, buildTaxSection } from '@/services/dossierModel';
+import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
 
 interface PropertyPDFReportProps {
   properties: any;
@@ -81,6 +89,10 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
   );
   const taxSection = React.useMemo(
     () => buildTaxSection(properties, lngLat),
+    [properties, lngLat],
+  );
+  const planningSection = React.useMemo(
+    () => buildPlanningSection(properties, lngLat),
     [properties, lngLat],
   );
   const {
@@ -365,6 +377,191 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
           <p className="text-xs font-semibold text-surface-800">
             UDZ boundaries in this report are INDICATIVE approximations — verify against
             Government Gazette No. 26860 before any filing.
+          </p>
+        </div>
+      </div>
+
+      {/* SECTION 5: STATUTORY DEVELOPMENT RIGHTS & HERITAGE CLEARANCE (ADVISORY) */}
+      <div className="mb-6 mt-12 print:mt-0" style={{ pageBreakBefore: 'always' }}>
+        <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+          5. Statutory Development Rights & Heritage Clearance (Advisory)
+        </h2>
+        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3">
+          STATUTORY SCHEME — City of Cape Town Development Management Scheme (DMS 2015)
+        </p>
+
+        {/* 5.1 Heritage Protection Overlay Zone (HPOZ) */}
+        <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
+          <p className="text-xs font-bold text-surface-800 uppercase mb-1 flex items-center gap-1.5">
+            <Landmark className="w-3.5 h-3.5 text-primary-600" />
+            Heritage Protection Overlay Clearance (NHRA Act 25 of 1999)
+          </p>
+          {!planningSection.coordValid || !planningSection.heritage ? (
+            <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for heritage assessment.</p>
+          ) : planningSection.heritage.status === 'inside' ? (
+            <div className="text-xs text-surface-700 mt-1 space-y-1">
+              <p>
+                Inside Promulgated HPOZ: <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade}, {planningSection.heritage.protectionTier} Heritage Protection).
+              </p>
+              <p className="text-amber-700 dark:text-amber-400 font-semibold">
+                Statutory Trigger: Section 34 NHRA permit required for any alteration, addition, or demolition of structures older than 60 years.
+              </p>
+              {planningSection.heritage.proclamationGazette && (
+                <p className="text-[10px] text-surface-500">
+                  Proclamation: {planningSection.heritage.proclamationGazette}
+                </p>
+              )}
+            </div>
+          ) : planningSection.heritage.status === 'buffer_50m' ? (
+            <div className="text-xs text-surface-700 mt-1 space-y-1">
+              <p>
+                Adjacent to Promulgated HPOZ: Within 50m of <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade}).
+              </p>
+              <p className="text-blue-700 dark:text-blue-400">
+                Advisory review: Contextual streetscape and height assessment recommended.
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1 font-semibold flex items-center gap-1">
+              <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+              Clear of Promulgated HPOZ overlays — no heritage overlay zone restrictions on record.
+            </p>
+          )}
+        </div>
+
+        {/* 5.2 DMS 2015 Rights & Envelopes */}
+        {planningSection.developmentRights && (
+          <>
+            <div className="grid grid-cols-3 gap-4 mb-4">
+              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+                <p className="text-[10px] text-surface-500 font-bold uppercase">Zoning Classification</p>
+                <p className="text-base font-bold text-surface-800 mt-1">
+                  {planningSection.developmentRights.zoningCode}
+                </p>
+                <p className="text-[10px] text-surface-500">{planningSection.developmentRights.zoningCategory}</p>
+              </div>
+              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+                <p className="text-[10px] text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
+                <p className="text-base font-bold text-surface-800 mt-1">
+                  {planningSection.developmentRights.coveragePct}%
+                </p>
+                <p className="text-[10px] text-surface-500">
+                  Max {planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²
+                </p>
+              </div>
+              <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+                <p className="text-[10px] text-surface-500 font-bold uppercase">Max Permissible Bulk</p>
+                <p className="text-base font-bold text-surface-800 mt-1">
+                  {planningSection.developmentRights.maxGfaSqm.toLocaleString()} m²
+                </p>
+                <p className="text-[10px] text-surface-500">Gross Floor Area (GFA)</p>
+              </div>
+            </div>
+
+            {/* Residential Secondary Dwelling Feasibility */}
+            {planningSection.developmentRights.secondaryDwelling && (
+              <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
+                <p className="text-xs font-bold text-surface-800 uppercase mb-2">
+                  Secondary Dwelling Feasibility (MPBL §35 "Granny Flat" Rights)
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
+                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Status</span>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                      {planningSection.developmentRights.secondaryDwelling.permitted
+                        ? 'Primary Right (Permitted)'
+                        : 'Consent Required'}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Max Floor Space</span>
+                    <span className="font-bold text-surface-800">
+                      {planningSection.developmentRights.secondaryDwelling.maxFootprintSqm} m²
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Height Limit</span>
+                    <span className="font-bold text-surface-800">
+                      {planningSection.developmentRights.secondaryDwelling.maxHeightRoofM}m
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Parking Required</span>
+                    <span className="font-bold text-surface-800">
+                      {planningSection.developmentRights.parkingStandard.secondaryDwellingBays} bay(s)
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-surface-500 italic">
+                  Statutory condition: Second dwelling floor space cannot exceed 120m² or 50% of main dwelling.
+                </p>
+              </div>
+            )}
+
+            {/* Commercial Bulk Details */}
+            {planningSection.developmentRights.commercialBulk && (
+              <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
+                <p className="text-xs font-bold text-surface-800 uppercase mb-2">
+                  Commercial Bulk & Land Use Rights
+                </p>
+                <div className="grid grid-cols-3 gap-2 text-xs mb-3">
+                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Floor Factor</span>
+                    <span className="font-bold text-surface-800">
+                      FAR {planningSection.developmentRights.commercialBulk.floorFactor.toFixed(1)}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Max Height</span>
+                    <span className="font-bold text-surface-800">
+                      {planningSection.developmentRights.commercialBulk.maxHeightM}m
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Max GFA</span>
+                    <span className="font-bold text-surface-800">
+                      {planningSection.developmentRights.commercialBulk.maxPermissibleGfaSqm.toLocaleString()} m²
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-surface-600">
+                  <strong>Permitted uses:</strong> {planningSection.developmentRights.commercialBulk.primaryUses.join(', ')}
+                </p>
+              </div>
+            )}
+
+            {/* Boundary Setbacks */}
+            <div className="bg-surface-50 border border-surface-200 p-3 rounded-lg mb-4">
+              <p className="text-[10px] text-surface-500 font-bold uppercase mb-2">Statutory Building Line Setbacks</p>
+              <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                <div>
+                  <span className="text-[10px] text-surface-500 block">Street Boundary</span>
+                  <span className="font-bold font-mono text-surface-800">
+                    {planningSection.developmentRights.setbacks.streetSetbackM.toFixed(1)}m
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-surface-500 block">Common Boundary</span>
+                  <span className="font-bold font-mono text-surface-800">
+                    {planningSection.developmentRights.setbacks.commonSetbackM.toFixed(1)}m
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
+                  <span className="font-bold font-mono text-surface-800">
+                    {planningSection.developmentRights.setbacks.rearSetbackM.toFixed(1)}m
+                  </span>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Advisory Disclaimer Notice */}
+        <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
+          <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
+          <p className="text-xs font-semibold text-surface-800">
+            Development rights are governed by the City of Cape Town Development Management Scheme (DMS 2015). Confirm all rights, zoning certificates, and setbacks with the City of Cape Town before submitting building plans or financial commitments.
           </p>
         </div>
       </div>
