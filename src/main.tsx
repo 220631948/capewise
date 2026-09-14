@@ -34,8 +34,11 @@
  *
  * CHANGE NOTES:
  *   - Installed cross-origin API fetch interceptor from @/utils/apiConfig
- *   - Configured MapLibre Web Worker globally via @/utils/maplibreConfig
  *   - Warnings rendered via UI banner, not native alerts
+ *   - 2026-09-14 landing perf: removed eager MapLibre config import so
+ *     maplibre-gl + pmtiles stay out of the entry bundle; every lazy
+ *     map-creating module now imports @/utils/maplibreConfig itself
+ *     (idempotent), which runs before any Map instance mounts.
  *
  * AI AGENT NOTES:
  *   - Keep the error boundary from breaking Vite HMR in development
@@ -45,7 +48,6 @@ import React, {StrictMode, ErrorInfo, ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import './utils/maplibreConfig';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 
 // Install cross-origin API fetch interceptor for production Azure backend

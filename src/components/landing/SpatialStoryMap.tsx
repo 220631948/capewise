@@ -39,6 +39,8 @@
  *     decorative canvas (axe aria-hidden-focus fix parity with hero).
  *   - 2026-09-05: pinned-canvas story scene per approved 3D landing spec
  *     (question round 2: "Pinned canvas + camera states").
+ *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
+ *     + pmtiles protocol init in this lazy chunk (entry is config-free).
  *
  * AI AGENT NOTES:
  *   - This file MUST stay lazy (parent React.lazy) — it imports maplibre.
@@ -51,6 +53,7 @@
 import React from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import "@/utils/maplibreConfig";
 import { buildStoryMapStyle } from "./storyMapStyle";
 import { isValidLngLat } from "./heroInspectPoints";
 
