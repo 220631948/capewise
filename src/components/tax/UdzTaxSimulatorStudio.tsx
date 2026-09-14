@@ -41,6 +41,9 @@
  *     surface-50/surface-100 tokens; replaced hardcoded text-white with text-surface-50;
  *     added Section 13quad(3) developer deemed cost toggles; added s13quad(1) land cost
  *     exclusion warning; added parcel valuation sync preset; added accessible ARIA labels.
+ *   - 2026-09-14 (UDZ Task 2): Added "Indicative boundaries — approximate" text badge
+ *     + verify-against-official-cadastre/gazette notice on the eligibility card
+ *     (real text, not color-only); surfaces boundaryQuality/provenanceNote trust cues.
  *
  * AI AGENT NOTES:
  *   - Complies with WCAG 2.2 AA and Tailwind v4 surface-* tokens.
@@ -237,6 +240,14 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 {eligibility.isEligible
                   ? 'This property is located inside the promulgated CoCT Urban Development Zone. Qualifying capital expenditure qualifies for accelerated tax write-offs.'
                   : 'Section 13quad tax allowances apply strictly within gazetted UDZ nodes. Developments at this location do not qualify under standard SARS rules.'}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300 dark:border-surface-700">
+                  Indicative boundaries — approximate
+                </span>
+              </div>
+              <p className="text-[11px] text-surface-500 mt-1 leading-relaxed">
+                Zone polygons are indicative approximations for advisory simulation only — verify against the official cadastre and gazetted demarcation before relying.
               </p>
               {eligibility.isEligible && (
                 <button

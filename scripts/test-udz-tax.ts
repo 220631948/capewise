@@ -19,7 +19,7 @@
  *     npx tsx scripts/test-udz-tax.ts
  *
  * KEY ELEMENTS:
- *   - 6 test suites covering spatial, financial, statutory, GIS, and agent contracts
+ *   - 7 test suites covering spatial, financial, statutory, GIS, provenance, and agent contracts
  *
  * DEPENDENCIES:
  *   - ../src/services/tax/UdzTaxService
@@ -32,6 +32,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Created and expanded for Antigravity Boost Product Evolution.
+ *   - 2026-09-14 (UDZ Task 2): Appended section 7 — every zone carries
+ *     boundaryQuality 'indicative-approximate' + non-empty provenanceNote;
+ *     checkEligibility propagates both fields on inside + outside paths.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [longitude, latitude] coordinate convention enforced.
@@ -291,3 +294,16 @@ runToolAsync().then(() => {
   console.error('Fatal error in async tool test:', err);
   process.exit(1);
 });
+
+// 7. UDZ Boundary Provenance & Indicative Labeling (append-only, UDZ Task 2)
+console.log('\n--- 7. UDZ Boundary Provenance & Indicative Labeling ---');
+const allUdzZones = UdzTaxService.getAllBoundaries();
+assert(allUdzZones.length === 3, 'All 3 UDZ zones expose provenance metadata');
+for (const zone of allUdzZones) {
+  assert(zone.boundaryQuality === 'indicative-approximate', `Zone ${zone.id} carries boundaryQuality 'indicative-approximate'`);
+  assert(typeof zone.provenanceNote === 'string' && zone.provenanceNote.length > 0, `Zone ${zone.id} carries a non-empty provenance note`);
+}
+assert(cbdResult.boundaryQuality === 'indicative-approximate', 'Eligible checkEligibility result propagates boundaryQuality');
+assert(typeof cbdResult.provenanceNote === 'string' && cbdResult.provenanceNote.length > 0, 'Eligible checkEligibility result propagates provenanceNote');
+assert(retreatResult.boundaryQuality === 'indicative-approximate', 'Outside checkEligibility result propagates boundaryQuality');
+assert(typeof retreatResult.provenanceNote === 'string' && retreatResult.provenanceNote.length > 0, 'Outside checkEligibility result propagates provenanceNote');

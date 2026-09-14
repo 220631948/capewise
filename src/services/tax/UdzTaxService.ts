@@ -42,6 +42,9 @@
  *     added support for polygon and multi-polygon parcel spatial intersection via
  *     turf.booleanIntersects, added Section 13quad(3) developer deemed cost calculation
  *     modes (55% new, 30% refurb), and clamped custom inputs safely.
+ *   - 2026-09-14 (UDZ Task 2): Propagate boundaryQuality ('indicative-approximate')
+ *     + provenanceNote from the matched/nearest zone into every UdzEligibilityResult
+ *     (eligible + outside paths) for UI, registry, and agent-evidence consumers.
  *
  * AI AGENT NOTES:
  *   - Calculations are deterministic and advisory-only per SARS rules.
@@ -123,6 +126,8 @@ export class UdzTaxService {
         zoneName: matchedZone.name,
         distanceMeters: 0,
         nearestZoneName: matchedZone.name,
+        boundaryQuality: matchedZone.boundaryQuality,
+        provenanceNote: matchedZone.provenanceNote,
         statutoryAct: SARS_UDZ_METADATA.actName,
         authority: 'City of Cape Town & South African Revenue Service (SARS)',
         gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
@@ -149,6 +154,8 @@ export class UdzTaxService {
       zoneName: null,
       distanceMeters: Math.round(minDistanceKm * 1000),
       nearestZoneName: nearestZone.name,
+      boundaryQuality: nearestZone.boundaryQuality,
+      provenanceNote: nearestZone.provenanceNote,
       statutoryAct: SARS_UDZ_METADATA.actName,
       authority: 'City of Cape Town & South African Revenue Service (SARS)',
       gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,

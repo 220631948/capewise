@@ -114,9 +114,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and GET /api/places/details/:placeId with auth/tenant context, radius allowlist
  *     {800, 1500, 3000}, budget limiter (<=9 requests), tenant-scoped 30-day cache,
  *     and header/env fixture mode. Purged legacy mock fallback in /api/maps/placesNearby.
- *   - 2026-09-14 (UDZ Tax Evolution): Mounted /api/layers/udz returning authoritative
- *     CoCT Urban Development Zone GeoJSON, fallback in vector layer resolution for
- *     cct-udz-boundary, and added geminiLimiter rate limiting on /api/gemini.
+  *   - 2026-09-14 (UDZ Tax Evolution): Mounted /api/layers/udz returning indicative
+  *     CoCT Urban Development Zone GeoJSON, fallback in vector layer resolution for
+  *     cct-udz-boundary, and added geminiLimiter rate limiting on /api/gemini.
+  *   - 2026-09-14 (UDZ Task 2): Relabeled UDZ boundary copy as indicative-approximate
+  *     with provenance (no authoritative/verified polygon claims); fixed trailing whitespace.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -204,7 +206,7 @@ const geminiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: { 
+  validate: {
     trustProxy: false,
     forwardedHeader: false
   }
@@ -4033,7 +4035,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // Authoritative CoCT UDZ GeoJSON layer endpoint
+  // Indicative CoCT UDZ GeoJSON layer endpoint (approximate polygons — verify against gazetted demarcation)
   app.get('/api/layers/udz', (_req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
     return res.json(COCT_UDZ_GEOJSON);

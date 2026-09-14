@@ -88,6 +88,8 @@
  *   - 2026-09-13 (⚡ Bolt): Optimized layer lookups (resolveCanonicalId, getLayer, getLayersByCategory)
  *     from O(N) array iteration to O(1) static Map indexing (MAP_LAYER_BY_ID & MAP_LAYERS_BY_CATEGORY).
  *   - 2026-09-14: Registered cct-udz-boundary (CoCT Urban Development Zones) for SARS Section 13quad accelerated tax depreciation under zoning category.
+ *   - 2026-09-14 (UDZ Task 2): Relabeled cct-udz-boundary description as indicative/
+ *     approximate (no statutory demarcation precision claim); incentive meaning kept.
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -371,7 +373,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
       ],
       description: 'Promulgated SARS Section 13quad Urban Development Zones for accelerated depreciation'
     },
-    description: 'Statutory CoCT Urban Development Zone demarcations qualifying for accelerated tax depreciation under SARS Section 13quad.',
+    description: 'Indicative CoCT Urban Development Zone areas for SARS Section 13quad accelerated depreciation modelling — approximate boundaries, verify against the gazetted demarcation before relying.',
     sourceId: 'cct-udz-boundary',
     metadata: { statute: 'Income Tax Act Section 13quad', authority: 'SARS / CoCT' }
   },
