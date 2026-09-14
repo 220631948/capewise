@@ -41,6 +41,7 @@
  * CHANGE NOTES:
  *   - 2026-09-06: V0 rules cover the POC 6 demo query only; keyword lists are
  *     conservative so the fallback path remains reachable.
+ *   - 2026-09-14: Added tax_udz_inquiry intent mapping to tax_udz_simulator tool.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -67,11 +68,27 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   ],
   zoning_at_point: ['zoning', 'zoned', 'land use', 'zone at'],
   valuation_lookup: ['valuation', 'value of', 'market value', 'rates'],
+  tax_udz_inquiry: [
+    'tax',
+    'udz',
+    'section 13quad',
+    '13quad',
+    'depreciation',
+    'amortization',
+    'tax incentive',
+    'write-off',
+    'urban development zone',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
   const norm = query.toLowerCase();
-  const scores: Record<string, number> = { parcels_in_buffer: 0, zoning_at_point: 0, valuation_lookup: 0 };
+  const scores: Record<string, number> = {
+    parcels_in_buffer: 0,
+    zoning_at_point: 0,
+    valuation_lookup: 0,
+    tax_udz_inquiry: 0,
+  };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS)) {
     for (const keyword of keywords) {
       if (norm.includes(keyword)) {
@@ -142,6 +159,17 @@ export function plan(request: RunRequest): AgentPlan {
       toolName: 'cct_valuations',
       input: { lngLat: center, maxFeatures: 10 },
       rationale: 'Fetch parcel valuation attributes near the queried point.',
+    });
+  } else if (intent === 'tax_udz_inquiry') {
+    steps.push({
+      stepId: '1',
+      toolName: 'tax_udz_simulator',
+      input: {
+        capexZar: 10000000,
+        projectType: 'refurbishment',
+        coord: center,
+      },
+      rationale: 'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
     });
   } else {
     return fallback(query, intent, undefined);

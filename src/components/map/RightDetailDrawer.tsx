@@ -65,6 +65,9 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-14 (UDZ Tax Evolution): Added dedicated 'tax' tab and UdzTaxSimulatorStudio
+ *     integration modeling SARS Section 13quad accelerated tax depreciation, cash savings, NPV,
+ *     and spatial eligibility with overview eligibility banner.
  *   - 2026-09-13 (Panel Layout Refactor): Adapted root container to fluid w-full h-full
  *     overflow-hidden for seamless embedding inside react-resizable-panels WorkspacePanelLayout;
  *     added overscroll-contain to inner scroll container to isolate scroll chaining.
@@ -172,6 +175,8 @@ import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { Parcel3DMassingCard } from './Parcel3DMassingCard';
+import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { UdzTaxService } from '@/services/tax/UdzTaxService';
 
 const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
 
@@ -179,6 +184,7 @@ export type RightDetailDrawerTab =
   | 'overview'
   | 'massing3d'
   | 'planning'
+  | 'tax'
   | 'assembly'
   | 'market'
   | 'provenance'
@@ -437,6 +443,20 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     return SpatialComputationService.coctFY2025(valZar, zoning);
   }, [feature]);
 
+  // Statutory SARS Section 13quad UDZ Eligibility
+  const udzEligibility = useMemo(() => {
+    if (!feature) return null;
+    const featAny = feature as Record<string, any>;
+    const lng = feature.center?.lng ?? featAny.centroidLng ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : null);
+    const lat = feature.center?.lat ?? featAny.centroidLat ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : null);
+    if (lng === null || lat === null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    try {
+      return UdzTaxService.checkEligibility([lng, lat]);
+    } catch {
+      return null;
+    }
+  }, [feature]);
+
   // Cape Flats low-lying stormwater detention basin check (Cafda, Retreat, Lotus River, etc.)
   const isLowLyingCatchment = useMemo(() => {
     if (!feature) return false;
@@ -530,6 +550,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     { id: 'overview' as const, label: 'Overview' },
     { id: 'massing3d' as const, label: '3D Massing' },
     { id: 'planning' as const, label: 'Planning' },
+    { id: 'tax' as const, label: 'Tax & UDZ' },
     ...(assembledParcels.length > 0 ? [{ id: 'assembly' as const, label: `Assembly (${assembledParcels.length})` }] : []),
     { id: 'market' as const, label: 'Market & Valuation' },
     { id: 'comparables' as const, label: 'Comparables' },
@@ -986,6 +1007,35 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                             <span>Ask CapeWise AI about ERF {feature.erfNumber || feature.id}</span>
                           </Button>
                         </div>
+                        {udzEligibility && (
+                          <div className={cn(
+                            "mt-2.5 p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2",
+                            udzEligibility.isEligible
+                              ? "bg-purple-500/10 border-purple-500/30 text-purple-900 dark:text-purple-200"
+                              : "bg-surface-100 dark:bg-surface-800/60 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300"
+                          )}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Sparkles className={cn("h-4 w-4 shrink-0", udzEligibility.isEligible ? "text-purple-600 dark:text-purple-400" : "text-surface-400")} />
+                              <div className="truncate">
+                                <span className="font-semibold block truncate">
+                                  {udzEligibility.isEligible ? `UDZ Qualified: ${udzEligibility.zoneName}` : 'Outside Promulgated UDZ'}
+                                </span>
+                                <span className="text-[10px] text-surface-500 dark:text-surface-400 block truncate">
+                                  {udzEligibility.isEligible
+                                    ? 'Qualifies for accelerated tax depreciation (SARS Section 13quad)'
+                                    : `${udzEligibility.distanceMeters > 1000 ? `${(udzEligibility.distanceMeters / 1000).toFixed(1)} km` : `${udzEligibility.distanceMeters}m`} to nearest zone (${udzEligibility.nearestZoneName})`}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('tax')}
+                              className="text-[11px] font-semibold text-primary-600 dark:text-primary-400 hover:underline shrink-0 px-2 py-1 rounded hover:bg-surface-200/50 dark:hover:bg-surface-700/50 cursor-pointer"
+                            >
+                              Open Tax Studio →
+                            </button>
+                          </div>
+                        )}
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40">
@@ -1494,6 +1544,22 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
 
             {activeTab === 'planning' && feature && (
               <ParcelPlanningTab feature={feature} />
+            )}
+
+            {activeTab === 'tax' && feature && (
+              <div id="panel-tax" role="tabpanel" aria-label="SARS Section 13quad UDZ Tax Studio" className="space-y-4 animate-in fade-in">
+                <UdzTaxSimulatorStudio
+                  feature={feature}
+                  coord={
+                    feature.center
+                      ? [feature.center.lng, feature.center.lat]
+                      : (feature as any).centroidLng && (feature as any).centroidLat
+                      ? [(feature as any).centroidLng, (feature as any).centroidLat]
+                      : undefined
+                  }
+                  onNavigateMapZone={() => window.dispatchEvent(new CustomEvent('map:activate-layer', { detail: { layerId: 'cct-udz-boundary' } }))}
+                />
+              </div>
             )}
 
             {activeTab === 'market' && (

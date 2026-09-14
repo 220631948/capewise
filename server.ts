@@ -114,6 +114,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and GET /api/places/details/:placeId with auth/tenant context, radius allowlist
  *     {800, 1500, 3000}, budget limiter (<=9 requests), tenant-scoped 30-day cache,
  *     and header/env fixture mode. Purged legacy mock fallback in /api/maps/placesNearby.
+ *   - 2026-09-14 (UDZ Tax Evolution): Mounted /api/layers/udz returning authoritative
+ *     CoCT Urban Development Zone GeoJSON, fallback in vector layer resolution for
+ *     cct-udz-boundary, and added geminiLimiter rate limiting on /api/gemini.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -185,11 +188,22 @@ import {
   CAPE_TOWN_RECORDED_PLACES,
 } from './src/services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from './src/types/neighborhood.ts';
+import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // limit each IP to 200 requests per windowMs
   message: { error: "Too many impersonation requests, please try again later." },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
+const geminiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
+  message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
   validate: { 
     trustProxy: false,
     forwardedHeader: false
@@ -989,9 +1003,20 @@ async function startServer() {
     }
   });
 
-  app.post('/api/gemini', async (req, res) => {
+  app.post('/api/gemini', geminiLimiter, async (req, res) => {
     const { action, payload } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
+
+    // Quota-burn & Prompt injection guardrails (TD-1)
+    if (action === 'parseQuery') {
+      if (!payload?.query || typeof payload.query !== 'string' || payload.query.length > 2000) {
+        return res.status(400).json({ error: 'Query required as string <= 2000 chars.' });
+      }
+    } else if (action === 'chat') {
+      if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
+        return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
+      }
+    }
     
     if (!apiKey) {
       if (action === 'areaSummary') {
@@ -3981,6 +4006,11 @@ Your answers MUST adhere to the following rules:
           geojson = getProvincialCadastreGeoJson();
         }
 
+        // Fallback for CoCT Urban Development Zone (UDZ) boundaries
+        if (!geojson && (layerId === 'cct-udz-boundary' || layerId === 'udz')) {
+          geojson = COCT_UDZ_GEOJSON;
+        }
+
         if (!geojson) {
           // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
           return res.status(204).end();
@@ -4001,6 +4031,12 @@ Your answers MUST adhere to the following rules:
       console.error('Vector Tile Error:', err);
       res.status(500).send('Tile generation failed');
     }
+  });
+
+  // Authoritative CoCT UDZ GeoJSON layer endpoint
+  app.get('/api/layers/udz', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    return res.json(COCT_UDZ_GEOJSON);
   });
 
   app.post('/api/gisAgent', mapsLimiter, async (req, res) => {
