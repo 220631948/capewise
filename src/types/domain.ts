@@ -195,6 +195,8 @@ export function fromGeoPoint(point: GeoPoint): LngLatTuple {
 // Parcel domain — unifies ParcelData + ErfRecord + backend trigger
 // ============================================================
 
+import { DataConfidenceTier } from './confidence';
+
 export interface ParcelRecordProvenance {
   sourceId: string;
   sourceName: string;
@@ -204,6 +206,7 @@ export interface ParcelRecordProvenance {
   verifiedAt: string | null;
   verificationStatus: string;
   displayMode: string;
+  confidenceTier?: DataConfidenceTier;
 }
 
 /**
