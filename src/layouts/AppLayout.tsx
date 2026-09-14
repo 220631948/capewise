@@ -51,6 +51,8 @@
  *     is preserved via the App.tsx route-split (AppLayout itself stays lazy).
  *   - 2026-09-07: Added global ThemeToggle (1-click 44x44px light/dark switcher)
  *     to the top navigation action bar.
+ *   - 2026-09-14: Explicit role="main" attached to #main-content landmark for
+ *     Lighthouse WCAG 2.1 compliance and screen-reader tree standardization.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -347,7 +349,7 @@ export const AppLayout = () => {
         </header>
 
         {/* Dynamic Outlet Route Layout rendering */}
-        <main id="main-content" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
+        <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <Suspense fallback={
               <div className="absolute inset-0 flex items-center justify-center bg-surface-50">

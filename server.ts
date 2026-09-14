@@ -35,6 +35,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
  *   - geojson-vt, vt-pbf, drizzle-orm, express-rate-limit
+ *   - compression (+ @types/compression dev): gzip/deflate response middleware
  *   - @azure/storage-blob (lazy dynamic import; SAS mint/delete only)
  *   - cors (scoped to /api/storage/ for the Firebase-hosted SPA)
  *
@@ -114,11 +115,20 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and GET /api/places/details/:placeId with auth/tenant context, radius allowlist
  *     {800, 1500, 3000}, budget limiter (<=9 requests), tenant-scoped 30-day cache,
  *     and header/env fixture mode. Purged legacy mock fallback in /api/maps/placesNearby.
+  *   - 2026-09-14 (map-perf Task 1): Mounted compression() FIRST among
+  *     response middleware with a binary-skip filter (MVT protobuf, images,
+  *     video, audio, woff2/fonts, pre-encoded bodies, .pbf/binary paths);
+  *     default 1KB threshold kept (header overhead outweighs sub-KB wins).
+  *     Transparent encoding + Vary, no API contract change. Security note:
+  *     CRIME/BREACH n/a — compressed bodies carry no per-user secrets.
   *   - 2026-09-14 (UDZ Tax Evolution): Mounted /api/layers/udz returning indicative
   *     CoCT Urban Development Zone GeoJSON, fallback in vector layer resolution for
   *     cct-udz-boundary, and added geminiLimiter rate limiting on /api/gemini.
   *   - 2026-09-14 (UDZ Task 2): Relabeled UDZ boundary copy as indicative-approximate
   *     with provenance (no authoritative/verified polygon claims); fixed trailing whitespace.
+  *   - 2026-09-14 (TD-1 dossier-trust task 2): ID-gated /api/gemini chat/insights
+  *     (Authorization Bearer + verifyIdToken, 401 on missing/invalid, AFTER
+  *     input validation and BEFORE any model call); parseQuery stays public.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -143,6 +153,7 @@ import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
+import compression from 'compression';
 import { 
   syncUser, 
   getPropertyNotes, 
@@ -219,6 +230,24 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
+  // HTTP compression FIRST among response middleware (before static + API
+  // routes) so the ~4.5MB uncompressed /app/map transfer collapses over the
+  // wire. Filter SKIPS already-compressed/binary bodies: MVT vector tiles
+  // (application/x-protobuf / .pbf), images, video, audio, woff2 fonts, and
+  // any response that already sets Content-Encoding. Default 1KB threshold
+  // kept: below that gzip headers outweigh savings; vendor JS/CSS/JSON/HTML
+  // chunks are orders of magnitude larger so all clear it.
+  const shouldCompress = (req: express.Request, res: express.Response): boolean => {
+    if (res.getHeader('Content-Encoding')) return false;
+    const contentType = String(res.getHeader('Content-Type') || '').toLowerCase();
+    if (/^(image|video|audio)\//.test(contentType)) return false;
+    if (contentType.includes('application/x-protobuf')) return false;
+    if (contentType.includes('woff2') || contentType.includes('font')) return false;
+    if (/\.pbf(\?|$)/i.test(req.path)) return false;
+    if (/\.(png|jpe?g|gif|webp|avif|ico|svgz|mp4|webm|ogg|mp3|woff2?)$/i.test(req.path)) return false;
+    return compression.filter(req, res);
+  };
+  app.use(compression({ filter: shouldCompress }));
   const PORT = Number(process.env.PORT) || 3000;
 
   console.log(`[INIT] Starting server initialization...`);
@@ -1017,6 +1046,22 @@ async function startServer() {
     } else if (action === 'chat') {
       if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
+      }
+    }
+
+    // TD-1 (Resolved 2026-09-14): ID-gate expensive chat/insights actions —
+    // mirror the areaSummary token-gate pattern. Runs AFTER input validation
+    // above and BEFORE any model call below. parseQuery stays public
+    // (cheap model + limiter + validation).
+    if (action === 'chat' || action === 'insights') {
+      const idToken = req.headers.authorization?.split('Bearer ')[1];
+      if (!idToken) {
+        return res.status(401).json({ error: 'Unauthorized: Missing ID token for Gemini chat/insights.' });
+      }
+      try {
+        await adminApp.auth().verifyIdToken(idToken);
+      } catch {
+        return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
     }
     
@@ -3595,6 +3640,7 @@ Your answers MUST adhere to the following rules:
         return res.status(200).json({
           fallback: true,
           result: {
+            verdict: { addressComplete: false, validationGranularity: 'FALLBACK', hasUnconfirmedComponents: true },
             address: { formattedAddress: defaultFormatted }
           }
         });
@@ -3615,6 +3661,7 @@ Your answers MUST adhere to the following rules:
             fallback: true,
             status: response.status,
             result: {
+              verdict: { addressComplete: false, validationGranularity: 'FALLBACK', hasUnconfirmedComponents: true },
               address: { formattedAddress: defaultFormatted }
             }
           });
