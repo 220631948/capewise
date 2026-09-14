@@ -30,6 +30,11 @@
  *     - Validate GR2, GR4, GR5 general residential bulk and coverage
  *     - Validate zoning string normalization (descriptive names, lowercase, whitespace)
  *     - Validate safe degradation on 0, negative, and NaN erf areas without throwing
+ *   - Section 3: Statutory Setback & Buildable Footprint Generator (ZoningEnvelopeMassingService)
+ *     - Validate 750m² parcel buildable polygon generation, area metrics, and setbacks
+ *     - Validate small constrained 80m² parcel graceful collapse without throwing
+ *     - Validate Null Island [0,0] and null/undefined geometry degradation
+ *     - Validate buildable_envelope map layer registration in MapLayerRegistry
  *
  * ARCHITECTURE ROLE:
  *   Autonomous unit test runner for the Planning Scheme & Heritage Spatial
@@ -41,10 +46,13 @@
  *   - assert(condition, message, detail?)
  *   - Section 1: HPOZ Spatial Engine tests
  *   - Section 2: DMS 2015 Development Rights tests
+ *   - Section 3: Statutory Setback & Buildable Footprint Generator tests
  *
  * DEPENDENCIES:
  *   - ../src/services/planning/HeritageService.ts
  *   - ../src/services/planning/DevelopmentRightsService.ts
+ *   - ../src/services/ZoningEnvelopeMassingService.ts
+ *   - ../src/registry/mapLayerRegistry.ts
  *
  * DATA FLOW:
  *   Input:
@@ -54,6 +62,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
+ *   - 2026-09-14: Added Section 3 Statutory Setback & Buildable Footprint Generator (Task 3).
  *
  * AI AGENT NOTES:
  *   - All spatial coordinates follow EPSG:4326 [longitude, latitude] convention.
@@ -62,6 +71,8 @@
 
 import { HeritageService } from '../src/services/planning/HeritageService.ts';
 import { DevelopmentRightsService } from '../src/services/planning/DevelopmentRightsService.ts';
+import { ZoningEnvelopeMassingService } from '../src/services/ZoningEnvelopeMassingService.ts';
+import { getLayer } from '../src/registry/mapLayerRegistry.ts';
 
 let passed = 0;
 let failed = 0;
@@ -375,6 +386,151 @@ const zeroCommercialResult = DevelopmentRightsService.evaluateDevelopmentRights(
 });
 assert(zeroCommercialResult.commercialBulk?.maxPermissibleGfaSqm === 0, 'Zero commercial area yields 0m² GFA');
 assert(zeroCommercialResult.maxCoverageSqm === 0, 'Zero commercial area yields 0m² coverage');
+
+// ============================================================================
+// SECTION 3: STATUTORY SETBACK & BUILDABLE FOOTPRINT GENERATOR
+// ============================================================================
+console.log('\n--- SECTION 3: Statutory Setback & Buildable Footprint Generator ---');
+
+// 3.1 Normal 750m² parcel polygon (SR1)
+// ~25m (E-W) by 30m (N-S) rectangular erf in Cape Town
+const lng = 18.4720;
+const lat = -34.0540;
+const dLat30 = 30 / 111000;
+const dLng25 = 25 / (111000 * Math.cos((lat * Math.PI) / 180));
+const normalParcel750: GeoJSON.Polygon = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [lng, lat],
+      [lng + dLng25, lat],
+      [lng + dLng25, lat + dLat30],
+      [lng, lat + dLat30],
+      [lng, lat],
+    ],
+  ],
+};
+
+const footprint750 = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+  normalParcel750,
+  'SR1',
+  750
+);
+
+assert(footprint750.buildablePolygon !== null, 'Normal 750m² parcel produces non-null buildable polygon');
+assert(footprint750.buildablePolygon?.type === 'Polygon', 'Buildable envelope is a GeoJSON Polygon');
+assert(
+  footprint750.buildableAreaSqm > 0 && footprint750.buildableAreaSqm < 750,
+  `Buildable area is strictly between 0 and 750m² (got ${footprint750.buildableAreaSqm}m²)`
+);
+assert(
+  footprint750.sterilizedAreaSqm > 0,
+  `Sterilized area is strictly >0m² (got ${footprint750.sterilizedAreaSqm}m²)`
+);
+assert(
+  footprint750.sterilizedPct > 0 && footprint750.sterilizedPct < 100,
+  `Sterilized percentage is valid (got ${footprint750.sterilizedPct}%)`
+);
+assert(footprint750.isConstrained === false, '750m² standard parcel is not constrained');
+assert(footprint750.setbackMeters.street === 3.5, 'SR1 street setback resolves to 3.5m');
+assert(footprint750.setbackMeters.common === 1.5, 'SR1 common boundary setback resolves to 1.5m');
+assert(footprint750.coveragePermittedSqm === 375, 'Coverage permitted is 375m² (50% of 750m²)');
+
+// 3.2 Small constrained 80m² parcel polygon (SR1)
+// Narrow 0.8m x 100m = 80m² remnant strip where statutory setback collapses boundary
+const dLat100 = 100 / 111000;
+const dLng08 = 0.8 / (111000 * Math.cos((lat * Math.PI) / 180));
+const smallConstrainedParcel: GeoJSON.Polygon = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [lng, lat],
+      [lng + dLng08, lat],
+      [lng + dLng08, lat + dLat100],
+      [lng, lat + dLat100],
+      [lng, lat],
+    ],
+  ],
+};
+
+const smallFootprint = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+  smallConstrainedParcel,
+  'SR1',
+  80
+);
+
+assert(smallFootprint.isConstrained === true, 'Small 80m² constrained parcel evaluates to isConstrained: true');
+assert(
+  smallFootprint.buildablePolygon === null || smallFootprint.buildableAreaSqm === 0,
+  'Collapsed narrow parcel gracefully produces null polygon or 0m² buildable area without throwing'
+);
+assert(smallFootprint.sterilizedAreaSqm === 80, 'Sterilized area reflects entire 80m² extent on collapse');
+assert(smallFootprint.sterilizedPct === 100, 'Sterilized percentage is 100% on collapse');
+
+// 3.3 Null-Island [0,0] & Invalid Coordinates Safe Rejection
+const nullIslandPolygon: GeoJSON.Polygon = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [0, 0],
+      [0.001, 0],
+      [0.001, 0.001],
+      [0, 0.001],
+      [0, 0],
+    ],
+  ],
+};
+
+const nullIslandFootprint = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+  nullIslandPolygon,
+  'SR1',
+  500
+);
+assert(nullIslandFootprint.buildablePolygon === null, 'Null Island coordinates safely return null buildablePolygon');
+assert(nullIslandFootprint.isConstrained === true, 'Null Island coordinates return isConstrained: true');
+assert(nullIslandFootprint.buildableAreaSqm === 0, 'Null Island coordinates return 0 buildableAreaSqm');
+
+const nullGeometryFootprint = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+  null,
+  'SR1',
+  500
+);
+assert(nullGeometryFootprint.buildablePolygon === null, 'Null geometry safely returns null buildablePolygon');
+assert(nullGeometryFootprint.isConstrained === true, 'Null geometry returns isConstrained: true');
+assert(nullGeometryFootprint.buildableAreaSqm === 0, 'Null geometry returns 0 buildableAreaSqm');
+
+const undefinedGeometryFootprint = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+  undefined,
+  'SR1',
+  500
+);
+assert(undefinedGeometryFootprint.buildablePolygon === null, 'Undefined geometry safely returns null buildablePolygon');
+assert(undefinedGeometryFootprint.isConstrained === true, 'Undefined geometry returns isConstrained: true');
+
+// 3.4 Map Layer Registry Registration (buildable_envelope)
+const buildableLayer = getLayer('buildable_envelope');
+assert(buildableLayer !== undefined, 'Layer buildable_envelope is registered in MAP_LAYER_REGISTRY');
+assert(buildableLayer?.id === 'buildable_envelope', 'Layer id matches buildable_envelope');
+assert(buildableLayer?.name === 'Buildable Setback Envelope', 'Layer name matches Buildable Setback Envelope');
+assert(buildableLayer?.category === 'zoning', 'Layer category is zoning');
+assert(buildableLayer?.sourceType === 'vector', 'Layer sourceType is vector');
+assert(buildableLayer?.geometryType === 'Polygon', 'Layer geometryType is Polygon');
+assert(buildableLayer?.defaultOpacity === 0.35, 'Layer defaultOpacity is 0.35');
+assert(buildableLayer?.opacity === 0.35, 'Layer opacity is 0.35');
+assert(buildableLayer?.defaultVisible === false, 'Layer defaultVisible is false');
+assert(buildableLayer?.visible === false, 'Layer visible is false');
+assert(buildableLayer?.style.color === '#06b6d4', 'Layer style color is cyan #06b6d4');
+assert(buildableLayer?.style.fillOpacity === 0.15, 'Layer style fillOpacity is 0.15');
+assert(buildableLayer?.style.lineWidth === 2, 'Layer style lineWidth is 2');
+assert(buildableLayer?.style.outlineColor === '#0891b2', 'Layer style outlineColor is #0891b2');
+assert(
+  buildableLayer?.attribution === 'CapeWise DMS 2015 Engine',
+  'Layer attribution matches CapeWise DMS 2015 Engine'
+);
+assert(
+  buildableLayer?.capabilities.supportsEditing === false,
+  'Layer capabilities specifies supportsEditing: false'
+);
 
 // ============================================================================
 // SUMMARY REPORT

@@ -91,6 +91,7 @@
  *   - 2026-09-14 (UDZ Task 2): Relabeled cct-udz-boundary description as indicative/
  *     approximate (no statutory demarcation precision claim); incentive meaning kept.
  *   - 2026-09-14: Wired heritage_protection layer to promulgated COCT_HERITAGE_BOUNDARIES GeoJSON (Task 1).
+ *   - 2026-09-14: Registered buildable_envelope vector layer for DMS 2015 statutory setback footprints (Task 3).
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -379,6 +380,23 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Indicative CoCT Urban Development Zone areas for SARS Section 13quad accelerated depreciation modelling — approximate boundaries, verify against the gazetted demarcation before relying.',
     sourceId: 'cct-udz-boundary',
     metadata: { statute: 'Income Tax Act Section 13quad', authority: 'SARS / CoCT' }
+  },
+  {
+    id: 'buildable_envelope',
+    aliases: ['buildable_footprint', 'setback_envelope'],
+    name: 'Buildable Setback Envelope',
+    category: 'zoning',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('buildable_envelope', 'Polygon', 'vector', { supportsEditing: false }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: { color: '#06b6d4', fillOpacity: 0.15, lineWidth: 2, outlineColor: '#0891b2' },
+    description: 'Permissible building footprint envelope after statutory street and common boundary setbacks (DMS 2015)',
+    attribution: 'CapeWise DMS 2015 Engine',
+    legend: { type: 'color', items: [{ label: 'Buildable Footprint', color: '#06b6d4' }] },
   },
   {
     id: 'land_use_overlay',
