@@ -19,7 +19,8 @@
  *     npx tsx scripts/test-udz-tax.ts
  *
  * KEY ELEMENTS:
- *   - 7 test suites covering spatial, financial, statutory, GIS, provenance, and agent contracts
+ *   - 8 test suites covering spatial, financial, statutory, GIS, provenance,
+ *     agent contracts, and planner NL extraction
  *
  * DEPENDENCIES:
  *   - ../src/services/tax/UdzTaxService
@@ -35,6 +36,8 @@
  *   - 2026-09-14 (UDZ Task 2): Appended section 7 — every zone carries
  *     boundaryQuality 'indicative-approximate' + non-empty provenanceNote;
  *     checkEligibility propagates both fields on inside + outside paths.
+ *   - 2026-09-14 (UDZ Task 3): Appended section 8 — extractTaxInputs capex /
+ *     project-type extraction cases + plan() end-to-end tax input wiring.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [longitude, latitude] coordinate convention enforced.
@@ -43,7 +46,7 @@
 
 import { UdzTaxService } from '../src/services/tax/UdzTaxService';
 import { createTaxUdzSimulatorTool } from '../src/agent-core/tools/taxUdzSimulator';
-import { classifyIntent, plan } from '../src/agent-core/planner/deterministicPlanner';
+import { classifyIntent, extractTaxInputs, plan } from '../src/agent-core/planner/deterministicPlanner';
 
 let passed = 0;
 let failed = 0;
@@ -307,3 +310,45 @@ assert(cbdResult.boundaryQuality === 'indicative-approximate', 'Eligible checkEl
 assert(typeof cbdResult.provenanceNote === 'string' && cbdResult.provenanceNote.length > 0, 'Eligible checkEligibility result propagates provenanceNote');
 assert(retreatResult.boundaryQuality === 'indicative-approximate', 'Outside checkEligibility result propagates boundaryQuality');
 assert(typeof retreatResult.provenanceNote === 'string' && retreatResult.provenanceNote.length > 0, 'Outside checkEligibility result propagates provenanceNote');
+
+// 8. Planner NL Extraction — capex + project type (append-only, UDZ Task 3)
+console.log('\n--- 8. Planner NL Extraction (capex + project type) ---');
+const taxExtract1 = extractTaxInputs('What tax break for a R50m new building in the CBD?');
+assert(taxExtract1.capexZar === 50000000, `R50m new building extracts capex 50,000,000 (got ${taxExtract1.capexZar})`);
+assert(taxExtract1.projectType === 'new_erection', `R50m new building extracts project type new_erection (got ${taxExtract1.projectType})`);
+
+const taxExtract2 = extractTaxInputs('Calculate UDZ depreciation to refurbish offices for R2.5 million');
+assert(taxExtract2.capexZar === 2500000, `refurbish R2.5 million extracts capex 2,500,000 (got ${taxExtract2.capexZar})`);
+assert(taxExtract2.projectType === 'refurbishment', `refurbish query extracts project type refurbishment (got ${taxExtract2.projectType})`);
+
+const taxExtract3 = extractTaxInputs('low-cost housing UDZ incentive for R20m development');
+assert(taxExtract3.capexZar === 20000000, `low-cost housing R20m extracts capex 20,000,000 (got ${taxExtract3.capexZar})`);
+assert(taxExtract3.projectType === 'low_cost_residential', `low-cost housing extracts project type low_cost_residential (got ${taxExtract3.projectType})`);
+
+const taxExtractDefault = extractTaxInputs('What is the UDZ tax incentive?');
+assert(taxExtractDefault.capexZar === 10000000, `Amount-less query keeps default capex 10,000,000 (got ${taxExtractDefault.capexZar})`);
+assert(taxExtractDefault.projectType === 'refurbishment', `Amount-less query keeps default project type refurbishment (got ${taxExtractDefault.projectType})`);
+
+const taxExtractNeg = extractTaxInputs('UDZ tax on R-5m refurbishment');
+assert(taxExtractNeg.capexZar === 10000000, `Negative R-5m falls back to default capex (got ${taxExtractNeg.capexZar})`);
+
+const taxExtractZero = extractTaxInputs('UDZ tax on R0 new erection');
+assert(taxExtractZero.capexZar === 10000000, `Zero R0 falls back to default capex (got ${taxExtractZero.capexZar})`);
+assert(taxExtractZero.projectType === 'new_erection', `R0 new erection still extracts project type new_erection (got ${taxExtractZero.projectType})`);
+
+const taxExtractNoise = extractTaxInputs('');
+assert(taxExtractNoise.capexZar === 10000000 && taxExtractNoise.projectType === 'refurbishment', 'Empty string yields validated defaults');
+const taxExtractBareR = extractTaxInputs('R tax incentive?');
+assert(taxExtractBareR.capexZar === 10000000, 'Bare R with no digits yields default capex');
+const taxExtractHuge = extractTaxInputs('UDZ tax on R999 billion new erection');
+assert(taxExtractHuge.capexZar === 10000000, `Over-cap R999 billion falls back to default capex (got ${taxExtractHuge.capexZar})`);
+const taxExtractQuad = extractTaxInputs('What is the SARS Section 13quad tax incentive for Cape Town CBD?');
+assert(taxExtractQuad.capexZar === 10000000, `Section 13quad digits never parse as capex (got ${taxExtractQuad.capexZar})`);
+
+const taxPlanE2E = plan({
+  query: 'Calculate UDZ depreciation for a R50m new erection',
+  center: [18.4241, -33.9249],
+});
+assert(taxPlanE2E.intent === 'tax_udz_inquiry', 'E2E plan keeps intent tax_udz_inquiry');
+assert((taxPlanE2E.steps[0].input as { capexZar: number }).capexZar === 50000000, `E2E plan step-1 input carries capex 50,000,000 (got ${(taxPlanE2E.steps[0].input as { capexZar: number }).capexZar})`);
+assert((taxPlanE2E.steps[0].input as { projectType: string }).projectType === 'new_erection', `E2E plan step-1 input carries new_erection (got ${(taxPlanE2E.steps[0].input as { projectType: string }).projectType})`);
