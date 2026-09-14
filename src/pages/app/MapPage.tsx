@@ -159,10 +159,13 @@
   *   - 2026-09-14 Task-2 perf: gate detailDrawerContent on first drawer open
   *     (drawerMounted latch) so the lazy RightDetailDrawer + recharts + pdf-lib
   *     chunk transfers only on use; Suspense fallback is role=status for a11y.
-  *   - 2026-09-14 Task-2 perf: DrawControl mounts only after draw-tool
-  *     activation (drawToolsActivated latch) or while user_drawings is visible;
-  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
-  *     tools/lasso/box/radius activate identically on the deferred chunk.
+*   - 2026-09-14 Task-2 perf: DrawControl mounts only after draw-tool
+ *     activation (drawToolsActivated latch) or while user_drawings is visible;
+ *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
+ *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-09-14 a11y (LR touch-target audit): collapse button min-h/min-w
+ *     44px + header py-1; collapsed rail buttons p-3 (44px targets);
+ *     floating GIS controls gap-6 (24px target spacing).
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -3500,7 +3503,7 @@ export const MapPage = () => {
           <div className="w-full h-full flex flex-col bg-surface-50 overflow-hidden">
             {/* Header */}
             <div className={cn(
-              "p-4 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
+              "px-4 py-1 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
               isPanelExpanded ? "justify-between" : "justify-center"
             )}>
               {isPanelExpanded && (
@@ -3512,7 +3515,7 @@ export const MapPage = () => {
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="h-7 w-7 text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer" 
+                className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer" 
                 onClick={() => setIsPanelExpanded(!isPanelExpanded)}
                 title={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
                 aria-label={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
@@ -3528,7 +3531,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, layers: true }));
                   }}
-                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
                   title="Active Layers & Stylers"
                   aria-label="Expand and show layers"
                 >
@@ -3539,7 +3542,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, algoliaSearch: true }));
                   }}
-                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
                   title="Algolia Parcel Search"
                   aria-label="Expand and search parcels"
                 >
@@ -3550,7 +3553,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, municipality: true }));
                   }}
-                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
                   title="Municipal Valuation Filters"
                   aria-label="Expand municipal filters"
                 >
@@ -4074,7 +4077,7 @@ export const MapPage = () => {
             <div 
               id="floating-gis-controls" 
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className="absolute top-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3 pointer-events-auto"
+              className="absolute top-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
               {!isToolsOpen ? (

@@ -43,6 +43,8 @@
  *   - Turf circle uses steps:64 for geodesic fidelity (matches BufferAnalysisTool)
  *   - P0/P1 stabilize: single Turf compute per center (buffer+erf+latency in one memo)
  *   - P0/P1 semantics: static preview (interactive:false + role=img + aria-label); full GIS via sibling Open link
+ *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
+ *     + pmtiles protocol init in this lazy chunk (entry is config-free).
  *   - P0 perf: named turf imports (point, circle) for tree-shaking; onMetrics via ref (no parent loop)
  *   - P2 keyless basemap lock-in documented on MINI_MAP_STYLE (CARTO + Esri, no keys)
  *   - 2026-09-03: Added layerMode ('buffer' | 'hotspots') and hotspotsGeoJSON support
@@ -62,6 +64,7 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import "@/utils/maplibreConfig";
 import { point, circle } from "@turf/turf";
 
 export interface LandingMiniMapProps {

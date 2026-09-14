@@ -41,6 +41,8 @@
  *   - All coords EPSG:4326 [lng, lat]; isValidLngLat guards enforced
  *   - OpenFreeMap buildings wrapped in defensive try/catch (type gap)
  *   - setTerrain guarded with @ts-expect-error for MapLibre v6 type gap
+ *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
+ *     + pmtiles protocol init in this lazy chunk (entry is config-free).
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 invariant: reject [0,0] via isValidLngLat
@@ -59,6 +61,7 @@ import React, {
 } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import '@/utils/maplibreConfig';
 import { motion } from 'motion/react';
 import type {
   CameraTarget,
