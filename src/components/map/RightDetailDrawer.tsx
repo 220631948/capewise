@@ -52,6 +52,7 @@
  *   - @/components/env/AirQualityPanel (Phase 3 dual-source AQI)
  *   - @/components/env/SolarPotentialPanel (Phase 3 server-proxied solar, Tier-1)
  *   - @/components/ai/AreaSummaryPanel (Phase 3 server-derive references model, Tier-2)
+ *   - @/services/planning/HeritageService (promulgated CoCT HPOZ evaluation)
  *   - Recharts, @turf/turf, react-to-print, PropertyPDFReport,
  *     generatePropertyPDFReport
  *   - Server proxies: /api/maps/elevation, area-summary analytics
@@ -65,6 +66,8 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-14: Wire dynamic CoCT Heritage Protection Overlay Zone (HPOZ) evaluation
+ *     via HeritageService into the relevant overlays summary strip (Task 1).
  *   - 2026-09-14 (Architecture & React 19 Fix): Refactored component lifecycle into
  *     a lightweight Shell (RightDetailDrawer) and Mounted Content Body (RightDetailDrawerContent)
  *     wrapped in DrawerErrorBoundary. All hooks evaluate unconditionally when mounted,
@@ -184,6 +187,7 @@ import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { Parcel3DMassingCard } from './Parcel3DMassingCard';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import { HeritageService } from '@/services/planning/HeritageService';
 
 const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
 
@@ -462,6 +466,20 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     if (lng === null || lat === null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
     try {
       return UdzTaxService.checkEligibility([lng, lat]);
+    } catch {
+      return null;
+    }
+  }, [feature]);
+
+  // Statutory CoCT Heritage Protection Overlay Zone (HPOZ) Status
+  const heritageStatus = useMemo(() => {
+    if (!feature) return null;
+    const featAny = feature as Record<string, any>;
+    const lng = feature.center?.lng ?? featAny.centroidLng ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : null);
+    const lat = feature.center?.lat ?? featAny.centroidLat ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : null);
+    if (lng === null || lat === null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    try {
+      return HeritageService.checkHeritageStatus([lng, lat]);
     } catch {
       return null;
     }
@@ -902,10 +920,45 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   const zoning = String(feature.zoning ?? "SR1");
                   const zoningCat = String(feature.zoningCategory ?? zoning.split(" ")[0] ?? "—");
                   const relatedDeals = deals.filter(d => String(d.parcelId) === String(feature.id) || String(d.parcelId) === erf || String(d.erfNumber) === erf).slice(0, 3);
+                  let heritageOverlayItem: { label: string; value: string; tier: DataConfidenceTier; source?: string; hint?: string };
+                  if (heritageStatus?.status === 'inside') {
+                    heritageOverlayItem = {
+                      label: "Heritage overlay",
+                      value: `${heritageStatus.zoneName} (${heritageStatus.grade})`,
+                      tier: DataConfidenceTier.VERIFIED,
+                      hint: "NHRA §34 permit required for alterations (>60 yrs)",
+                      source: "CoCT HPOZ Register",
+                    };
+                  } else if (heritageStatus?.status === 'buffer_50m') {
+                    heritageOverlayItem = {
+                      label: "Heritage overlay",
+                      value: `Within 50m of ${heritageStatus.zoneName}`,
+                      tier: DataConfidenceTier.COMPUTED,
+                      hint: "Advisory: heritage visual impact review",
+                      source: "CoCT HPOZ Register (50m Buffer)",
+                    };
+                  } else if (heritageStatus?.status === 'clear') {
+                    heritageOverlayItem = {
+                      label: "Heritage overlay",
+                      value: "No formal heritage overlay",
+                      tier: DataConfidenceTier.VERIFIED,
+                      hint: "Outside statutory HPOZ demarcations",
+                      source: "CoCT HPOZ Register",
+                    };
+                  } else {
+                    heritageOverlayItem = {
+                      label: "Heritage overlay",
+                      value: "Data unavailable",
+                      tier: DataConfidenceTier.UNAVAILABLE,
+                      source: "System",
+                      hint: "Data not yet available",
+                    };
+                  }
+
                   const overlays: Array<{ label: string; value: string; tier: DataConfidenceTier; source?: string; hint?: string }> = [
                     { label: "Zoning (DMS 2015)", value: `${zoning} · ${zoningCat}`, tier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED, hint: feature.zoningFeature ? "Source: CCT zoning layer" : "Deterministic by erf", source: feature.zoningFeature ? "CCT Zoning Layer" : "Deterministic Algorithm" },
                     { label: "Land-use", value: String((feature.properties?.LU_PRTY_USE_DESC as string | undefined) ?? (feature as unknown as { landUse?: string }).landUse ?? "Residential"), tier: feature.properties?.LU_PRTY_USE_DESC ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED, source: feature.properties?.LU_PRTY_USE_DESC ? "LU_PRTY_USE_DESC" : "AI Estimated" },
-                    { label: "Heritage overlay", value: "Data unavailable", tier: DataConfidenceTier.UNAVAILABLE, source: "System", hint: "Data not yet available" },
+                    heritageOverlayItem,
                   ];
                   const nextAction = relatedDeals.length > 0 ? `Advance ${relatedDeals[0].projectName} from ${DEAL_STAGE_LABELS[relatedDeals[0].stage as never] ?? relatedDeals[0].stage} → next stage` : "Create deal to track acquisition · then run valuation & due diligence";
                   return (
