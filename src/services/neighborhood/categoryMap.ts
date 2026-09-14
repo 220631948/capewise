@@ -116,22 +116,33 @@ export function isAllowedRadius(radius: number): radius is AllowedRadius {
 }
 
 /**
- * Classifies an array of Google Places / OSM types into a canonical AmenityCategory.
+ * ⚡ Performance Optimization:
+ * Pre-computed hash map for O(1) place type to AmenityCategory lookup.
+ * Replaces O(N * M) nested loops over category entries and candidate types arrays.
+ */
+const PLACE_TYPE_TO_CATEGORY_MAP = new Map<string, AmenityCategory>(
+  Object.entries(CATEGORY_PLACE_TYPES).flatMap(([category, placeTypes]) =>
+    placeTypes.map(pt => [pt.toLowerCase(), category as AmenityCategory])
+  )
+);
+
+/**
+ * Classifies Google Places / OSM types into a canonical AmenityCategory.
+ * Utilizes pre-built Map lookup for O(1) classification per place candidate.
  */
 export function classifyPlaceTypes(
   types?: string[],
   primaryType?: string
 ): AmenityCategory | null {
-  const candidates = [
-    ...(primaryType ? [primaryType.toLowerCase()] : []),
-    ...(types ? types.map(t => t.toLowerCase()) : []),
-  ];
+  if (primaryType) {
+    const match = PLACE_TYPE_TO_CATEGORY_MAP.get(primaryType.toLowerCase());
+    if (match) return match;
+  }
 
-  for (const [cat, placeTypes] of Object.entries(CATEGORY_PLACE_TYPES) as [AmenityCategory, readonly string[]][]) {
-    for (const pt of placeTypes) {
-      if (candidates.includes(pt.toLowerCase())) {
-        return cat;
-      }
+  if (types && types.length > 0) {
+    for (let i = 0; i < types.length; i++) {
+      const match = PLACE_TYPE_TO_CATEGORY_MAP.get(types[i].toLowerCase());
+      if (match) return match;
     }
   }
 
