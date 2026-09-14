@@ -154,6 +154,8 @@
  *     rAF coalescing flush use globalThis.Map explicitly because `Map` is bound
  *     to the react-map-gl/maplibre component in this module; revert to `new Map()`
  *     and tsc fails with TS2350/TS2554/TS2559.
+ *   - 2026-09-14: Added window event listener for 'map:activate-layer' allowing
+ *     studios and drawers to programmatically activate vector layers (e.g. cct-udz-boundary).
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -2147,14 +2149,23 @@ export const MapPage = () => {
       }
     };
 
+    const handleActivateLayer = (e: Event) => {
+      const { layerId } = (e as CustomEvent).detail || {};
+      if (layerId && typeof layerId === 'string') {
+        setActiveLayers(prev => Array.from(new Set([...prev, layerId])));
+      }
+    };
+
     window.addEventListener('gis:buffer', handleGisBuffer);
     window.addEventListener('gis:highlight', handleGisHighlight);
     window.addEventListener('gis:layers', handleGisLayers);
+    window.addEventListener('map:activate-layer', handleActivateLayer);
 
     return () => {
       window.removeEventListener('gis:buffer', handleGisBuffer);
       window.removeEventListener('gis:highlight', handleGisHighlight);
       window.removeEventListener('gis:layers', handleGisLayers);
+      window.removeEventListener('map:activate-layer', handleActivateLayer);
     };
   }, []);
 
