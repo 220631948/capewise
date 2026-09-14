@@ -65,6 +65,10 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-14 (Architecture & React 19 Fix): Refactored component lifecycle into
+ *     a lightweight Shell (RightDetailDrawer) and Mounted Content Body (RightDetailDrawerContent)
+ *     wrapped in DrawerErrorBoundary. All hooks evaluate unconditionally when mounted,
+ *     permanently resolving React error #310 while eliminating idle recalculations when closed.
  *   - 2026-09-14 (UDZ Tax Evolution): Added dedicated 'tax' tab and UdzTaxSimulatorStudio
  *     integration modeling SARS Section 13quad accelerated tax depreciation, cash savings, NPV,
  *     and spatial eligibility with overview eligibility banner.
@@ -252,7 +256,11 @@ class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, Draw
   }
 }
 
-export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({ 
+interface RightDetailDrawerContentProps extends RightDetailDrawerProps {
+  feature: ErfRecord;
+}
+
+const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({ 
   className, 
   isOpen, 
   setIsOpen, 
@@ -538,8 +546,6 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     if (!projectId) return null;
     return projects.find(p => p.id === projectId)?.title;
   };
-
-  if (!isOpen) return null;
 
   const isDrawing = feature?.properties?.isDrawing;
 
@@ -2393,5 +2399,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
         />
       )}
     </div>
+  );
+};
+
+export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
+  if (!props.isOpen || !props.feature) return null;
+
+  return (
+    <DrawerErrorBoundary>
+      <RightDetailDrawerContent {...props} feature={props.feature} />
+    </DrawerErrorBoundary>
   );
 };
