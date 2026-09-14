@@ -55,6 +55,7 @@ import type {
 } from '@/types/geospatialProvider';
 import {
   CURATED_OPEN_DATASETS,
+  getOpenDatasetById,
   queryOpenDatasetGeoJson,
   searchLiveArcGisHub
 } from '@/services/openDataCatalogService';
@@ -202,7 +203,8 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
-    const item = CURATED_OPEN_DATASETS.find(d => d.id === layerId);
+    // ⚡ O(1) Map lookup instead of O(N) array search
+    const item = getOpenDatasetById(layerId);
     if (!item) {
       throw new Error(`Layer ${layerId} not found in City of Cape Town catalog`);
     }
