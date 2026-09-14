@@ -3595,6 +3595,7 @@ Your answers MUST adhere to the following rules:
         return res.status(200).json({
           fallback: true,
           result: {
+            verdict: { addressComplete: false, validationGranularity: 'FALLBACK', hasUnconfirmedComponents: true },
             address: { formattedAddress: defaultFormatted }
           }
         });
@@ -3615,6 +3616,7 @@ Your answers MUST adhere to the following rules:
             fallback: true,
             status: response.status,
             result: {
+              verdict: { addressComplete: false, validationGranularity: 'FALLBACK', hasUnconfirmedComponents: true },
               address: { formattedAddress: defaultFormatted }
             }
           });

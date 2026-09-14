@@ -3315,19 +3315,24 @@ export const MapPage = () => {
     ]
   }), [mapTheme]);
 
-  const memoizedInteractiveLayerIds = useMemo(() => [
-    ...activeLayers.map(id => `layer-${id}`),
-    ...activeLayers.map(id => `layer-${id}-fill`),
-    ...activeLayers.map(id => `layer-${id}-line`),
-    ...activeLayers.map(id => `layer-${id}-circle`),
-    ...activeLayers.map(id => `layer-${id}-clusters`),
-    ...activeLayers.map(id => `layer-${id}-cluster-count`),
-    ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
-      .flatMap(s => s.mapLibreLayers.map(l => l.id)),
-    "drawing-annotation-images",
-    "suburb-anomaly-fill",
-    "suburb-anomaly-symbol"
-  ], [activeLayers]);
+  const memoizedInteractiveLayerIds = useMemo(() => {
+    if (!isMapReady) return [];
+    const map = mapRef.current?.getMap();
+    if (!map || !map.isStyleLoaded()) return [];
+    const candidateIds = [
+      ...activeLayers.map(id => `layer-${id}`),
+      ...activeLayers.map(id => `layer-${id}-fill`),
+      ...activeLayers.map(id => `layer-${id}-line`),
+      ...activeLayers.map(id => `layer-${id}-circle`),
+      ...activeLayers.map(id => `layer-${id}-clusters`),
+      ...activeLayers.map(id => `layer-${id}-cluster-count`),
+      ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
+        .flatMap(s => s.mapLibreLayers.map(l => l.id)),
+      "drawing-annotation-images",
+      ...(showSuburbScan ? ["suburb-anomaly-fill", "suburb-anomaly-symbol"] : [])
+    ];
+    return candidateIds.filter(id => Boolean(map.getLayer(id)));
+  }, [activeLayers, isMapReady, showSuburbScan]);
 
   const terrainSpecification = useMemo(
     () => (showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
