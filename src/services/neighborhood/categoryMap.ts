@@ -120,11 +120,12 @@ export function isAllowedRadius(radius: number): radius is AllowedRadius {
  * Pre-computed hash map for O(1) place type to AmenityCategory lookup.
  * Replaces O(N * M) nested loops over category entries and candidate types arrays.
  */
-const PLACE_TYPE_TO_CATEGORY_MAP = new Map<string, AmenityCategory>(
-  Object.entries(CATEGORY_PLACE_TYPES).flatMap(([category, placeTypes]) =>
-    placeTypes.map(pt => [pt.toLowerCase(), category as AmenityCategory])
-  )
-);
+const PLACE_TYPE_TO_CATEGORY_MAP = new Map<string, AmenityCategory>();
+(Object.entries(CATEGORY_PLACE_TYPES) as [AmenityCategory, readonly string[]][]).forEach(([category, placeTypes]) => {
+  placeTypes.forEach(pt => {
+    PLACE_TYPE_TO_CATEGORY_MAP.set(pt.toLowerCase(), category);
+  });
+});
 
 /**
  * Classifies Google Places / OSM types into a canonical AmenityCategory.
