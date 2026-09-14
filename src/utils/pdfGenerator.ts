@@ -31,11 +31,17 @@
  *
  * CHANGE NOTES:
  *   - A4 dimensions 595.28 x 841.89 points.
- *   - Valuation defaults to 2,500,000 ZAR when officialValue is missing.
+ *   - 2026-09-14 (Task 3 de-fabrication): no valuation fallback — a missing
+ *     officialValue renders "Unknown — insufficient data" and omits the
+ *     trajectory block entirely; a supplied value keeps the anchored
+ *     trajectory labeled illustrative. resolvePdfValuation /
+ *     buildIllustrativeTrajectory are exported pure helpers for tests.
  *   - Image embedding is optional; a placeholder box renders on failure.
  *
  * AI AGENT NOTES:
  *   - Imagery first attempts JPEG embed, falling back to PNG then placeholder.
+ *   - NEVER restore a fallback valuation literal here; unknown must stay
+ *     rendered as unknown with no invented trajectory series.
  * ============================================================
  */
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
@@ -50,6 +56,42 @@ export interface PropertyPDFData {
   areaSqm?: number | null;
   layerName?: string;
   properties?: Record<string, any>;
+}
+
+export type PdfValuationState =
+  | { kind: 'official'; value: number }
+  | { kind: 'unknown' };
+
+/**
+ * Resolve the pdf-lib dossier valuation without fallback fabrication:
+ * only a finite supplied officialValue counts as official, everything
+ * else is unknown.
+ */
+export function resolvePdfValuation(
+  officialValue?: number | null,
+): PdfValuationState {
+  return typeof officialValue === 'number' && Number.isFinite(officialValue)
+    ? { kind: 'official', value: officialValue }
+    : { kind: 'unknown' };
+}
+
+export interface PdfTrajectoryPoint {
+  year: number;
+  value: number;
+}
+
+/**
+ * 6-year illustrative trajectory anchored to a genuine official base value.
+ * Call ONLY when resolvePdfValuation yields official — never for unknowns.
+ */
+export function buildIllustrativeTrajectory(
+  baseValueZar: number,
+): PdfTrajectoryPoint[] {
+  const years = [2020, 2021, 2022, 2023, 2024, 2025];
+  return years.map((year, idx) => ({
+    year,
+    value: Math.round(baseValueZar * Math.pow(1.04, idx - 5)),
+  }));
 }
 
 export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<void> {
@@ -291,8 +333,13 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
 
   cursorY -= 15;
 
-  const officialVal = data.officialValue || 2500000;
-  const formattedVal = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(officialVal);
+  const valuation = resolvePdfValuation(data.officialValue);
+  const formatZar = (val: number) =>
+    new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
+  const formattedVal =
+    valuation.kind === 'official'
+      ? formatZar(valuation.value)
+      : 'Unknown — insufficient data';
 
   page.drawRectangle({
     x: margin,
@@ -312,30 +359,39 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
     color: colorPrimary,
   });
 
-  page.drawText('6-Year Estimated Valuation Trajectory:', {
-    x: col1X,
-    y: cursorY - 38,
-    size: 9,
-    font: fontHelveticaBold,
-    color: colorTextDark,
-  });
+  if (valuation.kind === 'official') {
+    page.drawText('6-Year Estimated Valuation Trajectory (illustrative):', {
+      x: col1X,
+      y: cursorY - 38,
+      size: 9,
+      font: fontHelveticaBold,
+      color: colorTextDark,
+    });
 
-  const years = [2020, 2021, 2022, 2023, 2024, 2025];
-  years.forEach((yr, idx) => {
-    const val = Math.round(officialVal * Math.pow(1.04, idx - 5));
-    const valStr = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-    const yrX = col1X + (idx * 80);
-    page.drawText(`${yr}:`, { x: yrX, y: cursorY - 55, size: 8, font: fontHelveticaBold, color: colorTextMuted });
-    page.drawText(valStr, { x: yrX, y: cursorY - 68, size: 7.5, font: fontCourier, color: colorTextDark });
-  });
+    const trajectory = buildIllustrativeTrajectory(valuation.value);
+    trajectory.forEach((point, idx) => {
+      const valStr = formatZar(point.value);
+      const yrX = col1X + (idx * 80);
+      page.drawText(`${point.year}:`, { x: yrX, y: cursorY - 55, size: 8, font: fontHelveticaBold, color: colorTextMuted });
+      page.drawText(valStr, { x: yrX, y: cursorY - 68, size: 7.5, font: fontCourier, color: colorTextDark });
+    });
 
-  page.drawText('*Valuation projections derived from CoCT General Valuation rolls and automated valuation models (AVM).', {
-    x: col1X,
-    y: cursorY - 90,
-    size: 7.5,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+    page.drawText('Trajectory illustrative only; base value from supplied official record.', {
+      x: col1X,
+      y: cursorY - 90,
+      size: 7.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+  } else {
+    page.drawText('Official valuation: Unknown — insufficient data. No trajectory available.', {
+      x: col1X,
+      y: cursorY - 38,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
+  }
 
   cursorY -= 120;
 

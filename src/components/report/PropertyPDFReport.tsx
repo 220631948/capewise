@@ -4,12 +4,15 @@
  * PURPOSE:
  *   Print-styled PDF report document for a single property. Renders
  *   cadastral overview, valuation profile with historical trend chart,
- *   and environmental risk sections from the honest dossier model —
+ *   environmental risk, and UDZ tax position sections from the honest
+ *   dossier model —
  *   every figure is either an official record or a visible unknown.
  *
  * RESPONSIBILITIES:
  *   - Consume buildDossierModel() (no inline valuation/risk invention)
  *   - Render cadastral overview and valuation profile sections
+ *   - Render UDZ tax position (Section 4) from buildTaxSection() with
+ *     indicative-boundary warning; illustration always labeled advisory
  *   - Render unknown states wherever official records are absent
  *
  * ARCHITECTURE ROLE:
@@ -21,10 +24,11 @@
  *   - PropertyPDFReport component (forwardRef<HTMLDivElement>, props: properties, lngLat, layerId)
  *   - historicalTrends: official-anchored series only, else empty (unknown)
  *   - riskScore / riskTrend from the flood-flag signal only, else unknown
+ *   - taxSection: real UdzTaxService eligibility + R10m illustrative amortization
  *
  * DEPENDENCIES:
  *   - lucide-react icons
- *   - @/services/dossierModel (buildDossierModel)
+ *   - @/services/dossierModel (buildDossierModel, buildTaxSection)
  *
  * DATA FLOW:
  *   Input:
@@ -43,17 +47,23 @@
  *     Record" badge is now "Spatial Record"; "High (AVM)" is now a
  *     quality-driven label; footer states figures appear only where
  *     official records exist.
+ *   - 2026-09-14 (Task 3 tax section): added Section 4 "UDZ Tax Position
+ *     (Advisory)" from buildTaxSection() — real eligibility plus a fixed
+ *     R10m illustrative amortization, always labeled illustrative with an
+ *     indicative-boundaries warning box; props unchanged.
  *
  * AI AGENT NOTES:
  *   - Do not reintroduce Recharts inside hidden printable containers
  *   - Do not reintroduce fallback money, distances, rates, or ERF-digit
  *     math here — route every figure through buildDossierModel(); unknown
  *     must stay rendered as "Unknown — insufficient data".
+ *   - Section 4 math comes only from buildTaxSection()/UdzTaxService; the
+ *     R10m capex is a fixed illustrative constant, never parcel data.
  * ============================================================
  */
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark } from 'lucide-react';
-import { buildDossierModel } from '@/services/dossierModel';
+import { buildDossierModel, buildTaxSection } from '@/services/dossierModel';
 
 interface PropertyPDFReportProps {
   properties: any;
@@ -67,6 +77,10 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
   void layerId;
   const model = React.useMemo(
     () => buildDossierModel(properties, lngLat),
+    [properties, lngLat],
+  );
+  const taxSection = React.useMemo(
+    () => buildTaxSection(properties, lngLat),
     [properties, lngLat],
   );
   const {
@@ -293,6 +307,65 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
               </p>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* SECTION 4: UDZ TAX POSITION (ADVISORY) */}
+      <div className="mb-6 mt-12 print:mt-0" style={{ pageBreakBefore: 'always' }}>
+        <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+          4. UDZ Tax Position (Advisory)
+        </h2>
+        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3">
+          ILLUSTRATIVE — not tax advice
+        </p>
+
+        <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
+          <p className="text-xs font-bold text-surface-800 uppercase mb-1">SARS Section 13quad eligibility</p>
+          {!taxSection.coordValid || !taxSection.eligibility ? (
+            <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for UDZ assessment.</p>
+          ) : taxSection.eligibility.isEligible ? (
+            <p className="text-xs text-surface-600 mt-1">
+              Inside UDZ: <strong>{taxSection.eligibility.zoneName}</strong> — Section 13quad
+              accelerated allowances may apply (advisory only; confirm with a registered tax practitioner).
+            </p>
+          ) : (
+            <p className="text-xs text-surface-600 mt-1">
+              Outside UDZ — nearest zone <strong>{taxSection.eligibility.nearestZoneName}</strong>,
+              approx <strong>{(taxSection.eligibility.distanceMeters / 1000).toFixed(1)} km</strong> away.
+            </p>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-4 mb-4">
+          <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+            <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative capex (refurb)</p>
+            <p className="text-lg font-bold text-surface-800 mt-1">
+              {taxSection.illustration ? formatCurrency(taxSection.illustration.totalQualifyingCapexZar) : UNKNOWN_LABEL}
+            </p>
+          </div>
+          <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+            <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative 5-yr tax saving</p>
+            <p className="text-lg font-bold text-surface-800 mt-1">
+              {taxSection.illustration ? formatCurrency(taxSection.illustration.totalTaxSavingsZar) : UNKNOWN_LABEL}
+            </p>
+          </div>
+          <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
+            <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative NPV of saving</p>
+            <p className="text-lg font-bold text-surface-800 mt-1">
+              {taxSection.illustration ? formatCurrency(taxSection.illustration.npvTaxSavingsZar) : UNKNOWN_LABEL}
+            </p>
+          </div>
+        </div>
+        <p className="text-[10px] text-surface-500 italic mb-4">
+          Illustrative 5-year refurbishment example on a fixed R10m capex — not parcel data, not tax advice.
+        </p>
+
+        <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
+          <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
+          <p className="text-xs font-semibold text-surface-800">
+            UDZ boundaries in this report are INDICATIVE approximations — verify against
+            Government Gazette No. 26860 before any filing.
+          </p>
         </div>
       </div>
 

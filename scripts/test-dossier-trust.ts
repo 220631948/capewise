@@ -33,6 +33,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Created for dossier de-fabrication (Task 1).
+ *   - 2026-09-14 (Task 3 appendix): UDZ tax section + pdf-lib
+ *     de-fabrication assertions appended; Task 1 assertions untouched.
  *   - Banned-literal needles below are test negatives by design (they
  *     assert ABSENCE from model output) and are excluded from the
  *     fabrication-grep gate per the task brief.
@@ -233,6 +235,182 @@ function runDossierTrustTests(): void {
 
 try {
   runDossierTrustTests();
+} catch (err) {
+  console.error('Test execution exception:', err);
+  process.exit(1);
+}
+
+// ============================================================================
+// Task 3 appendix (append-only): UDZ tax section + pdf-lib de-fabrication.
+// Task 1 assertions above are untouched.
+// ============================================================================
+import {
+  buildTaxSection,
+  DOSSIER_TAX_ILLUSTRATIVE_CAPEX_ZAR,
+} from '../src/services/dossierModel.ts';
+import { UdzTaxService } from '../src/services/tax/UdzTaxService.ts';
+import {
+  buildIllustrativeTrajectory,
+  resolvePdfValuation,
+} from '../src/utils/pdfGenerator.ts';
+import { readFileSync } from 'node:fs';
+
+function runTaxSectionTests(): void {
+  console.log('\nDossier tax section suite (Task 3: UDZ advisory + export warning)\n');
+
+  const CBD: [number, number] = [18.4241, -33.9249];
+  const RETREAT: [number, number] = [18.472, -34.058];
+
+  // 1. CBD coord → eligible section with real zone name + exact engine math.
+  const cbd = buildTaxSection({}, CBD);
+  assert(cbd.coordValid === true, 'CBD: coordValid true');
+  assert(
+    cbd.eligibility !== null && cbd.eligibility.isEligible === true,
+    'CBD: eligible inside UDZ',
+  );
+  assert(
+    cbd.eligibility?.zoneName === 'Cape Town Inner City & Foreshore UDZ',
+    'CBD: real zone name from engine',
+    String(cbd.eligibility?.zoneName),
+  );
+  const expectedIllustration = UdzTaxService.calculateAmortization({
+    capexZar: DOSSIER_TAX_ILLUSTRATIVE_CAPEX_ZAR,
+    projectType: 'refurbishment',
+    marginalTaxRatePercent: 27,
+    discountRatePercent: 10,
+  });
+  assert(
+    JSON.stringify(cbd.illustration) === JSON.stringify(expectedIllustration),
+    'CBD: R10m illustration matches UdzTaxService output exactly',
+  );
+  assert(
+    cbd.illustration !== null &&
+      cbd.illustration.totalQualifyingCapexZar === 10000000 &&
+      cbd.illustration.annualSchedule.length === 5 &&
+      cbd.illustration.totalTaxSavingsZar === 2700000,
+    'CBD: 5-year R10m refurbishment totals (R10m write-off, R2.7m saving)',
+  );
+
+  // 2. Retreat coord → outside + distance > 0 + nearest zone.
+  const retreat = buildTaxSection({}, RETREAT);
+  assert(retreat.coordValid === true, 'Retreat: coordValid true');
+  assert(
+    retreat.eligibility !== null && retreat.eligibility.isEligible === false,
+    'Retreat: outside UDZ',
+  );
+  assert(
+    (retreat.eligibility?.distanceMeters ?? 0) > 0,
+    'Retreat: distanceMeters > 0',
+    String(retreat.eligibility?.distanceMeters),
+  );
+  assert(
+    typeof retreat.eligibility?.nearestZoneName === 'string' &&
+      (retreat.eligibility?.nearestZoneName.length ?? 0) > 0,
+    'Retreat: nearest zone named',
+  );
+
+  // 3. Bad coords degrade cleanly, never throw.
+  const badCoords: [string, unknown][] = [
+    ['Null-Island [0,0]', [0, 0]],
+    ['missing (undefined)', undefined],
+    ['null coord', null],
+    ['out-of-bounds lng', [200, -33.92]],
+  ];
+  for (const [label, coord] of badCoords) {
+    let threw = false;
+    let section: ReturnType<typeof buildTaxSection> | null = null;
+    try {
+      section = buildTaxSection({}, coord as [number, number]);
+    } catch {
+      threw = true;
+    }
+    assert(!threw, `${label}: buildTaxSection never throws`);
+    assert(
+      section !== null &&
+        section.coordValid === false &&
+        section.eligibility === null &&
+        section.illustration === null,
+      `${label}: coordValid false with nulls`,
+    );
+  }
+
+  // 4. Honesty labeling present in model + rendered report.
+  assert(
+    cbd.boundaryQuality === 'indicative-approximate',
+    'model: boundaryQuality indicative-approximate',
+  );
+  assert(
+    typeof cbd.provenanceNote === 'string' &&
+      cbd.provenanceNote.includes('26860'),
+    'model: provenanceNote points at Gazette No. 26860',
+  );
+  assert(
+    typeof cbd.illustration?.disclaimer === 'string' &&
+      cbd.illustration.disclaimer.length > 0,
+    'model: illustration carries advisory disclaimer',
+  );
+  const reportSource = readFileSync(
+    new URL('../src/components/report/PropertyPDFReport.tsx', import.meta.url),
+    'utf8',
+  );
+  assert(
+    reportSource.includes('INDICATIVE approximations') &&
+      reportSource.includes('Government Gazette No. 26860 before any filing'),
+    'report: indicative-boundaries warning box present',
+  );
+  assert(
+    reportSource.includes('ILLUSTRATIVE — not tax advice'),
+    'report: illustrative advisory label present',
+  );
+
+  // 5. pdf-lib path de-fabrication via pure helpers + file content.
+  assert(
+    resolvePdfValuation(undefined).kind === 'unknown' &&
+      resolvePdfValuation(null).kind === 'unknown' &&
+      resolvePdfValuation(NaN).kind === 'unknown',
+    'pdf helper: absent/NaN officialValue resolves unknown',
+  );
+  const official = resolvePdfValuation(3000000);
+  assert(
+    official.kind === 'official' && official.value === 3000000,
+    'pdf helper: supplied value resolves official with exact figure',
+  );
+  const trajectory = buildIllustrativeTrajectory(3000000);
+  assert(
+    trajectory.length === 6 &&
+      trajectory[0].year === 2020 &&
+      trajectory[5].year === 2025 &&
+      trajectory[5].value === 3000000,
+    'pdf helper: trajectory retained, anchored at official base value',
+  );
+  const pdfSource = readFileSync(
+    new URL('../src/utils/pdfGenerator.ts', import.meta.url),
+    'utf8',
+  );
+  assert(
+    !pdfSource.includes('|| 2500000'),
+    'pdf source: R2.5M fallback literal gone',
+  );
+  assert(
+    pdfSource.includes('Unknown — insufficient data') &&
+      pdfSource.includes('illustrative only; base value'),
+    'pdf source: unknown branch + illustrative label present',
+  );
+}
+
+try {
+  const task1Passed = passed;
+  const task1Failed = failed;
+  runTaxSectionTests();
+  console.log('\n------------------------------------------------------');
+  console.log(
+    `  TASK 3 APPENDIX: ${passed - task1Passed} Passed, ${failed - task1Failed} Failed`,
+  );
+  console.log('------------------------------------------------------\n');
+
+  if (failed > 0) {
+    process.exit(1);
+  }
 } catch (err) {
   console.error('Test execution exception:', err);
   process.exit(1);
