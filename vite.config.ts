@@ -34,7 +34,8 @@
  * KEY ELEMENTS:
  *   - default export: defineConfig(({mode}) => ({...}))
  *   - plugins: [react(), tailwindcss()]
- *   - build.rollupOptions.output.manualChunks: function-form chunk router
+ *   - build.rollupOptions.output.codeSplitting.groups: priority-pinned
+ *     vendor-turf group + function-form manualChunks router (see below)
  *   - resolve.alias: { '@': ./src, react, react-dom }
  *
  * DEPENDENCIES:
@@ -71,6 +72,12 @@
  *   - 2026-09-08 HMR stability: added comprehensive ignored glob list to server.watch to prevent non-source file changes (worktrees, artifacts, logs, .mcp.json) from triggering Vite full page reloads.
  *   - 2026-09-05 PERF TRACK: removed the @deck.gl/* branch from the vendor-geo
  *     condition; deck.gl is no longer a dependency (see package.json).
+  *   - 2026-09-14 Task-2 perf: wrapped manualChunks in codeSplitting.groups
+  *     with a priority-10 `/\/@turf\//` pin so shared turf leaves
+  *     (helpers/meta/clone/projection, imported by mapbox-gl-draw's
+  *     create_midpoint) stay in vendor-turf. Rolldown otherwise absorbs them
+  *     into vendor-draw, forcing an eager modulepreload of the deferred draw
+  *     chunk on /app/map. All other ids route through manualChunks unchanged.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -79,6 +86,10 @@
  *   - Vite 6 uses rollupOptions.output.manualChunks (function form); the
  *     `advancedChunks` object form is Rolldown/Vite-7 era, not applicable here.
  *     Do not migrate without a Vite major bump.
+  *   - 2026-09-14 Task-2 correction: repo is on Vite 8 (Rolldown core), where
+  *     manualChunks(fn) is sugar for codeSplitting.groups[{name: fn}]; the
+  *     Task-2 pin above uses codeSplitting.groups directly with priority.
+  *     Keep the pin when touching chunk rules (see CHANGE NOTES).
  *   - Animation standard: `motion/react` is canonical; `framer-motion` is
  *     legacy-preserved. Never remove either package (PERF TRACK preserve rule).
  *   - Do not add raw hex/surface colors here; the design token source of truth
@@ -189,7 +200,18 @@ export default defineConfig(({mode}) => {
       chunkSizeWarningLimit: 2500,
       rollupOptions: {
         output: {
-          manualChunks,
+          // Task-2 perf: pin shared @turf/* leaves in vendor-turf (priority).
+          // Without this, Rolldown absorbs helpers/meta/clone/projection — pulled
+          // in by @mapbox/mapbox-gl-draw/src/lib/create_midpoint.js — into
+          // vendor-draw, forcing an eager modulepreload of the deferred draw
+          // chunk on /app/map. Priority removes them from the manualChunks
+          // group; every other module id still routes through manualChunks().
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
+              { name: manualChunks },
+            ],
+          },
         },
       },
     },
