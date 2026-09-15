@@ -312,8 +312,12 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               {/* Category Header */}
               {!isCollapsed ? (
                 <button
+                  type="button"
                   onClick={() => toggleGroup(group.key)}
-                  className="w-full flex items-center justify-between px-2 py-1 text-left text-surface-300 hover:text-surface-100 transition-colors cursor-pointer"
+                  aria-expanded={isOpen}
+                  aria-controls={`nav-group-content-${group.key}`}
+                  aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${group.label} section`}
+                  className="w-full flex items-center justify-between px-2 py-1 text-left text-surface-300 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-md"
                 >
                   <span className="font-mono text-[9px] uppercase tracking-widest font-bold text-surface-300">
                     {group.label}
@@ -328,6 +332,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               <AnimatePresence initial={false}>
                 {isOpen && (
                   <motion.div
+                    id={`nav-group-content-${group.key}`}
                     initial={isCollapsed ? { opacity: 1, height: 'auto' } : { opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
