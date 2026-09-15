@@ -105,11 +105,17 @@ export function convertGeoJsonToCsv(geojson: any): string {
 }
 
 export function convertGeoJsonToKml(geojson: any): string {
+  const timestamp = new Date().toISOString();
   let kml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   kml += `<kml xmlns="http://www.opengis.net/kml/2.2">\n`;
   kml += `  <Document>\n`;
   kml += `    <name>CapeWise Exported Property Boundaries</name>\n`;
-  kml += `    <description>Exported boundaries and drawings from CapeWise Urban Property Intelligence GIS</description>\n`;
+  kml += `    <description>Exported boundaries, spatial intelligence, and drawings from CapeWise Urban Property Intelligence GIS (Cape Town EPSG:4326/UTM 34S) - Exported ${timestamp}</description>\n`;
+  kml += `    <ExtendedData>\n`;
+  kml += `      <Data name="SpatialReference"><value>EPSG:4326 (WGS84) / UTM Zone 34S</value></Data>\n`;
+  kml += `      <Data name="SourcePlatform"><value>CapeWise Urban Property Intelligence</value></Data>\n`;
+  kml += `      <Data name="ExportTimestamp"><value>${timestamp}</value></Data>\n`;
+  kml += `    </ExtendedData>\n`;
 
   const features = geojson?.features || (geojson ? [geojson] : []);
 

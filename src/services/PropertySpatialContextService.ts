@@ -148,6 +148,13 @@ export class PropertySpatialContextService {
       throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
     }
 
+    // Greater Cape Town Metro Spatial Bound Verification (UTM Zone 34S / Hartebeesthoek94 EPSG:32734 context)
+    // Longitude ~ 18.0° E to 19.2° E, Latitude ~ -34.5° S to -33.3° S
+    const isCapeTownMetroBound = lon >= 18.0 && lon <= 19.2 && lat >= -34.5 && lat <= -33.3;
+    if (!isCapeTownMetroBound) {
+      console.warn(`[PropertySpatialContextService] Coordinates [${lon}, ${lat}] lie outside the canonical Cape Town Metro boundary (UTM 34S).`);
+    }
+
     const erf = params.erfNumber || 'UNKNOWN_ERF';
     const suburb = params.suburb || 'City of Cape Town';
     const address = params.address || `Erf ${erf}, ${suburb}`;
