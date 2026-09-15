@@ -43,6 +43,7 @@
  *     Console PASS/FAIL lines, summary counts, process exit code
  *
  * CHANGE NOTES:
+ *   - 2026-09-13 (Boost P0-2): Expanded cadastre/sg26-code-length-and-formatting regression test block for Cafda Village allotment and synthetic erf 1029 parsing assertions.
  *   - 2026-09-04 review: bearer-strict check rescoped to the
  *     resolvePlanningTenant helper (wide slice falsely flagged strict-401
  *     checks in neighbouring routes); prompt-injection + civic-drift checks
@@ -818,6 +819,11 @@ async function main(): Promise<void> {
     assert.equal(sg1029.length, 26, 'SG26 code must be exactly 26 characters long');
     assert.equal(sg1029.startsWith('C016'), true, 'Cape Town registration division prefix is C016');
     assert.equal(sg1029, 'C0160000000010290000000000');
+
+    // Suburb and allotment synthesis for Cafda Village
+    const sgCafda = formatSyntheticSg26('1029', 'Cafda Village');
+    assert.equal(sgCafda.length, 26, 'SG26 code must be 26 chars');
+    assert.equal(sgCafda, 'C0160000000010290000000000');
 
     // With allotment area code
     const sgWithAllot = formatSyntheticSg26(239, '39');

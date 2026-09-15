@@ -43,6 +43,7 @@
  *     results: ParcelRecord[] (aliased as ErfRecord[] for compat), isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-09-13 (Boost P0-2): Ensured offline cadastre search suggestions map sg26Code via formatSyntheticSg26.
  *   - 2026-09-11 (Boost P0): Added sg26Code and suburb normalization to live CCT and cadastre store search suggestions.
  *   - Integrated offline-first cadastre caching layer as primary 0ms type-ahead resolver.
  *   - Preserved instant cadastre score-based ranking during activeCenter distance sort.
@@ -362,6 +363,7 @@ export function useErfSearch() {
               zoning: m.zoningDescription || m.zoningCode,
               lastValuation: m.valuationZar,
               areaSqm: m.extentM2,
+              sg26Code: m.erfNumber ? formatSyntheticSg26(m.erfNumber, m.suburb) : undefined,
               properties: {
                 isOfflineCadastre: true,
                 shardKey: m.shardKey,
