@@ -67,7 +67,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SpatialComputationService } from '../SpatialComputationService';
-import { calculatePropertyValuation } from '../valuationService';
+import { calculatePropertyValuation, filterAndRankComparables } from '../valuationService';
+import type { ComparableSale } from '../../types/valuation';
 import { calculatePriceForecast } from '../forecastService';
 import { PlanningScreeningService } from './PlanningScreeningService';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './HousingSuitabilityService';
@@ -774,6 +775,53 @@ async function main(): Promise<void> {
     assert.equal(isCapeFlatsLowLyingCatchment('Rondebosch', 30, true), true, 'Explicit floodHazardArea should flag');
     // Low elevation in Cape Town basin
     assert.equal(isCapeFlatsLowLyingCatchment('Woodstock, Cape Town', 8), true, 'Low elevation <= 12m in Cape Town should flag');
+  });
+
+  // 30b. Comparable Sales Filter & Rank Service Algorithm (filterAndRankComparables)
+  await check('valuation/comparables-filter-and-rank-algorithm', () => {
+    const sampleSales: ComparableSale[] = [
+      {
+        id: 's1',
+        price: 3400000,
+        areaSqm: 500,
+        date: '2025-11-01',
+        distanceMeter: 150,
+        zoning: 'SR1',
+        coordinates: [18.4870, -34.0545]
+      },
+      {
+        id: 's2',
+        price: 3600000,
+        areaSqm: 520,
+        date: '2025-08-01',
+        distanceMeter: 300,
+        zoning: 'SR1',
+        coordinates: [18.4890, -34.0550]
+      },
+      {
+        id: 's3',
+        price: 4500000,
+        areaSqm: 550,
+        date: '2024-05-01',
+        distanceMeter: 800,
+        zoning: 'GB1',
+        coordinates: [18.4920, -34.0580]
+      }
+    ];
+
+    const result = filterAndRankComparables(
+      [RETREAT_LNG, RETREAT_LAT],
+      540,
+      'SR1',
+      3100000,
+      sampleSales,
+      { radiusMeters: 500, sameZoningOnly: true }
+    );
+
+    assert.equal(result.filteredCount, 2, 'Should filter to 2 sales within 500m and same SR1 zoning');
+    assert.ok(result.distanceWeightedValuationZar !== null && result.distanceWeightedValuationZar > 0);
+    assert.ok(result.valuationVariancePercent !== null);
+    assert.ok(result.confidenceScore >= 50);
   });
 
   // 30. CMA Comparable Sales Studio filtering and deviation metrics
