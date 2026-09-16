@@ -20,7 +20,7 @@
  *   - filterCollectionByBBox()
  *
  * DEPENDENCIES:
- *   - @turf/turf (bboxPolygon, point, booleanPointInPolygon, bbox, booleanDisjoint)
+ *   - @turf/turf (bbox)
  *
  * DATA FLOW:
  *   Input:
@@ -56,23 +56,26 @@ export function isFeatureInBBox(
       return false;
     }
 
-    const bboxPolygon = turf.bboxPolygon(bbox);
-    
     let parsedGeom = geometry;
     if (typeof geometry === 'string') {
       parsedGeom = JSON.parse(geometry);
     }
-    
+    if (parsedGeom && parsedGeom.type === 'Feature') {
+      parsedGeom = parsedGeom.geometry;
+    }
+    if (!parsedGeom) return true;
+
+    // Bolt optimization: direct O(1) numerical range check for Point geometries
+    // avoids allocating GeoJSON Feature/Point/Polygon objects or running point-in-polygon ray-casting.
     if (parsedGeom.type === 'Point' && Array.isArray(parsedGeom.coordinates)) {
-      const point = turf.point(parsedGeom.coordinates);
-      return turf.booleanPointInPolygon(point, bboxPolygon);
+      const [lng, lat] = parsedGeom.coordinates;
+      return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat;
     }
     
-    // For lines or polygons, compute the feature's bbox and check if disjoint
-    const geomBBox = turf.bbox(parsedGeom);
-    const geomPolygon = turf.bboxPolygon(geomBBox);
-    
-    return !turf.booleanDisjoint(geomPolygon, bboxPolygon);
+    // Bolt optimization: compute feature's bbox and perform direct numerical range overlap check
+    // instead of creating bboxPolygon features and calling turf.booleanDisjoint.
+    const [gMinLng, gMinLat, gMaxLng, gMaxLat] = turf.bbox(parsedGeom);
+    return !(gMaxLng < minLng || gMinLng > maxLng || gMaxLat < minLat || gMinLat > maxLat);
   } catch (err) {
     console.warn("Spatial BBOX intersection assertion failed (handled cleanly):", err);
     return true; // Fallback to avoid hidden data layers

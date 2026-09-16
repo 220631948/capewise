@@ -94,6 +94,7 @@ import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
+import { isFeatureInBBox, filterCollectionByBBox } from '../../utils/spatialFilter';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -833,6 +834,54 @@ async function main(): Promise<void> {
     const sgEmpty = formatSyntheticSg26('');
     assert.equal(sgEmpty.length, 26);
     assert.ok(!sgEmpty.includes('NaN'), 'SG26 must never contain NaN');
+  });
+
+  // 32. Optimized spatial filtering (isFeatureInBBox / filterCollectionByBBox)
+  await check('spatial-filter/is-feature-in-bbox-accuracy-and-guards', () => {
+    const bbox: [number, number, number, number] = [18.4, -34.1, 18.5, -34.0];
+
+    // Inside point
+    const inPoint = { type: 'Point', coordinates: [18.45, -34.05] };
+    assert.equal(isFeatureInBBox(inPoint, bbox), true);
+
+    // Outside point
+    const outPoint = { type: 'Point', coordinates: [18.35, -34.05] };
+    assert.equal(isFeatureInBBox(outPoint, bbox), false);
+
+    // GeoJSON Feature point
+    const featPoint = { type: 'Feature', geometry: { type: 'Point', coordinates: [18.45, -34.05] } };
+    assert.equal(isFeatureInBBox(featPoint, bbox), true);
+
+    // Stringified point geometry
+    assert.equal(isFeatureInBBox(JSON.stringify(inPoint), bbox), true);
+
+    // Overlapping polygon
+    const overPoly = turf.polygon([[[18.38, -34.05], [18.42, -34.05], [18.42, -34.02], [18.38, -34.02], [18.38, -34.05]]]);
+    assert.equal(isFeatureInBBox(overPoly, bbox), true);
+
+    // Disjoint polygon
+    const disPoly = turf.polygon([[[18.1, -34.05], [18.2, -34.05], [18.2, -34.02], [18.1, -34.02], [18.1, -34.05]]]);
+    assert.equal(isFeatureInBBox(disPoly, bbox), false);
+
+    // Null Island bbox guardrail
+    assert.equal(isFeatureInBBox(inPoint, [0, 0, 0, 0]), false);
+
+    // Invalid bbox range (min > max)
+    assert.equal(isFeatureInBBox(inPoint, [18.5, -34.0, 18.4, -34.1]), false);
+
+    // Null bbox / null geometry fallbacks (fail-open)
+    assert.equal(isFeatureInBBox(inPoint, null), true);
+    assert.equal(isFeatureInBBox(null, bbox), true);
+
+    // Collection filtering
+    const collection = [
+      { id: 1, geometry: inPoint },
+      { id: 2, geometry: outPoint },
+      { id: 3, geometry: overPoly },
+      { id: 4, geometry: disPoly }
+    ];
+    const filtered = filterCollectionByBBox(collection, bbox);
+    assert.deepEqual(filtered.map(i => i.id), [1, 3]);
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
