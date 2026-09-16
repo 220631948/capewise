@@ -20,7 +20,8 @@
  *   - filterCollectionByBBox()
  *
  * DEPENDENCIES:
- *   - @turf/turf (bboxPolygon, point, booleanPointInPolygon, bbox, booleanDisjoint)
+ *   - @turf/helpers (point), @turf/bbox, @turf/bbox-polygon,
+ *     @turf/boolean-point-in-polygon, @turf/boolean-disjoint (modular; never the barrel)
  *
  * DATA FLOW:
  *   Input:
@@ -31,12 +32,22 @@
  * CHANGE NOTES:
  *   - Falls back to true on parse/validation errors to avoid hiding data layers.
  *   - bbox order is [minLng, minLat, maxLng, maxLat].
+ *   - 2026-09-16 perf: modular @turf/* imports replace the @turf/turf barrel
+ *     (zero call-site changes via `turf` shim).
  *
  * AI AGENT NOTES:
  *   - A null bbox or geometry short-circuits to true (show everything).
  * ============================================================
  */
-import * as turf from '@turf/turf';
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import { point } from '@turf/helpers';
+import bbox from '@turf/bbox';
+import bboxPolygon from '@turf/bbox-polygon';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import booleanDisjoint from '@turf/boolean-disjoint';
+
+const turf = { point, bbox, bboxPolygon, booleanPointInPolygon, booleanDisjoint };
 
 export function isFeatureInBBox(
   geometry: any,

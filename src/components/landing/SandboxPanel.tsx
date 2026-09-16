@@ -28,7 +28,7 @@
  *   - buildInspectSelection helper (scene fixture -> InspectSelection)
  *
  * DEPENDENCIES:
- *   - @turf/turf (buffer), lucide-react icons, react
+ *   - @turf/helpers (point), @turf/buffer (modular; never the barrel), lucide-react icons, react
  *   - ./heroCanvasTypes (HeroCanvasBridge, InspectSelection types)
  *   - ./heroInspectPoints (HERO_INSPECT_POINTS, isValidLngLat, type)
  *
@@ -44,6 +44,8 @@
  *     Polygon geometry is pushed to setAnalysisRing (MultiPolygon skipped)
  *   - EPSG:4326 [lng, lat] everywhere; null-island guarded before compute
  *   - Inspect readout reuses scene fixture fields as InspectSelection
+ *   - 2026-09-16 perf: modular @turf/helpers + @turf/buffer replace the
+ *     @turf/turf barrel.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-* / primary-* / state-* / fynbos-* only; no raw hex;
@@ -56,7 +58,10 @@
  */
 
 import React, { useCallback, useMemo, useState } from "react";
-import { buffer, point } from "@turf/turf";
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports; keeps the monolith out of the landing bundle (LCP/TBT).
+import { point } from "@turf/helpers";
+import buffer from "@turf/buffer";
 import { MapPin, ScanLine, Trash2, X } from "lucide-react";
 import type { HeroCanvasBridge, InspectSelection } from "./heroCanvasTypes";
 import type { HeroInspectPoint } from "./heroInspectPoints";

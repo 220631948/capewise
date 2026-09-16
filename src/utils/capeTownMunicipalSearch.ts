@@ -22,7 +22,7 @@
  *   - parseErfQuery(), searchMunicipalAreas(), generateSyntheticErfRecord()
  *
  * DEPENDENCIES:
- *   - @turf/turf (point, buffer)
+ *   - @turf/helpers (point), @turf/buffer (modular; never the barrel)
  *   - ErfRecord type from '@/hooks/useErfSearch'
  *
  * DATA FLOW:
@@ -35,13 +35,20 @@
  *   - Synthetic records are generated deterministically, never fetched.
  *   - Parcel geometry is a turf buffer around the area center with tiny offsets.
  *   - Valuation is derived from the area's average land value.
+ *   - 2026-09-16 perf: modular @turf/helpers + @turf/buffer replace the
+ *     @turf/turf barrel (zero call-site changes via `turf` shim).
  *
  * AI AGENT NOTES:
  *   - Deterministic offsets and area selection use the erf number modulo operations.
  * ============================================================
  */
 import { ErfRecord } from '@/hooks/useErfSearch';
-import * as turf from '@turf/turf';
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import { point } from '@turf/helpers';
+import buffer from '@turf/buffer';
+
+const turf = { point, buffer };
 
 export interface MunicipalAreaCode {
   code: string;

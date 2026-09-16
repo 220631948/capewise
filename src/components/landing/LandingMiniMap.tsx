@@ -25,7 +25,7 @@
  *   - Turf.js geodesic buffer calculation (steps 64, EPSG:4326)
  *
  * DEPENDENCIES:
- *   - react, @turf/turf (point, circle)
+ *   - react, @turf/helpers (point), @turf/circle (modular; never the barrel)
  *   - @/lib/utils (cn)
  *   - @/components/landing/heroInspectPoints (isValidLngLat)
  *
@@ -39,6 +39,8 @@
  *   - 2026-09-15: Converted to high-fidelity SVG micro-canvas per CapeWise
  *     Spatial UI Evolution Blueprint (Decision 2, Phase 6) to eliminate WebGL
  *     thrashing and guarantee Mobile Lighthouse >= 95.
+ *   - 2026-09-16 perf: modular @turf/helpers + @turf/circle replace the
+ *     @turf/turf barrel.
  *
  * AI AGENT NOTES:
  *   - Single-WebGL budget invariant: DO NOT instantiate MapLibre here.
@@ -47,7 +49,10 @@
  */
 
 import React, { useEffect, useMemo, useRef } from "react";
-import { point, circle } from "@turf/turf";
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports; keeps the monolith out of the landing bundle (LCP/TBT).
+import { point } from "@turf/helpers";
+import circle from "@turf/circle";
 import { isValidLngLat } from "./heroInspectPoints";
 
 export interface LandingMiniMapProps {
