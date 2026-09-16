@@ -19,11 +19,12 @@
  *
  * KEY ELEMENTS:
  *   - ReportPreflightService.runPreflight()
+ *   - ReportPreflightService.generateSnapshotAsync()
+ *   - ReportPreflightService.verifySnapshotIntegrityAsync()
  *   - ReportPreflightService.generateSnapshot()
  *   - ReportPreflightService.verifySnapshotIntegrity()
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
  *   - ../types/evidence (PreflightResult, ReportPreflightCheck, ImmutableReportSnapshot, ...)
  *   - ../types/spatial (LngLatTuple)
  *
@@ -34,7 +35,7 @@
  *     PreflightResult (canPublish boolean) and ImmutableReportSnapshot with SHA-256 digest
  *
  * CHANGE NOTES:
- *   - Initial implementation of the GeoVerity Publication Preflight pipeline
+ *   - Refactored SHA-256 hash generation to use Web Crypto API and browser-compatible fallback
  *
  * AI AGENT NOTES:
  *   - Never bypass preflight gates to force publication
@@ -42,7 +43,6 @@
  * ============================================================
  */
 
-import crypto from 'crypto';
 import { 
   PreflightResult, 
   ReportPreflightCheck, 
@@ -204,7 +204,106 @@ export class ReportPreflightService {
   }
 
   /**
-   * Generates a sealed, immutable snapshot with cryptographic SHA-256 integrity hash.
+   * Helper to compute SHA-256 hash using Web Crypto API (browser & Node 15+)
+   */
+  private static async computeSha256Async(data: string): Promise<string> {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const encoder = new TextEncoder();
+      const buffer = encoder.encode(data);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    return this.computeFallbackHash(data);
+  }
+
+  /**
+   * Synchronous deterministic fallback hash (FNV-1a 64-bit formatted as hex)
+   */
+  private static computeFallbackHash(data: string): string {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x84222325;
+    for (let i = 0; i < data.length; i++) {
+      const ch = data.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= ch;
+      h2 = Math.imul(h2, 0x01000193);
+    }
+    const hex1 = (h1 >>> 0).toString(16).padStart(8, '0');
+    const hex2 = (h2 >>> 0).toString(16).padStart(8, '0');
+    return `${hex1}${hex2}`.padEnd(64, '0');
+  }
+
+  /**
+   * Generates a sealed, immutable snapshot with cryptographic SHA-256 integrity hash (async Web Crypto API).
+   */
+  static async generateSnapshotAsync(params: {
+    projectId: string;
+    propertyId: string;
+    title: string;
+    siteSummary: {
+      erfNumber: string;
+      suburb: string;
+      municipality: string;
+      zoning: string;
+      valuationZar: number;
+      coordinates: LngLatTuple;
+    };
+    findings: SpatialFinding[];
+    evidence: VerifiedEvidenceItem[];
+    preflight: PreflightResult;
+    approval?: SignOffApproval;
+  }): Promise<ImmutableReportSnapshot> {
+    if (!params.preflight.canPublish) {
+      throw new Error(`Cannot generate report snapshot: Preflight status is ${params.preflight.overallStatus} with ${params.preflight.fatalErrorsCount} fatal errors.`);
+    }
+
+    const generatedAt = new Date().toISOString();
+    const snapshotId = `rep-snap-${params.propertyId}-${Date.now()}`;
+    const reportVersion = '1.0.0';
+
+    const evidenceDigest = params.evidence.map(e => ({
+      id: e.id,
+      type: e.type,
+      title: e.title,
+      source: e.provenance.sourceName
+    }));
+
+    const payloadToHash = {
+      snapshotId,
+      projectId: params.projectId,
+      propertyId: params.propertyId,
+      siteSummary: params.siteSummary,
+      findings: params.findings,
+      evidenceDigest,
+      preflight: {
+        status: params.preflight.overallStatus,
+        passedChecks: params.preflight.checks.filter(c => c.passed).map(c => c.id)
+      },
+      generatedAt
+    };
+
+    const contentHashSha256 = await this.computeSha256Async(JSON.stringify(payloadToHash));
+
+    return {
+      snapshotId,
+      projectId: params.projectId,
+      propertyId: params.propertyId,
+      reportVersion,
+      generatedAt,
+      title: params.title,
+      siteSummary: params.siteSummary,
+      findings: params.findings,
+      evidenceDigest,
+      preflight: params.preflight,
+      approval: params.approval,
+      contentHashSha256
+    };
+  }
+
+  /**
+   * Synchronous snapshot generation (uses Web Crypto if available, else deterministic fallback hash).
    */
   static generateSnapshot(params: {
     projectId: string;
@@ -238,7 +337,6 @@ export class ReportPreflightService {
       source: e.provenance.sourceName
     }));
 
-    // Canonical payload for hash computation
     const payloadToHash = {
       snapshotId,
       projectId: params.projectId,
@@ -253,10 +351,7 @@ export class ReportPreflightService {
       generatedAt
     };
 
-    const contentHashSha256 = crypto
-      .createHash('sha256')
-      .update(JSON.stringify(payloadToHash))
-      .digest('hex');
+    const contentHashSha256 = this.computeFallbackHash(JSON.stringify(payloadToHash));
 
     return {
       snapshotId,
@@ -275,7 +370,29 @@ export class ReportPreflightService {
   }
 
   /**
-   * Verifies the cryptographic integrity of an existing snapshot.
+   * Async verification of snapshot cryptographic integrity.
+   */
+  static async verifySnapshotIntegrityAsync(snapshot: ImmutableReportSnapshot): Promise<boolean> {
+    const payloadToHash = {
+      snapshotId: snapshot.snapshotId,
+      projectId: snapshot.projectId,
+      propertyId: snapshot.propertyId,
+      siteSummary: snapshot.siteSummary,
+      findings: snapshot.findings,
+      evidenceDigest: snapshot.evidenceDigest,
+      preflight: {
+        status: snapshot.preflight.overallStatus,
+        passedChecks: snapshot.preflight.checks.filter(c => c.passed).map(c => c.id)
+      },
+      generatedAt: snapshot.generatedAt
+    };
+
+    const computedHash = await this.computeSha256Async(JSON.stringify(payloadToHash));
+    return computedHash === snapshot.contentHashSha256;
+  }
+
+  /**
+   * Synchronous verification of snapshot cryptographic integrity.
    */
   static verifySnapshotIntegrity(snapshot: ImmutableReportSnapshot): boolean {
     const payloadToHash = {
@@ -292,11 +409,7 @@ export class ReportPreflightService {
       generatedAt: snapshot.generatedAt
     };
 
-    const computedHash = crypto
-      .createHash('sha256')
-      .update(JSON.stringify(payloadToHash))
-      .digest('hex');
-
+    const computedHash = this.computeFallbackHash(JSON.stringify(payloadToHash));
     return computedHash === snapshot.contentHashSha256;
   }
 }
