@@ -199,7 +199,7 @@ import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
 import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
-import { MapController } from "@/components/map/MapController";
+import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
 import { MapCompass } from "@/components/map/MapCompass";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { SourceManager } from "@/components/map/SourceManager";
@@ -345,7 +345,7 @@ import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
-import { FloatingMapFAB, MapBaseStyle, HeatmapMode } from "@/components/map/FloatingMapFAB";
+import type { HeatmapMode } from "@/types/spatial";
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
@@ -1388,6 +1388,14 @@ export const MapPage = () => {
       });
       setViewState(vs => ({ ...vs, latitude: center.lat, longitude: center.lng, zoom }));
     }
+  }, []);
+
+  // Zoom callbacks for UnifiedMapControlStack (replaces MapController internal zoom)
+  const handleZoomIn = useCallback(() => {
+    mapRef.current?.zoomIn({ duration: 300 });
+  }, []);
+  const handleZoomOut = useCallback(() => {
+    mapRef.current?.zoomOut({ duration: 300 });
   }, []);
 
   const heatmapGeoJSON = useMemo(() => {
@@ -6165,31 +6173,8 @@ export const MapPage = () => {
               )}
             </div>
 
-            {/* Custom Unified Map Controller Overlay (Docked bottom-right beside FAB) */}
-            <MapController
-              style={{
-                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                  ? `${desktopWidth + 80}px`
-                  : '80px'
-              }}
-              mapRef={mapRef}
-              baseMap={baseMap as any}
-              setBaseMap={setBaseMap as any}
-              activeLayers={activeLayers}
-              setActiveLayers={setActiveLayers}
-              currentViewport={{
-                latitude: viewState.latitude,
-                longitude: viewState.longitude,
-                zoom: viewState.zoom,
-              }}
-              isMapFullscreen={isMapFullscreen}
-              setIsMapFullscreen={setIsMapFullscreen}
-              showCrosshair={showCrosshair}
-              setShowCrosshair={setShowCrosshair}
-              bearing={viewState.bearing || 0}
-              pitch={viewState.pitch || 0}
-              onSetBearingPitch={handleSetBearingPitch}
-            />
+
+            {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
             {showExportDialog && (
               <Suspense fallback={null}>
@@ -6427,23 +6412,30 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {/* Floating Action Button (FAB) Menu for quick geospatial tools (Docked bottom-right) */}
-            <FloatingMapFAB
+            {/* Unified Map Control Stack — consolidates FAB + MapController (Phase 2C) */}
+            <UnifiedMapControlStack
               style={{
                 right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
                   ? `${desktopWidth + 16}px`
                   : '16px'
               }}
+              mapRef={mapRef}
+              onZoomIn={handleZoomIn}
+              onZoomOut={handleZoomOut}
               is3D={is3DMap}
               onToggle3D={handleToggle3D}
-              currentBaseMap={baseMap as MapBaseStyle}
-              onSelectBaseMap={(style) => setBaseMap(style as any)}
+              onResetNorth={handleResetNorth}
+              bearing={viewState.bearing || 0}
+              currentBaseMap={baseMap}
+              onSelectBaseMap={setBaseMap}
               activeHeatmap={activeHeatmapMode}
               onToggleHeatmap={setActiveHeatmapMode}
+              isMapFullscreen={isMapFullscreen}
+              onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
+              showCrosshair={showCrosshair}
+              onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
               isMeasuring={isMeasuringMode}
               onToggleMeasure={() => setIsMeasuringMode(!isMeasuringMode)}
-              onResetNorth={handleResetNorth}
-              onJumpToLocation={handleJumpToLocation}
               isHoverInspectActive={isHoverInspectActive}
               onToggleHoverInspect={() => setIsHoverInspectActive(!isHoverInspectActive)}
               isTimeSeriesActive={isTimeSeriesOpen}
@@ -6455,6 +6447,14 @@ export const MapPage = () => {
                 } else {
                   setActiveLayers([...activeLayers, 'google-traffic']);
                 }
+              }}
+              onJumpToLocation={handleJumpToLocation}
+              activeLayers={activeLayers}
+              setActiveLayers={setActiveLayers}
+              currentViewport={{
+                latitude: viewState.latitude,
+                longitude: viewState.longitude,
+                zoom: viewState.zoom,
               }}
             />
 
