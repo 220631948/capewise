@@ -122,7 +122,7 @@ All AI calls are proxied through server-side endpoints in `server.ts` to keep cr
 | `src/services/neighborhoodProfile.ts` | Domain proximity calculation, Turf geodesic straight-line distances, and dual-tier evidence compilation. |
 | `src/agent-core/tools/neighborhoodProfile.ts` | Autonomous agent tool `neighborhood_profile` registered in agent-core registry. |
 | `src/components/report/PropertyPDFReport.tsx` | Formal printable property report template conforming to CoCT municipal standards. |
-| `src/utils/pdfGenerator.ts` | Automated client-side PDF document compiler and downloader using `html2pdf.js` / `react-to-print`. |
+| `src/utils/pdfGenerator.ts` | Automated client-side PDF document compiler and downloader using `pdf-lib` / `react-to-print`. |
 | `src/utils/capeTownMunicipalSearch.ts` | Comprehensive search index and tariff valuation engine for CoCT suburbs and Erf records. |
 | `src/types/spatial.ts` | Domain TypeScript interfaces governing geometries, user preferences, and valuation models. |
 | `src/types/neighborhood.ts` | TypeScript domain contracts for PlaceRecord, CategorySummary, and NeighborhoodProfileResult. |

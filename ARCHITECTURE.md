@@ -95,6 +95,10 @@ All Google API requests will be proxied through the Express backend `server.ts` 
   - **Purpose:** Fetch Solar API potential for a given geometry.
 - `GET /api/environmental/airQuality`
   - **Purpose:** Fetch current Air Quality API data.
+- `POST /api/evidence/query` & `POST /api/evidence/verify`
+  - **Purpose:** Verified multi-tenant evidence management and provenance linking.
+- `POST /api/report/preflight`
+  - **Purpose:** Deterministic preflight validation engine and immutable report snapshot generator with SHA-256 integrity seal.
 
 ### 4. Firestore Schema & Cloud SQL Mapping
 

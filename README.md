@@ -83,9 +83,9 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 ## Technology Stack
 
 ### Frontend
-- **React 19** with **Vite 6** build tool
+- **React 19** with **Vite 8** build tool
 - **Tailwind CSS 4** for utility-first styling
-- **MapLibre GL JS 6.6** for interactive maps and 3D terrain visualization
+- **MapLibre GL JS 6.9** for interactive maps and 3D terrain visualization
 - **Framer Motion** for accessible animations
 - **Radix UI** for accessible primitive components
 - **React Router v7** for client-side routing
@@ -117,7 +117,7 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 ## Getting Started
 
 ### Prerequisites
-- Node.js >= 20.x
+- Node.js >= 22.x
 - pnpm or npm
 - Git
 - Google Cloud Platform account (for Maps API key in development)

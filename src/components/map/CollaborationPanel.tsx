@@ -77,7 +77,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
           <h2 className="font-bold">Collaboration</h2>
         </div>
         {onClose && (
-          <button onClick={onClose} className="p-1 hover:bg-surface-100 rounded-md text-surface-500">
+          <button onClick={onClose} aria-label="Close collaboration panel" className="p-1 hover:bg-surface-100 rounded-md text-surface-500">
             <X className="w-4 h-4" />
           </button>
         )}
