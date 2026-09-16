@@ -7,8 +7,8 @@
  *   results) covering coordinate order, Null Island, topology,
  *   adapter allowlists, rule versioning, evidence lineage, MCDA
  *   normalisation, hotspot privacy, forecasts, climate bands, tenant
- *   isolation, role escalation, job lifecycle, agent tool policy and
- *   prompt-injection resistance.
+ *   isolation, role escalation, job lifecycle, agent tool policy,
+ *   prompt-injection resistance, and EvidenceEngine persistence.
  *
  * RESPONSIBILITIES:
  *   - Run each check against live service implementations via tsx
@@ -34,7 +34,8 @@
  *   - ./InfrastructureDemandService, ./FifteenMinuteCityService
  *   - ./UrbanChangeDetectionService, ./UrbanObservatoryService
  *   - ./CommunityMappingService, ./ParcelPotentialService
- *   - ../../types/spatial, ../../types/evidence-model
+ *   - ../EvidenceEngine, ../EvidenceFindingService
+ *   - ../../types/spatial, ../../types/evidence
  *
  * DATA FLOW:
  *   Input:
@@ -51,11 +52,7 @@
  *     tests for checks 28 (ZoningEnvelopeMassingService), 29 (riskService isCapeFlatsLowLyingCatchment),
  *     and 30 (SpatialComputationService.filterComparableSales); added check 31 for
  *     formatSyntheticSg26 strict 26-character Surveyor-General cadastre key invariants.
- *   - Dataset bbox filtering is fixture-based; test pins allowlist and
- *     limit behaviour, not bbox row filtering.
- *   - 2026-09-10 (Boost P0): Added checks 25 & 26 asserting 500m catchment
- *     coordinate normalization, Null-Island rejection, and queryIntersectingFeatures
- *     true geometry intersection without centroid omissions.
+ *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
  *
  * AI AGENT NOTES:
  *   - All coordinates in this file are EPSG:4326 [longitude, latitude].
@@ -82,6 +79,8 @@ import { UrbanChangeDetectionService } from './UrbanChangeDetectionService';
 import { UrbanObservatoryService } from './UrbanObservatoryService';
 import { CommunityMappingService } from './CommunityMappingService';
 import { ParcelPotentialService } from './ParcelPotentialService';
+import { EvidenceEngine } from '../EvidenceEngine';
+import { EvidenceFindingService } from '../EvidenceFindingService';
 import { validateCoordinate, nullIslandGuard } from '../../types/spatial';
 import type { ErfRecord } from '../../types/spatial';
 import {
@@ -887,6 +886,40 @@ async function main(): Promise<void> {
     const synth = generateSyntheticErfRecord('1029', 'Cafda Village');
     assert.ok(synth.sg26Code && synth.sg26Code.length === 26, 'Synthetic Erf record must populate 26-char sg26Code');
     assert.ok(synth.zoning, 'Synthetic Erf record must populate zoning');
+  });
+
+  // 32. EvidenceEngine & EvidenceFindingService persistence and validation invariants
+  await check('evidence/engine-and-finding-invariants', () => {
+    // Coordinate validation
+    assert.throws(() => EvidenceEngine.validateCoordinates([0, 0]), /Null Island/);
+    assert.throws(() => EvidenceEngine.validateCoordinates([200, -34]), /violate/);
+
+    const validItem = EvidenceFindingService.createEvidenceItem({
+      projectId: 'proj-001',
+      propertyId: '1029',
+      type: 'statutory_cadastre',
+      title: 'Regression Evidence Item',
+      description: 'Cadastre validation',
+      coordinates: [18.4877, -34.0547],
+      sourceName: 'CoCT Portal',
+      collectorUid: 'usr-agent-01',
+      method: 'Query'
+    });
+
+    assert.ok(validItem.id.startsWith('evid-'));
+    assert.equal(validItem.verified, true);
+
+    const matrix = SpatialComputationService.coctFY2025(1850000, 'SR1');
+    const finding = EvidenceFindingService.compileStatutoryFinding(
+      'proj-001',
+      '1029',
+      matrix,
+      validItem
+    );
+
+    assert.equal(finding.category, 'municipal_rates');
+    assert.ok(finding.linkedEvidenceIds.includes(validItem.id));
+    assert.equal(finding.confidenceScore, 1.0);
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
