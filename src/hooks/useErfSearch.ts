@@ -28,7 +28,7 @@
  *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
  *
  * DEPENDENCIES:
- *   - @turf/turf (centroid)
+ *   - @turf/centroid (modular; never the @turf/turf barrel)
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
  *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
@@ -54,6 +54,8 @@
  *   - Enhanced searchSuggestions with CADASTRE_PARCELS_STORE lookup and robust
  *     TAG_VALUE/Town_name/address fallback mapping without undefined strings.
  *   - Added CADASTRE_PARCELS_STORE fixture resolution in fetchErfDetails for wcgp- IDs.
+ *   - 2026-09-16 perf: modular @turf/centroid replaces the @turf/turf barrel
+ *     (zero call-site changes via `turf` shim).
  *
  * AI AGENT NOTES:
  *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
@@ -64,7 +66,11 @@ import { getDocs, getDoc } from '@/lib/safeFirestore';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import * as turf from '@turf/turf';
+// Modular @turf import (tree-shaken): same v7 centroid the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import centroid from '@turf/centroid';
+
+const turf = { centroid };
 import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {

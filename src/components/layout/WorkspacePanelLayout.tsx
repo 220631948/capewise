@@ -55,6 +55,9 @@
  *   - 2026-09-15: Upgraded to support Phase 2/4 Tri-Panel Spatial Workbench
  *     architecture (Left Discovery Rail, Center Canvas, Right Context Intelligence)
  *     with autoSaveId="map-workbench-3panel-v1" and camera padding synchronization.
+ *   - 2026-09-16 a11y (touch-target audit round 2): the three collapsed-panel
+ *     edge affordances (Discovery Rail, Navigation Sidebar, Property
+ *     Intelligence) raised from p-2 (~32px) to explicit min-h/min-w 44px.
  *
  * AI AGENT NOTES:
  *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
@@ -481,7 +484,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     setLeftCollapsed(false);
                     effectiveToggleLeft?.();
                   }}
-                  className="absolute left-2 top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute left-2 top-3 z-30 flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Expand Discovery Rail"
                   aria-label="Expand Discovery Rail"
                 >
@@ -631,7 +634,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     setSidebarCollapsed(false);
                     onToggleSidebar?.();
                   }}
-                  className="absolute left-2 top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-950/90 text-surface-200 hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute left-2 top-3 z-30 flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-950/90 text-surface-200 hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Expand Navigation Sidebar"
                   aria-label="Expand Navigation Sidebar"
                 >
@@ -648,7 +651,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     onToggleLayer?.();
                   }}
                   className={cn(
-                    "absolute top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "absolute top-3 z-30 flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     sidebarCollapsed ? "left-12" : "left-2"
                   )}
                   title="Expand Property Intelligence Panel"

@@ -170,6 +170,14 @@
  *     desktop-only collapse button.
  *   - 2026-09-14 perf: deferred MapLibre WebGL canvas initialization via
  *     requestIdleCallback / post-paint microtask to prioritize FCP and LCP.
+ *   - 2026-09-16 a11y (touch-target audit round 2): collapsed rail buttons
+ *     explicit min-h/min-w 44px + rail gap-3→gap-6 (24px spacing); Buffer Tools
+ *     toggle min-h/min-w 44px + buffer stack top-20→top-28 / gap-3→gap-6 so the
+ *     GIS TOOLS button keeps a 24px+ clear zone from its nearest neighbor.
+ *   - 2026-09-16 Spatial UI Evolution: wired Tri-Panel Workbench architecture
+ *     (LeftDiscoveryRail with 48px tool switcher, SpatialActionPill top-center,
+ *     MapStatusHUD bottom-left with EPSG:4326 CRS telemetry, UnifiedMapControlStack
+ *     bottom-right, and RightDetailDrawer 4-workflow dossier).
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -196,7 +204,6 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
 import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
-import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
 import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
@@ -280,7 +287,6 @@ const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => 
 const OverviewMiniMap = lazy(() => import("@/components/map/OverviewMiniMap").then(m => ({ default: m.OverviewMiniMap })));
 const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPulseLayer").then(m => ({ default: m.ProjectPulseLayer })));
 const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
-const SelectionToolbar = lazy(() => import("@/components/map/selection/SelectionToolbar").then(m => ({ default: m.SelectionToolbar })));
 const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
@@ -290,7 +296,7 @@ const TimeSeriesSliderHUD = lazy(() => import("@/components/map/TimeSeriesSlider
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
-import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
+import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe, Bookmark } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 // Modular @turf imports: tree-shakes the monolithic 1MB @turf/turf bundle down to the exact functions used
@@ -3544,15 +3550,37 @@ export const MapPage = () => {
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
-        sidebarContent={
-          <CollapsibleSidebar
-            isCollapsed={sidebarCollapsed}
-            onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
-            fluid={true}
-          />
-        }
-        layerPanelContent={
-          <div className="w-full h-full flex flex-col bg-surface-50 overflow-hidden">
+        leftPanelContent={
+          <LeftDiscoveryRail
+            activeTool={leftDiscoveryTool}
+            onToolChange={setLeftDiscoveryTool}
+            isExpanded={isPanelExpanded}
+            onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
+            filterContent={
+              <div className="p-3 bg-surface-50 dark:bg-surface-950">
+                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <FilterPanel onClose={() => setIsPanelExpanded(false)} onZoomToFit={handleZoomToFitFilters} />
+                </Suspense>
+              </div>
+            }
+            bookmarksContent={
+              <div className="p-4 bg-surface-50 dark:bg-surface-950 space-y-3">
+                <p className="text-xs text-surface-600 dark:text-surface-400">
+                  Save current parcel views, extents, and spatial analysis snapshots to your project bookmarks.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setBookmarkDialogOpen(true)}
+                  className="w-full text-xs font-semibold cursor-pointer"
+                >
+                  <Bookmark className="w-3.5 h-3.5 mr-1.5" />
+                  Add New Bookmark
+                </Button>
+              </div>
+            }
+            layerPanelContent={
+              <div className="w-full h-full flex flex-col bg-surface-50 overflow-hidden">
             {/* Header */}
             <div className={cn(
               "px-4 py-1 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
@@ -3577,13 +3605,13 @@ export const MapPage = () => {
             </div>
 
             {!isPanelExpanded ? (
-              <div className="flex-1 flex flex-col items-center py-4 gap-3 bg-surface-50">
+              <div className="flex-1 flex flex-col items-center py-4 gap-6 bg-surface-50">
                 <button
                   onClick={() => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, layers: true }));
                   }}
-                  className="p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   title="Active Layers & Stylers"
                   aria-label="Expand and show layers"
                 >
@@ -3594,7 +3622,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, algoliaSearch: true }));
                   }}
-                  className="p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   title="Algolia Parcel Search"
                   aria-label="Expand and search parcels"
                 >
@@ -3605,7 +3633,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, municipality: true }));
                   }}
-                  className="p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   title="Municipal Valuation Filters"
                   aria-label="Expand municipal filters"
                 >
@@ -4117,6 +4145,8 @@ export const MapPage = () => {
               </>
             )}
           </div>
+            }
+          />
         }
         mapViewportContent={
           <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
@@ -5886,20 +5916,24 @@ export const MapPage = () => {
           )}
           <MapCanvasStatusOverlay activeLayers={activeLayers} />
 
-            {/* === Spatial Selection Toolbar (ArcGIS Pro-inspired) === */}
+            {/* === Spatial Action Pill (ArcGIS Pro / MapLibre modern command bar) === */}
             <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
-              <Suspense fallback={null}>
-                <SelectionToolbar
-                  mode={spatialSelection.mode}
-                  selectedCount={spatialSelection.selectedCount}
-                  onModeChange={handleSelectionModeChange}
-                  onClear={() => {
-                    spatialSelection.clear();
-                    setIntersectionError(null);
-                    toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
-                  }}
-                />
-              </Suspense>
+              <SpatialActionPill
+                selectionMode={spatialSelection.mode}
+                onSelectionModeChange={handleSelectionModeChange}
+                selectedCount={spatialSelection.selectedCount}
+                onClearSelection={() => {
+                  spatialSelection.clear();
+                  setIntersectionError(null);
+                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
+                }}
+                drawMode={drawMode}
+                onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
+                isBufferActive={showBuffer}
+                onToggleBuffer={() => setShowBuffer(prev => !prev)}
+                isMeasuring={isMeasuringMode}
+                onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
+              />
               {lassoFeedback && (
                 <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
                   {lassoFeedback}
@@ -5915,7 +5949,7 @@ export const MapPage = () => {
             {/* === Parametric Buffer + Intersection Stack (right dock, avoids RightDetailDrawer) === */}
             <div
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className="absolute top-20 z-30 flex max-h-[calc(100vh-6rem)] flex-col gap-3 overflow-y-auto pointer-events-auto transition-all duration-300"
+              className="absolute top-28 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
             >
               <div className="flex items-center gap-2">
                 <button
@@ -5923,7 +5957,7 @@ export const MapPage = () => {
                   onClick={() => setIsBufferPanelOpen((v) => !v)}
                   aria-pressed={isBufferPanelOpen}
                   aria-label={isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'}
-                  className="inline-flex items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
                   <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
                   {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
@@ -6155,6 +6189,14 @@ export const MapPage = () => {
                 </Suspense>
               </div>
             )}
+
+            {/* Phase 3 Bottom-Left Map Status HUD (CRS EPSG:4326, live telemetry, mini legend) */}
+            <MapStatusHUD
+              latitude={viewState.latitude}
+              longitude={viewState.longitude}
+              zoom={viewState.zoom}
+              activeLayers={activeLayers}
+            />
 
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
             <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
@@ -6767,9 +6809,11 @@ export const MapPage = () => {
           </Suspense>
           ) : null
         }
+        isLeftOpen={isPanelExpanded && !isMapFullscreen}
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
         isLayerOpen={isPanelExpanded && !isMapFullscreen}
         isDetailOpen={Boolean(drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1)}
+        onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleDetail={(open) => {
