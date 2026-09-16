@@ -52,10 +52,12 @@
  *   - 2026-09-14: Ensured 44x44px touch targets on mobile slide-over close button;
  *     gated collapsed sidebar and layer panel DOM with hidden and display:none
  *     to prevent Lighthouse 0x0 touch-target failures.
+ *   - 2026-09-15: Upgraded to support Phase 2/4 Tri-Panel Spatial Workbench
+ *     architecture (Left Discovery Rail, Center Canvas, Right Context Intelligence)
+ *     with autoSaveId="map-workbench-3panel-v1" and camera padding synchronization.
  *
  * AI AGENT NOTES:
- *   - Never remove unique panel IDs ("sidebar", "layer-panel", "map-viewport", "detail-drawer");
- *     autoSaveId requires exact panel ID matching to deserialize layout correctly.
+ *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
  *   - Design system tokens only: primary-*, surface-*, state-*, fynbos-*, focus-ring.
  * ============================================================
  */
@@ -144,26 +146,31 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
 };
 
 export interface WorkspacePanelLayoutProps {
-  /** Sidebar content (CollapsibleSidebar) */
-  sidebarContent: ReactNode;
-  /** Property intelligence / layer panel content */
-  layerPanelContent: ReactNode;
+  /** Unified Left Discovery Rail content (Phase 4 Tri-Panel Workbench) */
+  leftPanelContent?: ReactNode;
+  /** Sidebar content (CollapsibleSidebar, fallback) */
+  sidebarContent?: ReactNode;
+  /** Property intelligence / layer panel content (fallback) */
+  layerPanelContent?: ReactNode;
   /** Map canvas area (MapLibre viewport) */
   mapViewportContent: ReactNode;
   /** Right detail drawer content */
   detailDrawerContent: ReactNode;
 
   /** Controlled panel toggle states */
+  isLeftOpen?: boolean;
   isSidebarOpen?: boolean;
   isLayerOpen?: boolean;
   isDetailOpen?: boolean;
 
   /** Toggle callback handlers */
+  onToggleLeft?: () => void;
   onToggleSidebar?: () => void;
   onToggleLayer?: () => void;
   onToggleDetail?: (open: boolean) => void;
 
   /** Imperative panel handle refs (optional external exposure) */
+  leftPanelRef?: RefObject<ImperativePanelHandle | null>;
   sidebarRef?: RefObject<ImperativePanelHandle | null>;
   layerPanelRef?: RefObject<ImperativePanelHandle | null>;
   detailDrawerRef?: RefObject<ImperativePanelHandle | null>;
@@ -172,16 +179,20 @@ export interface WorkspacePanelLayoutProps {
 }
 
 export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
+  leftPanelContent,
   sidebarContent,
   layerPanelContent,
   mapViewportContent,
   detailDrawerContent,
+  isLeftOpen,
   isSidebarOpen = true,
   isLayerOpen = true,
   isDetailOpen = false,
+  onToggleLeft,
   onToggleSidebar,
   onToggleLayer,
   onToggleDetail,
+  leftPanelRef: externalLeftPanelRef,
   sidebarRef: externalSidebarRef,
   layerPanelRef: externalLayerPanelRef,
   detailDrawerRef: externalDetailDrawerRef,
@@ -197,15 +208,21 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   const [isDraggingHandle, setIsDraggingHandle] = useState(false);
 
   // Local imperative refs if external ones are not supplied
+  const internalLeftPanelRef = useRef<ImperativePanelHandle>(null);
   const internalSidebarRef = useRef<ImperativePanelHandle>(null);
   const internalLayerPanelRef = useRef<ImperativePanelHandle>(null);
   const internalDetailDrawerRef = useRef<ImperativePanelHandle>(null);
 
+  const activeLeftPanelRef = externalLeftPanelRef || internalLeftPanelRef;
   const activeSidebarRef = externalSidebarRef || internalSidebarRef;
   const activeLayerPanelRef = externalLayerPanelRef || internalLayerPanelRef;
   const activeDetailDrawerRef = externalDetailDrawerRef || internalDetailDrawerRef;
 
+  const effectiveLeftOpen = isLeftOpen ?? (isLayerOpen || isSidebarOpen);
+  const effectiveToggleLeft = onToggleLeft ?? onToggleLayer ?? onToggleSidebar;
+
   // Track collapsed state of panels to show edge affordances
+  const [leftCollapsed, setLeftCollapsed] = useState(!effectiveLeftOpen);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(!isSidebarOpen);
   const [layerCollapsed, setLayerCollapsed] = useState(!isLayerOpen);
   const [detailCollapsed, setDetailCollapsed] = useState(!isDetailOpen);
@@ -268,15 +285,33 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     }
   }, [isLayerOpen, isMounted, isDesktop, activeLayerPanelRef]);
 
+  // Synchronize controlled `effectiveLeftOpen` prop with imperative panel handle
+  useEffect(() => {
+    if (!isMounted || !isDesktop) return;
+    const handle = activeLeftPanelRef.current;
+    if (!handle) return;
+
+    if (effectiveLeftOpen && handle.isCollapsed()) {
+      handle.expand();
+      setLeftCollapsed(false);
+    } else if (!effectiveLeftOpen && !handle.isCollapsed()) {
+      handle.collapse();
+      setLeftCollapsed(true);
+    }
+  }, [effectiveLeftOpen, isMounted, isDesktop, activeLeftPanelRef]);
+
   // SSR / Pre-mount fallback skeleton to eliminate layout shift and hydration mismatches
   if (!isMounted) {
     return (
       <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}>
-        {/* Sidebar skeleton */}
-        <div className="hidden lg:flex w-64 h-full bg-surface-950 border-r border-surface-900 shrink-0" />
-        {/* Layer panel skeleton */}
-        <div className="hidden lg:flex w-72 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
-        {/* Map canvas placeholder */}
+        {leftPanelContent ? (
+          <div className="hidden lg:flex w-80 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
+        ) : (
+          <>
+            <div className="hidden lg:flex w-64 h-full bg-surface-950 border-r border-surface-900 shrink-0" />
+            <div className="hidden lg:flex w-72 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
+          </>
+        )}
         <div className="flex-1 h-full bg-surface-100 dark:bg-surface-900" />
       </div>
     );
@@ -292,8 +327,37 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {mapViewportContent}
         </div>
 
-        {/* Layer Panel Slide-over Sheet */}
-        {isLayerOpen && (
+        {/* Left Discovery Rail Slide-over Sheet */}
+        {leftPanelContent && effectiveLeftOpen && (
+          <div className="fixed inset-0 z-40 flex">
+            <div
+              className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
+              onClick={effectiveToggleLeft}
+              aria-hidden="true"
+            />
+            <div className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
+              <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
+                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
+                  Discovery & Intelligence
+                </span>
+                <button
+                  type="button"
+                  onClick={effectiveToggleLeft}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  aria-label="Close discovery panel"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto overscroll-contain">
+                {leftPanelContent}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Layer Panel Slide-over Sheet (Fallback when leftPanelContent not used) */}
+        {!leftPanelContent && isLayerOpen && (
           <div className="fixed inset-0 z-40 flex">
             <div
               className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
@@ -349,174 +413,291 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         className
       )}
     >
-      <PanelGroup
-        autoSaveId="map-workspace-layout"
-        direction="horizontal"
-        storage={workspaceLayoutStorage}
-        className="h-full w-full"
-      >
-        {/* PANEL 1: CollapsibleSidebar */}
-        <Panel
-          id="sidebar"
-          order={1}
-          minSize={15}
-          maxSize={30}
-          defaultSize={20}
-          collapsible={true}
-          ref={activeSidebarRef as RefObject<ImperativePanelHandle>}
-          onCollapse={() => setSidebarCollapsed(true)}
-          onExpand={() => setSidebarCollapsed(false)}
-          className={cn(
-            'h-full flex flex-col overflow-hidden bg-surface-950 border-r border-surface-900',
-            sidebarCollapsed && 'hidden',
-            isDraggingHandle && 'pointer-events-none'
-          )}
+      {leftPanelContent ? (
+        /* TRI-PANEL SPATIAL WORKBENCH (Phase 4 Evolution) */
+        <PanelGroup
+          autoSaveId="map-workbench-3panel-v1"
+          direction="horizontal"
+          storage={workspaceLayoutStorage}
+          className="h-full w-full"
         >
-          <div 
-            className="h-full w-full flex flex-col overflow-hidden"
-            aria-hidden={sidebarCollapsed || undefined}
-            style={{ display: sidebarCollapsed ? 'none' : 'flex' }}
+          {/* PANEL 1: Left Discovery Rail */}
+          <Panel
+            id="left-discovery"
+            order={1}
+            minSize={16}
+            maxSize={35}
+            defaultSize={22}
+            collapsible={true}
+            ref={activeLeftPanelRef as RefObject<ImperativePanelHandle>}
+            onCollapse={() => setLeftCollapsed(true)}
+            onExpand={() => setLeftCollapsed(false)}
+            className={cn(
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-r border-surface-200 dark:border-surface-800',
+              leftCollapsed && 'hidden',
+              isDraggingHandle && 'pointer-events-none'
+            )}
           >
-            {sidebarContent}
-          </div>
-        </Panel>
+            <div 
+              className="h-full w-full flex flex-col overflow-hidden"
+              aria-hidden={leftCollapsed || undefined}
+              style={{ display: leftCollapsed ? 'none' : 'flex' }}
+            >
+              {leftPanelContent}
+            </div>
+          </Panel>
 
-        {/* RESIZE HANDLE 1: Sidebar <-> LayerPanel */}
-        <WorkspaceResizeHandle
-          id="handle-sidebar"
-          label="Resize navigation sidebar"
-          onDragging={setIsDraggingHandle}
-        />
-
-        {/* PANEL 2: LayerPanel (Property Intelligence) */}
-        <Panel
-          id="layer-panel"
-          order={2}
-          minSize={15}
-          maxSize={25}
-          defaultSize={18}
-          collapsible={true}
-          ref={activeLayerPanelRef as RefObject<ImperativePanelHandle>}
-          onCollapse={() => setLayerCollapsed(true)}
-          onExpand={() => setLayerCollapsed(false)}
-          className={cn(
-            'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-r border-surface-200 dark:border-surface-800',
-            layerCollapsed && 'hidden',
-            isDraggingHandle && 'pointer-events-none'
-          )}
-        >
-          <div 
-            className="h-full w-full flex flex-col overflow-hidden"
-            aria-hidden={layerCollapsed || undefined}
-            style={{ display: layerCollapsed ? 'none' : 'flex' }}
-          >
-            {layerPanelContent}
-          </div>
-        </Panel>
-
-        {/* RESIZE HANDLE 2: LayerPanel <-> Map Viewport */}
-        <WorkspaceResizeHandle
-          id="handle-layer-panel"
-          label="Resize property intelligence panel"
-          onDragging={setIsDraggingHandle}
-        />
-
-        {/* PANEL 3: Map Area (Primary Interactive GIS Canvas) */}
-        <Panel
-          id="map-viewport"
-          order={3}
-          minSize={30}
-          className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
-        >
-          {/* Map canvas content */}
-          <div className="relative h-full w-full overflow-hidden">
-            {mapViewportContent}
-
-            {/* Map Interaction Shield during live resize dragging:
-                Prevents MapLibre GL WebGL canvas event listeners from capturing cursor */}
-            {isDraggingHandle && (
-              <div
-                className="absolute inset-0 z-40 bg-transparent cursor-col-resize pointer-events-auto"
-                aria-hidden="true"
-              />
-            )}
-
-            {/* Subtle Edge Affordance when Sidebar is collapsed */}
-            {sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => {
-                  activeSidebarRef.current?.expand();
-                  setSidebarCollapsed(false);
-                  onToggleSidebar?.();
-                }}
-                className="absolute left-2 top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-950/90 text-surface-200 hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                title="Expand Navigation Sidebar"
-                aria-label="Expand Navigation Sidebar"
-              >
-                <ChevronRight className="w-4 h-4 text-primary-400" />
-              </button>
-            )}
-
-            {/* Subtle Edge Affordance when Layer Panel is collapsed */}
-            {layerCollapsed && (
-              <button
-                type="button"
-                onClick={() => {
-                  activeLayerPanelRef.current?.expand();
-                  setLayerCollapsed(false);
-                  onToggleLayer?.();
-                }}
-                className={cn(
-                  "absolute top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                  sidebarCollapsed ? "left-12" : "left-2"
-                )}
-                title="Expand Property Intelligence Panel"
-                aria-label="Expand Property Intelligence Panel"
-              >
-                <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-              </button>
-            )}
-          </div>
-        </Panel>
-
-        {/* RESIZE HANDLE 3: Map Viewport <-> RightDetailDrawer (only active when drawer is open) */}
-        {!detailCollapsed && (
+          {/* RESIZE HANDLE 1: Left Discovery <-> Map Viewport */}
           <WorkspaceResizeHandle
-            id="handle-detail-drawer"
-            label="Resize property details drawer"
+            id="handle-left-discovery"
+            label="Resize left discovery rail"
             onDragging={setIsDraggingHandle}
           />
-        )}
 
-        {/* PANEL 4: RightDetailDrawer */}
-        <Panel
-          id="detail-drawer"
-          order={4}
-          minSize={20}
-          maxSize={45}
-          defaultSize={30}
-          collapsible={true}
-          ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
-          onCollapse={() => {
-            setDetailCollapsed(true);
-            onToggleDetail?.(false);
-          }}
-          onExpand={() => {
-            setDetailCollapsed(false);
-            onToggleDetail?.(true);
-          }}
-          className={cn(
-            'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-l border-surface-200 dark:border-surface-800 shadow-xl',
-            detailCollapsed && 'hidden',
-            isDraggingHandle && 'pointer-events-none'
+          {/* PANEL 2: Map Area (Primary Interactive GIS Canvas) */}
+          <Panel
+            id="map-viewport"
+            order={2}
+            minSize={30}
+            className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
+          >
+            <div className="relative h-full w-full overflow-hidden">
+              {mapViewportContent}
+
+              {/* Map Interaction Shield during live resize dragging */}
+              {isDraggingHandle && (
+                <div
+                  className="absolute inset-0 z-40 bg-transparent cursor-col-resize pointer-events-auto"
+                  aria-hidden="true"
+                />
+              )}
+
+              {/* Edge Affordance when Left Discovery is collapsed */}
+              {leftCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    activeLeftPanelRef.current?.expand();
+                    setLeftCollapsed(false);
+                    effectiveToggleLeft?.();
+                  }}
+                  className="absolute left-2 top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  title="Expand Discovery Rail"
+                  aria-label="Expand Discovery Rail"
+                >
+                  <ChevronRight className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                </button>
+              )}
+            </div>
+          </Panel>
+
+          {/* RESIZE HANDLE 2: Map Viewport <-> RightDetailDrawer */}
+          {!detailCollapsed && (
+            <WorkspaceResizeHandle
+              id="handle-detail-drawer"
+              label="Resize context intelligence drawer"
+              onDragging={setIsDraggingHandle}
+            />
           )}
+
+          {/* PANEL 3: Right Context Intelligence Drawer */}
+          <Panel
+            id="detail-drawer"
+            order={3}
+            minSize={20}
+            maxSize={45}
+            defaultSize={28}
+            collapsible={true}
+            ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
+            onCollapse={() => {
+              setDetailCollapsed(true);
+              onToggleDetail?.(false);
+            }}
+            onExpand={() => {
+              setDetailCollapsed(false);
+              onToggleDetail?.(true);
+            }}
+            className={cn(
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-l border-surface-200 dark:border-surface-800 shadow-xl',
+              detailCollapsed && 'hidden',
+              isDraggingHandle && 'pointer-events-none'
+            )}
+          >
+            <div 
+              className="h-full w-full flex flex-col overflow-hidden"
+              aria-hidden={detailCollapsed || undefined}
+              style={{ display: detailCollapsed ? 'none' : 'flex' }}
+            >
+              {detailDrawerContent}
+            </div>
+          </Panel>
+        </PanelGroup>
+      ) : (
+        /* LEGACY 4-PANEL LAYOUT (Fallback) */
+        <PanelGroup
+          autoSaveId="map-workspace-layout"
+          direction="horizontal"
+          storage={workspaceLayoutStorage}
+          className="h-full w-full"
         >
-          <div className="h-full w-full flex flex-col overflow-hidden">
-            {detailDrawerContent}
-          </div>
-        </Panel>
-      </PanelGroup>
+          {/* PANEL 1: CollapsibleSidebar */}
+          <Panel
+            id="sidebar"
+            order={1}
+            minSize={15}
+            maxSize={30}
+            defaultSize={20}
+            collapsible={true}
+            ref={activeSidebarRef as RefObject<ImperativePanelHandle>}
+            onCollapse={() => setSidebarCollapsed(true)}
+            onExpand={() => setSidebarCollapsed(false)}
+            className={cn(
+              'h-full flex flex-col overflow-hidden bg-surface-950 border-r border-surface-900',
+              sidebarCollapsed && 'hidden',
+              isDraggingHandle && 'pointer-events-none'
+            )}
+          >
+            <div 
+              className="h-full w-full flex flex-col overflow-hidden"
+              aria-hidden={sidebarCollapsed || undefined}
+              style={{ display: sidebarCollapsed ? 'none' : 'flex' }}
+            >
+              {sidebarContent}
+            </div>
+          </Panel>
+
+          {/* RESIZE HANDLE 1: Sidebar <-> LayerPanel */}
+          <WorkspaceResizeHandle
+            id="handle-sidebar"
+            label="Resize navigation sidebar"
+            onDragging={setIsDraggingHandle}
+          />
+
+          {/* PANEL 2: LayerPanel (Property Intelligence) */}
+          <Panel
+            id="layer-panel"
+            order={2}
+            minSize={15}
+            maxSize={25}
+            defaultSize={18}
+            collapsible={true}
+            ref={activeLayerPanelRef as RefObject<ImperativePanelHandle>}
+            onCollapse={() => setLayerCollapsed(true)}
+            onExpand={() => setLayerCollapsed(false)}
+            className={cn(
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-r border-surface-200 dark:border-surface-800',
+              layerCollapsed && 'hidden',
+              isDraggingHandle && 'pointer-events-none'
+            )}
+          >
+            <div 
+              className="h-full w-full flex flex-col overflow-hidden"
+              aria-hidden={layerCollapsed || undefined}
+              style={{ display: layerCollapsed ? 'none' : 'flex' }}
+            >
+              {layerPanelContent}
+            </div>
+          </Panel>
+
+          {/* RESIZE HANDLE 2: LayerPanel <-> Map Viewport */}
+          <WorkspaceResizeHandle
+            id="handle-layer-panel"
+            label="Resize property intelligence panel"
+            onDragging={setIsDraggingHandle}
+          />
+
+          {/* PANEL 3: Map Area (Primary Interactive GIS Canvas) */}
+          <Panel
+            id="map-viewport"
+            order={3}
+            minSize={30}
+            className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
+          >
+            <div className="relative h-full w-full overflow-hidden">
+              {mapViewportContent}
+
+              {isDraggingHandle && (
+                <div
+                  className="absolute inset-0 z-40 bg-transparent cursor-col-resize pointer-events-auto"
+                  aria-hidden="true"
+                />
+              )}
+
+              {sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    activeSidebarRef.current?.expand();
+                    setSidebarCollapsed(false);
+                    onToggleSidebar?.();
+                  }}
+                  className="absolute left-2 top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-950/90 text-surface-200 hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  title="Expand Navigation Sidebar"
+                  aria-label="Expand Navigation Sidebar"
+                >
+                  <ChevronRight className="w-4 h-4 text-primary-400" />
+                </button>
+              )}
+
+              {layerCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    activeLayerPanelRef.current?.expand();
+                    setLayerCollapsed(false);
+                    onToggleLayer?.();
+                  }}
+                  className={cn(
+                    "absolute top-3 z-30 flex items-center justify-center p-2 rounded-xl bg-surface-50/90 dark:bg-surface-900/90 text-surface-700 dark:text-surface-200 hover:text-primary-600 border border-surface-200 dark:border-surface-700 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    sidebarCollapsed ? "left-12" : "left-2"
+                  )}
+                  title="Expand Property Intelligence Panel"
+                  aria-label="Expand Property Intelligence Panel"
+                >
+                  <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                </button>
+              )}
+            </div>
+          </Panel>
+
+          {/* RESIZE HANDLE 3: Map Viewport <-> RightDetailDrawer */}
+          {!detailCollapsed && (
+            <WorkspaceResizeHandle
+              id="handle-detail-drawer"
+              label="Resize property details drawer"
+              onDragging={setIsDraggingHandle}
+            />
+          )}
+
+          {/* PANEL 4: RightDetailDrawer */}
+          <Panel
+            id="detail-drawer"
+            order={4}
+            minSize={20}
+            maxSize={45}
+            defaultSize={30}
+            collapsible={true}
+            ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
+            onCollapse={() => {
+              setDetailCollapsed(true);
+              onToggleDetail?.(false);
+            }}
+            onExpand={() => {
+              setDetailCollapsed(false);
+              onToggleDetail?.(true);
+            }}
+            className={cn(
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-l border-surface-200 dark:border-surface-800 shadow-xl',
+              detailCollapsed && 'hidden',
+              isDraggingHandle && 'pointer-events-none'
+            )}
+          >
+            <div className="h-full w-full flex flex-col overflow-hidden">
+              {detailDrawerContent}
+            </div>
+          </Panel>
+        </PanelGroup>
+      )}
     </div>
   );
 };
