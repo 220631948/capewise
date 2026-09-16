@@ -432,11 +432,8 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // ============================================================
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
-export const CCT_OPEN_DATA_CONFIG = {
-  parcelsEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
-  zoningEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
-  openDataPortalQueryUrl: 'https://opendata.arcgis.com/api/v3/datasets',
-};
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+export { CCT_OPEN_DATA_CONFIG };
 
 async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
   const origin = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');

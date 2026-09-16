@@ -50,7 +50,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { CCT_OPEN_DATA_CONFIG } from '@/source_connectors/cctOpenDataClient';
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
 

@@ -41,8 +41,17 @@
 import { useMemo } from 'react';
 import { useAnnotations } from './useAnnotations';
 import { useDrawings } from './useDrawings';
-import * as turf from '@turf/turf';
-import { FeatureCollection, Point, Feature } from 'geojson';
+// Modular @turf imports (tree-shaken). Heatmap uses: point(Feature), centroid(Feature),
+// featureCollection(points).
+import { point, featureCollection } from '@turf/helpers';
+import { centroid } from '@turf/centroid';
+import type { Feature, FeatureCollection, Point } from 'geojson';
+
+const turf = {
+  point,
+  centroid,
+  featureCollection,
+};
 
 /**
  * Hook to generate a heatmap GeoJSON from project activity (drawings and annotations).
