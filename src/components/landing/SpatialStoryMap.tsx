@@ -46,7 +46,6 @@
 
 import React, { useEffect } from "react";
 import { motion } from "motion/react";
-import { cn } from "@/lib/utils";
 
 export interface StoryCameraState {
   id: string;

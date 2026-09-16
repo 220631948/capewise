@@ -48,7 +48,6 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import { point, circle } from "@turf/turf";
-import { cn } from "@/lib/utils";
 import { isValidLngLat } from "./heroInspectPoints";
 
 export interface LandingMiniMapProps {

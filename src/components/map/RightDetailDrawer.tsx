@@ -188,11 +188,15 @@ import { Parcel3DMassingCard } from './Parcel3DMassingCard';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
+import { DrawerTabBar } from '@/components/map/drawer/DrawerTabBar';
+import { EmbeddedAiIntelligenceView } from '@/components/map/ai/EmbeddedAiIntelligenceView';
+import { MultiParcelPortfolioSummary } from '@/components/map/selection/MultiParcelPortfolioSummary';
 
 const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
 
 export type RightDetailDrawerTab =
   | 'overview'
+  | 'ai'
   | 'massing3d'
   | 'planning'
   | 'tax'
@@ -211,6 +215,11 @@ interface RightDetailDrawerProps {
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
   feature?: ErfRecord | null;
+  selectedParcels?: ErfRecord[];
+  onClearSelection?: () => void;
+  onSelectSingleParcel?: (parcel: ErfRecord) => void;
+  onBulkExport?: () => void;
+  onBulkAddDeal?: () => void;
   showBuffer?: boolean;
   setShowBuffer?: (show: boolean) => void;
   bufferResults?: SpatialQueryResult[];
@@ -574,6 +583,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     { id: 'notes' as const, label: 'Annotations' },
   ] : [
     { id: 'overview' as const, label: 'Overview' },
+    { id: 'ai' as const, label: 'AI Intel' },
     { id: 'massing3d' as const, label: '3D Massing' },
     { id: 'planning' as const, label: 'Planning' },
     { id: 'tax' as const, label: 'Tax & UDZ' },
@@ -684,28 +694,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       </div>
 
       {feature && (
-        <div className="flex px-2 pt-2 gap-1 border-b border-surface-200 dark:border-surface-800 shrink-0 bg-surface-50 dark:bg-surface-900 overflow-x-auto scrollbar-hide" role="tablist" aria-label="Parcel detail tabs">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              aria-controls={`panel-${tab.id}`}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "px-3 py-2 min-h-[44px] text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0",
-                activeTab === tab.id ? "bg-surface-50 dark:bg-surface-900 text-primary-600 border border-b-0 border-surface-200 dark:border-surface-800 relative top-[1px]" : "text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800"
-              )}
-            >
-              {tab.label}
-              {tab.id === 'notes' && featureAnnotations.length > 0 && (
-                <span className="ml-1.5 inline-flex items-center justify-center bg-primary-100 dark:bg-primary-900 text-primary-700 dark:text-primary-300 text-[9px] rounded-full h-4 w-4" aria-label={`${featureAnnotations.length} notes`}>
-                  {featureAnnotations.length}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        <DrawerTabBar
+          tabs={tabs}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          annotationCount={featureAnnotations.length}
+        />
       )}
 
       <div className="flex-1 overflow-y-auto overscroll-contain p-4 flex flex-col gap-6">
@@ -890,10 +884,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   feature={feature}
                   onAddDeal={() => setIsAddDealOpen(true)}
                   onAskAI={() => {
-                    window.dispatchEvent(new CustomEvent("capewise:open-gis-agent"));
-                    window.dispatchEvent(new CustomEvent("capewise:gis-agent:query", {
-                      detail: { query: `Analyze ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || "Cape Town"} for zoning bulk and statutory rates` }
-                    }));
+                    setActiveTab('ai');
                   }}
                   onGenerateReport={async () => {
                     if (feature) {
@@ -1546,6 +1537,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       </div>
                     )}
                   </div>
+              </div>
+            )}
+
+            {activeTab === 'ai' && feature && (
+              <div id="panel-ai" role="tabpanel" aria-label="Embedded AI Spatial Intelligence" className="space-y-4 animate-in fade-in">
+                <EmbeddedAiIntelligenceView feature={feature} />
               </div>
             )}
 
@@ -2424,7 +2421,41 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 };
 
 export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
-  if (!props.isOpen || !props.feature) return null;
+  if (!props.isOpen) return null;
+
+  if (props.selectedParcels && props.selectedParcels.length > 1) {
+    return (
+      <DrawerErrorBoundary>
+        <div className={cn("h-full w-full bg-surface-50 dark:bg-surface-950 flex flex-col overflow-hidden", props.className)}>
+          <div className="p-3 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between shrink-0">
+            <span className="text-xs font-bold uppercase tracking-wider font-display text-surface-900 dark:text-surface-100">
+              Portfolio Selection ({props.selectedParcels.length})
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => props.setIsOpen(false)}
+              className="h-8 w-8 text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer"
+              aria-label="Close portfolio summary"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4">
+            <MultiParcelPortfolioSummary
+              selectedParcels={props.selectedParcels}
+              onSelectParcel={props.onSelectSingleParcel}
+              onClearAll={props.onClearSelection}
+              onBulkExport={props.onBulkExport}
+              onBulkAddDeal={props.onBulkAddDeal}
+            />
+          </div>
+        </div>
+      </DrawerErrorBoundary>
+    );
+  }
+
+  if (!props.feature) return null;
 
   return (
     <DrawerErrorBoundary>
