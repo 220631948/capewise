@@ -167,6 +167,16 @@
   --shadow-elevation-1: var(--elevation-1);
   --shadow-elevation-2: var(--elevation-2);
   --shadow-elevation-3: var(--elevation-3);
+
+  /* Canvas Z-Index tokens — structured spatial hierarchy
+     Generates utilities: z-canvas, z-overlays, z-controls, z-rail, z-drawer, z-dialog, z-toast. */
+  --z-canvas: 0;
+  --z-overlays: 10;
+  --z-controls: 20;
+  --z-rail: 30;
+  --z-drawer: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
 }
 
 :root {
