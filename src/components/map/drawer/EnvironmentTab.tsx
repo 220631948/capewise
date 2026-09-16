@@ -1,0 +1,196 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/drawer/EnvironmentTab.tsx
+ * PURPOSE:
+ *   Environmental risk intelligence, atmospheric monitoring, wildfire,
+ *   solar potential, and 500m catchment buffer analysis tab for RightDetailDrawer.
+ *
+ * RESPONSIBILITIES:
+ *   - Render PropertySpatialContextCard (atmosphere, fire, seismic, NDVI)
+ *   - Host EnvironmentalSummaryCard, AirQualityPanel, and SolarPotentialPanel
+ *   - Render NeighborhoodProfile
+ *   - Provide 500m walking catchment buffer trigger and results inspection
+ *
+ * ARCHITECTURE ROLE:
+ *   Environmental and climate risk tab inside RightDetailDrawer. Extracted in Phase 3.
+ *
+ * KEY ELEMENTS:
+ *   - EnvironmentTab (exported React.FC component)
+ *   - PropertySpatialContextCard integration
+ *   - SolarPotentialPanel & AirQualityPanel
+ *   - 500m Catchment buffer scanner
+ *
+ * DEPENDENCIES:
+ *   - react, lucide-react (Layers, CircleDashed, Activity, Check, X)
+ *   - @/components/ui/Button
+ *   - @/components/map/PropertySpatialContextCard
+ *   - @/components/map/EnvironmentalSummaryCard
+ *   - @/components/env/SolarPotentialPanel
+ *   - @/components/env/AirQualityPanel
+ *   - @/components/neighborhood/NeighborhoodProfile
+ *   - @/lib/utils (cn)
+ *   - ./types (DrawerTabComponentProps)
+ *
+ * DATA FLOW:
+ *   Input: DrawerTabComponentProps (feature, buffer states, callbacks)
+ *   Output: Buffer trigger events and save to drawings
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
+ *
+ * AI AGENT NOTES:
+ *   - Design tokens: surface-*, primary-*, state-* scales only
+ *   - 44px min-height for action buttons
+ * ============================================================
+ */
+
+import React from 'react';
+import { Layers, Activity, Check, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
+import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
+import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
+import { AirQualityPanel } from '@/components/env/AirQualityPanel';
+import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
+import { cn } from '@/lib/utils';
+import type { DrawerTabComponentProps } from './types';
+
+export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
+  feature,
+  showBuffer,
+  setShowBuffer,
+  bufferResults,
+  isAnalyzingBuffer,
+  onSaveBufferToDrawings,
+  isSavingBuffer,
+  className,
+}) => {
+  return (
+    <div className={cn("space-y-4 animate-in fade-in", className)}>
+      {/* Real-time Environmental & Spatial Context Dossier */}
+      <PropertySpatialContextCard feature={feature} />
+
+      {/* 500m Geodesic Catchment Walking Buffer Scanner */}
+      {setShowBuffer && (
+        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="h-9 w-9 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                <Layers className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+                    500m Catchment Buffer
+                  </h5>
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-full">
+                    ~6 min walk
+                  </span>
+                </div>
+                <p className="text-xs text-surface-500 dark:text-surface-400 leading-relaxed mt-0.5">
+                  Geodesic walking catchment (0.785 km²) analyzing adjacent amenities, transit corridors, and zoning mix.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <Button
+              variant={showBuffer ? "secondary" : "primary"}
+              size="sm"
+              className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer"
+              onClick={() => setShowBuffer(!showBuffer)}
+            >
+              {showBuffer ? (
+                <>
+                  <X className="w-3.5 h-3.5 mr-1.5" />
+                  Clear 500m Buffer
+                </>
+              ) : (
+                <>
+                  <Activity className="w-3.5 h-3.5 mr-1.5" />
+                  Scan 500m Catchment
+                </>
+              )}
+            </Button>
+
+            {showBuffer && onSaveBufferToDrawings && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isSavingBuffer || isAnalyzingBuffer}
+                className="min-h-[44px] text-xs font-medium border-violet-500/30 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 cursor-pointer shrink-0"
+                onClick={() => onSaveBufferToDrawings()}
+              >
+                {isSavingBuffer ? (
+                  <Activity className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                Save to Drawings
+              </Button>
+            )}
+          </div>
+
+          {showBuffer && (
+            <div className="pt-2 border-t border-surface-200 dark:border-surface-800 space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">
+                  Catchment Intelligence
+                </span>
+                {isAnalyzingBuffer && (
+                  <div className="flex items-center gap-1.5 text-[10px] text-primary-500 font-mono">
+                    <Activity className="h-3 w-3 animate-spin" />
+                    <span>Scanning vector layers…</span>
+                  </div>
+                )}
+              </div>
+
+              {bufferResults.length === 0 && !isAnalyzingBuffer ? (
+                <div className="p-3 bg-surface-100 dark:bg-surface-800/50 border border-surface-200 dark:border-surface-700/50 rounded-lg text-center space-y-1">
+                  <p className="text-xs font-medium text-surface-700 dark:text-surface-300">
+                    No intersecting features detected in active layers.
+                  </p>
+                  <p className="text-[11px] text-surface-400">
+                    Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left panel to detect specific amenities.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {bufferResults.map((group, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs"
+                    >
+                      <span className="font-semibold text-surface-800 dark:text-surface-200">{group.category}</span>
+                      <span className="font-mono text-primary-600 dark:text-primary-400 font-bold">
+                        {group.count} features
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Solar Potential & Air Quality Panels */}
+      {feature?.center && (() => {
+        const centerCoords = Array.isArray(feature.center)
+          ? { lat: (feature.center as unknown as [number, number])[1], lng: (feature.center as unknown as [number, number])[0] }
+          : feature.center;
+        return (
+          <>
+            <SolarPotentialPanel center={centerCoords} />
+            <AirQualityPanel center={centerCoords} />
+          </>
+        );
+      })()}
+
+      {/* Environmental Summary Card & Neighborhood Profile */}
+      <EnvironmentalSummaryCard feature={feature} />
+      <NeighborhoodProfile feature={feature} />
+    </div>
+  );
+};

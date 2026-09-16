@@ -346,6 +346,9 @@ import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
+import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
+import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
+import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
@@ -1338,6 +1341,23 @@ export const MapPage = () => {
     }
     return null;
   })();
+
+  const [leftDiscoveryTool, setLeftDiscoveryTool] = useState<LeftDiscoveryTool>('layers');
+
+  const selectedParcelsList = useMemo(() => {
+    return spatialSelection.selectedFeatures.map((f) => {
+      const props = (f.properties || {}) as Record<string, unknown>;
+      return {
+        id: String(f.id),
+        erfNumber: String(props.ERF_NO || props.erfNumber || f.id || 'N/A'),
+        suburb: String(props.SUBURB || props.suburb || 'Cape Town'),
+        zoningCode: String(props.ZONING_CODE || props.ZONING || props.zoning || 'Unzoned'),
+        zoning: String(props.ZONING || props.zoning || 'Unzoned'),
+        extentSqm: Number(props.EXTENT || props.extentSqm || props['SHAPE.STArea()'] || 0),
+        valuationZar: Number(props.VALUATION || props.valuationZar || props.lastValuation || 0),
+      } as unknown as ErfRecord;
+    });
+  }, [spatialSelection.selectedFeatures]);
 
   // Animated camera transition for 2D vs 3D map views
   const handleToggle3D = useCallback(() => {
@@ -6720,9 +6740,13 @@ export const MapPage = () => {
               />
             ) : (
               <RightDetailDrawer
-                isOpen={drawerOpen}
+                isOpen={drawerOpen || selectedParcelsList.length > 1}
                 setIsOpen={setDrawerOpen}
                 feature={selectedErf}
+                selectedParcels={selectedParcelsList}
+                onClearSelection={() => spatialSelection.clear()}
+                onSelectSingleParcel={(p) => setSelectedErf(p)}
+                onBulkExport={() => setShowExportDialog(true)}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 bufferResults={bufferResults}
@@ -6745,7 +6769,7 @@ export const MapPage = () => {
         }
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
         isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo)}
+        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleDetail={(open) => {
