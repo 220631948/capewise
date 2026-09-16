@@ -17,10 +17,11 @@
  *
  * CHANGE NOTES:
  *   - B4: centralized hard-coded email checks (2026-08-17)
+ *   - Defensive optional chaining on import.meta?.env for Node/tsx script compatibility
  * ============================================================
  */
 
-const EMAIL_LIST = ((import.meta.env.VITE_ADMIN_EMAILS as string | undefined) ?? '')
+const EMAIL_LIST = (((typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_ADMIN_EMAILS : undefined) as string | undefined) ?? '')
   .split(',')
   .map((s) => s.trim().toLowerCase())
   .filter(Boolean);
