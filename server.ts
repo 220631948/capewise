@@ -2742,14 +2742,45 @@ Your answers MUST adhere to the following rules:
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const { uid, maintainerId } = req.body;
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    const { uid } = req.body;
+    if (!uid || typeof uid !== 'string') {
+      return res.status(400).json({ error: "Invalid parameters: uid string is required" });
+    }
 
     try {
+      // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      const isTenantAdmin = callerRole === 'tenant_admin';
+
+      if (!isSuper && !isTenantAdmin) {
+        return res.status(403).json({ error: "Forbidden: Only administrators can force password reset" });
+      }
+
+      const targetUser = await adminApp.auth().getUser(uid);
+      const targetClaims = targetUser.customClaims || {};
+      const targetTenantId = targetClaims.tenantId;
+
+      if (!isSuper && callerTenantId !== targetTenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot force password reset for a user in a different tenant" });
+      }
+
+      if (!targetUser.email) {
+        return res.status(400).json({ error: "Target user has no email address associated" });
+      }
+
       // Revoke refresh tokens to force re-auth
       await adminApp.auth().revokeRefreshTokens(uid);
-      const userRecord = await adminApp.auth().getUser(uid);
       
-      const resetLink = await adminApp.auth().generatePasswordResetLink(userRecord.email as string);
+      const resetLink = await adminApp.auth().generatePasswordResetLink(targetUser.email);
 
       res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
     } catch (err: any) {
