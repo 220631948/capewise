@@ -259,15 +259,15 @@ export const MapCanvasStatusOverlay: React.FC<{
   }, []);
 
   const loadingLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([, s]) => s.loading),
+    () => Object.entries(statusByLayer).filter(([, s]) => (s as LayerFetchStatus).loading),
     [statusByLayer]
   );
   const errorLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([, s]) => !!s.error),
+    () => Object.entries(statusByLayer).filter(([, s]) => !!(s as LayerFetchStatus).error),
     [statusByLayer]
   );
   const zoomGatedLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
+    () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && (s as LayerFetchStatus).zoomGated),
     [statusByLayer, activeLayers]
   );
   const hasActiveLayers = activeLayers.length > 0;
@@ -345,7 +345,7 @@ export const MapCanvasStatusOverlay: React.FC<{
           className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
-            Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
+                Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => (s as LayerFetchStatus).minzoom || 13))}+)
           </span>
         </div>
       )}

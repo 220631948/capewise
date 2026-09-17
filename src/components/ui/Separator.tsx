@@ -38,11 +38,13 @@ import { cn } from "@/lib/utils";
 const Separator = React.forwardRef<
   React.ElementRef<typeof SeparatorPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof SeparatorPrimitive.Root>
->(({ className, orientation = "horizontal", decorative = true, ...props }, ref) => (
+>(({ className, orientation = "horizontal", decorative = true, ...props }, ref) => {
+  const validOrientation = orientation === "vertical" ? "vertical" : "horizontal";
+  return (
   <SeparatorPrimitive.Root
     ref={ref}
     decorative={decorative}
-    orientation={orientation}
+    orientation={validOrientation}
     className={cn(
       "shrink-0 bg-surface-200 dark:bg-surface-700",
       orientation === "horizontal" ? "h-[1px] w-full" : "h-full w-[1px]",
@@ -50,7 +52,8 @@ const Separator = React.forwardRef<
     )}
     {...props}
   />
-));
+  );
+});
 Separator.displayName = SeparatorPrimitive.Root.displayName;
 
 export { Separator };

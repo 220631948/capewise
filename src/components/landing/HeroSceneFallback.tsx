@@ -82,6 +82,7 @@ interface Bar {
   fillLeft: string;
   fillRight: string;
   label?: string;
+  key?: React.Key;
 }
 
 function BarBlock({ x, y, h, w, fillTop, fillLeft, fillRight, label }: Bar) {

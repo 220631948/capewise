@@ -219,7 +219,10 @@ interface DrawerErrorBoundaryState {
   error: Error | null;
 }
 class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, DrawerErrorBoundaryState> {
-  state: DrawerErrorBoundaryState = { hasError: false, error: null };
+  constructor(props: DrawerErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, error };
   }

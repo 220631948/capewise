@@ -71,23 +71,30 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       icon: "min-h-[44px] min-w-[44px]",
     };
 
-    const Comp = asChild ? Slot : "button";
+    if (asChild) {
+      return (
+        <Slot
+          className={cn(baseStyles, variants[variant], sizes[size], loading && "opacity-70 cursor-wait pointer-events-none", className)}
+          ref={ref}
+          aria-busy={loading || undefined}
+          {...props}
+        >
+          {children}
+        </Slot>
+      );
+    }
 
     return (
-      <Comp
+      <button
         className={cn(baseStyles, variants[variant], sizes[size], loading && "opacity-70 cursor-wait pointer-events-none", className)}
         ref={ref}
         disabled={disabled || loading}
         aria-busy={loading || undefined}
         {...props}
       >
-        {asChild ? children : (
-          <>
-            {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
-            {children}
-          </>
-        )}
-      </Comp>
+        {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
+        {children}
+      </button>
     );
   }
 );
