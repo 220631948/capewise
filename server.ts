@@ -6800,27 +6800,40 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const adminUser = await adminApp.auth().getUser(decodedToken.uid);
-      const adminRole = adminUser.customClaims?.role;
-      const adminTenant = adminUser.customClaims?.tenantId;
+      const adminClaims = adminUser.customClaims || {};
+      const callerRole = adminClaims.role || decodedToken.role;
+      const callerTenant = adminClaims.tenantId || decodedToken.tenantId;
 
-      if (adminRole !== 'superadmin' && !(adminRole === 'tenant_admin' && adminTenant === targetTenantId)) {
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(adminClaims.isSuperAdmin);
+      const isTenantAdmin = callerRole === 'tenant_admin';
+
+      if (!isSuper && !(isTenantAdmin && callerTenant === targetTenantId)) {
          return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
       }
 
-      // Find or create user
+      // Role allowlist & anti-escalation (AGENTS.md RBAC guardrail)
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (!ASSIGNABLE_ROLES.includes(role)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+      if (!isSuper && role === 'super_admin') {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
+      }
+
+      // Find or create user with cryptographically secure random password
       let targetUser;
       try {
          targetUser = await adminApp.auth().getUserByEmail(email);
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
-             // For production, maybe they create user. Here we assume user exists or we create one
-             targetUser = await adminApp.auth().createUser({ email, password: 'defaultPassword123!', emailVerified: true });
+             const randomPassword = crypto.randomBytes(24).toString('hex');
+             targetUser = await adminApp.auth().createUser({ email, password: randomPassword, emailVerified: true });
          } else {
              throw e;
          }
       }
 
-      const claims = { role, tenantId: targetTenantId };
+      const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
       await adminApp.auth().setCustomUserClaims(targetUser.uid, claims);
 
       const firestoreUser = {
@@ -6828,10 +6841,12 @@ Your answers MUST adhere to the following rules:
         email: email,
         role: role,
         tenantId: targetTenantId,
-        isSuperAdmin: false
+        isSuperAdmin: role === 'super_admin',
+        updatedAt: FieldValue.serverTimestamp()
       };
 
       await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
+      await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
 
       res.json({ message: "Member added successfully", uid: targetUser.uid });
     } catch (err: any) {
