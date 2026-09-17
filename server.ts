@@ -722,11 +722,27 @@ async function startServer() {
   app.post('/api/process-geojson', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     const { layerId, geojson, tenantId } = req.body;
     
     if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
 
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      if (!isSuper && tenantId && callerTenantId !== tenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
+      }
+
       console.log(`Processing GeoJSON for layer ${layerId}...`);
       // Simulate heavy processing/validation
       const featureCount = geojson.features?.length || 0;
@@ -749,9 +765,25 @@ async function startServer() {
   app.post('/api/recompute-tiles', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     const { tenantId, dataCollection } = req.body;
 
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      if (!isSuper && tenantId && callerTenantId !== tenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
+      }
+
       console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${tenantId}...`);
       // In a real environment, this would call tippecanoe or a tile server API
       // Here we just simulate success
@@ -2295,7 +2327,20 @@ Your answers MUST adhere to the following rules:
   app.get('/api/admin/auth-diagnostics', async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const role = callerClaims.role || decodedToken.role;
+      const isSuper = role === 'super_admin' || role === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      if (!isSuper) {
+        return res.status(403).json({ error: "Forbidden: Only super administrators can access auth diagnostics" });
+      }
+
       const expectedUsers = [
         { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
         { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
@@ -2742,14 +2787,39 @@ Your answers MUST adhere to the following rules:
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const { uid, maintainerId } = req.body;
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    const { uid } = req.body;
+    if (!uid) return res.status(400).json({ error: "Missing required parameter: uid" });
 
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      const isTenantAdmin = callerRole === 'tenant_admin';
+
+      if (!isSuper && !isTenantAdmin) {
+        return res.status(403).json({ error: "Forbidden: Only administrators can force password reset" });
+      }
+
+      // Retrieve target user and verify tenant scoping
+      const targetUserRecord = await adminApp.auth().getUser(uid);
+      const targetClaims = targetUserRecord.customClaims || {};
+      const targetTenantId = targetClaims.tenantId;
+
+      if (!isSuper && callerTenantId !== targetTenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot reset password for a user in a different tenant" });
+      }
+
       // Revoke refresh tokens to force re-auth
       await adminApp.auth().revokeRefreshTokens(uid);
-      const userRecord = await adminApp.auth().getUser(uid);
       
-      const resetLink = await adminApp.auth().generatePasswordResetLink(userRecord.email as string);
+      const resetLink = await adminApp.auth().generatePasswordResetLink(targetUserRecord.email as string);
 
       res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
     } catch (err: any) {
