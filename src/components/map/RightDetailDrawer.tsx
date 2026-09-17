@@ -880,9 +880,16 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   const nextAction = relatedDeals.length > 0 ? `Advance ${relatedDeals[0].projectName} from ${DEAL_STAGE_LABELS[relatedDeals[0].stage as never] ?? relatedDeals[0].stage} → next stage` : 'Create deal to track acquisition · then run valuation & due diligence';
                   return (
                     <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3" role="region" aria-label="Core property identity">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200 flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5 text-primary-600" aria-hidden /> Property Identity</h3>
-                        {isDemoArea && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Demo fixture</span>}
+                        <div className="flex items-center gap-1.5">
+                          {isLowLyingCatchment && (
+                            <span className="rounded-full border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300 flex items-center gap-1">
+                              <Waves className="w-3 h-3 text-cyan-500" /> 🌊 Low-Lying Catchment
+                            </span>
+                          )}
+                          {isDemoArea && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Demo fixture</span>}
+                        </div>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
