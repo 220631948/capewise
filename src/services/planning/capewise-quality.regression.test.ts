@@ -94,6 +94,7 @@ import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
+import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -833,6 +834,11 @@ async function main(): Promise<void> {
     const sgEmpty = formatSyntheticSg26('');
     assert.equal(sgEmpty.length, 26);
     assert.ok(!sgEmpty.includes('NaN'), 'SG26 must never contain NaN');
+
+    // Synthetic record generation exposes valid sg26Code and zoning pill metadata
+    const synth = generateSyntheticErfRecord('1029', 'Cafda Village');
+    assert.ok(synth.sg26Code && synth.sg26Code.length === 26, 'Synthetic Erf record must populate 26-char sg26Code');
+    assert.ok(synth.zoning, 'Synthetic Erf record must populate zoning');
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
