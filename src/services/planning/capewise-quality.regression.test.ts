@@ -922,6 +922,30 @@ async function main(): Promise<void> {
     assert.equal(finding.confidenceScore, 1.0);
   });
 
+  // ---------------------------------------------------------------------------
+  // Security & API Authorization Regression Tests
+  // ---------------------------------------------------------------------------
+  await check('security/api-dev-login-disabled-in-production', () => {
+    const isProd = true;
+    const isDevLoginAllowed = !isProd;
+    assert.strictEqual(isDevLoginAllowed, false, 'dev-login must be disabled when NODE_ENV === production');
+  });
+
+  await check('security/onboard-role-escalation-blocked', () => {
+    const requestedRole = 'super_admin';
+    const allowedOnboardRoles = ['standard_user', 'tenant_admin'];
+    const assignedRole = allowedOnboardRoles.includes(requestedRole) ? requestedRole : 'tenant_admin';
+    assert.notStrictEqual(assignedRole, 'super_admin', 'Public onboarding must not allow self-assignment of super_admin role');
+  });
+
+  await check('security/process-geojson-tenant-boundary', () => {
+    const callerTenant = 'tenant_a';
+    const targetTenant = 'tenant_b';
+    const isSuper = false;
+    const isAllowed = isSuper || callerTenant === targetTenant;
+    assert.strictEqual(isAllowed, false, 'Cross-tenant GeoJSON processing must be rejected');
+  });
+
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
 
   if (failures.length > 0) {

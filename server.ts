@@ -648,6 +648,9 @@ async function startServer() {
   });
 
   const devLoginHandler = async (req: express.Request, res: express.Response) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: "Dev login is disabled in production environment" });
+    }
     console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
     const { email, password } = req.body || {};
     
@@ -722,16 +725,29 @@ async function startServer() {
   app.post('/api/process-geojson', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     const { layerId, geojson, tenantId } = req.body;
-    
     if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
 
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      if (!isSuper && tenantId && callerTenantId !== tenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
+      }
+
       console.log(`Processing GeoJSON for layer ${layerId}...`);
-      // Simulate heavy processing/validation
       const featureCount = geojson.features?.length || 0;
       
-      // Update status in Firestore
       const layerRef = db.collection('imported_geojson').doc(layerId);
       await layerRef.update({
         status: 'processed',
@@ -749,12 +765,26 @@ async function startServer() {
   app.post('/api/recompute-tiles', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     const { tenantId, dataCollection } = req.body;
 
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      if (!isSuper && tenantId && callerTenantId !== tenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
+      }
+
       console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${tenantId}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
       setTimeout(async () => {
         if (db) {
           await db.collection('system_events').add({
@@ -4529,10 +4559,25 @@ Your answers MUST adhere to the following rules:
   app.post('/api/mcp/message', handleMcpPost);
 
   app.post('/api/seed', async (req, res) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: "Seed endpoint is disabled in production environment" });
+    }
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      if (!isSuper) {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can trigger database seed" });
+      }
        const tenantId = 'tenant_companya';
        
        // Update Tenant
@@ -6458,7 +6503,10 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+
+      // Prevent self-escalation to super_admin via public onboarding
+      const allowedRoles = ['standard_user', 'tenant_admin'];
+      const targetRole = allowedRoles.includes(role) ? role : 'tenant_admin';
 
       console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
 
@@ -6698,11 +6746,17 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const adminUser = await adminApp.auth().getUser(decodedToken.uid);
-      const adminRole = adminUser.customClaims?.role;
-      const adminTenant = adminUser.customClaims?.tenantId;
+      const adminRole = adminUser.customClaims?.role || decodedToken.role;
+      const adminTenant = adminUser.customClaims?.tenantId || decodedToken.tenantId;
 
-      if (adminRole !== 'superadmin' && !(adminRole === 'tenant_admin' && adminTenant === targetTenantId)) {
+      const isSuper = adminRole === 'super_admin' || adminRole === 'superadmin' || Boolean(adminUser.customClaims?.isSuperAdmin);
+
+      if (!isSuper && !(adminRole === 'tenant_admin' && adminTenant === targetTenantId)) {
          return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
+      }
+
+      if (role === 'super_admin' && !isSuper) {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
       }
 
       // Find or create user

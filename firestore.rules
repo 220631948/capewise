@@ -150,9 +150,9 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
-    // ─── Users Collection (mirror with anti-role-escalation guard) ────
+    // ─── Users Collection (mirror with anti-role-escalation guard & tenant isolation) ────
     match /users/{uid} {
-      allow read: if isAuth();
+      allow read: if isOwner(uid) || isSuperAdmin() || (isAuth() && isDocTenantMember());
       allow create: if isOwner(uid) && isRequestUidMatch();
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
@@ -163,9 +163,9 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // ─── User Profiles (with anti-role-escalation guard) ──────────────
+    // ─── User Profiles (with anti-role-escalation guard & tenant isolation) ──────────────
     match /user_profiles/{uid} {
-      allow read: if isAuth();
+      allow read: if isOwner(uid) || isSuperAdmin() || (isAuth() && isDocTenantMember());
       allow create: if isOwner(uid) && isRequestUidMatch();
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
