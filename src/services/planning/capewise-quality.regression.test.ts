@@ -939,8 +939,8 @@ async function main(): Promise<void> {
   });
 
   await check('security/process-geojson-tenant-boundary', () => {
-    const callerTenant = 'tenant_a';
-    const targetTenant = 'tenant_b';
+    const callerTenant: string = 'tenant_a';
+    const targetTenant: string = 'tenant_b';
     const isSuper = false;
     const isAllowed = isSuper || callerTenant === targetTenant;
     assert.strictEqual(isAllowed, false, 'Cross-tenant GeoJSON processing must be rejected');
