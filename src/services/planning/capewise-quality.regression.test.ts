@@ -95,6 +95,7 @@ import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMas
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
+import { isFeatureInBBox, filterCollectionByBBox } from '../../utils/spatialFilter';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -888,7 +889,56 @@ async function main(): Promise<void> {
     assert.ok(synth.zoning, 'Synthetic Erf record must populate zoning');
   });
 
-  // 32. EvidenceEngine & EvidenceFindingService persistence and validation invariants
+  // 32. Spatial BBOX filtering performance and correctness invariants (isFeatureInBBox)
+  await check('spatial/bbox-filtering-correctness-and-invariants', () => {
+    const bbox: [number, number, number, number] = [18.4, -34.1, 18.5, -34.0];
+
+    // 1. Point geometry inside & outside
+    const pointInside = { type: 'Point', coordinates: [18.45, -34.05] };
+    const pointOutside = { type: 'Point', coordinates: [18.1, -33.5] };
+    assert.equal(isFeatureInBBox(pointInside, bbox), true, 'Point inside BBOX must return true');
+    assert.equal(isFeatureInBBox(pointOutside, bbox), false, 'Point outside BBOX must return false');
+
+    // 2. Polygon geometry inside & outside
+    const polyInside = {
+      type: 'Polygon',
+      coordinates: [[[18.42, -34.08], [18.48, -34.08], [18.48, -34.02], [18.42, -34.02], [18.42, -34.08]]]
+    };
+    const polyOutside = {
+      type: 'Polygon',
+      coordinates: [[[18.1, -33.5], [18.2, -33.5], [18.2, -33.4], [18.1, -33.4], [18.1, -33.5]]]
+    };
+    assert.equal(isFeatureInBBox(polyInside, bbox), true, 'Polygon inside BBOX must return true');
+    assert.equal(isFeatureInBBox(polyOutside, bbox), false, 'Polygon outside BBOX must return false');
+
+    // 3. Stringified GeoJSON & Feature wrapper
+    const featureWrapped = {
+      type: 'Feature',
+      geometry: pointInside,
+      properties: { name: 'Wrapped Feature' }
+    };
+    const jsonStringGeom = JSON.stringify(pointInside);
+    assert.equal(isFeatureInBBox(featureWrapped, bbox), true, 'GeoJSON Feature wrapper must be correctly parsed');
+    assert.equal(isFeatureInBBox(jsonStringGeom, bbox), true, 'Stringified GeoJSON geometry must be correctly parsed');
+
+    // 4. Null Island guardrail & Null BBOX handling
+    const nullIslandBBox: [number, number, number, number] = [0, 0, 0, 0];
+    assert.equal(isFeatureInBBox(pointInside, nullIslandBBox), false, 'Null Island [0,0,0,0] bbox must return false');
+    assert.equal(isFeatureInBBox(pointInside, null), true, 'Null bbox must return true (fail-open / show all)');
+
+    // 5. filterCollectionByBBox array filtering
+    const collection = [
+      { id: '1', geometry: pointInside },
+      { id: '2', geometry: pointOutside },
+      { id: '3', geometry: polyInside },
+      { id: '4', geometry: polyOutside }
+    ];
+    const filtered = filterCollectionByBBox(collection, bbox);
+    assert.equal(filtered.length, 2, 'filterCollectionByBBox must return exactly 2 items inside BBOX');
+    assert.deepEqual(filtered.map(item => item.id), ['1', '3']);
+  });
+
+  // 33. EvidenceEngine & EvidenceFindingService persistence and validation invariants
   await check('evidence/engine-and-finding-invariants', () => {
     // Coordinate validation
     assert.throws(() => EvidenceEngine.validateCoordinates([0, 0]), /Null Island/);
