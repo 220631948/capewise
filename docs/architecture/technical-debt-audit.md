@@ -48,7 +48,7 @@ All findings are scored using a standardized **Business Impact (1–5) × Remedi
 | Document Path | Document Claim | Actual Code State | Drift Severity | Remediation |
 | :--- | :--- | :--- | :--- | :--- |
 | **`docs/ai/gemini-integration.md`** | Claims backend is **FastAPI/Python**, frontend is **Next.js**, and local fallback is **Ollama**. | Platform uses **Express (`server.ts`)** in TypeScript, **Vite + React SPA** frontend, and direct `@google/genai` integration via Express proxy. | **HIGH** | Rewrite `docs/ai/gemini-integration.md` to reflect Express + React/Vite + `@google/genai` architecture. |
-| **`docs/architecture/service-boundaries.md`** | Outdated API routes and microservice boundaries. | Routes defined centrally in `server.ts` (Azure App Service runtime). | **MEDIUM** | Sync endpoint paths and service definitions with `server.ts`. |
+| **`docs/architecture/service-boundaries.md`** | Outdated API routes and microservice boundaries referencing FastAPI and Laravel. | Routes defined centrally in `server.ts` (Azure App Service runtime). | **MEDIUM** | Sync endpoint paths and service definitions with `server.ts`. |
 | **Cloud SQL Documentation** | References legacy Cloud SQL PostgreSQL connection strings & instance regions. | Production persistence uses Firestore NoSQL for real-time user state + Azure Blob Storage for uploads. | **MEDIUM** | Audit legacy PostgreSQL references across `docs/architecture/`. |
 | **Theme / Color Docs** | Legacy references to `src/theme/colors.ts` and `src/theme/capeTownPalette.ts`. | Single source of truth is `src/index.css` (Tailwind CSS 4 `@theme` & CSS variables). | **LOW** | Verify all docs reference `src/index.css` as mandated in `AGENTS.md §9`. |
 
@@ -56,7 +56,7 @@ All findings are scored using a standardized **Business Impact (1–5) × Remedi
 
 ## 3. Quantified Performance Bottlenecks
 
-### A. Client Bundle Sizes (`npm run build`)
+### A. Client Bundle Sizes (`pnpm build`)
 Analysis of production client assets output:
 
 | Chunk / Asset Name | Size (Uncompressed) | Gzipped Size | Description & Bottleneck Risk |
@@ -75,6 +75,7 @@ Analysis of production client assets output:
 
 ### C. Spatial Computation & Viewport Bottlenecks
 *   **Un-memoized Spatial Filtering**: Frequent Turf polygon operations during viewport pans can cause main-thread jank. Viewport state syncing requires strict `2000ms` debouncing to prevent network loop cascades.
+*   **AABB Spatial Filtering**: Utilize `filterCollectionByBBox` in `src/utils/spatialFilter.ts` (O(1) coordinate bounds checks) without Turf object allocations during live viewport pans.
 
 ---
 
