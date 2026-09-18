@@ -520,7 +520,7 @@ export function useErfSearch() {
               address: formattedAddress,
               center: valid,
               status: 'live',
-              zoning: props.ZONING || props.zoning || 'Not available from source',
+              zoning: props.ZONING || props.zoning || props.LU_ZONING || props.INT_ZONE_DESC || 'Not available from source',
               sg26Code: cctSg26,
               properties: props,
               geometry: f.geometry,

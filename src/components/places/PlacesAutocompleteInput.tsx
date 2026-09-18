@@ -178,7 +178,15 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                 <li
                   key={idx}
                   onClick={() => handleSelect(suggestion)}
-                  className="px-4 py-2.5 hover:bg-surface-100 cursor-pointer flex items-start gap-3 transition-colors border-b border-surface-100 last:border-b-0"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelect(suggestion);
+                    }
+                  }}
+                  tabIndex={0}
+                  aria-label={`Select ${mainText}${secondaryText ? `, ${secondaryText}` : ''}`}
+                  className="px-4 py-2.5 hover:bg-surface-100 focus:bg-surface-100 focus:outline-none cursor-pointer flex items-start gap-3 transition-colors border-b border-surface-100 last:border-b-0"
                   role="button"
                 >
                   <div className="mt-0.5 shrink-0 bg-primary-50 p-1.5 rounded text-primary-600">

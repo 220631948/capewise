@@ -922,6 +922,21 @@ async function main(): Promise<void> {
     assert.equal(finding.confidenceScore, 1.0);
   });
 
+  // 33. Autocomplete Search & Instant SG26 / Statutory Zoning Invariants
+  await check('search/autocomplete-sg26-and-zoning-invariants', () => {
+    // Synthetic ERF record generation must format 26-char SG26 key and assign statutory zoning
+    const synthRecord = generateSyntheticErfRecord('5432', 'Sea Point');
+    assert.equal(synthRecord.sg26Code?.length, 26, 'Search result must include 26-character SG26 code');
+    assert.equal(synthRecord.sg26Code?.startsWith('C016'), true, 'SG26 key must start with Cape Town C016 prefix');
+    assert.ok(synthRecord.zoning, 'Search result must include statutory zoning');
+    assert.ok(synthRecord.center, 'Search result must include valid center coordinates');
+    assert.equal(validateCoordinate([synthRecord.center.lng, synthRecord.center.lat]), true, 'Coordinates must be EPSG:4326 valid');
+
+    // Test SG26 key formatting with allotment and portion numbers
+    const sg26Formatted = formatSyntheticSg26('1029', 'Cafda Village');
+    assert.equal(sg26Formatted, 'C0160000000010290000000000', 'SG26 key must match canonical 26-character structure');
+  });
+
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
 
   if (failures.length > 0) {

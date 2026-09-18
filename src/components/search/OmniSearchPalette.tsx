@@ -1062,8 +1062,17 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                       <div
                         key={hit.objectID || hit.id || idx}
                         onClick={() => handleSelectHit(hit)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelectHit(hit);
+                          }
+                        }}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`Select ${hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || 'property')}${suburbName ? `, ${suburbName}` : ''}${sg26 ? `, SG Key ${sg26}` : ''}`}
                         className={cn(
-                          "flex items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group",
+                          "flex items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 focus:bg-primary-50/80 dark:focus:bg-primary-950/50 focus:outline-none border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group",
                           selectedIndex === idx && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
                         )}
                       >
