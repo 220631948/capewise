@@ -134,17 +134,33 @@ The evaluation covers five sequential flow stages:
 
 ## 3. Capability Matrix & Risk Inventory
 
-| Flow Stage | Current System Capability | GIS Correctness / Data Risk | Analyst Productivity Bottleneck | Risk Severity |
-|---|---|---|---|---|
-| **1. Property Identification** | SG26 key generation with `C016` Cape Town prefix; Algolia fuzzy search; offline cadastre store | Coordinate swap (`[lat, lon]`); allotment Erf number ambiguity across suburbs | Lack of batch ERF search and multi-parcel selection | **Medium** |
-| **2. Parcel Geometry** | Zero-allocation viewport BBox filtering; `turf.kinks` topology check; EPSG:3857/4326 projections | Unclosed polygon rings in legacy WCGP cadastre; non-compliant winding order | Static boundaries; no interactive subdivision or vertex snapping | **Medium** |
-| **3. Zoning Massing** | CoCT DMS 2015 database (SR, GR, GB, MU, GI); statutory GFA caps; MapLibre 3D massing | 3D envelopes extrude raw parcel bounds without applying setbacks; overlay zones ignored | Manual setback offset math required for buildable footprint | **HIGH** |
-| **4. Urban Planning** | MPBL 2015 pre-screening; 0–100 potential score; 1-click District Studio link | 15-min city catchment relies on Euclidean buffers during network timeouts | Proposal form does not pre-populate from statutory DMS envelope | **Medium** |
-| **5. Environmental** | Parallel weather, fire, seismic, transit, and Sentinel-2 STAC/COG NDVI processing | 10m Sentinel-2 pixel scale mismatch on small urban parcels causing edge noise | On-demand EO fetching causes minor drawer load latency | **HIGH** |
+| Flow Stage | Current System Capability | GIS Correctness / Data Risk | Risk Category | Analyst Productivity Bottleneck | Risk Severity |
+|---|---|---|---|---|---|
+| **1. Property Identification** | SG26 key generation with `C016` Cape Town prefix; Algolia fuzzy search; offline cadastre store | Coordinate swap (`[lat, lon]`); allotment Erf number ambiguity across suburbs | **Data & Accuracy** | Lack of batch ERF search and multi-parcel selection | **Medium** |
+| **2. Parcel Geometry** | Zero-allocation viewport BBox filtering; `turf.kinks` topology check; EPSG:3857/4326 projections | Unclosed polygon rings in legacy WCGP cadastre; non-compliant winding order | **Accuracy & UX** | Static boundaries; no interactive subdivision or vertex snapping | **Medium** |
+| **3. Zoning Massing** | CoCT DMS 2015 database (SR, GR, GB, MU, GI); statutory GFA caps; MapLibre 3D massing | 3D envelopes extrude raw parcel bounds without applying setbacks; overlay zones ignored | **Accuracy & Performance** | Manual setback offset math required for buildable footprint | **HIGH** |
+| **4. Urban Planning** | MPBL 2015 pre-screening; 0–100 potential score; 1-click District Studio link | 15-min city catchment relies on Euclidean buffers during network timeouts | **Accuracy & Data** | Proposal form does not pre-populate from statutory DMS envelope | **Medium** |
+| **5. Environmental** | Parallel weather, fire, seismic, transit, and Sentinel-2 STAC/COG NDVI processing | 10m Sentinel-2 pixel scale mismatch on small urban parcels causing edge noise | **Accuracy & Data** | On-demand EO fetching causes minor drawer load latency | **HIGH** |
 
 ---
 
-## 4. Top 5 GIS Strategic Enhancements
+## 4. Top 5 Strategic Enhancements (Ranked by Impact & Effort)
+
+### Summary Evaluation & Prioritization Matrix
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                        IMPACT × EFFORT STRATEGIC MATRIX                                │
+├─────────────────────────────────────────┬──────────────┬───────────────┬───────────────┤
+│ Enhancement Rank & Title                │ Impact (1–5) │ Effort (1–5)  │ Category      │
+├─────────────────────────────────────────┼──────────────┼───────────────┼───────────────┤
+│ 1. Setback Polygon Inset 3D Engine      │ 5 (Critical) │ 2 (Low-Med)   │ Accuracy / UX │
+│ 2. Automated Overlay Zoning Resolver    │ 5 (Critical) │ 3 (Medium)    │ Data / Rules  │
+│ 3. Multi-Parcel Consolidation Studio    │ 4 (High)     │ 2 (Low-Med)   │ Productivity  │
+│ 4. Valhalla / PG-Routing Isochrones     │ 4 (High)     │ 4 (High)      │ Accuracy      │
+│ 5. High-Precision COG Parcel Masking    │ 3 (Medium)   │ 3 (Medium)    │ Data          │
+└─────────────────────────────────────────┴──────────────┴───────────────┴───────────────┘
+```
 
 To address the findings from this audit and elevate CapeWise into the premier GIS spatial intelligence platform for the African continent, we recommend the following top 5 GIS enhancements:
 
