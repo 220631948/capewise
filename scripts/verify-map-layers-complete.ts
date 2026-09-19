@@ -11,7 +11,7 @@
  *   - Session persistence and zero critical console errors
  * ============================================================
  */
-import { chromium, Page } from 'playwright';
+import { chromium, Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 

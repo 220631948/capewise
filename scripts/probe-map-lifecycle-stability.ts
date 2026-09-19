@@ -12,7 +12,7 @@
  *   - Emits structured failure signature for root-cause classification.
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 async function runProbe() {
   console.log('🔬 Starting /app/map Deep Root-Cause Stability Probe...');

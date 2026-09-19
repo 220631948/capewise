@@ -94,9 +94,10 @@ Toast.displayName = ToastPrimitives.Root.displayName;
 const ToastAction = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Action>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Action>
->(({ className, ...props }, ref) => (
+>(({ className, altText = "", ...props }, ref) => (
   <ToastPrimitives.Action
     ref={ref}
+    altText={altText}
     className={cn(
       "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-surface-200 dark:border-surface-700 bg-transparent px-3 text-sm font-medium transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-state-error/20 group-[.destructive]:hover:bg-state-error/10 group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error",
       className

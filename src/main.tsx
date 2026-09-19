@@ -99,12 +99,13 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("ErrorBoundary caught an error: " + (error?.stack || error?.message || String(error)));
     console.error("ErrorBoundary ComponentStack:\n" + (errorInfo?.componentStack || 'No stack'));
-    this.setState({ componentStack: errorInfo?.componentStack || null });
+    (this as any).setState({ componentStack: errorInfo?.componentStack || null });
   }
 
   render() {
-    if (this.state.hasError) {
-      const isChunkLoadError = this.state.error?.toString().includes("Failed to fetch dynamically imported module");
+    const currentState = (this as any).state as ErrorBoundaryState;
+    if (currentState?.hasError) {
+      const isChunkLoadError = currentState.error?.toString().includes("Failed to fetch dynamically imported module");
       
       return (
         <div style={{ padding: '20px', background: '#fee2e2', color: '#991b1b', zIndex: 9999, position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
@@ -118,13 +119,13 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
           </button>
           <details style={{ marginTop: '20px', width: '100%', maxWidth: '600px' }}>
             <summary>Error Details</summary>
-            <pre style={{ fontSize: '12px', overflow: 'auto' }}>{this.state.error?.toString()}</pre>
-            <pre style={{ fontSize: '10px', overflow: 'auto', maxHeight: '300px' }}>{this.state.componentStack}</pre>
+            <pre style={{ fontSize: '12px', overflow: 'auto' }}>{currentState.error?.toString()}</pre>
+            <pre style={{ fontSize: '10px', overflow: 'auto', maxHeight: '300px' }}>{currentState.componentStack}</pre>
           </details>
         </div>
       );
     }
-    return this.props.children;
+    return (this as any).props.children;
   }
 }
 

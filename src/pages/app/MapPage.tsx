@@ -4080,7 +4080,7 @@ export const MapPage = () => {
                           pendingOpacityRef.current.clear();
                           setLayerOpacities(prev => {
                             const next = { ...prev };
-                            pending.forEach((opacity, id) => {
+                            pending.forEach((opacity: number, id: string) => {
                               next[id] = opacity;
                             });
                             return next;
@@ -4675,7 +4675,7 @@ export const MapPage = () => {
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
         {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => (
-          <Source key={source.id} id={source.id} type="geojson" data={source.url}>
+          <Source key={source.id} {...({ id: source.id, type: "geojson", data: source.url } as any)}>
             <Layer 
               id={`${source.id}-fill`} 
               type="fill" 
@@ -5590,9 +5590,11 @@ export const MapPage = () => {
               {injectedOpenDataLayers.map(layer => (
                 <Source
                   key={`injected-opendata-${layer.id}`}
-                  id={`injected-opendata-${layer.id}`}
-                  type="geojson"
-                  data={layer.data as any}
+                  {...({
+                    id: `injected-opendata-${layer.id}`,
+                    type: "geojson",
+                    data: layer.data as any,
+                  } as any)}
                 >
                   <Layer
                     id={`injected-opendata-fill-${layer.id}`}

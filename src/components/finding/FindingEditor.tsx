@@ -105,7 +105,8 @@ export const FindingEditor: React.FC<FindingEditorProps> = ({
 
     // 2. Spatial Buffer Finding
     const bufferEv = evidence.find(e => e.type === 'spatial_buffer') || evidence[0];
-    const bufFinding = EvidenceFindingService.compileSpatialBufferFinding(projectId, propertyId, coordinates, 500, 5, bufferEv);
+    const coordsTuple: [number, number] = [coordinates[0], coordinates[1]];
+    const bufFinding = EvidenceFindingService.compileSpatialBufferFinding(projectId, propertyId, coordsTuple, 500, 5, bufferEv);
     newFindings.push(bufFinding);
 
     if (onFindingsUpdated) {

@@ -71,7 +71,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       icon: "min-h-[44px] min-w-[44px]",
     };
 
-    const Comp = asChild ? Slot : "button";
+    const Comp = (asChild ? Slot : "button") as any;
 
     return (
       <Comp

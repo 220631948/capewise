@@ -7,7 +7,7 @@
  *   WebGL context, and capture high-zoom (z15) screenshot.
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 
