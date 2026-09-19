@@ -37,8 +37,6 @@
  */
 
 import * as React from "react";
-import { Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,7 +56,6 @@ interface ConfirmDialogProps {
   confirmText?: string;
   cancelText?: string;
   variant?: "default" | "destructive";
-  isLoading?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
 }
@@ -71,7 +68,6 @@ export function ConfirmDialog({
   confirmText = "Continue",
   cancelText = "Cancel",
   variant = "default",
-  isLoading = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -84,7 +80,6 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel
-            disabled={isLoading}
             onClick={() => {
               onCancel?.();
               onOpenChange(false);
@@ -93,21 +88,12 @@ export function ConfirmDialog({
             {cancelText}
           </AlertDialogCancel>
           <AlertDialogAction
-            disabled={isLoading}
-            aria-busy={isLoading || undefined}
-            className={cn(
-              variant === "destructive" ? "bg-red-600 text-white hover:bg-red-500" : undefined,
-              isLoading && "opacity-70 cursor-wait pointer-events-none"
-            )}
-            onClick={(e) => {
-              if (isLoading) {
-                e.preventDefault();
-                return;
-              }
+            className={variant === "destructive" ? "bg-red-600 text-white hover:bg-red-500" : undefined}
+            onClick={() => {
               onConfirm();
+              onOpenChange(false);
             }}
           >
-            {isLoading && <Loader2 className="h-4 w-4 animate-spin shrink-0 mr-1.5" />}
             {confirmText}
           </AlertDialogAction>
         </AlertDialogFooter>
