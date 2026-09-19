@@ -1,23 +1,49 @@
-/**
- * ============================================================
- * FILE: docs/architecture/technical-debt-audit.md
- * PURPOSE:
- *   Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
- *   and Documentation Drift Audit for CapeWise Urban Property Intelligence.
- *
- * RESPONSIBILITIES:
- *   - Quantify performance bottlenecks, bundle sizes, and architectural risks.
- *   - Identify dead code candidates and obsolete root scripts.
- *   - Report documentation drift against live code contracts.
- *   - Categorize accessibility findings by WCAG 2.1 severity.
- *   - Score technical debt using Business Impact × Remediation Effort matrix.
- *   - Deliver actionable Top 10 Debt-Reduction Opportunities.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/architecture/technical-debt-audit.md
+PURPOSE:
+  Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
+  and Documentation Drift Audit for CapeWise Urban Property Intelligence.
+
+RESPONSIBILITIES:
+  - Quantify performance bottlenecks, bundle sizes, and architectural risks.
+  - Identify dead code candidates and obsolete root scripts.
+  - Report documentation drift against live code contracts.
+  - Categorize accessibility findings by WCAG 2.1 severity.
+  - Score technical debt using Business Impact × Remediation Effort matrix.
+  - Deliver actionable Top 10 Debt-Reduction Opportunities.
+
+ARCHITECTURE ROLE:
+  Systematic architectural quality audit and roadmap reference document.
+
+KEY ELEMENTS:
+  - Dead Code Candidate Inventory
+  - Documentation Drift Matrix
+  - Quantified Performance Bottlenecks (`vendor-gis`, `dist/server.cjs`)
+  - WCAG 2.1 Accessibility Categorization
+  - Impact × Effort Scoring Matrix
+  - Top 10 Debt-Reduction Opportunities
+
+DEPENDENCIES:
+  - ESLint / TypeScript Compiler (`pnpm lint`)
+  - Vite build analyzer (`pnpm build`)
+  - Codebase structure and AGENTS.md §10
+
+DATA FLOW:
+  Input: Codebase audit findings, ESLint reports, bundle stats.
+  Output: Prioritized debt reduction roadmap and impact scores.
+
+CHANGE NOTES:
+  - Verified and refreshed audit findings; attached mandatory HTML comment block header.
+
+AI AGENT NOTES:
+  - Update this file whenever major debt items are resolved or introduced.
+============================================================
+-->
 
 # CapeWise Technical Debt & Architecture Audit
 
-**Last Updated:** 2026-09-17
+**Last Updated:** 2026-09-19
 **Repository:** CapeWise / GeoVerity Urban Property Intelligence Platform
 **Target Runtime:** Node 22 + React 19 + Vite + Express (Azure App Service / Firebase)
 
@@ -36,7 +62,7 @@ All findings are scored using a standardized **Business Impact (1–5) × Remedi
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action |
 | :--- | :--- | :--- | :--- |
 | **Root Scratch Scripts** | `c.txt`, `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. |
-| **Ad-Hoc Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js` | Moderate maintenance noise; duplicated by `scripts/` and regression suites | Consolidate into `scripts/` or standard regression test runners (`npx tsx scripts/...`). |
+| **Ad-Hoc Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js` | Moderate maintenance noise; duplicated by `scripts/` and regression suites | Consolidate into `scripts/` or standard regression test runners (`pnpm exec tsx scripts/...`). |
 | **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, etc.) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. |
 | **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. |
 | **Duplicate Component Exports** | Duplicate `default` and named exports across 23 component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`, `RightDetailDrawer`) | Minor bundle export overhead and import inconsistency | Standardize on named exports across `src/components/`. |
@@ -47,7 +73,7 @@ All findings are scored using a standardized **Business Impact (1–5) × Remedi
 
 | Document Path | Document Claim | Actual Code State | Drift Severity | Remediation |
 | :--- | :--- | :--- | :--- | :--- |
-| **`docs/ai/gemini-integration.md`** | Claims backend is **FastAPI/Python**, frontend is **Next.js**, and local fallback is **Ollama**. | Platform uses **Express (`server.ts`)** in TypeScript, **Vite + React SPA** frontend, and direct `@google/genai` integration via Express proxy. | **HIGH** | Rewrite `docs/ai/gemini-integration.md` to reflect Express + React/Vite + `@google/genai` architecture. |
+| **`docs/ai/gemini-integration.md`** | Claims backend is **FastAPI/Python**, frontend is **Next.js**, and local fallback is **Ollama**. | Platform uses **Express (`server.ts`)** in TypeScript, **Vite + React SPA** frontend, and direct `@google/genai` integration via Express proxy. | **RESOLVED** | Updated `docs/ai/gemini-integration.md` to reflect Express + React/Vite + `@google/genai` architecture. |
 | **`docs/architecture/service-boundaries.md`** | Outdated API routes and microservice boundaries. | Routes defined centrally in `server.ts` (Azure App Service runtime). | **MEDIUM** | Sync endpoint paths and service definitions with `server.ts`. |
 | **Cloud SQL Documentation** | References legacy Cloud SQL PostgreSQL connection strings & instance regions. | Production persistence uses Firestore NoSQL for real-time user state + Azure Blob Storage for uploads. | **MEDIUM** | Audit legacy PostgreSQL references across `docs/architecture/`. |
 | **Theme / Color Docs** | Legacy references to `src/theme/colors.ts` and `src/theme/capeTownPalette.ts`. | Single source of truth is `src/index.css` (Tailwind CSS 4 `@theme` & CSS variables). | **LOW** | Verify all docs reference `src/index.css` as mandated in `AGENTS.md §9`. |
@@ -56,7 +82,7 @@ All findings are scored using a standardized **Business Impact (1–5) × Remedi
 
 ## 3. Quantified Performance Bottlenecks
 
-### A. Client Bundle Sizes (`npm run build`)
+### A. Client Bundle Sizes (`pnpm build`)
 Analysis of production client assets output:
 
 | Chunk / Asset Name | Size (Uncompressed) | Gzipped Size | Description & Bottleneck Risk |
@@ -102,7 +128,7 @@ Analysis of production client assets output:
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0 - Resolved) |
 | **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) |
-| **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) |
+| **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1 - Resolved) |
 | **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) |
 | **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) |
 | **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) |
@@ -127,16 +153,16 @@ Analysis of production client assets output:
 *   **Description:** `dist/server.cjs` is 18.7 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
 *   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and startup overhead.
 
-### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md`
+### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md` (COMPLETED)
 *   **Category:** Documentation Integrity
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** Documentation describes a FastAPI/Python/Ollama/Next.js stack that does not reflect the codebase.
-*   **Remediation Steps:** Rewrite `docs/ai/gemini-integration.md` to document the actual Express TypeScript proxy, React/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming.
+*   **Description:** Documentation described a FastAPI/Python/Ollama/Next.js stack that did not reflect the codebase.
+*   **Action Taken:** Rewrote `docs/ai/gemini-integration.md` to document the actual Express TypeScript proxy, React/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming.
 
 ### Opportunity 4: Remediate Non-Interactive Click Handlers & Add Keyboard Accessibility
 *   **Category:** Accessibility (WCAG 2.1)
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** 9 key UI components use `onClick` on non-interactive `div` or `span` elements without `role="button"`, `tabIndex`, or keyboard event listeners (`onKeyDown`).
+*   **Description:** Key UI components use `onClick` on non-interactive `div` or `span` elements without `role="button"`, `tabIndex`, or keyboard event listeners (`onKeyDown`).
 *   **Remediation Steps:** Refactor clickable elements in `TenantSwitcher.tsx`, `AddBookmarkDialog.tsx`, `CadastreDataTableModal.tsx`, `LayerPanel.tsx`, `RightDetailDrawer.tsx`, `StreetViewCard.tsx` to use proper `<button>` elements or accessible keyboard wrappers.
 
 ### Opportunity 5: Clean Up Obsolete Root Scripts and Organize Artifacts
