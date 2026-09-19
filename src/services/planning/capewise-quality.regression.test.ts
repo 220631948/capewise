@@ -91,7 +91,7 @@ import {
 } from '../spatial-validation.service';
 import * as turf from '@turf/turf';
 import { queryIntersectingFeatures } from '../spatialAnalysisBus';
-import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
+import { calculateStatutoryBulk, getDmsZoningParams, calculateBuildableSetbackPolygon, createZoningEnvelopeFeature } from '../ZoningEnvelopeMassingService';
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
@@ -752,6 +752,33 @@ async function main(): Promise<void> {
     assert.equal(gi1Bulk.maxCoveragePercent, 75);
     assert.ok(gi1Params.primaryUses.includes('Factory'));
     assert.ok(gi1Params.primaryUses.includes('Warehouse'));
+
+    // Setback Polygon Inset Engine Verification
+    const mockPoly: turf.helpers.Feature<turf.helpers.Polygon> = turf.polygon([[
+      [18.4870, -34.0540],
+      [18.4880, -34.0540],
+      [18.4880, -34.0550],
+      [18.4870, -34.0550],
+      [18.4870, -34.0540]
+    ]]);
+
+    const setbackPoly = calculateBuildableSetbackPolygon(mockPoly.geometry, sr1Params.setbacks);
+    assert.ok(setbackPoly);
+    const rawArea = turf.area(mockPoly);
+    const setbackArea = turf.area({ type: 'Feature', geometry: setbackPoly, properties: {} });
+    assert.ok(setbackArea < rawArea, 'Setback inset polygon area must be smaller than raw parcel area');
+
+    const envelopeFeature = createZoningEnvelopeFeature({
+      id: 'erf-1029-test',
+      erfNumber: '1029',
+      areaSqm: 540,
+      zoning: 'SR1',
+      geometry: mockPoly.geometry,
+    });
+
+    assert.equal(envelopeFeature.properties.id, 'erf-1029-test');
+    assert.ok(envelopeFeature.properties.buildableFootprintM2 > 0);
+    assert.ok(envelopeFeature.properties.buildableFootprintM2 <= envelopeFeature.properties.maxCoverageFootprintM2);
   });
 
   // 29. Cape Flats Stormwater low-lying catchment classification

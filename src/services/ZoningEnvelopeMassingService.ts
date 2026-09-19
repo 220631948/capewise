@@ -53,6 +53,7 @@
  */
 
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import * as turf from '@turf/turf';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -140,6 +141,7 @@ export interface StatutoryBulkEnvelope {
   maxCoverageFootprintM2: number;
   estimatedStoreys: number;
   setbacks: DmsSetbacks;
+  buildableFootprintM2: number; // Net buildable footprint area after applying statutory setbacks
   statutoryDisclaimer: string;
 }
 
@@ -730,6 +732,15 @@ export function calculateStatutoryBulk(options: {
     Math.round(activeHeight / (params.typicalStoreyHeightMeters || 3.3))
   );
 
+  // Calculate default estimated buildable footprint assuming average setback offset
+  const avgSetbackMeters = (params.setbacks.streetMeters + params.setbacks.commonBoundaryMeters) / 2;
+  const estimatedLinearScale = Math.sqrt(parcelAreaM2);
+  const estimatedInnerScale = Math.max(0, estimatedLinearScale - (2 * avgSetbackMeters));
+  const buildableFootprintM2 = Math.min(
+    Math.round(maxCoverageFootprintM2),
+    Math.round(Math.pow(estimatedInnerScale, 2))
+  );
+
   return {
     zoningCode: params.code,
     zoningName: params.name,
@@ -747,6 +758,7 @@ export function calculateStatutoryBulk(options: {
     maxCoverageFootprintM2: Math.round(maxCoverageFootprintM2),
     estimatedStoreys,
     setbacks: params.setbacks,
+    buildableFootprintM2,
     statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
   };
 }
@@ -856,6 +868,46 @@ export function assertValidGeometry(geometry: unknown): Polygon | MultiPolygon {
 }
 
 // ============================================================================
+// SETBACK POLYGON INSET ENGINE
+// ============================================================================
+
+/**
+ * Computes a statutory inner buildable setback polygon geometry by applying negative metric buffer
+ * offsets corresponding to street and common boundary setbacks under the CoCT DMS 2015.
+ */
+export function calculateBuildableSetbackPolygon(
+  geometry: Polygon | MultiPolygon,
+  setbacks: DmsSetbacks
+): Polygon | MultiPolygon {
+  const cleanGeom = assertValidGeometry(geometry);
+  const offsetMeters = Math.max(0, (setbacks.streetMeters + setbacks.commonBoundaryMeters) / 2);
+
+  if (offsetMeters <= 0) {
+    return cleanGeom;
+  }
+
+  try {
+    const feature: Feature<Polygon | MultiPolygon> = {
+      type: 'Feature',
+      geometry: cleanGeom,
+      properties: {},
+    };
+
+    // Buffer with negative distance in meters
+    const buffered = turf.buffer(feature, -offsetMeters, { units: 'meters' });
+
+    if (!buffered || !buffered.geometry) {
+      return cleanGeom;
+    }
+
+    return buffered.geometry as Polygon | MultiPolygon;
+  } catch (_err) {
+    // If buffer reduction results in empty or complex polygon error, fall back gracefully to cleanGeom
+    return cleanGeom;
+  }
+}
+
+// ============================================================================
 // GEOJSON MASSING ENVELOPE BUILDER
 // ============================================================================
 
@@ -882,16 +934,24 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
     heightOption: parcel.heightOption,
   });
 
+  const buildableGeometry = calculateBuildableSetbackPolygon(cleanGeometry, bulk.setbacks);
+  const buildableArea = turf.area({ type: 'Feature', geometry: buildableGeometry, properties: {} });
+
+  const updatedBulk: StatutoryBulkEnvelope = {
+    ...bulk,
+    buildableFootprintM2: Math.min(Math.round(bulk.maxCoverageFootprintM2), Math.round(buildableArea)),
+  };
+
   const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
 
   return {
     type: 'Feature',
-    geometry: cleanGeometry,
+    geometry: buildableGeometry,
     properties: {
-      ...bulk,
+      ...updatedBulk,
       id,
       erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
-      height: bulk.maxPermissibleHeightMeters,
+      height: updatedBulk.maxPermissibleHeightMeters,
       baseHeight: 0,
       color: '#0e98d9', // Brand primary-500 cyan-blue styling
       opacity: 0.45,
