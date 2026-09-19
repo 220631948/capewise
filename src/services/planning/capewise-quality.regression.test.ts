@@ -900,7 +900,20 @@ async function main(): Promise<void> {
     assert.ok(block.includes("user_profiles"), 'add-member missing user_profiles sync');
   });
 
-  // 33. EvidenceEngine & EvidenceFindingService persistence and validation invariants
+  // 33. Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges (Backlog P0-2)
+  await check('cadastre/search-autocomplete-sg26-and-zoning-badges', () => {
+    const seaPointSynth = generateSyntheticErfRecord('5432', 'Sea Point');
+    assert.equal(seaPointSynth.erfNumber, '5432');
+    assert.ok(seaPointSynth.sg26Code, 'Search autocomplete suggestion must contain sg26Code');
+    assert.equal(seaPointSynth.sg26Code?.length, 26, 'SG26 code must be exactly 26 characters long');
+    assert.ok(seaPointSynth.sg26Code?.startsWith('C016'), 'SG26 code must start with C016 Cape Town division prefix');
+    assert.ok(seaPointSynth.zoning, 'Search autocomplete suggestion must contain statutory zoning pill metadata');
+    assert.ok(seaPointSynth.suburb.includes('Sea Point'), 'Suburb hint must match target municipal area');
+    assert.ok(seaPointSynth.center.lng > 18 && seaPointSynth.center.lng < 19, 'Coordinates must be valid EPSG:4326 WGS84');
+    assert.ok(seaPointSynth.center.lat < -33 && seaPointSynth.center.lat > -35, 'Latitude must be within Cape Town region');
+  });
+
+  // 34. EvidenceEngine & EvidenceFindingService persistence and validation invariants
   await check('evidence/engine-and-finding-invariants', () => {
     // Coordinate validation
     assert.throws(() => EvidenceEngine.validateCoordinates([0, 0]), /Null Island/);
