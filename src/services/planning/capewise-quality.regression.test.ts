@@ -89,6 +89,7 @@ import {
   validateAndSanitizeFeature,
   ValidationError,
 } from '../spatial-validation.service';
+import type { Feature, Polygon } from 'geojson';
 import * as turf from '@turf/turf';
 import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 import { calculateStatutoryBulk, getDmsZoningParams, calculateBuildableSetbackPolygon, createZoningEnvelopeFeature } from '../ZoningEnvelopeMassingService';
@@ -754,7 +755,7 @@ async function main(): Promise<void> {
     assert.ok(gi1Params.primaryUses.includes('Warehouse'));
 
     // Setback Polygon Inset Engine Verification
-    const mockPoly: turf.helpers.Feature<turf.helpers.Polygon> = turf.polygon([[
+    const mockPoly: Feature<Polygon> = turf.polygon([[
       [18.4870, -34.0540],
       [18.4880, -34.0540],
       [18.4880, -34.0550],
