@@ -2295,7 +2295,27 @@ Your answers MUST adhere to the following rules:
   app.get('/api/admin/auth-diagnostics', async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     try {
+      // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+      let callerRole = callerClaims.role || decodedToken.role;
+
+      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+        callerRole = 'super_admin';
+      }
+
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      const isTenantAdmin = callerRole === 'tenant_admin';
+
+      if (!isSuper && !isTenantAdmin) {
+        return res.status(403).json({ error: "Forbidden: Only administrators can view auth diagnostics" });
+      }
+
       const expectedUsers = [
         { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
         { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
