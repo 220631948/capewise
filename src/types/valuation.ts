@@ -16,7 +16,9 @@
  *   of PropertyData in ./property.
  *
  * KEY ELEMENTS:
- *   - ComparableSale (price, areaSqm, date, distanceMeter)
+ *   - ComparableSale (price, areaSqm, date, distanceMeter, zoning?, address?, erfNumber?, coordinates?)
+ *   - ComparableFilterOptions (radiusMeters, maxRecencyMonths, sameZoningOnly)
+ *   - FilteredComparableAnalysis (comparables, medianPricePerSqm, distanceWeightedValuationZar, valuationVariancePercent)
  *   - ConfidenceCategory ('High' | 'Moderate' | 'Low')
  *   - ValuationResult (estimatedValue, valuationMethod, confidenceScore,
  *     confidenceCategory, valuationTimestamp, rentalEstimate?,
@@ -47,6 +49,28 @@ export interface ComparableSale {
   areaSqm: number;
   date: string;
   distanceMeter: number;
+  zoning?: string;
+  address?: string;
+  erfNumber?: string;
+  coordinates?: [number, number]; // [longitude, latitude] EPSG:4326
+}
+
+export interface ComparableFilterOptions {
+  radiusMeters: number;
+  maxRecencyMonths: number | null; // null means all recency
+  sameZoningOnly: boolean;
+}
+
+export interface FilteredComparableAnalysis {
+  comparables: ComparableSale[];
+  totalAvailable: number;
+  filteredCount: number;
+  medianPricePerSqm: number | null;
+  distanceWeightedValuationZar: number | null;
+  municipalValuationZar: number | null;
+  valuationVariancePercent: number | null; // Market comp vs Municipal roll variance %
+  confidenceScore: number;
+  confidenceCategory: ConfidenceCategory;
 }
 
 export type ConfidenceCategory = 'High' | 'Moderate' | 'Low';

@@ -312,8 +312,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               {/* Category Header */}
               {!isCollapsed ? (
                 <button
+                  type="button"
                   onClick={() => toggleGroup(group.key)}
-                  className="w-full flex items-center justify-between px-2 py-1 text-left text-surface-300 hover:text-surface-100 transition-colors cursor-pointer"
+                  aria-expanded={expandedGroups[group.key]}
+                  aria-label={`Toggle ${group.label} section`}
+                  className="w-full flex items-center justify-between px-2 py-1 text-left text-surface-300 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-md"
                 >
                   <span className="font-mono text-[9px] uppercase tracking-widest font-bold text-surface-300">
                     {group.label}
@@ -446,10 +449,13 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         </div>
 
         {/* User Card */}
-        <div className={cn(
-          "flex items-center gap-3 border-t border-surface-900/60 pt-2.5",
-          isCollapsed ? "justify-center" : "px-1 text-left"
-        )}>
+        <div
+          title={user ? `${user.displayName || 'User'} (${user.email || ''})` : 'User Profile'}
+          className={cn(
+            "flex items-center gap-3 border-t border-surface-900/60 pt-2.5",
+            isCollapsed ? "justify-center" : "px-1 text-left"
+          )}
+        >
           {user?.photoURL ? (
             <img 
               src={user.photoURL} 
@@ -483,8 +489,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         </div>
 
         {/* Quick actions or Sign Out */}
-        {user && !isCollapsed && (
-          <SignOutButton className="w-full justify-start text-surface-200 hover:text-red-400" />
+        {user && (
+          <SignOutButton
+            isCollapsed={isCollapsed}
+            className={isCollapsed ? "mt-1" : "w-full justify-start text-surface-200 hover:text-red-400"}
+          />
         )}
       </div>
     </motion.aside>

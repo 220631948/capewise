@@ -48,9 +48,10 @@
 
 import React from 'react';
 import { motion } from 'motion/react';
-import { Building, MapPin, Tag } from 'lucide-react';
+import { Building, MapPin, Tag, Waves } from 'lucide-react';
 import { ErfRecord } from '@/hooks/useErfSearch';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 
 interface ParcelHoverTooltipProps {
   feature: {
@@ -76,6 +77,12 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
     SpatialComputationService.coctFY2025(valuation, zoning).monthlyPropertyRatesZar
   );
 
+  const isLowLyingCatchment = isCapeFlatsLowLyingCatchment(
+    suburb,
+    undefined,
+    Boolean(props.floodHazardArea || props.isFloodHazard)
+  );
+
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.9, y: -5 }}
@@ -98,6 +105,17 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
           GV2025 Roll
         </span>
       </div>
+
+      {/* Low-Lying Catchment Alert */}
+      {isLowLyingCatchment && (
+        <div className="flex items-center justify-between px-2 py-1 rounded bg-cyan-950/80 border border-cyan-700/60 text-[10px] font-bold text-cyan-300">
+          <span className="flex items-center gap-1">
+            <Waves className="w-3 h-3 text-cyan-400 shrink-0" />
+            Catchment Basin
+          </span>
+          <span className="font-mono text-[9px] text-cyan-200">🌊 Shallow Water Table</span>
+        </div>
+      )}
 
       {/* Suburb & Zoning */}
       <div className="space-y-1 text-surface-300">

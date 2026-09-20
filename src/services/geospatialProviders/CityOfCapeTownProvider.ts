@@ -40,7 +40,6 @@
  *   - Integrated into CapeWise Extensible Provider Architecture
  *   - Live proxying routes exclusively through /api/proxy to maintain zero-token client security
  *   - Enforces EPSG:4326 [longitude, latitude] invariants and rejects [0,0] Null-Island
- *   - 2026-09-14: Switched layer lookup to O(1) getOpenDatasetById
  *
  * AI AGENT NOTES:
  *   - Never hardcode private API keys; upstream FeatureServers are public municipal open data
@@ -204,6 +203,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
+    // ⚡ O(1) Map lookup instead of O(N) array search
     const item = getOpenDatasetById(layerId);
     if (!item) {
       throw new Error(`Layer ${layerId} not found in City of Cape Town catalog`);

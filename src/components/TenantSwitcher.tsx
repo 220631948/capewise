@@ -277,6 +277,8 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.98 }}
               transition={{ duration: 0.12 }}
+              role="listbox"
+              aria-label="Available municipal workspaces"
               className="absolute left-0 right-0 bottom-full mb-2 bg-surface-950 border border-surface-800 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
             >
               {/* Dynamic Categories */}
@@ -291,10 +293,13 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                       const isCur = ten.id === activeTenantId;
                       return (
                         <button
+                          type="button"
+                          role="option"
+                          aria-selected={isCur}
                           key={ten.id}
                           onClick={() => handleSwitchTenant(ten.id, ten.name)}
                           className={cn(
-                            "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group",
+                            "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                             isCur 
                               ? "bg-rose-500/10 border-rose-500/20 text-white font-medium" 
                               : "hover:bg-surface-900 hover:text-white text-surface-400"
@@ -321,10 +326,13 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                   const isCur = ten.id === activeTenantId;
                   return (
                     <button
+                      type="button"
+                      role="option"
+                      aria-selected={isCur}
                       key={ten.id}
                       onClick={() => handleSwitchTenant(ten.id, ten.name)}
                       className={cn(
-                        "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group",
+                        "w-full flex items-center justify-between text-left px-2.5 py-2.5 rounded-lg text-xs leading-none transition-colors border border-transparent cursor-pointer relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                         isCur 
                           ? "bg-teal-500/10 border-teal-500/15 text-white font-medium" 
                           : "hover:bg-surface-900 hover:text-white text-surface-400"
