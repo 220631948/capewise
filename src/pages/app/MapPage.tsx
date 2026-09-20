@@ -72,6 +72,9 @@
  *     layout with WorkspacePanelLayout using react-resizable-panels (autoSaveId="map-workspace-layout");
  *     orchestrates 4 panels (CollapsibleSidebar, Property Intelligence LayerPanel, Map Viewport,
  *     RightDetailDrawer) with local persistence, map drag shielding, and mobile sheet isolation.
+ *   - 2026-09-20: Registered Market Chat as a major overlay (MajorOverlayId 'market-chat') and
+ *     wired MapPage to useOverlayRegistry so major overlays drive secondary HUD forceMinimize;
+ *     activeMajorOverlay drives DrawToolbar/MapLegend minimization and drawMode syncs to setDrawTool.
  *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
  *   - Performance & A11y optimization: Lazy-loaded modal/drawer components (RightDetailDrawer, AI panels, etc.) wrapped in Suspense; added aria-label on active data opacity slider.
  *   - SuperAdmin browse mode & impersonation support: allows super admin to browse general map or impersonate tenant users cleanly.
@@ -232,6 +235,7 @@ import {
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
+import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
@@ -830,6 +834,8 @@ export const MapPage = () => {
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showCollaborationPanel, setShowCollaborationPanel] = useState(false);
   const [liveMeasurement, setLiveMeasurement] = useState<{ length?: number; area?: number; featureType: string } | null>(null);
+  const { activeMajorOverlay, setActiveMajorOverlay, setDrawTool } = useOverlayRegistry();
+  const forceMinimize = activeMajorOverlay !== null;
 
   // Live measurement calculator for shapes and polygons
   const calculateLiveMeasurement = useCallback((feature: any) => {
@@ -3158,6 +3164,10 @@ export const MapPage = () => {
     }
   }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
 
+  useEffect(() => {
+    setDrawTool(drawMode);
+  }, [drawMode, setDrawTool]);
+
   const handleSpatialFiltersApplied = (filters: any) => {
     if (filters.withinProject) {
       if (drawings && drawings.length > 0) {
@@ -4011,6 +4021,7 @@ export const MapPage = () => {
                   <div className="space-y-2">
                     <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Draw & Measure</span>
                     <DrawToolbar
+                      forceMinimize={forceMinimize}
                       activeMode={drawMode}
                       onModeChange={handleModeChange}
                       isSelected={!!selectedDrawingId}
@@ -5990,7 +6001,7 @@ export const MapPage = () => {
 
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
             <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
-              <MapLegend activeLayers={activeLayers} />
+              <MapLegend forceMinimize={forceMinimize} activeLayers={activeLayers} />
             </div>
 
             {/* Dynamic Open Geospatial Data & External Provider Attribution Bar */}
