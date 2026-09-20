@@ -200,10 +200,7 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
-// Perf (2026-09-05): named d3 submodule imports so the bundler tree-shakes
-// the ~270KB full d3 build down to scale + chromatic (only usages: heat overlay).
-import { scaleSequential, scaleLinear } from "d3-scale";
-import { interpolateYlOrRd } from "d3-scale-chromatic";
+import { scaleSequential, scaleLinear, interpolateYlOrRd } from "d3";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -277,19 +274,24 @@ import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/component
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
-// Modular @turf imports: tree-shakes the monolithic 1MB @turf/turf bundle down to the exact functions used
-import bbox from '@turf/bbox';
-import centroid from '@turf/centroid';
-import area from '@turf/area';
-import { feature, point, lineString, polygon, featureCollection } from '@turf/helpers';
-import polygonToLine from '@turf/polygon-to-line';
-import length from '@turf/length';
-import buffer from '@turf/buffer';
-import distance from '@turf/distance';
-import pointToLineDistance from '@turf/point-to-line-distance';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import destination from '@turf/destination';
-import difference from '@turf/difference';
+import {
+  bbox,
+  centroid,
+  area,
+  feature,
+  point,
+  lineString,
+  polygon,
+  featureCollection,
+  polygonToLine,
+  length,
+  buffer,
+  distance,
+  pointToLineDistance,
+  booleanPointInPolygon,
+  destination,
+  difference,
+} from '@turf/turf';
 
 const turf = {
   bbox,
