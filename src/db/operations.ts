@@ -82,7 +82,7 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
 }
 
 // 2. Fetch Property Notes (Keep-like notes)
-export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
+export async function getPropertyNotes(propertyId: string, firestoreDb: any, tenantId?: string | null) {
   
   if (isSqlActive()) {
     try {
@@ -110,11 +110,13 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
     }
   }
 
-  // Firestore Fallback
+  // Firestore Fallback with Tenant Isolation
   try {
-    const snapshot = await firestoreDb.collection('property_notes')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let query = firestoreDb.collection('property_notes').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      query = query.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await query.get();
     
     const notes: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -122,6 +124,7 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
       notes.push({
         id: doc.id, // String ID for firestore
         propertyId: data.propertyId,
+        tenantId: data.tenantId || null,
         title: data.title,
         content: data.content,
         color: data.color || 'white',
@@ -153,6 +156,7 @@ export async function savePropertyNote(
   item: { 
     userUid: string; 
     userEmail: string; 
+    tenantId?: string | null;
     title: string; 
     content: string; 
     color?: string; 
@@ -171,6 +175,7 @@ export async function savePropertyNote(
     await newDoc.set({
       id: docId,
       propertyId,
+      tenantId: item.tenantId || null,
       title: item.title,
       content: item.content,
       color: item.color || 'white',
@@ -259,7 +264,7 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
 }
 
 // 5. Fetch Field Observations
-export async function getFieldObservations(propertyId: string, firestoreDb: any) {
+export async function getFieldObservations(propertyId: string, firestoreDb: any, tenantId?: string | null) {
 
   if (isSqlActive()) {
     try {
@@ -285,11 +290,13 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
     }
   }
 
-  // Firestore fallback
+  // Firestore fallback with Tenant Isolation
   try {
-    const snapshot = await firestoreDb.collection('field_observations')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let query = firestoreDb.collection('field_observations').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      query = query.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await query.get();
 
     const results: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -297,6 +304,7 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
       results.push({
         id: doc.id,
         propertyId: data.propertyId,
+        tenantId: data.tenantId || null,
         observationText: data.observationText,
         riskRating: data.riskRating,
         lat: data.lat || '',
@@ -321,6 +329,7 @@ export async function saveFieldObservation(
   item: {
     userUid: string;
     userEmail: string;
+    tenantId?: string | null;
     observationText: string;
     riskRating: string;
     lat?: string;
@@ -338,6 +347,7 @@ export async function saveFieldObservation(
     await newDoc.set({
       id: docId,
       propertyId,
+      tenantId: item.tenantId || null,
       observationText: item.observationText,
       riskRating: item.riskRating,
       lat: item.lat || '',
@@ -390,7 +400,7 @@ export async function saveFieldObservation(
 }
 
 // 7. Fetch Property CRM Leads
-export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
+export async function getPropertyLeads(propertyId: string, firestoreDb: any, tenantId?: string | null) {
 
   if (isSqlActive()) {
     try {
@@ -417,11 +427,13 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
     }
   }
 
-  // Firestore fallback
+  // Firestore fallback with Tenant Isolation
   try {
-    const snapshot = await firestoreDb.collection('property_leads')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let query = firestoreDb.collection('property_leads').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      query = query.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await query.get();
 
     const results: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -429,6 +441,7 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
       results.push({
         id: doc.id,
         propertyId: data.propertyId,
+        tenantId: data.tenantId || null,
         clientName: data.clientName,
         clientContact: data.clientContact,
         interestLevel: data.interestLevel,
@@ -454,6 +467,7 @@ export async function savePropertyLead(
   item: {
     userUid: string;
     userEmail: string;
+    tenantId?: string | null;
     clientName: string;
     clientContact: string;
     interestLevel: string;
@@ -472,6 +486,7 @@ export async function savePropertyLead(
     await newDoc.set({
       id: docId,
       propertyId,
+      tenantId: item.tenantId || null,
       clientName: item.clientName,
       clientContact: item.clientContact,
       interestLevel: item.interestLevel,

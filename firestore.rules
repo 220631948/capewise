@@ -301,6 +301,30 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ─── Property Notes (tenant-scoped) ──────────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
+      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Field Observations (tenant-scoped) ───────────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
+      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Leads (tenant-scoped) ──────────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
+      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
     // ─── ERFs / Parcels (global read, admin write) ──────────────────
     match /erfs/{erfId} {
       allow read: if isAuth();
@@ -317,9 +341,9 @@ service cloud.firestore {
 
     // ─── Verified Locations ──────────────────────────────────────────
     match /verified_locations/{locationId} {
-      allow read: if true;
-      allow create: if isAuth();
-      allow update: if isAuth() && resource.data.verifiedBy == request.auth.uid;
+      allow read: if isAuth() && (isDocOwner() || isDocTenantMember() || isSuperAdmin());
+      allow create: if isAuth() && isRequestTenantMatch();
+      allow update: if isAuth() && resource.data.verifiedBy == request.auth.uid && isRequestTenantMatch();
       allow delete: if isSuperAdmin();
     }
 
