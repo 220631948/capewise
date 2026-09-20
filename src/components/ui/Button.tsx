@@ -52,7 +52,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className = "", variant = "primary", size = "default", asChild = false, loading = false, children, disabled, ...props }, ref) => {
-    const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring";
+    const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
     
     const variants = {
       primary: "bg-primary-600 text-white hover:bg-primary-500 shadow-md transition-colors",
@@ -77,9 +77,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       <Comp
         className={cn(baseStyles, variants[variant], sizes[size], loading && "opacity-70 cursor-wait pointer-events-none", className)}
         ref={ref}
-        disabled={asChild ? undefined : (disabled || loading)}
+        disabled={disabled || loading}
         aria-busy={loading || undefined}
-        aria-disabled={(disabled || loading) || undefined}
         {...props}
       >
         {asChild ? children : (
