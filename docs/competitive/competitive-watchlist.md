@@ -1,39 +1,39 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitive-watchlist.md
- * PURPOSE:
- *   Dynamic competitive intelligence watchlist, priority queue,
- *   review cadences, and automated trigger event response matrices
- *   for South African PropTech, GIS, and real estate analytics.
- *
- * RESPONSIBILITIES:
- *   - Categorize competitors into dynamic monitoring queues (NOW, NEXT, WATCH, DEFER, IGNORE)
- *   - Define strict review cadences based on competitive priority (P0 to P3)
- *   - Establish trigger event matrices and pre-planned CapeWise strategic responses
- *   - Monitor feature launches, pricing pivots, API changes, and M&A activities
- *
- * ARCHITECTURE ROLE:
- *   Operational intelligence playbook guiding product roadmap adjustments,
- *   counter-feature engineering, and strategic moat preservation.
- *
- * KEY ELEMENTS:
- *   - Dynamic Priority Queues (NOW, NEXT, WATCH, DEFER, IGNORE)
- *   - Priority-Driven Review Cadence Schedules (P0: 2-4 wks, P1: 4-8 wks, P2: 8-12 wks)
- *   - 6 Trigger Event Response Matrices
- *   - Market Intelligence Scanners and Early Warning Indicators
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *   - docs/competitive/competitive-matrix.md
- *   - docs/competitive/competitive-evidence.md
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Created for Antigravity Boost Product Evolution Campaign.
- *
- * AI AGENT NOTES:
- *   - Maintain realistic market observations without underestimating incumbents.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/competitive-watchlist.md
+PURPOSE:
+  Dynamic competitive intelligence watchlist, priority queue,
+  review cadences, and automated trigger event response matrices
+  for South African PropTech, GIS, and real estate analytics.
+
+RESPONSIBILITIES:
+  - Categorize competitors into dynamic monitoring queues (NOW, NEXT, WATCH, DEFER, IGNORE)
+  - Define strict review cadences based on competitive priority (P0 to P3)
+  - Establish trigger event matrices and pre-planned CapeWise strategic responses
+  - Monitor feature launches, pricing pivots, API changes, and M&A activities
+
+ARCHITECTURE ROLE:
+  Operational intelligence playbook guiding product roadmap adjustments,
+  counter-feature engineering, and strategic moat preservation.
+
+KEY ELEMENTS:
+  - Dynamic Priority Queues (NOW, NEXT, WATCH, DEFER, IGNORE)
+  - Priority-Driven Review Cadence Schedules (P0: 2-4 wks, P1: 4-8 wks, P2: 8-12 wks)
+  - 6 Trigger Event Response Matrices
+  - Market Intelligence Scanners and Early Warning Indicators
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+  - docs/competitive/competitive-matrix.md
+  - docs/competitive/competitive-evidence.md
+
+CHANGE NOTES:
+  - 2026-09-10: Created for Antigravity Boost Product Evolution Campaign.
+
+AI AGENT NOTES:
+  - Maintain realistic market observations without underestimating incumbents.
+============================================================
+-->
 
 # CapeWise Dynamic Competitive Watchlist & Trigger Matrices
 

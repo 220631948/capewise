@@ -1,39 +1,39 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitive-research-ledger.md
- * PURPOSE:
- *   Authoritative, structured 22-column Competitive Research Ledger
- *   tracking South African PropTech, GIS, and real estate analytics
- *   competitors with quantitative scoring, timeboxes, and CapeWise counter-strategies.
- *
- * RESPONSIBILITIES:
- *   - Maintain strict 22-column competitive intelligence ledger across all market actors
- *   - Record Base Score, Cape Town Multiplier, Adjusted Score, Threat, and Opportunity scores
- *   - Document capabilities, strengths, weaknesses, and three-tier advantages (Data, GIS, UX)
- *   - Track verification dates, confidence ratings, and next review dates per cadence
- *
- * ARCHITECTURE ROLE:
- *   Strategic intelligence and audit ledger consumed by product management,
- *   feature development, investor diligence, and market positioning.
- *
- * KEY ELEMENTS:
- *   - 22-Column Master Competitor Ledger Table
- *   - Quantitative Scoring Methodology & Weighting Formulas
- *   - Granular Competitor Profiles across Tier-1, Tier-2, and Tier-3
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *   - docs/competitive/competitive-matrix.md
- *   - docs/competitive/competitive-evidence.md
- *   - docs/competitive/competitive-watchlist.md
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Upgraded schema to complete 22-column specification.
- *
- * AI AGENT NOTES:
- *   - All 22 columns must remain strictly populated without skipping or truncating.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/competitive-research-ledger.md
+PURPOSE:
+  Authoritative, structured 22-column Competitive Research Ledger
+  tracking South African PropTech, GIS, and real estate analytics
+  competitors with quantitative scoring, timeboxes, and CapeWise counter-strategies.
+
+RESPONSIBILITIES:
+  - Maintain strict 22-column competitive intelligence ledger across all market actors
+  - Record Base Score, Cape Town Multiplier, Adjusted Score, Threat, and Opportunity scores
+  - Document capabilities, strengths, weaknesses, and three-tier advantages (Data, GIS, UX)
+  - Track verification dates, confidence ratings, and next review dates per cadence
+
+ARCHITECTURE ROLE:
+  Strategic intelligence and audit ledger consumed by product management,
+  feature development, investor diligence, and market positioning.
+
+KEY ELEMENTS:
+  - 22-Column Master Competitor Ledger Table
+  - Quantitative Scoring Methodology & Weighting Formulas
+  - Granular Competitor Profiles across Tier-1, Tier-2, and Tier-3
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+  - docs/competitive/competitive-matrix.md
+  - docs/competitive/competitive-evidence.md
+  - docs/competitive/competitive-watchlist.md
+
+CHANGE NOTES:
+  - 2026-09-10: Upgraded schema to complete 22-column specification.
+
+AI AGENT NOTES:
+  - All 22 columns must remain strictly populated without skipping or truncating.
+============================================================
+-->
 
 # CapeWise Competitive Research Ledger & Scoring Matrix
 

@@ -1,40 +1,40 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitor-workflow-research.md
- * PURPOSE:
- *   Reconstructs end-to-end user workflows for top South African and
- *   Cape Town property intelligence platforms, identifying interaction
- *   counts, UX friction points, information density, data dead ends,
- *   and strategic workflow differentiation for CapeWise.
- *
- * RESPONSIBILITIES:
- *   - Reconstruct 6 major competitor workflows: Lightstone, Property24,
- *     Propple, Property AI, CCT CityMap, and Proply.
- *   - Map step sequences: ENTRY -> SEARCH -> SELECT -> MAP -> ANALYSE -> COMPARE -> EXPORT -> DECIDE.
- *   - Benchmark interaction counts, latency, and access barriers.
- *   - Highlight CapeWise compound workflow advantages.
- *
- * ARCHITECTURE ROLE:
- *   UX and product workflow specification artifact guiding navigation,
- *   inspection drawers, and due diligence reporting.
- *
- * KEY ELEMENTS:
- *   - 6 Detailed Competitor Workflow Reconstructions
- *   - Interaction Count and Friction Matrix
- *   - CapeWise Compound Workflow Synthesis
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *   - docs/competitive/competitive-matrix.md
- *   - docs/competitive/competitor-feature-gaps.md
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Created for Antigravity Boost Product Evolution Campaign.
- *
- * AI AGENT NOTES:
- *   - Ground workflow steps in observable public UI patterns and documented product flows.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/competitor-workflow-research.md
+PURPOSE:
+  Reconstructs end-to-end user workflows for top South African and
+  Cape Town property intelligence platforms, identifying interaction
+  counts, UX friction points, information density, data dead ends,
+  and strategic workflow differentiation for CapeWise.
+
+RESPONSIBILITIES:
+  - Reconstruct 6 major competitor workflows: Lightstone, Property24,
+    Propple, Property AI, CCT CityMap, and Proply.
+  - Map step sequences: ENTRY -> SEARCH -> SELECT -> MAP -> ANALYSE -> COMPARE -> EXPORT -> DECIDE.
+  - Benchmark interaction counts, latency, and access barriers.
+  - Highlight CapeWise compound workflow advantages.
+
+ARCHITECTURE ROLE:
+  UX and product workflow specification artifact guiding navigation,
+  inspection drawers, and due diligence reporting.
+
+KEY ELEMENTS:
+  - 6 Detailed Competitor Workflow Reconstructions
+  - Interaction Count and Friction Matrix
+  - CapeWise Compound Workflow Synthesis
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+  - docs/competitive/competitive-matrix.md
+  - docs/competitive/competitor-feature-gaps.md
+
+CHANGE NOTES:
+  - 2026-09-10: Created for Antigravity Boost Product Evolution Campaign.
+
+AI AGENT NOTES:
+  - Ground workflow steps in observable public UI patterns and documented product flows.
+============================================================
+-->
 
 # Competitor Workflow Reconstruction & Friction Analysis
 

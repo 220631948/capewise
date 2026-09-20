@@ -1,40 +1,40 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitive-evidence.md
- * PURPOSE:
- *   Authoritative, immutable evidence registry cataloging statutory,
- *   spatial API, performance benchmark, and competitor intelligence
- *   citations (EV-01 through EV-15) underpinning CapeWise.
- *
- * RESPONSIBILITIES:
- *   - Provide verified citations for all regulatory, municipal, and tax formulas
- *   - Document live REST endpoints, query contracts, and egress rules
- *   - Record technical performance benchmarks against legacy competitor stacks
- *   - Map actionable product and architectural implications for CapeWise
- *
- * ARCHITECTURE ROLE:
- *   Foundational verification document supporting compliance audits,
- *   statutory due diligence calculations, and investor technical validation.
- *
- * KEY ELEMENTS:
- *   - 15 Authoritative Evidence Entries (EV-01 to EV-15)
- *   - Source, Date, Capability Status, Confidence, Evidence, and Implication
- *   - Statutory Rates, DMS Planning, REST Plumbing, and Performance Benchmarks
- *
- * DEPENDENCIES:
- *   - CoCT MPRA Rates Policy FY2025
- *   - CoCT MPBL DMS 2015 Scheme Regulations
- *   - CCT Open Data Portal / ArcGIS REST FeatureServers
- *   - src/services/SpatialComputationService.ts
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Created for Antigravity Boost Product Evolution Campaign.
- *
- * AI AGENT NOTES:
- *   - All statutory figures must match official gazettes and canonical coctFY2025().
- *   - Endpoints must match actual production proxy configurations.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/competitive-evidence.md
+PURPOSE:
+  Authoritative, immutable evidence registry cataloging statutory,
+  spatial API, performance benchmark, and competitor intelligence
+  citations (EV-01 through EV-15) underpinning CapeWise.
+
+RESPONSIBILITIES:
+  - Provide verified citations for all regulatory, municipal, and tax formulas
+  - Document live REST endpoints, query contracts, and egress rules
+  - Record technical performance benchmarks against legacy competitor stacks
+  - Map actionable product and architectural implications for CapeWise
+
+ARCHITECTURE ROLE:
+  Foundational verification document supporting compliance audits,
+  statutory due diligence calculations, and investor technical validation.
+
+KEY ELEMENTS:
+  - 15 Authoritative Evidence Entries (EV-01 to EV-15)
+  - Source, Date, Capability Status, Confidence, Evidence, and Implication
+  - Statutory Rates, DMS Planning, REST Plumbing, and Performance Benchmarks
+
+DEPENDENCIES:
+  - CoCT MPRA Rates Policy FY2025
+  - CoCT MPBL DMS 2015 Scheme Regulations
+  - CCT Open Data Portal / ArcGIS REST FeatureServers
+  - src/services/SpatialComputationService.ts
+
+CHANGE NOTES:
+  - 2026-09-10: Created for Antigravity Boost Product Evolution Campaign.
+
+AI AGENT NOTES:
+  - All statutory figures must match official gazettes and canonical coctFY2025().
+  - Endpoints must match actual production proxy configurations.
+============================================================
+-->
 
 # CapeWise Competitive & Statutory Evidence Catalog
 

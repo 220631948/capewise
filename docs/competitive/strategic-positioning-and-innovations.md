@@ -1,21 +1,21 @@
-/**
- * ============================================================
- * FILE: docs/competitive/strategic-positioning-and-innovations.md
- * PURPOSE:
- *   Strategic competitive analysis and long-term product leadership blueprint
- *   for CapeWise Urban Property Intelligence. Evaluates market landscape,
- *   identifies competitive threats, documents key differentiators, and
- *   proposes 3 defendable moat opportunities tied to customer outcomes.
- *
- * RESPONSIBILITIES:
- *   - Benchmark CapeWise against property intelligence, listing portals,
- *     government GIS, and urban analytics platforms.
- *   - Detail competitive threats across market tiers.
- *   - Articulate core technical and user-facing differentiators.
- *   - Propose top 3 strategic innovations with Strategic Value, Complexity,
- *     Risk, and Customer Outcomes.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/strategic-positioning-and-innovations.md
+PURPOSE:
+  Strategic competitive analysis and long-term product leadership blueprint
+  for CapeWise Urban Property Intelligence. Evaluates market landscape,
+  identifies competitive threats, documents key differentiators, and
+  proposes 3 defendable moat opportunities tied to customer outcomes.
+
+RESPONSIBILITIES:
+  - Benchmark CapeWise against domestic (Lightstone, Property24, CCT CityMap)
+    and global (Esri ArcGIS Urban, UrbanSim, Reonomy/Cherre) platforms.
+  - Detail competitive threats across market tiers.
+  - Articulate core technical and user-facing differentiators.
+  - Propose top 3 strategic innovations with Strategic Value, Complexity,
+    Risk, and Customer Outcomes.
+============================================================
+-->
 
 # CapeWise Strategic Positioning & Innovation Blueprint
 

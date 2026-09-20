@@ -1,38 +1,38 @@
-/**
- * ============================================================
- * FILE: docs/competitive/cape-town-competitors.md
- * PURPOSE:
- *   Deep dive on City of Cape Town and Western Cape specific
- *   competitors, municipal GIS systems, and regional property data
- *   services.
- *
- * RESPONSIBILITIES:
- *   - Analyze local CoCT GIS systems (CityMap, Open Data Portal)
- *   - Evaluate regional Western Cape platforms (CapeFarmMapper, 1Map)
- *   - Document local property research entities (Rode & Associates, TPN)
- *   - Detail geographic case studies demonstrating CapeWise local superiority
- *
- * ARCHITECTURE ROLE:
- *   Specialized regional intelligence artifact consumed by product strategy,
- *   enterprise sales, and local municipality partnership discussions.
- *
- * KEY ELEMENTS:
- *   - CCT CityMap Architecture & Vulnerability Audit
- *   - Regional PropTech & GIS Platforms (1Map, CapeFarmMapper)
- *   - Cape Town Municipal By-Law (DMS 2015) Technical Differentiation
- *   - Local Corridor Case Studies: Retreat/Cafda, CBD, Atlantic Seaboard
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *   - docs/competitive/competitive-matrix.md
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
- *
- * AI AGENT NOTES:
- *   - Use precise South African legal terminology: SG26, DMS 2015, GV2025 roll.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/cape-town-competitors.md
+PURPOSE:
+  Deep dive on City of Cape Town and Western Cape specific
+  competitors, municipal GIS systems, and regional property data
+  services.
+
+RESPONSIBILITIES:
+  - Analyze local CoCT GIS systems (CityMap, Open Data Portal)
+  - Evaluate regional Western Cape platforms (CapeFarmMapper, 1Map)
+  - Document local property research entities (Rode & Associates, TPN)
+  - Detail geographic case studies demonstrating CapeWise local superiority
+
+ARCHITECTURE ROLE:
+  Specialized regional intelligence artifact consumed by product strategy,
+  enterprise sales, and local municipality partnership discussions.
+
+KEY ELEMENTS:
+  - CCT CityMap Architecture & Vulnerability Audit
+  - Regional PropTech & GIS Platforms (1Map, CapeFarmMapper)
+  - Cape Town Municipal By-Law (DMS 2015) Technical Differentiation
+  - Local Corridor Case Studies: Retreat/Cafda, CBD, Atlantic Seaboard
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+  - docs/competitive/competitive-matrix.md
+
+CHANGE NOTES:
+  - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
+
+AI AGENT NOTES:
+  - Use precise South African legal terminology: SG26, DMS 2015, GV2025 roll.
+============================================================
+-->
 
 # City of Cape Town & Western Cape Competitor Deep Dive
 

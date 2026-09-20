@@ -1,35 +1,35 @@
-/**
- * ============================================================
- * FILE: docs/competitive/strategic-moats-and-innovations.md
- * PURPOSE:
- *   Strategic analysis benchmarking CapeWise against domestic (SA) and
- *   global property intelligence, WebGIS, planning, and urban analytics
- *   platforms. Defines competitive feature gaps, structural differentiators,
- *   and the top 3 moat-building product innovations.
- *
- * RESPONSIBILITIES:
- *   - Benchmark CapeWise against domestic (Lightstone, Property24, CityMap)
- *     and global (ArcGIS Urban, UrbanSim, Reonomy, Cherre) platforms
- *   - Map core feature gaps and architectural vulnerabilities
- *   - Detail CapeWise's unique advantages and structural differentiators
- *   - Formulate the top 3 defensible competitive moat innovations
- *
- * ARCHITECTURE ROLE:
- *   Strategic product blueprint consumed by executive leadership, product management,
- *   and AI core agent designers.
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *   - docs/competitive/competitor-feature-gaps.md
- *   - docs/competitive/competitive-matrix.md
- *   - src/services/SpatialComputationService.ts
- *   - src/services/ZoningEnvelopeMassingService.ts
- *   - src/services/valuationService.ts
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Initial release for Antigravity Strategic Position Alignment.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/strategic-moats-and-innovations.md
+PURPOSE:
+  Strategic analysis benchmarking CapeWise against domestic (SA) and
+  global property intelligence, WebGIS, planning, and urban analytics
+  platforms. Defines competitive feature gaps, structural differentiators,
+  and the top 3 moat-building product innovations.
+
+RESPONSIBILITIES:
+  - Benchmark CapeWise against domestic (Lightstone, Property24, CityMap)
+    and global (ArcGIS Urban, UrbanSim, Reonomy, Cherre) platforms
+  - Map core feature gaps and architectural vulnerabilities
+  - Detail CapeWise's unique advantages and structural differentiators
+  - Formulate the top 3 defensible competitive moat innovations
+
+ARCHITECTURE ROLE:
+  Strategic product blueprint consumed by executive leadership, product management,
+  and AI core agent designers.
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+  - docs/competitive/competitor-feature-gaps.md
+  - docs/competitive/competitive-matrix.md
+  - src/services/SpatialComputationService.ts
+  - src/services/ZoningEnvelopeMassingService.ts
+  - src/services/valuationService.ts
+
+CHANGE NOTES:
+  - 2026-09-10: Initial release for Antigravity Strategic Position Alignment.
+============================================================
+-->
 
 # CapeWise vs. Modern Property Intelligence, GIS & Urban Analytics Platforms
 ## Competitive Gap Analysis, Structural Differentiators, and Moat-Building Innovations
