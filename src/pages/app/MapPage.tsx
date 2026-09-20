@@ -178,6 +178,10 @@
  *     (LeftDiscoveryRail with 48px tool switcher, SpatialActionPill top-center,
  *     MapStatusHUD bottom-left with EPSG:4326 CRS telemetry, UnifiedMapControlStack
  *     bottom-right, and RightDetailDrawer 4-workflow dossier).
+ *   - 2026-09-20 Task 1 (Canvas Flex-Collapse Repair): Verified fluid 100% viewport
+ *     expansion for mapViewportContent when right drawer is closed, bound
+ *     UnifiedMapContainer onResize observer to mapRef.current?.resize(), and added
+ *     capewise:map:resize window event listener for seamless layout synchronization.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -1757,6 +1761,17 @@ export const MapPage = () => {
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
+  }, []);
+
+  // Synchronize MapLibre GL canvas with WorkspacePanelLayout panel expand/collapse/resize events
+  useEffect(() => {
+    const handleWorkspaceMapResize = () => {
+      mapRef.current?.resize();
+    };
+    window.addEventListener('capewise:map:resize', handleWorkspaceMapResize);
+    return () => {
+      window.removeEventListener('capewise:map:resize', handleWorkspaceMapResize);
+    };
   }, []);
 
   // Professional canvas hierarchy — draw on top, gated behind isStyleLoaded and basemap stability (no beforeId churn)
@@ -4333,7 +4348,13 @@ export const MapPage = () => {
                   </div>
                 </div>
               ) : (
-                <UnifiedMapContainer className={cn("w-full h-full relative", isMapMoving && "map-is-moving")} id="unified-map-wrapper">
+                <UnifiedMapContainer
+                  className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
+                  id="unified-map-wrapper"
+                  onResize={() => {
+                    mapRef.current?.resize();
+                  }}
+                >
                   {!canMountMap ? (
                     <div className="w-full h-full relative bg-surface-100 dark:bg-surface-900 flex items-center justify-center">
                       <div className="flex flex-col items-center gap-3">
@@ -6820,6 +6841,9 @@ export const MapPage = () => {
           if (!open) {
             setDrawerOpen(false);
             setOsintDrawerInfo(null);
+            if (selectedParcelsList.length > 1) {
+              spatialSelection.clear();
+            }
           } else {
             setDrawerOpen(true);
           }
