@@ -22,7 +22,7 @@
  *   - parseErfQuery(), searchMunicipalAreas(), generateSyntheticErfRecord()
  *
  * DEPENDENCIES:
- *   - @turf/helpers (point), @turf/buffer (modular; never the barrel)
+ *   - @turf/turf (point, buffer)
  *   - ErfRecord type from '@/hooks/useErfSearch'
  *
  * DATA FLOW:
@@ -35,20 +35,14 @@
  *   - Synthetic records are generated deterministically, never fetched.
  *   - Parcel geometry is a turf buffer around the area center with tiny offsets.
  *   - Valuation is derived from the area's average land value.
- *   - 2026-09-16 perf: modular @turf/helpers + @turf/buffer replace the
- *     @turf/turf barrel (zero call-site changes via `turf` shim).
  *
  * AI AGENT NOTES:
  *   - Deterministic offsets and area selection use the erf number modulo operations.
  * ============================================================
  */
 import { ErfRecord } from '@/hooks/useErfSearch';
-// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
-// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import { point } from '@turf/helpers';
-import buffer from '@turf/buffer';
-
-const turf = { point, buffer };
+import { formatSyntheticSg26 } from '@/types/domain';
+import * as turf from '@turf/turf';
 
 export interface MunicipalAreaCode {
   code: string;
@@ -272,21 +266,25 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): E
 
   const areaSizeSqm = 450 + (erfInt % 1200);
   const valuationZar = Math.round((targetArea.avgLandValueZar * (0.6 + (erfInt % 100) / 100)) / 100000) * 100000;
+  const syntheticSg26 = formatSyntheticSg26(erfNum, targetArea.suburb);
 
   return {
     id: `erf-direct-${erfNum}`,
     erfNumber: erfNum,
     allotmentArea: targetArea.suburb,
+    suburb: targetArea.suburb,
     address: `Erf ${erfNum}, ${targetArea.suburb}, Cape Town (${targetArea.code})`,
     center: { lat, lng },
     geometry: parcelGeometry,
+    sg26Code: syntheticSg26,
     parcelFeature: {
       type: "Feature",
       geometry: parcelGeometry,
       properties: {
         OBJECTID: erfInt,
         ERF_NMBR: erfNum,
-        Town_name: targetArea.suburb
+        Town_name: targetArea.suburb,
+        SG26_CODE: syntheticSg26
       }
     },
     status: 'statutory_verified',

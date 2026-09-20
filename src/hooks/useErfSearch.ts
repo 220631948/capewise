@@ -356,6 +356,9 @@ export function useErfSearch() {
           const offlineRecords: ErfRecord[] = offlineHits.map(m => {
             const valid = toValidGeoPoint(m.center.lng, m.center.lat);
             if (!valid) return null;
+            const rawErf = m.erfNumber || '';
+            const suburbName = m.suburb || m.allotmentArea || 'Cape Town';
+            const sg26Code = rawErf ? formatSyntheticSg26(rawErf, suburbName) : undefined;
             return {
               id: m.id,
               erfNumber: m.erfNumber,
@@ -366,12 +369,14 @@ export function useErfSearch() {
               center: valid,
               status: 'statutory_verified' as const,
               zoning: m.zoningDescription || m.zoningCode,
+              sg26Code,
               lastValuation: m.valuationZar,
               areaSqm: m.extentM2,
               properties: {
                 isOfflineCadastre: true,
                 shardKey: m.shardKey,
-                zoningCode: m.zoningCode
+                zoningCode: m.zoningCode,
+                SG26_CODE: sg26Code
               },
               _isInstantCadastre: true,
               isOffline: true

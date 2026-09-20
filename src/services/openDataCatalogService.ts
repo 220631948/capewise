@@ -19,8 +19,6 @@
  *
  * KEY ELEMENTS:
  *   - CURATED_OPEN_DATASETS: Array of verified OpenDatasetItem objects
- *   - OPEN_DATASETS_BY_ID: ReadonlyMap<string, OpenDatasetItem> O(1) indexed lookup map
- *   - getOpenDatasetById(id): Retrieves open dataset by ID in O(1) time
  *   - queryOpenDatasetGeoJson(dataset, options): Promise<OpenDatasetFeaturePayload>
  *   - searchLiveArcGisHub(query): Promise<OpenDatasetItem[]>
  *   - exportDatasetToCsv(payload): void
@@ -40,7 +38,6 @@
  *   - Connects to verified CoCT ArcGIS Online org nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za
  *   - Strict Hartebeesthoek94 / WGS84 outSR=4326 enforcement
  *   - Null-Island coordinates ([0,0] or outside Western Cape extent) rejected automatically
- *   - 2026-09-14: Added O(1) Map indexing via OPEN_DATASETS_BY_ID and getOpenDatasetById helper
  *
  * AI AGENT NOTES:
  *   - Never bypass the /api/proxy endpoint for external ArcGIS services
@@ -343,14 +340,15 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
 ];
 
 /**
- * O(1) Map lookup index for curated open datasets.
+ * ⚡ Performance Optimization:
+ * Map index for O(1) dataset lookups by ID, avoiding linear O(N) searches across CURATED_OPEN_DATASETS.
  */
-export const OPEN_DATASETS_BY_ID: ReadonlyMap<string, OpenDatasetItem> = new Map(
-  CURATED_OPEN_DATASETS.map((dataset) => [dataset.id, dataset])
+const OPEN_DATASETS_BY_ID = new Map<string, OpenDatasetItem>(
+  CURATED_OPEN_DATASETS.map(item => [item.id, item])
 );
 
 /**
- * Retrieve an open dataset by its unique ID in O(1) time.
+ * Fast O(1) lookup for curated open datasets by ID.
  */
 export function getOpenDatasetById(id: string): OpenDatasetItem | undefined {
   return OPEN_DATASETS_BY_ID.get(id);

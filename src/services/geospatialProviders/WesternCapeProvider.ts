@@ -39,7 +39,6 @@
  *   - Extensible provider architecture implementation for Western Cape Government
  *   - Strict Hartebeesthoek94 to standard WGS84 EPSG:4326 enforcement
  *   - Rejection of Null-Island [0,0] coordinates
- *   - 2026-09-14: Switched layer lookup to O(1) getOpenDatasetById
  *
  * AI AGENT NOTES:
  *   - Upstream endpoints must always proxy through /api/proxy
@@ -231,6 +230,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
+    // ⚡ O(1) Map lookup instead of O(N) array search
     const item = getOpenDatasetById(layerId);
     if (item) {
       const payload = await queryOpenDatasetGeoJson(item, {

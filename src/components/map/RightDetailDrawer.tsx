@@ -169,12 +169,13 @@ import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
 import { AreaSummaryPanel } from '@/components/ai/AreaSummaryPanel';
 import { InsightPanel } from '@/components/ai/InsightPanel';
+import { ComparableSalesPanel } from '@/components/valuation/ComparableSalesPanel';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { ParcelPlanningTab } from '@/components/planning/ParcelPlanningTab';
 import { PropertyContextSummary } from './PropertyContextSummary';
 import { PropertySpatialContextCard } from './PropertySpatialContextCard';
 import { ReportGeneratorPanel } from './ReportGeneratorPanel';
-import { FileStack, ChevronRight, Mountain, BookOpen, Camera, Waves, Filter, SlidersHorizontal } from 'lucide-react';
+import { FileStack, ChevronRight, Mountain, BookOpen, Camera, Waves } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
@@ -953,7 +954,52 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   ];
                   const nextAction = relatedDeals.length > 0 ? `Advance ${relatedDeals[0].projectName} from ${DEAL_STAGE_LABELS[relatedDeals[0].stage as never] ?? relatedDeals[0].stage} → next stage` : "Create deal to track acquisition · then run valuation & due diligence";
                   return (
-                    <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3" role="region" aria-label="Cadastral overlays and workflow actions">
+                    <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3" role="region" aria-label="Core property identity">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200 flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5 text-primary-600" aria-hidden /> Property Identity</h3>
+                        <div className="flex items-center gap-1.5">
+                          {isLowLyingCatchment && (
+                            <span className="rounded-full border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300 flex items-center gap-1">
+                              <Waves className="w-3 h-3 text-cyan-500" /> 🌊 Low-Lying Catchment
+                            </span>
+                          )}
+                          {isDemoArea && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Demo fixture</span>}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Address</p>
+                          <p className="mt-0.5 text-sm font-semibold text-surface-900 dark:text-surface-50 leading-tight">{feature.address ?? 'No address on file'}</p>
+                          {feature.address && <p className="mt-1 flex items-center gap-1 text-[11px] text-surface-500"><MapPin className="h-3 w-3" aria-hidden />{feature.allotmentArea ?? feature.municipality ?? 'Cape Town Metro'}</p>}
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">ERF / Parcel ID</p>
+                          <p className="mt-0.5 font-mono text-sm font-bold text-surface-900 dark:text-surface-50">{erf}</p>
+                          <p className="font-mono text-[11px] text-surface-500">ID: {String(feature.id)}</p>
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Zoning / Land-use</p>
+                          <p className="mt-0.5 text-sm font-bold text-surface-900 dark:text-surface-50">{zoning}</p>
+                          <p className="text-[11px] text-surface-500">{zoningCat} · {propType}</p>
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Ruler className="h-3 w-3" aria-hidden /> Area</p>
+                          <p className="mt-0.5 font-mono text-sm font-bold text-surface-900 dark:text-surface-50">{areaSqm ? `${areaSqm.toLocaleString()} m²` : 'Not available'}</p>
+                          {acres && <p className="font-mono text-[11px] text-surface-500">{acres} ac · {(areaSqm! / 10000).toFixed(4)} ha</p>}
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Property type</p>
+                          <p className="mt-0.5 text-sm font-semibold text-surface-900 dark:text-surface-50">{propType}</p>
+                          <p className="text-[11px] text-surface-500">Municipality: {String(feature.municipality ?? feature.allotmentArea ?? 'City of Cape Town')}</p>
+                        </div>
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1">Location (WGS84)<span className="font-mono text-[9px] text-surface-400">EPSG:4326</span></p>
+                          <p className="mt-0.5 font-mono text-xs font-bold text-surface-900 dark:text-surface-50">[{lng.toFixed(5)}, {lat.toFixed(5)}]</p>
+                          <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`); setCopiedCoords(true); toast({ title: 'Coordinates copied', description: `${lat.toFixed(6)}, ${lng.toFixed(6)} (EPSG:4326)` }); setTimeout(()=>setCopiedCoords(false),1500);} catch { toast({ title: 'Copy failed', description: 'Clipboard unavailable', variant: 'destructive' }); } }} className="mt-1 inline-flex items-center gap-1 rounded-lg border border-surface-200 bg-surface-50 px-2 py-1 text-[11px] font-semibold text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200">
+                            {copiedCoords ? <Check className="h-3 w-3 text-emerald-600" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />} {copiedCoords ? 'Copied' : 'Copy lat,lng'}
+                          </button>
+                        </div>
+                      </div>
                       <div>
                         <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 mb-2 flex items-center gap-1.5"><Layers className="h-3 w-3" aria-hidden /> Relevant overlays</p>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1986,299 +2032,24 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             })()}
 
             {/* Comparable sales finder panel — Interactive CMA Studio */}
-            {(() => {
-              if (activeTab !== 'comparables') return null;
-              const currentZoning = feature?.zoning || 'SR1';
-              const baseArea = (feature?.properties?.['SHAPE.STArea()'] as number | undefined) || feature?.areaSqm || 1000;
-              const baseValuation = feature?.lastValuation || feature?.estimatedValueAvm || 1850000;
-              const currentSuburb = feature?.suburb || feature?.allotmentArea || 'Retreat';
-              const allotments = [currentSuburb, 'Claremont', 'Rondebosch', 'Green Point', 'Sea Point', 'Newlands', 'Gardens'];
-              const zonings = ['SR1', 'GB5', 'GR2', 'GB1', 'OS', 'MU1'];
-
-              const rawErfDigits = String(feature?.erfNumber || '').replace(/\D+/g, '');
-              const baseErfNum = parseInt(rawErfDigits || '1000', 10);
-              const fallbackLat = typeof centerLat === 'number' && !isNaN(centerLat) && centerLat !== 0 ? centerLat : -33.9249;
-              const fallbackLng = typeof centerLng === 'number' && !isNaN(centerLng) && centerLng !== 0 ? centerLng : 18.4241;
-
-              // Generate candidate pool of 16 sales across distance/time/zoning spectrum
-              const allCandidates = Array.from({ length: 16 }).map((_, i) => {
-                const dist = 0.15 + (i * 0.28); // 150m to ~4.3km
-                const sameZoning = i % 2 === 0 || i % 5 === 0;
-                const zoningVal = sameZoning ? currentZoning : zonings[i % zonings.length];
-                const areaFactor = 0.82 + (i * 0.05) % 0.45;
-                const itemArea = Math.round(baseArea * areaFactor);
-                const areaPct = Math.abs(1 - areaFactor) * 100;
-                const valFactor = 0.78 + (i * 0.06) % 0.5;
-                const itemVal = Math.round(baseValuation * valFactor);
-                const valPct = Math.abs(1 - valFactor) * 100;
-                const monthsAgo = Math.max(1, (i * 2.5) % 36);
-                const psm = Math.round(itemVal / Math.max(1, itemArea));
-
-                let score = 0;
-                if (sameZoning) score += 30;
-                else if (zoningVal.substring(0, 2) === currentZoning.substring(0, 2)) score += 15;
-
-                if (areaPct < 10) score += 25;
-                else if (areaPct < 25) score += 15;
-                else if (areaPct < 50) score += 8;
-
-                if (valPct < 15) score += 25;
-                else if (valPct < 35) score += 15;
-                else if (valPct < 50) score += 5;
-
-                score += Math.max(0, 20 * (1 - Math.min(1, dist / 3)));
-                score = Math.min(100, Math.round(score));
-
-                const saleDate = new Date(Date.now() - monthsAgo * 30 * 24 * 60 * 60 * 1000);
-                const dateStr = saleDate.toLocaleDateString('en-ZA', { year: 'numeric', month: 'short' });
-
-                return {
-                  id: `comp-${i}`,
-                  erfNumber: `${baseErfNum + (i + 1) * 19}`,
-                  address: `${20 + i * 18} ${allotments[i % allotments.length]} Road, Cape Town`,
-                  zoning: zoningVal,
-                  areaSqm: itemArea,
-                  valuation: itemVal,
-                  distanceKm: dist,
-                  monthsAgo,
-                  dateStr,
-                  pricePerM2: psm,
-                  score,
-                  zoningMatch: sameZoning,
-                  areaPctStr: `${areaFactor > 1 ? '+' : ''}${Math.round((areaFactor - 1) * 100)}% ext`,
-                  valPctStr: `${valFactor > 1 ? '+' : ''}${Math.round((valFactor - 1) * 100)}% val`,
-                  lat: fallbackLat + (Math.sin(i * 1.5) * 0.003 * (dist / 0.5)),
-                  lng: fallbackLng + (Math.cos(i * 1.5) * 0.003 * (dist / 0.5))
-                };
-              });
-
-              // Apply dynamic user interactive filters via SpatialComputationService
-              const analysis = SpatialComputationService.filterComparableSales(
-                allCandidates,
-                {
-                  radiusKm: compRadiusKm,
-                  strictZoning: compZoningMatchOnly,
-                  maxMonths: compDateWindowMonths,
-                },
-                {
-                  areaSqm: baseArea,
-                  valuationZar: baseValuation,
+            {activeTab === 'comparables' && feature && (
+              <ComparableSalesPanel
+                parcelCoordinates={
+                  feature.center
+                    ? (Array.isArray(feature.center)
+                        ? [feature.center[0], feature.center[1]]
+                        : [feature.center.lng, feature.center.lat])
+                    : undefined
                 }
-              );
-
-              const filteredComps = analysis.filtered;
-              const avgPsm = analysis.avgPricePerM2;
-              const subjectPsm = analysis.subjectPricePerM2;
-              const psmDeltaPct = analysis.valuationVariancePercent;
-              const formatCompCurrency = (val: number) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-
-              return (
-                <div className="space-y-4">
-                  {/* Header */}
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Activity className="h-4 w-4 text-emerald-600 animate-pulse" />
-                      <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest">
-                        Comparable Sales & CMA Studio
-                      </h3>
-                    </div>
-                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                      {filteredComps.length} Comps Found
-                    </span>
-                  </div>
-
-                  {/* Interactive Filter Bar */}
-                  <div className="bg-surface-50 dark:bg-surface-900/80 p-3 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3 shadow-xs">
-                    <div className="flex items-center justify-between text-xs font-semibold text-surface-700 dark:text-surface-300">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-surface-500">
-                        <SlidersHorizontal className="w-3.5 h-3.5 text-primary-500" />
-                        <span>CMA Parameters</span>
-                      </div>
-                      <span className="text-[10px] text-surface-400 font-mono">
-                        Radius: {compRadiusKm >= 1 ? `${compRadiusKm} km` : `${compRadiusKm * 1000} m`}
-                      </span>
-                    </div>
-
-                    {/* Radius selector */}
-                    <div className="space-y-1">
-                      <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block">Search Radius</span>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {[
-                          { label: '500m', val: 0.5 },
-                          { label: '1 km', val: 1.0 },
-                          { label: '2 km', val: 2.0 },
-                          { label: '5 km', val: 5.0 }
-                        ].map(opt => (
-                          <button
-                            key={opt.val}
-                            type="button"
-                            onClick={() => setCompRadiusKm(opt.val)}
-                            className={cn(
-                              "text-xs font-semibold py-1.5 px-2 rounded-lg border transition-all cursor-pointer text-center",
-                              compRadiusKm === opt.val
-                                ? "bg-primary-500 text-white border-primary-600 shadow-xs"
-                                : "bg-surface-100 dark:bg-surface-800/80 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200/70"
-                            )}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Recency & Zoning Toggles */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                      {/* Recency window */}
-                      <div className="space-y-1">
-                        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block">Sale Window</span>
-                        <div className="grid grid-cols-3 gap-1">
-                          {[
-                            { label: '6 mo', val: 6 },
-                            { label: '12 mo', val: 12 },
-                            { label: '24 mo', val: 24 }
-                          ].map(w => (
-                            <button
-                              key={w.val}
-                              type="button"
-                              onClick={() => setCompDateWindowMonths(w.val)}
-                              className={cn(
-                                "text-[11px] font-medium py-1 rounded border text-center cursor-pointer transition-all",
-                                compDateWindowMonths === w.val
-                                  ? "bg-violet-600 text-white border-violet-700"
-                                  : "bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700"
-                              )}
-                            >
-                              {w.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Zoning match toggle */}
-                      <div className="space-y-1">
-                        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block">Zoning Match</span>
-                        <button
-                          type="button"
-                          onClick={() => setCompZoningMatchOnly(!compZoningMatchOnly)}
-                          className={cn(
-                            "w-full text-[11px] font-medium py-1 px-2 rounded border flex items-center justify-center gap-1.5 cursor-pointer transition-all",
-                            compZoningMatchOnly
-                              ? "bg-emerald-600 text-white border-emerald-700"
-                              : "bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700"
-                          )}
-                        >
-                          <Filter className="w-3 h-3" />
-                          <span>{compZoningMatchOnly ? `Strict: ${currentZoning}` : 'All Zonings'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Summary Metric Card */}
-                  {filteredComps.length > 0 && (
-                    <div className="grid grid-cols-2 gap-2 bg-emerald-500/10 dark:bg-emerald-950/30 p-3 rounded-xl border border-emerald-500/20">
-                      <div>
-                        <span className="text-[9px] uppercase font-bold text-emerald-800 dark:text-emerald-300 block mb-0.5">Average Comps Price/m²</span>
-                        <span className="text-sm font-bold text-emerald-900 dark:text-emerald-100 font-mono">
-                          R {avgPsm.toLocaleString()}/m²
-                        </span>
-                        <span className="text-[9px] text-surface-500 dark:text-surface-400 block mt-0.5">
-                          Subject: R {subjectPsm.toLocaleString()}/m²
-                        </span>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-[9px] uppercase font-bold text-emerald-800 dark:text-emerald-300 block mb-0.5">Valuation Variance</span>
-                        <span className={cn(
-                          "text-sm font-bold font-mono",
-                          psmDeltaPct >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-amber-600 dark:text-amber-400"
-                        )}>
-                          {psmDeltaPct >= 0 ? `+${psmDeltaPct}%` : `${psmDeltaPct}%`} vs Comps
-                        </span>
-                        <span className="text-[9px] text-surface-500 dark:text-surface-400 block mt-0.5">
-                          Sample size: {filteredComps.length} transactions
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Comps List */}
-                  {filteredComps.length === 0 ? (
-                    <div className="p-6 text-center bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 space-y-2">
-                      <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">No comparable sales found within current filters.</p>
-                      <p className="text-[11px] text-surface-500">Try expanding your search radius to 2 km or 5 km, or enabling "All Zonings".</p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => { setCompRadiusKm(2.0); setCompZoningMatchOnly(false); setCompDateWindowMonths(24); }}
-                        className="mt-2 text-xs"
-                      >
-                        Reset Filter Defaults
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {filteredComps.map((comp, idx) => (
-                        <div key={`${comp.id}-${idx}`} className="border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-3.5 rounded-xl flex flex-col justify-between hover:border-primary-400 hover:shadow-xs transition-all space-y-2.5">
-                          <div className="flex justify-between items-start gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">ERF {comp.erfNumber}</h4>
-                                <span className="text-[10px] text-surface-400 font-mono shrink-0">({comp.dateStr})</span>
-                              </div>
-                              <p className="text-[11px] text-surface-500 dark:text-surface-400 mt-0.5 truncate">{comp.address}</p>
-                              <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-                                <span className={cn(
-                                  "text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase leading-none font-mono",
-                                  comp.zoningMatch
-                                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
-                                    : "bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-300 dark:border-surface-700"
-                                )}>
-                                  {comp.zoning}
-                                </span>
-                                <span className="text-[9px] bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-medium px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 leading-none">
-                                  {comp.areaSqm} m²
-                                </span>
-                                <span className="text-[9px] bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-medium px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 leading-none font-mono">
-                                  R {comp.pricePerM2.toLocaleString()}/m²
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="text-right shrink-0">
-                              <span className="text-xs font-bold text-primary-600 dark:text-primary-400 font-mono block">
-                                {formatCompCurrency(comp.valuation)}
-                              </span>
-                              <p className="text-[10px] text-surface-400 font-mono mt-0.5">
-                                {(comp.distanceKm * 1000).toFixed(0)}m away
-                              </p>
-                              <div className="bg-primary-500/10 text-primary-700 dark:text-primary-300 text-[10px] font-bold px-2 py-0.5 rounded mt-1.5 inline-block border border-primary-500/20 font-mono">
-                                Match: {comp.score}%
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="pt-2 border-t border-surface-100 dark:border-surface-800/80 flex items-center justify-between text-[10px] text-surface-500 dark:text-surface-400">
-                            <span>Zoning: {comp.zoningMatch ? '✓ Match' : '≠ Different'} · Ext: {comp.areaPctStr} · Val: {comp.valPctStr}</span>
-                            <Button
-                              onClick={() => {
-                                window.dispatchEvent(new CustomEvent('map:center-on-feature', {
-                                  detail: { geometry: { type: 'Point', coordinates: [comp.lng, comp.lat] }, parcelId: `cct-${comp.erfNumber}` }
-                                }));
-                              }}
-                              variant="ghost"
-                              className="h-6 text-xs text-primary-600 dark:text-primary-400 hover:text-primary-700 p-0 font-bold flex items-center gap-1 cursor-pointer"
-                            >
-                              <MapPin className="w-3 h-3" />
-                              <span>Locate on Map</span>
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+                parcelAreaSqm={
+                  (feature.properties?.['SHAPE.STArea()'] as number | undefined) ||
+                  feature.areaSqm ||
+                  500
+                }
+                zoning={feature.zoning || 'SR1'}
+                municipalValuationZar={feature.lastValuation || feature.landValue || 3100000}
+              />
+            )}
 
             {/* Snapshot history vertical timeline */}
             {(() => {

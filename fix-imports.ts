@@ -25,7 +25,7 @@
  *
  * DATA FLOW:
  *   Input:
- *     src/**/*.ts and *.tsx files on disk.
+ *     src files on disk matching ts or tsx extension.
  *   Output:
  *     In-place rewritten files (import specifiers only).
  *
@@ -51,7 +51,7 @@ function walk(dir: string, callback: (file: string) => void) {
     isDirectory ? 
       walk(dirPath, callback) : callback(path.join(dir, f));
   });
-};
+}
 
 walk('src', (file) => {
   if (file.endsWith('.ts') || file.endsWith('.tsx')) {

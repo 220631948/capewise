@@ -23,7 +23,7 @@
  *   - ReportPreflightService.verifySnapshotIntegrity()
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
+ *   - ../utils/cryptoUtils (sha256Sync)
  *   - ../types/evidence (PreflightResult, ReportPreflightCheck, ImmutableReportSnapshot, ...)
  *   - ../types/spatial (LngLatTuple)
  *
@@ -34,7 +34,7 @@
  *     PreflightResult (canPublish boolean) and ImmutableReportSnapshot with SHA-256 digest
  *
  * CHANGE NOTES:
- *   - Initial implementation of the GeoVerity Publication Preflight pipeline
+ *   - Replaced node:crypto with isomorphic sha256Sync helper to support browser environment
  *
  * AI AGENT NOTES:
  *   - Never bypass preflight gates to force publication
@@ -42,7 +42,7 @@
  * ============================================================
  */
 
-import crypto from 'crypto';
+import { sha256Sync } from '../utils/cryptoUtils';
 import { 
   PreflightResult, 
   ReportPreflightCheck, 
@@ -253,10 +253,7 @@ export class ReportPreflightService {
       generatedAt
     };
 
-    const contentHashSha256 = crypto
-      .createHash('sha256')
-      .update(JSON.stringify(payloadToHash))
-      .digest('hex');
+    const contentHashSha256 = sha256Sync(JSON.stringify(payloadToHash));
 
     return {
       snapshotId,
@@ -292,10 +289,7 @@ export class ReportPreflightService {
       generatedAt: snapshot.generatedAt
     };
 
-    const computedHash = crypto
-      .createHash('sha256')
-      .update(JSON.stringify(payloadToHash))
-      .digest('hex');
+    const computedHash = sha256Sync(JSON.stringify(payloadToHash));
 
     return computedHash === snapshot.contentHashSha256;
   }

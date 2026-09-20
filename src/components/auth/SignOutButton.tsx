@@ -39,8 +39,14 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui';
 import { LogOut } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
-export const SignOutButton: React.FC<{ className?: string }> = ({ className }) => {
+export interface SignOutButtonProps {
+  className?: string;
+  isCollapsed?: boolean;
+}
+
+export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isCollapsed = false }) => {
   const { logout } = useAuth();
   const navigate = useNavigate();
 
@@ -53,12 +59,33 @@ export const SignOutButton: React.FC<{ className?: string }> = ({ className }) =
     }
   };
 
+  if (isCollapsed) {
+    return (
+      <Button
+        variant="ghost"
+        onClick={handleSignOut}
+        aria-label="Sign Out Session"
+        title="Sign Out Session"
+        className={cn(
+          "h-10 w-10 p-0 mx-auto flex items-center justify-center text-surface-400 hover:text-red-400 hover:bg-red-950/20 transition-all cursor-pointer rounded-lg border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
+          className
+        )}
+      >
+        <LogOut className="w-4 h-4 shrink-0" />
+      </Button>
+    );
+  }
+
   return (
     <Button
       variant="ghost"
       onClick={handleSignOut}
       aria-label="Sign Out Session"
-      className={`flex items-center gap-2 text-[11px] font-medium text-surface-700 dark:text-surface-300 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-950/15 transition-all cursor-pointer border border-transparent ${className || ''}`}
+      title="Sign Out Session"
+      className={cn(
+        "flex items-center gap-2 text-[11px] font-medium text-surface-700 dark:text-surface-300 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-950/15 transition-all cursor-pointer border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
+        className
+      )}
     >
       <LogOut className="w-3.5 h-3.5 shrink-0" />
       <span>Sign Out Session</span>
