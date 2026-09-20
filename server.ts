@@ -2294,8 +2294,25 @@ Your answers MUST adhere to the following rules:
 
   app.get('/api/admin/auth-diagnostics', async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const requesterUid = decodedToken.uid;
+      const requesterUser = await adminApp.auth().getUser(requesterUid);
+      const requesterClaims = requesterUser.customClaims || {};
+      let role = requesterClaims.role || decodedToken.role;
+
+      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+        role = 'super_admin';
+      }
+
+      if (role !== 'superadmin' && role !== 'super_admin') {
+        return res.status(403).json({ error: "Only super administrators can access auth diagnostics." });
+      }
+
       const expectedUsers = [
         { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
         { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
