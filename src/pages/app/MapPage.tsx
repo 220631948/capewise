@@ -6070,7 +6070,7 @@ export const MapPage = () => {
             
             {/* Similar Parcels Floating Intelligence HUD */}
             {similarParcelsState && (
-              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
                 <div className="flex items-center justify-between gap-4 border-b border-surface-800 pb-2">
                   <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
@@ -6089,7 +6089,7 @@ export const MapPage = () => {
                     type="button"
                     onClick={() => setSimilarParcelsState(null)}
                     aria-label="Clear similar parcel highlights"
-                    className="text-surface-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-800 transition-colors text-xs shrink-0 gap-1 border border-surface-800 hover:border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                    className="text-surface-400 hover:text-surface-50 min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-800 transition-colors text-xs shrink-0 gap-1 border border-surface-800 hover:border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                     title="Clear highlights"
                   >
                     <X className="w-4 h-4" />
@@ -6107,7 +6107,7 @@ export const MapPage = () => {
                       className="shrink-0 bg-surface-900/90 hover:bg-surface-800 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all group min-w-[140px]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-xs text-white group-hover:text-amber-300">ERF {m.erfNo}</span>
+                        <span className="font-mono font-bold text-xs text-surface-100 group-hover:text-amber-300">ERF {m.erfNo}</span>
                         <span className="text-[11px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-bold font-mono">
                           {m.similarityScore}% Match
                         </span>

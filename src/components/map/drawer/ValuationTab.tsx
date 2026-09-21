@@ -184,7 +184,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             <select
               value={compRadiusKm}
               onChange={(e) => setCompRadiusKm(Number(e.target.value))}
-              className="w-full text-xs font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[38px]"
+              className="w-full text-xs font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[44px]"
             >
               <option value={0.5}>0.5 km</option>
               <option value={1.0}>1.0 km</option>
@@ -198,7 +198,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             <select
               value={compZoningMatchOnly ? 'exact' : 'any'}
               onChange={(e) => setCompZoningMatchOnly(e.target.value === 'exact')}
-              className="w-full text-xs bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[38px]"
+              className="w-full text-xs bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[44px]"
             >
               <option value="any">Any Zoning</option>
               <option value="exact">Exact Zoning</option>
@@ -210,7 +210,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             <select
               value={compDateWindowMonths}
               onChange={(e) => setCompDateWindowMonths(Number(e.target.value))}
-              className="w-full text-xs font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[38px]"
+              className="w-full text-xs font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[44px]"
             >
               <option value={12}>12 Months</option>
               <option value={24}>24 Months</option>
