@@ -66,6 +66,8 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-21 (Task 4): Added ParcelStatutoryBadgeBar above DrawerTabBar for
+ *     at-a-glance statutory intelligence (zoning, extent, rates, FAR, height).
  *   - 2026-09-14: Wire dynamic CoCT Heritage Protection Overlay Zone (HPOZ) evaluation
  *     via HeritageService into the relevant overlays summary strip (Task 1).
  *   - 2026-09-14 (Architecture & React 19 Fix): Refactored component lifecycle into
@@ -189,6 +191,7 @@ import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { DrawerTabBar } from '@/components/map/drawer/DrawerTabBar';
+import { ParcelStatutoryBadgeBar } from '@/components/map/drawer/ParcelStatutoryBadgeBar';
 import { EmbeddedAiIntelligenceView } from '@/components/map/ai/EmbeddedAiIntelligenceView';
 import { MultiParcelPortfolioSummary } from '@/components/map/selection/MultiParcelPortfolioSummary';
 
@@ -692,6 +695,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           </Button>
         </div>
       </div>
+
+      {feature && (
+        <ParcelStatutoryBadgeBar
+          zoningCode={feature.zoning}
+          areaSqm={feature.areaSqm ?? (feature?.properties as Record<string, unknown>)?.['SHAPE.STArea()'] as number | undefined}
+          monthlyRatesZar={coctRatesResult?.monthlyPropertyRatesZar}
+          far={zoningEnvelope?.floorFactor}
+          buildingHeightM={zoningEnvelope?.maxHeightM}
+          className="px-4 pb-2"
+        />
+      )}
 
       {feature && (
         <DrawerTabBar

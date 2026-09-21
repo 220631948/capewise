@@ -54,6 +54,9 @@
  *   - 2026-09-08: Passed layerId to validate so schema rules scope appropriately to layer type.
  *   - 2026-09-14: Added thematic color mapping for CoCT Urban Development Zones (cct-udz-boundary)
  *     matching authoritative corridor demarcations in mapLayerRegistry.
+ *   - 2026-09-20 (Task 2): Removed intrusive floating center schema error banner;
+ *     schema diagnostics are now dispatched via window events and stored in
+ *     window.vectorActiveLayersDiagnostics so the map canvas remains clear.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -64,7 +67,7 @@
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
-import { AlertCircle, ShieldAlert, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
 
@@ -176,6 +179,27 @@ export const ActiveVectorLayer: React.FC<{
     };
   }, [processedData, layerId]);
 
+  useEffect(() => {
+    const w = window as any;
+    if (!w.vectorActiveLayersDiagnostics) {
+      w.vectorActiveLayersDiagnostics = {};
+    }
+    if (validationResult) {
+      w.vectorActiveLayersDiagnostics[layerId] = validationResult;
+      window.dispatchEvent(new CustomEvent('vector-layer-schema-diagnostics', {
+        detail: { layerId, validationResult }
+      }));
+      if (!validationResult.isValid) {
+        console.warn(`[ActiveVectorLayer] Schema missing fields for layer ${layerId}:`, validationResult.missingFields);
+      }
+    }
+    return () => {
+      if (w.vectorActiveLayersDiagnostics) {
+        delete w.vectorActiveLayersDiagnostics[layerId];
+      }
+    };
+  }, [validationResult, layerId]);
+
   const isPolygon = validFeatures[0]?.geometry?.type?.includes('Polygon');
 
   if (!config) return null;
@@ -248,12 +272,6 @@ export const ActiveVectorLayer: React.FC<{
 
   return (
     <>
-      {validationResult && !validationResult.isValid && !loading && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-amber-50 border border-amber-200 px-4 py-2 rounded-lg shadow-lg z-[100] text-sm font-medium text-amber-800 flex items-center gap-2 max-w-md">
-          <ShieldAlert className="w-5 h-5 text-amber-500 shrink-0" />
-          <span className="truncate">Schema Missing: {validationResult.missingFields.join(', ')}</span>
-        </div>
-      )}
       {isPolygon ? (
         <Source id={`src-${layerId}`} type="geojson" data={processedData}>
           <Layer

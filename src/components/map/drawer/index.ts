@@ -38,3 +38,5 @@ export { ZoningTab } from './ZoningTab';
 export { PlanningTab } from './PlanningTab';
 export { EnvironmentTab } from './EnvironmentTab';
 export { IntelligenceTab } from './IntelligenceTab';
+export { ParcelStatutoryBadgeBar } from './ParcelStatutoryBadgeBar';
+export type { ParcelStatutoryBadgeBarProps } from './ParcelStatutoryBadgeBar';
