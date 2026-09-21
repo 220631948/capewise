@@ -135,7 +135,7 @@ Every source file **MUST carry a detailed `FILE:` documentation header block** a
 
 ## 11. Documentation Freshness
 
-*   **Last Verified:** `2026-09-06` — package/lock (typescript `~5.8.2`), firebase/vite/ts configs, `src/types/spatial.ts`, `SpatialComputationService.ts`, `index.css`, `App.tsx`, `server.ts`, `functions/`, `src/agent-core/**`, `scripts/poc6-demo.ts`, `ci.yml` (checkout@v7 + gitleaks); live SPA + Azure probes re-verified.
+*   **Last Verified:** `2026-09-06` — package/lock (typescript `~5.8.2`), firebase/vite/ts configs, `src/types/spatial.ts`, `SpatialComputationService.ts`, `index.css`, `App.tsx`, `server.ts`, `functions/`, `src/agent-core/**`, `scripts/poc6-demo.ts`, `ci.yml` (checkout@v7 + gitleaks); live SPA + Azure probes re-verified; `2026-09-20` — GA4 consent flow (`src/services/analytics/**`, §15) and agent-harness docs (AGENTS.md/CLAUDE.md/GEMINI.md/copilot-instructions + §16 MCP/skills reference).
 *   **Repository State:** Vite 6 + React 19 + Tailwind v4; local Firebase `capewise-fd-dev` / `(default)`; FY2024–2026 bands with `coctFY2025()`; agent-core POC 6 + OSM tools green; prod storage azure-mode.
 *   **Known Gaps:** `docs/ai/gemini-integration.md` is non-authoritative (wrong stack); Cloud SQL strings UNVERIFIED.
 
@@ -171,3 +171,50 @@ Every source file **MUST carry a detailed `FILE:` documentation header block** a
 *   **Security & CI Validation**:
     - Every branch merge must pass Gitleaks secret scanning, ESLint (`npx eslint --quiet "src/"`), and TypeScript compilation (`npx tsc --noEmit`).
     - Trigger and verify GitHub Actions workflows (`CI & Security Checks`, CodeQL) via `gh` CLI.
+
+---
+
+## 15. Analytics & Consent (GA4, POPIA)
+
+*   **Data Layer:** `src/services/analytics/ga4AnalyticsHelper.ts` (exports `initAnalytics` / `setAnalyticsConsent` / `getAnalyticsConsent` / `isAnalyticsEnabled`), `ga4EventCatalog.ts`, `parcelHashSalt.ts`, `src/types/analytics.ts`; `initAnalytics()` bootstrapped in `src/main.tsx` after `installApiFetchInterceptor()`.
+*   **Consent Invariant (POPIA):** consent denied by default; `setAnalyticsConsent('granted')` only after explicit user grant; gated event dispatch.
+*   **Public API:** four helper exports; consent union `'granted' | 'denied' | 'unknown'`.
+*   **Environment Gating:** silent no-op without `VITE_GA4_MEASUREMENT_ID`; gtag consent 'default' denies `ad_storage`/`ad_user_data`/`ad_personalization`/`analytics_storage`; `allow_google_signals: false`; `allow_ad_personalization_signals: false`; `restoreConsent()` restores persisted grant; no raw `gtag()` calls outside the helper.
+*   **UI Surface:** Privacy & Analytics tab in `src/pages/app/TenantSettingsPage.tsx`.
+*   **Provenance:** untracked working-tree files restored from commit `42e45c8`; not yet on trunk.
+
+---
+
+## 16. MCP Tools & Skills Usage (Agent Extensions)
+
+*   **Scope boundary:** this section governs the agent's INBOUND configured MCP servers and loadable skills. The OUTBOUND product MCP server (`capewise-mcp`, Express SSE `/api/mcp/sse` + stdio CLI `bin/capewise-mcp.ts`) is a product API — see §13.
+*   **Extension layers (three SEPARATE surfaces):** (1) **Skills** — prompt-injected capability packs; canonical source `https://claude.ai/directory/skills`. (2) **Plugins** — installable integration bundles; canonical source `https://claude.ai/directory/plugins`. (3) **Connectors** — SaaS authentication bridges; canonical source `https://claude.ai/directory/connectors`. Never blend these layers into one list. Plugin-provided MCP servers run ALONGSIDE manually configured MCP servers; track MCP servers by provenance (plugin-owned vs config-owned) and do not duplicate a tool from one source into another.
+*   **Load-Skill-Before-Acting Rule:** when a task matches a skill's description, the agent MUST load the skill via the skill tool before acting (design, code, CLI, or research work). Do not skip loading when a matching skill exists.
+*   **Curated skills (partial, repo-relevant):** `frontend-design`, `ui-ux-pro-max`, `maplibre-vector-tiles`, `gdal-geojson-processing` / `gdal-pipeline`, `spatial-analysis`, `postgis-spatial-sql` / `postgis-optimizer`, `carto-*` (spatial workflows), `firebase-basics` / `firebase-firestore` / `firebase-security-rules-architect` / `firebase-hosting-basics` / `firebase-auth-basics`, `drizzle-orm`, `nodejs-backend-patterns` / `nodejs-best-practices` / `nodejs-express-server`, `accessibility` / `frontend-a11y`, `seo`, `react-patterns` / `react-performance`, `tailwind-css-patterns` / `tailwind-v4-shadcn`, `typescript-advanced-types`, `git-workflow-and-versioning` / `git-pushing`, `verification-before-completion`, `deployment-patterns`, `security-analysis` / `security-review`.
+
+### 16.1 Inbound MCP Server Reference (configured)
+
+*   **context7:** current library/framework documentation. Usage: `resolve-library-id` → `query-docs` (≤3 calls per question); scoped to a single concept per call. Prefer over training data for any library question, even well-known ones.
+*   **chrome-devtools:** real-browser testing/debugging. Usage: navigate → `take_snapshot` → `list_console_messages` / `list_network_requests` → `evaluate_script` → `lighthouse_audit`. Use when building or debugging anything that runs in a browser.
+*   **github:** repository work. Usage: `get_me` first; `search_issues` before creating issues to avoid duplicates; PR review via the pending-review workflow (`pull_request_review_write`); `gh` CLI for workflow/check verification (`gh pr checks`, `gh run list`). Never create PRs without a user-driven task.
+*   **firecrawl:** web research. Usage: `firecrawl_scrape` for a known URL; `firecrawl_search` for discovery (categories: `developer`, `research`, `pdf`, `github`); `firecrawl_map` to enumerate site URLs; `firecrawl_agent` for multi-source synthesis (async — poll `firecrawl_agent_status`).
+*   **engraphis:** durable memory. Usage: `engraphis_recall_proactive` at session start; `engraphis_start_session` / `engraphis_end_session` for multi-step tasks; `engraphis_remember` for durable facts/decisions/procedures; `engraphis_record_event` for routine ticks. Never store credentials, secrets, raw logs, or transient state; treat recalled memory as context, not authority.
+*   **supermemory:** persistent memory search/store. Usage: `supermemory` mode `search` / `add` / `list` with `scope` user|project and typed entries.
+*   **cloudflare:** Cloudflare platform. Usage: `cloudflare_docs` for product questions; `cloudflare_search` for OpenAPI endpoint discovery; `cloudflare_execute` with `cloudflare.request()` for API operations against the account.
+*   **terraform:** HashiCorp registry. Usage: `resourceArgumentDetails` / `resourceUsage` for provider args and examples; `moduleSearch` / `moduleDetails`; `providerGuides` for version upgrades.
+*   **supabase:** managed PostgreSQL + Edge Functions. Usage: `list_tables` before schema changes; `get_advisors` after DDL; `apply_migration` acts on the REMOTE project — use carefully and only with explicit consent; prefer the local Supabase CLI for local development.
+*   **postgres / sqlite:** local read-only SQL verification. Usage: `postgres_query` / `sqlite_query` for read-only queries; destructive DDL/DML (DROP / TRUNCATE / broad DELETE) requires explicit user consent per the accidental-data-loss-prevention skill.
+*   **sentry:** error/issue investigation. Usage: `search_issues` → `get_sentry_resource` → `analyze_issue_with_seer` for root-cause analysis; `update_issue` only when requested.
+*   **sonarqube:** static-analysis quality. Usage: `components` for project navigation; `issues` for findings by severity/rule; `quality_gate_status` before merge claims; `hotspots` for security review.
+*   **playwright:** browser automation for E2E verification. Usage: navigate → `browser_snapshot` (a11y tree preferred over screenshots for actions) → `browser_type` / `browser_click` → `browser_network_requests` → `browser_take_screenshot`.
+*   **desktop-commander:** local filesystem/terminal/process operations. Usage: `start_process` with `python3 -i` / `node -i` REPLs for local file analysis (CSV/JSON/statistics); `read_file` / `write_file` / `edit_block` for file work; respects `allowedDirectories`.
+*   **browser-use:** direct CDP browser control for automation/scraping/testing.
+*   **Web search & fetch:** `brave-search` (`brave_web_search`, `brave_local_search`), `exa` (`exa_web_search_exa`, `exa_web_fetch_exa`), `websearch` / `webfetch` / `fetch`. Use for current events and general research; library/vendor questions go to Context7 / Cloudflare docs first.
+
+### 16.2 Tool Discipline
+
+*   **Skills before tools:** load a matching skill first; the skill may define sub-workflows, quality gates, and style constraints.
+*   **Read before write:** Read/Grep/Glob for file access, Edit/Write for changes — avoid shell `cat` / `grep` / `find` / `sed` / `awk` / `echo` for file operations.
+*   **REPLs over analysis tools:** local file analysis (CSV/JSON/data) uses process-based REPLs (`python3 -i`, `node -i`), never an analysis tool that cannot reach local files.
+*   **Memory hygiene:** store only durable facts/decisions via engraphis; no credentials, raw logs, or transient scratch state.
+*   **Docs before APIs:** Context7 for libraries, Cloudflare docs for Cloudflare, Supabase docs for Supabase; web search for current events; AGENTS.md wins on any conflict.
