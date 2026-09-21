@@ -715,24 +715,44 @@ async function startServer() {
     }
   };
 
-  app.post('/api/auth/dev-login', devLoginHandler);
-  app.post('/api/dev-login', devLoginHandler);
+  if (process.env.NODE_ENV !== 'production') {
+    app.post('/api/auth/dev-login', devLoginHandler);
+    app.post('/api/dev-login', devLoginHandler);
+  } else {
+    app.post(['/api/auth/dev-login', '/api/dev-login'], (_req, res) => {
+      return res.status(403).json({ error: 'Dev login is disabled in production' });
+    });
+  }
 
   // Proxy Routes
   app.post('/api/process-geojson', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    const { layerId, geojson, tenantId } = req.body;
     
-    if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const { layerId, geojson, tenantId } = req.body;
+      if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
+
+      const callerTenant = decodedToken.tenantId || decodedToken.uid;
+      const callerRole = decodedToken.role || 'standard_user';
+      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      const layerRef = db.collection('imported_geojson').doc(layerId);
+      const layerSnap = await layerRef.get();
+      if (layerSnap.exists) {
+        const layerData = layerSnap.data();
+        if (!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenant) {
+          return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant' });
+        }
+      }
+
       console.log(`Processing GeoJSON for layer ${layerId}...`);
-      // Simulate heavy processing/validation
       const featureCount = geojson.features?.length || 0;
       
-      // Update status in Firestore
-      const layerRef = db.collection('imported_geojson').doc(layerId);
       await layerRef.update({
         status: 'processed',
         featureCount,
@@ -749,18 +769,30 @@ async function startServer() {
   app.post('/api/recompute-tiles', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    const { tenantId, dataCollection } = req.body;
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
     try {
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${tenantId}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const { tenantId, dataCollection } = req.body;
+      const callerTenant = decodedToken.tenantId || decodedToken.uid;
+      const callerRole = decodedToken.role || 'standard_user';
+      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      if (!isSuper && tenantId && tenantId !== callerTenant) {
+        return res.status(403).json({ error: 'Forbidden: Tenant mismatch for tile recomputation' });
+      }
+
+      const targetTenant = tenantId || callerTenant;
+      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
+
       setTimeout(async () => {
         if (db) {
           await db.collection('system_events').add({
             type: 'TILE_RECOMPUTED',
             collection: dataCollection,
-            tenantId,
+            tenantId: targetTenant,
             status: 'completed',
             timestamp: FieldValue.serverTimestamp()
           });
@@ -4529,10 +4561,23 @@ Your answers MUST adhere to the following rules:
   app.post('/api/mcp/message', handleMcpPost);
 
   app.post('/api/seed', async (req, res) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Seeding is disabled in production' });
+    }
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for seed operation' });
+    }
+
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+      if (!isSuper) {
+        return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
+      }
        const tenantId = 'tenant_companya';
        
        // Update Tenant
@@ -5136,9 +5181,13 @@ Your answers MUST adhere to the following rules:
   app.get('/api/db/property-notes/:propertyId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { propertyId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       const notes = await getPropertyNotes(propertyId, db);
       res.json(notes);
     } catch (err: any) {
@@ -5182,9 +5231,13 @@ Your answers MUST adhere to the following rules:
   app.delete('/api/db/property-notes/:noteId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { noteId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       await deletePropertyNote(noteId, db);
       res.json({ success: true });
     } catch (err: any) {
@@ -5197,9 +5250,13 @@ Your answers MUST adhere to the following rules:
   app.get('/api/db/field-observations/:propertyId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { propertyId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       const observations = await getFieldObservations(propertyId, db);
       res.json(observations);
     } catch (err: any) {
@@ -5243,9 +5300,13 @@ Your answers MUST adhere to the following rules:
   app.get('/api/db/property-leads/:propertyId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { propertyId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       const leads = await getPropertyLeads(propertyId, db);
       res.json(leads);
     } catch (err: any) {
