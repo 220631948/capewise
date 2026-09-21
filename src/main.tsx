@@ -39,6 +39,9 @@
  *     maplibre-gl + pmtiles stay out of the entry bundle; every lazy
  *     map-creating module now imports @/utils/maplibreConfig itself
  *     (idempotent), which runs before any Map instance mounts.
+ *   - 2026-09-20 bootstrap: initAnalytics() runs right after the API fetch
+ *     interceptor; no-op unless VITE_GA4_MEASUREMENT_ID is configured, and
+ *     defaults to denied consent until a user opts in via Tenant Settings.
  *
  * AI AGENT NOTES:
  *   - Keep the error boundary from breaking Vite HMR in development
@@ -49,9 +52,13 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
+import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
 
 // Install cross-origin API fetch interceptor for production Azure backend
 installApiFetchInterceptor();
+
+// Initialize GA4 analytics early (no-op unless a measurement ID is configured; consent denied by default)
+initAnalytics();
 
 // Intercept and handle Vite HMR websocket failed connections gracefully to avoid console crash logs
 window.addEventListener('unhandledrejection', (event) => {
