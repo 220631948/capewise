@@ -337,18 +337,83 @@ service cloud.firestore {
       }
     }
 
-    // ─── Project Evidence ────────────────────────────────────────────
+    // ─── Project Evidence (tenant-scoped collaboration) ─────────────
     match /project_evidence/{evidenceId} {
-      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
-      allow create: if isRequestOwnerMatch();
-      allow update, delete: if isDocOwner() || isSuperAdmin();
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Spatial Findings (tenant-scoped) ────────────────────────────
+    match /spatial_findings/{findingId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
     }
 
     // ─── Property Attachments ────────────────────────────────────────
     match /property_attachments/{attachmentId} {
-      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
       allow create: if isRequestOwnerMatch();
       allow update, delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Notes (tenant-scoped) ──────────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Field Observations (tenant-scoped) ──────────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Property Leads (tenant-scoped) ──────────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Impersonation Logs (superadmin audit) ───────────────────────
+    match /impersonation_logs/{logId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // ─── Area Summaries (tenant-scoped) ──────────────────────────────
+    match /areaSummaries/{summaryId} {
+      allow read: if isDocTenantMember();
+      allow create, update: if isRequestTenantMatch();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Place Cache & Tenant Quotas ─────────────────────────────────
+    match /placeCache/{cacheId} {
+      allow read, write: if isAuth();
+    }
+
+    match /tenantQuotas/{quotaId} {
+      allow read: if isAuth();
+      allow write: if isSuperAdmin() || hasRole('tenant_admin');
+    }
+
+    // ─── Admin Invites & Tenant Invitations ──────────────────────────
+    match /adminInvites/{inviteId} {
+      allow read, write: if isSuperAdmin() || hasRole('tenant_admin');
+    }
+
+    match /tenant_invites/{inviteCode} {
+      allow read: if isAuth();
+      allow write: if isSuperAdmin() || hasRole('tenant_admin');
+    }
+
+    match /tenantUsers/{userId} {
+      allow read: if isAuth();
+      allow write: if isSuperAdmin() || hasRole('tenant_admin');
     }
 
     // ─── AI Configurations (admin-curated; no open authenticated write) ──
