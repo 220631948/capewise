@@ -66,6 +66,8 @@
  *   - 2026-09-04: Aligned button accessible name with visible text (⌘K) to satisfy WCAG 2.5.3.
  *   - 2026-09-05 a11y: header trigger pill carries an explicit aria-label
  *     containing the visible text (programmatic name for AT + e2e control hook).
+ *   - 2026-09-21 (P0-2): Canonical SG26 via formatSyntheticSg26 + visible SG badge;
+ *     dropped hardcoded 25-char template and suburb-as-allotment misuse.
  *
  * AI AGENT NOTES:
  *   - Do not create second algoliasearch client; import from @/lib/algolia only
@@ -286,7 +288,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         const guarded = normalizeAndGuard(h);
         if (!guarded) return null;
         const rawErf = h.erfNumber || '';
-        const syntheticSg26 = (h as any).sg26Code || (rawErf && !isNaN(Number(rawErf)) ? `C01600000000${rawErf.padStart(8, '0')}00000` : undefined);
+        const syntheticSg26 = (h as any).sg26Code || (rawErf && !isNaN(Number(rawErf)) ? formatSyntheticSg26(rawErf) : undefined);
         return {
           objectID: h.id,
           id: h.id,
@@ -527,7 +529,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       zoning: r.zoning,
       extentSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
       areaSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
-      sg26Code: r.sg26Code || (r.erfNumber && !isNaN(Number(r.erfNumber)) ? `C01600000000${String(r.erfNumber).padStart(8, '0')}00000` : undefined),
+      sg26Code: r.sg26Code || (r.erfNumber && !isNaN(Number(r.erfNumber)) ? formatSyntheticSg26(String(r.erfNumber)) : undefined),
       _isErf: true,
     };
   }).filter(Boolean);
@@ -734,8 +736,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
     const erf = hit.erfNumber || hit.properties?.TAG_VALUE || hit.properties?.ERF_NO;
     if (erf && erf !== 'Unknown') {
-      const suburb = hit.suburb || hit.allotmentArea || hit.properties?.Town_name;
-      return formatSyntheticSg26(erf, suburb);
+      return formatSyntheticSg26(erf);
     }
     return null;
   };
@@ -1131,6 +1132,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               >
                                 {hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || `Parcel ${hit.objectID || hit.id}`)}
                               </span>
+                              {sg26 && (
+                                <span
+                                  className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[180px]"
+                                  title={`Surveyor-General Key: ${sg26}`}
+                                >
+                                  SG: {sg26}
+                                </span>
+                              )}
                               {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
                                 <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-semibold flex items-center gap-0.5 shrink-0">
                                   ⚡ Instant
