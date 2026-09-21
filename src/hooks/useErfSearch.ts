@@ -56,6 +56,7 @@
  *   - Added CADASTRE_PARCELS_STORE fixture resolution in fetchErfDetails for wcgp- IDs.
  *   - 2026-09-16 perf: modular @turf/centroid replaces the @turf/turf barrel
  *     (zero call-site changes via `turf` shim).
+ *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without suburb-as-allotment misuse.
  *
  * AI AGENT NOTES:
  *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
@@ -357,8 +358,7 @@ export function useErfSearch() {
             const valid = toValidGeoPoint(m.center.lng, m.center.lat);
             if (!valid) return null;
             const rawErf = m.erfNumber || '';
-            const suburbName = m.suburb || m.allotmentArea || 'Cape Town';
-            const sg26Code = rawErf ? formatSyntheticSg26(rawErf, suburbName) : undefined;
+            const sg26Code = rawErf ? formatSyntheticSg26(rawErf) : undefined;
             return {
               id: m.id,
               erfNumber: m.erfNumber,
