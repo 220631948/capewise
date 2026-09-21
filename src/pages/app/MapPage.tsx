@@ -149,6 +149,8 @@
  *   - 2026-09-09: Preserved single MapLibre instance lifecycle via initialViewStateRef and memoized terrainSpecification without test-telemetry pollution.
  *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
  *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment transit walking radius with robust [lat, lng]/[lng, lat] coordinate normalization, Null-Island guardrail, and true geometry intersection via queryIntersectingFeatures; wired pendingGisAgentQuery and initialQuery to UnifiedIntelligenceRail for 1-click parcel AI bridge.
+ *   - 2026-09-21 (Task 3): Replaced independent UnifiedIntelligenceRail and MarketChatPanel
+ *     floating renders with unified MapRightRail tabbed container.
  *   - 2026-09-11 (Boost P0): Added handleSaveBufferToDrawings saving volatile 500m catchment buffer to project drawings with user_drawings layer activation; added automatic buffer clearance on selected parcel deselect.
  *   - 2026-09-11: Optimized cold-start performance during automated Lighthouse audits by suppressing heavy ArcGIS layer defaults and deferring secondary OverviewMiniMap dual-WebGL initialization.
  *   - 2026-09-11: Guarded all 5 debounced preference sync effects during automated Lighthouse audits to prevent Firestore Listen/channel network connection hangs.
@@ -262,14 +264,13 @@ import {
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
+import { MapRightRail, type RightRailTab } from '@/components/map/rail/MapRightRail';
 
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
 const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
 const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
 const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
-const UnifiedIntelligenceRail = lazy(() => import("@/components/agent/UnifiedIntelligenceRail").then(m => ({ default: m.UnifiedIntelligenceRail })));
-const MarketChatPanel = lazy(() => import("@/components/ai/MarketChatPanel").then(m => ({ default: m.MarketChatPanel })));
 const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
 const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
@@ -3318,6 +3319,7 @@ export const MapPage = () => {
 
   const [showSpatialBuilder, setShowSpatialBuilder] = useState(false);
   const [showGisAgent, setShowGisAgent] = useState(false);
+  const [rightRailTab, setRightRailTab] = useState<RightRailTab>('agent');
   const [gisAgentState, setGisAgentState] = useState<any>(null);
 
   // Auto-collapse docked drawer/panels during active spatial drawing (Zero Viewport Occlusion)
@@ -3871,7 +3873,7 @@ export const MapPage = () => {
                           <Button 
                             variant="outline" 
                             size="sm" 
-                            onClick={() => { const next = !showGisAgent; setShowGisAgent(next); if (next) window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })); }}
+                            onClick={() => { const next = !showGisAgent; setShowGisAgent(next); if (next) { setRightRailTab('agent'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })); } }}
                             className={cn(
                               "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
                               showGisAgent 
@@ -3917,7 +3919,7 @@ export const MapPage = () => {
                           <Button 
                             variant="outline" 
                             size="sm" 
-                            onClick={() => { const next = !showMarketChat; setShowMarketChat(next); if (next) window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'market-chat' } })); }}
+                            onClick={() => { const next = !showMarketChat; setShowMarketChat(next); if (next) { setRightRailTab('chat'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'market-chat' } })); } }}
                             className={cn(
                               "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
                               showMarketChat 
@@ -6615,49 +6617,46 @@ export const MapPage = () => {
                </div>
              )}
 
-              {showGisAgent && (
-                <Suspense fallback={null}>
-                  <UnifiedIntelligenceRail
-                    isOpen={showGisAgent}
-                    onClose={() => setShowGisAgent(false)}
-                    initialQuery={pendingGisAgentQuery || undefined}
-                    viewportCenter={
-                      mapRef.current?.getCenter()
-                        ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
-                        : undefined
-                    }
-                  />
-                </Suspense>
-              )}
-
-              {/* Market Chat Panel Overlay */}
-            {showMarketChat && (
-              <div className="absolute top-16 md:top-auto bottom-0 md:bottom-6 inset-x-0 md:inset-x-auto md:right-6 z-50 w-full md:w-80 h-auto md:h-96 md:rounded-2xl overflow-hidden shadow-2xl border-t md:border border-surface-200 pointer-events-auto bg-surface-50 flex flex-col">
-                <div className="md:hidden w-full h-8 flex items-center justify-center shrink-0 bg-surface-50 border-b border-surface-200" onClick={() => setShowMarketChat(false)}>
-                   <div className="w-12 h-1.5 bg-surface-300 rounded-full cursor-pointer" />
-                </div>
-                <div className="flex-1 relative overflow-hidden">
-                  <Suspense fallback={null}>
-                    <MarketChatPanel 
-                      onClose={() => setShowMarketChat(false)} 
-                      viewportStats={{
-                         center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
-                         zoom: mapRef.current?.getZoom(),
-                         visibleBounds: mapRef.current?.getBounds()?.toArray(),
-                         activeLayers: activeLayers,
-                         message: "Aggregated stats for current visible bounds based on active map layers."
-                      }}
-                      getVisibleFeatures={() => {
-                        const map = mapRef.current?.getMap();
-                        if (!map) return [];
-                        const features = map.queryRenderedFeatures();
-                        return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
-                      }}
-                    />
-                  </Suspense>
-                </div>
-              </div>
-            )}
+              {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
+              <MapRightRail
+                activeTab={rightRailTab}
+                onTabChange={(tab) => {
+                  setRightRailTab(tab);
+                  if (tab === 'agent') {
+                    setShowGisAgent(true);
+                    setShowMarketChat(false);
+                  } else {
+                    setShowMarketChat(true);
+                    setShowGisAgent(false);
+                  }
+                }}
+                showGisAgent={showGisAgent}
+                showMarketChat={showMarketChat}
+                onClose={() => {
+                  setShowGisAgent(false);
+                  setShowMarketChat(false);
+                }}
+                initialQuery={pendingGisAgentQuery || undefined}
+                viewportCenter={
+                  mapRef.current?.getCenter()
+                    ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
+                    : undefined
+                }
+                activeLayers={activeLayers}
+                viewportStats={{
+                  center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
+                  zoom: mapRef.current?.getZoom(),
+                  visibleBounds: mapRef.current?.getBounds()?.toArray(),
+                  activeLayers: activeLayers,
+                  message: 'Aggregated stats for current visible bounds based on active map layers.',
+                }}
+                getVisibleFeatures={() => {
+                  const map = mapRef.current?.getMap();
+                  if (!map) return [];
+                  const features = map.queryRenderedFeatures();
+                  return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
+                }}
+              />
 
         {/* Simulated empty state overlay for unlinked datasets */}
         <div className="absolute top-0 left-0 right-0 z-50 pointer-events-none">
