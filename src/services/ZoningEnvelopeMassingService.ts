@@ -53,6 +53,9 @@
  */
 
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import buffer from '@turf/buffer';
+import area from '@turf/area';
+import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -155,6 +158,16 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
 }
 
 export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties>;
+
+export interface BuildableFootprintResult {
+  buildablePolygon: GeoJSON.Polygon | null;
+  buildableAreaSqm: number;
+  setbackMeters: { street: number; common: number };
+  coveragePermittedSqm: number;
+  isConstrained: boolean;
+  sterilizedAreaSqm: number;
+  sterilizedPct: number;
+}
 
 // ============================================================================
 // CITY OF CAPE TOWN DMS (2015) STATUTORY PARAMETERS DATABASE
@@ -961,3 +974,252 @@ export function get2DOverviewCameraConfig(): MassingCameraCoordination {
     duration: 650,
   };
 }
+
+// ============================================================================
+// STATUTORY SETBACK & BUILDABLE FOOTPRINT GENERATOR
+// ============================================================================
+
+export class ZoningEnvelopeMassingService {
+  static calculateStatutoryBulk = calculateStatutoryBulk;
+  static getDmsZoningParams = getDmsZoningParams;
+  static createZoningEnvelopeFeature = createZoningEnvelopeFeature;
+  static get3DMassingCameraConfig = get3DMassingCameraConfig;
+  static get2DOverviewCameraConfig = get2DOverviewCameraConfig;
+
+  /**
+   * Calculates the statutory setback envelope and buildable footprint polygon
+   * for a parcel geometry based on City of Cape Town DMS 2015 zoning rights.
+   */
+  static calculateBuildableFootprint(
+    parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
+    zoningCode: string,
+    erfAreaSqm: number
+  ): BuildableFootprintResult {
+    const safeErfAreaSqm =
+      typeof erfAreaSqm === 'number' && !isNaN(erfAreaSqm) && erfAreaSqm > 0 ? erfAreaSqm : 0;
+
+    let streetSetbackM: number;
+    let commonSetbackM: number;
+    let coveragePermittedSqm: number;
+
+    try {
+      const rights = DevelopmentRightsService.evaluateDevelopmentRights({
+        zoningCode,
+        erfAreaSqm: safeErfAreaSqm,
+      });
+      streetSetbackM = rights.setbacks.streetSetbackM;
+      commonSetbackM = rights.setbacks.commonSetbackM;
+      coveragePermittedSqm = rights.maxCoverageSqm;
+    } catch {
+      const dmsParams = getDmsZoningParams(zoningCode);
+      streetSetbackM = dmsParams.setbacks.streetMeters;
+      commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
+      coveragePermittedSqm =
+        safeErfAreaSqm > 0 ? Math.round((safeErfAreaSqm * dmsParams.maxCoveragePercent) / 100) : 0;
+    }
+
+    // Guardrail: Null, undefined, or empty geometry returns safe degradation
+    if (!parcelGeometry) {
+      return {
+        buildablePolygon: null,
+        buildableAreaSqm: 0,
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        coveragePermittedSqm,
+        isConstrained: true,
+        sterilizedAreaSqm: safeErfAreaSqm,
+        sterilizedPct: safeErfAreaSqm > 0 ? 100 : 0,
+      };
+    }
+
+    // Guardrail: Topology and EPSG:4326 coordinate validation (rejects Null-Island [0,0])
+    let cleanGeometry: Polygon | MultiPolygon;
+    try {
+      cleanGeometry = assertValidGeometry(parcelGeometry);
+    } catch {
+      return {
+        buildablePolygon: null,
+        buildableAreaSqm: 0,
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        coveragePermittedSqm,
+        isConstrained: true,
+        sterilizedAreaSqm: safeErfAreaSqm,
+        sterilizedPct: safeErfAreaSqm > 0 ? 100 : 0,
+      };
+    }
+
+    // Derive effective erf area from polygon geometry if erfAreaSqm was not specified or 0
+    let effectiveErfArea = safeErfAreaSqm;
+    if (effectiveErfArea <= 0) {
+      try {
+        effectiveErfArea = Math.round(area(cleanGeometry));
+        if (effectiveErfArea > 0) {
+          const rights = DevelopmentRightsService.evaluateDevelopmentRights({
+            zoningCode,
+            erfAreaSqm: effectiveErfArea,
+          });
+          streetSetbackM = rights.setbacks.streetSetbackM;
+          commonSetbackM = rights.setbacks.commonSetbackM;
+          coveragePermittedSqm = rights.maxCoverageSqm;
+        }
+      } catch {
+        // Retain previously resolved setback numbers
+      }
+    }
+
+    const effectiveSetback = (streetSetbackM + commonSetbackM) / 2;
+
+    // Zero-setback condition (e.g. GB5 zero-line commercial zones)
+    if (effectiveSetback <= 0) {
+      let buildablePolygon: GeoJSON.Polygon | null = null;
+      if (cleanGeometry.type === 'Polygon') {
+        buildablePolygon = cleanGeometry;
+      } else if (cleanGeometry.type === 'MultiPolygon') {
+        let bestPoly: GeoJSON.Polygon | null = null;
+        let maxPolyArea = 0;
+        for (const coords of cleanGeometry.coordinates) {
+          if (coords && coords[0] && coords[0].length >= 4) {
+            const cand: GeoJSON.Polygon = { type: 'Polygon', coordinates: coords };
+            const a = area(cand);
+            if (a > maxPolyArea) {
+              maxPolyArea = a;
+              bestPoly = cand;
+            }
+          }
+        }
+        buildablePolygon = bestPoly;
+      }
+
+      if (!buildablePolygon) {
+        return {
+          buildablePolygon: null,
+          buildableAreaSqm: 0,
+          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+          coveragePermittedSqm,
+          isConstrained: true,
+          sterilizedAreaSqm: effectiveErfArea,
+          sterilizedPct: 100,
+        };
+      }
+
+      const buildableAreaSqm = Math.round(area(buildablePolygon) * 100) / 100;
+      const sterilizedAreaSqm = Math.max(0, Math.round((effectiveErfArea - buildableAreaSqm) * 100) / 100);
+      const sterilizedPct =
+        effectiveErfArea > 0
+          ? Math.min(100, Math.max(0, Math.round((sterilizedAreaSqm / effectiveErfArea) * 1000) / 10))
+          : 0;
+
+      return {
+        buildablePolygon,
+        buildableAreaSqm,
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        coveragePermittedSqm,
+        isConstrained: buildableAreaSqm < 30 || sterilizedPct >= 75,
+        sterilizedAreaSqm,
+        sterilizedPct,
+      };
+    }
+
+    // Inset the parcel boundary using negative buffer in kilometers
+    try {
+      const buffered = buffer(cleanGeometry, -(effectiveSetback / 1000), { units: 'kilometers' });
+
+      if (!buffered || !buffered.geometry) {
+        return {
+          buildablePolygon: null,
+          buildableAreaSqm: 0,
+          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+          coveragePermittedSqm,
+          isConstrained: true,
+          sterilizedAreaSqm: effectiveErfArea,
+          sterilizedPct: 100,
+        };
+      }
+
+      let buildablePolygon: GeoJSON.Polygon | null = null;
+      if (buffered.geometry.type === 'Polygon') {
+        const coords = buffered.geometry.coordinates;
+        if (coords && coords.length > 0 && coords[0] && coords[0].length >= 4) {
+          buildablePolygon = buffered.geometry as GeoJSON.Polygon;
+        }
+      } else if (buffered.geometry.type === 'MultiPolygon') {
+        let bestPoly: GeoJSON.Polygon | null = null;
+        let maxPolyArea = 0;
+        for (const polyCoords of buffered.geometry.coordinates) {
+          if (polyCoords && polyCoords[0] && polyCoords[0].length >= 4) {
+            const cand: GeoJSON.Polygon = { type: 'Polygon', coordinates: polyCoords };
+            const a = area(cand);
+            if (a > maxPolyArea) {
+              maxPolyArea = a;
+              bestPoly = cand;
+            }
+          }
+        }
+        buildablePolygon = bestPoly;
+      }
+
+      if (!buildablePolygon) {
+        return {
+          buildablePolygon: null,
+          buildableAreaSqm: 0,
+          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+          coveragePermittedSqm,
+          isConstrained: true,
+          sterilizedAreaSqm: effectiveErfArea,
+          sterilizedPct: 100,
+        };
+      }
+
+      const buildableAreaSqm = Math.round(area(buildablePolygon) * 100) / 100;
+      if (buildableAreaSqm <= 0) {
+        return {
+          buildablePolygon: null,
+          buildableAreaSqm: 0,
+          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+          coveragePermittedSqm,
+          isConstrained: true,
+          sterilizedAreaSqm: effectiveErfArea,
+          sterilizedPct: 100,
+        };
+      }
+
+      const sterilizedAreaSqm = Math.max(0, Math.round((effectiveErfArea - buildableAreaSqm) * 100) / 100);
+      const sterilizedPct =
+        effectiveErfArea > 0
+          ? Math.min(100, Math.max(0, Math.round((sterilizedAreaSqm / effectiveErfArea) * 1000) / 10))
+          : 0;
+      const isConstrained = buildableAreaSqm < 30 || sterilizedPct >= 75;
+
+      return {
+        buildablePolygon,
+        buildableAreaSqm,
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        coveragePermittedSqm,
+        isConstrained,
+        sterilizedAreaSqm,
+        sterilizedPct,
+      };
+    } catch {
+      return {
+        buildablePolygon: null,
+        buildableAreaSqm: 0,
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        coveragePermittedSqm,
+        isConstrained: true,
+        sterilizedAreaSqm: effectiveErfArea,
+        sterilizedPct: 100,
+      };
+    }
+  }
+}
+
+/**
+ * Functional export alias for calculateBuildableFootprint.
+ */
+export function calculateBuildableFootprint(
+  parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
+  zoningCode: string,
+  erfAreaSqm: number
+): BuildableFootprintResult {
+  return ZoningEnvelopeMassingService.calculateBuildableFootprint(parcelGeometry, zoningCode, erfAreaSqm);
+}
+
