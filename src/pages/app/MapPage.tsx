@@ -65,6 +65,9 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
+ *     top-center to bottom-center to free map canvas center from occlusion.
+
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
@@ -6065,7 +6068,7 @@ export const MapPage = () => {
             
             {/* Similar Parcels Floating Intelligence HUD */}
             {similarParcelsState && (
-              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-300">
+              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
                 <div className="flex items-center justify-between gap-4 border-b border-surface-800 pb-2">
                   <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
@@ -6999,7 +7002,7 @@ export const MapPage = () => {
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="absolute top-24 left-1/2 -translate-x-1/2 z-[1000] bg-surface-950 border border-surface-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-100 font-semibold"
+            className="absolute bottom-24 left-1/2 -translate-x-1/2 z-[1000] bg-surface-950 border border-surface-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-100 font-semibold"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
             <span>{toastMsg}</span>
