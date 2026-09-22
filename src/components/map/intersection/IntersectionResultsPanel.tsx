@@ -27,7 +27,7 @@
  *
  * KEY ELEMENTS:
  *   - IntersectionResultsPanel component
- *   - Props: groupedResults, flatFeatures, bufferPresent, error
+ *   - Props: groupedResults, flatFeatures, bufferPresent, error, overlapPercent/Area/Label
  *   - Helpers: onRowClick, onShowInTable, onClear
  *
  * DEPENDENCIES:
@@ -46,6 +46,8 @@
  *   - True intersects preferred; centroid fallback only for edge-case
  *     geometries (MultiPolygon with degenerate rings, etc.)
  *   - Point vs polygon vs line noted in row subtitle for analyst clarity
+ *   - 2026-09-22 (CW-SPA-004): optional overlap % badge (role=status, aria-live
+ *     polite); 0% renders "No overlap", never as 0% risk.
  *
  * AI AGENT NOTES:
  *   - Keep design tokens surface-*, primary-*, state-* only; shades 50-950
@@ -74,6 +76,9 @@ interface IntersectionResultsPanelProps {
   bufferPresent: boolean;
   error?: string | null;
   isAnalyzing?: boolean;
+  overlapPercent?: number | null;
+  overlapAreaSqm?: number | null;
+  overlapLabel?: string | null;
   onRowClick?: (feature: unknown) => void;
   onShowInTable?: () => void;
   onClear?: () => void;
@@ -111,6 +116,9 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
   bufferPresent,
   error,
   isAnalyzing,
+  overlapPercent,
+  overlapAreaSqm,
+  overlapLabel,
   onRowClick,
   onShowInTable,
   onClear,
@@ -146,6 +154,17 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
           <div>
             <h3 className="text-sm font-bold leading-none text-surface-900 dark:text-surface-50">Intersection Results</h3>
             <p className="mt-0.5 text-[11px] font-medium text-surface-500">Turf booleanIntersects • centroid fallback</p>
+            {typeof overlapPercent === 'number' && Number.isFinite(overlapPercent) && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-500/20 bg-primary-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700 dark:text-primary-300"
+              >
+                {overlapPercent <= 0
+                  ? `No overlap${overlapLabel ? ` • ${overlapLabel}` : ''}`
+                  : `${overlapPercent.toFixed(1)}% overlap${typeof overlapAreaSqm === 'number' ? ` • ${Math.round(overlapAreaSqm).toLocaleString()} m²` : ''}${overlapLabel ? ` • ${overlapLabel}` : ''}`}
+              </p>
+            )}
           </div>
         </div>
         {onClear && (
