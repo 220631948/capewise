@@ -15,7 +15,7 @@
 #   - jobs.build_and_deploy
 #
 # DEPENDENCIES:
-#   - actions/checkout@v7 (Node 22 + npm@latest, npm 11 for EUSAGE)
+#   - actions/checkout@v4 (Node 22 + npm@latest, npm 11 for EUSAGE)
 #
 # DATA FLOW:
 #   Input:
@@ -63,8 +63,8 @@ jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
