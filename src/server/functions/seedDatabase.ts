@@ -19,12 +19,14 @@
  *
  * KEY ELEMENTS:
  *   - seedDatabase (named export) = onRequest handler
+ *   - cryptoRandomPassword & resolveSeedPasswords helper functions
  *   - ADMIN_BOOTSTRAP_SECRET authorization constant
  *   - File-output helpers for credential artifacts
  *
  * DEPENDENCIES:
  *   - firebase-functions (onRequest, logger)
  *   - firebase-admin (firestore, auth)
+ *   - crypto (randomBytes)
  *
  * DATA FLOW:
  *   Input:
@@ -34,6 +36,7 @@
  *
  * CHANGE NOTES:
  *   - Idempotent where possible; safe to re-run
+ *   - Replaced hardcoded admin passwords with cryptographically secure random generation & ENV overrides
  *
  * AI AGENT NOTES:
  *   - Never log ADMIN_BOOTSTRAP_SECRET in plaintext output
@@ -45,11 +48,65 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 
 if (getApps().length === 0) {
   initializeApp();
 }
 
+/**
+ * Generates a cryptographically secure random password meeting standard complexity requirements
+ * (uppercase, lowercase, numbers, special characters).
+ */
+export function cryptoRandomPassword(length: number = 20): string {
+  const uppers = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lowers = "abcdefghijkmnopqrstuvwxyz";
+  const numbers = "23456789";
+  const symbols = "!@#$%^&*()_+-=[]{}|;:,.<>?";
+  const allChars = uppers + lowers + numbers + symbols;
+
+  // Ensure at least one character from each set
+  const getRandomChar = (charset: string): string => {
+    const randomByte = crypto.randomBytes(1)[0];
+    return charset[randomByte % charset.length];
+  };
+
+  const passwordChars: string[] = [
+    getRandomChar(uppers),
+    getRandomChar(lowers),
+    getRandomChar(numbers),
+    getRandomChar(symbols),
+  ];
+
+  // Fill the remaining length with random choices from allChars
+  const remainingBytes = crypto.randomBytes(length - passwordChars.length);
+  for (let i = 0; i < remainingBytes.length; i++) {
+    passwordChars.push(allChars[remainingBytes[i] % allChars.length]);
+  }
+
+  // Shuffle array using Fisher-Yates with crypto random values
+  for (let i = passwordChars.length - 1; i > 0; i--) {
+    const swapByte = crypto.randomBytes(1)[0];
+    const j = swapByte % (i + 1);
+    const temp = passwordChars[i];
+    passwordChars[i] = passwordChars[j];
+    passwordChars[j] = temp;
+  }
+
+  return passwordChars.join("");
+}
+
+/**
+ * Resolves seed passwords from environment variables if present;
+ * otherwise generates cryptographically secure random passwords.
+ */
+export function resolveSeedPasswords() {
+  return {
+    superAdminPassword: process.env.SUPER_ADMIN_PASSWORD || cryptoRandomPassword(20),
+    tenantAdminPassword: process.env.TENANT_ADMIN_PASSWORD || cryptoRandomPassword(20),
+    standardUserPassword: process.env.STANDARD_USER_PASSWORD || cryptoRandomPassword(20),
+  };
+}
 
 /**
  * CapeWise Database Seeder Cloud Function
@@ -80,10 +137,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
 
-    // Fixed passwords for development convenience
-    const superAdminPassword = 'CapeWise_Admin_2026!';
-    const tenantAdminPassword = 'TenantAdmin_2026!';
-    const standardUserPassword = 'StandardUser_2026!';
+    // Cryptographically secure password resolution (ENV with secure random fallback)
+    const { superAdminPassword, tenantAdminPassword, standardUserPassword } = resolveSeedPasswords();
 
     const usersToSeed = [
       {
