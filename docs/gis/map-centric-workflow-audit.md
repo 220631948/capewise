@@ -1,3 +1,12 @@
+<!--
+============================================================
+FILE: docs/gis/map-centric-workflow-audit.md
+PURPOSE: Map-Centric GIS Workflow Audit and Strategic Roadmap for
+         CapeWise / GeoVerity Spatial Intelligence Platform.
+TARGET FLOWS: Property -> Parcel -> Zoning -> Planning -> Environmental Intelligence
+============================================================
+-->
+
 # Map-Centric GIS Workflow Audit & Strategic Roadmap
 
 > **Document Version:** 1.0.0
