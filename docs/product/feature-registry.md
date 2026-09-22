@@ -1,8 +1,8 @@
 <!--
   FILE: docs/product/feature-registry.md
   PURPOSE: Canonical registry of all CapeWise product capabilities.
-  Last verified: 2026-09-21
-  Evidence basis: Repository inspection, route inventory, source component tracing.
+  Last verified: 2026-09-22
+  Evidence basis: Repository inspection, route inventory, source component tracing + SDD coherence package (PAR-004/SPА-004/DEC-003).
 -->
 
 # CapeWise Feature Registry
@@ -22,7 +22,7 @@
 | ENV — Environmental & Risk | 4 | 3 | 1 | 0 |
 | MAP — Map & Layers | 6 | 4 | 2 | 0 |
 | SPA — Spatial Analysis | 5 | 3 | 2 | 0 |
-| DEC — Decision Intelligence | 3 | 1 | 1 | 1 |
+| DEC — Decision Intelligence | 3 | 2 | 1 | 0 |
 | AIX — AI Capabilities | 4 | 2 | 2 | 0 |
 | COL — Collaboration & Workflow | 5 | 2 | 3 | 0 |
 | DAT — Data & Integrations | 4 | 2 | 2 | 0 |
@@ -38,7 +38,7 @@
 | CW-PAR-001 | ERF / parcel search (address + SG26 + suburb autocomplete) | `COMPLETE` | `PRODUCTION` | P0 | `/app/map` — OmniSearchPalette, AlgoliaFloatingSearch | `src/hooks/useErfSearch.ts`, `src/components/search/OmniSearchPalette.tsx`, `src/components/map/AlgoliaFloatingSearch.tsx` | 2026-09-21 |
 | CW-PAR-002 | Parcel identity card (ERF, SG26, address, suburb, ward, area) | `COMPLETE` | `PRODUCTION` | P0 | `RightDetailDrawer` → Property tab | `src/components/map/drawer/PropertyTab.tsx`, `src/components/property/PropertyOverviewCard.tsx` | 2026-09-21 |
 | CW-PAR-003 | Statutory badge bar (zoning, extent, monthly rates, FAR, max height) | `COMPLETE` | `PRODUCTION` | P1 | `RightDetailDrawer` — above tab bar | `src/components/map/drawer/ParcelStatutoryBadgeBar.tsx` (Task 4, commit 87dc895) | 2026-09-21 |
-| CW-PAR-004 | Property dossier PDF export | `PARTIAL` | `PRODUCTION` | P1 | `RightDetailDrawer` → export button | `src/utils/pdfGenerator.ts` (506 lines), backend `/api/streetview/static` | 2026-09-21 |
+| CW-PAR-004 | Property dossier PDF export | `PARTIAL` | `PRODUCTION` | P0 | `RightDetailDrawer` → export button | `src/utils/pdfGenerator.ts` (imagery chain: streetview → `/api/map/static-thumbnail` → placeholder, 2026-09-22), backend `/api/map/static-thumbnail` + `/api/streetview/static` | 2026-09-22 |
 | CW-PAR-005 | Parcel bookmarks and notes | `PARTIAL` | `PRODUCTION` | P2 | `/app/bookmarks`, MapPage context menu | `src/pages/app/BookmarksPage.tsx`, `src/components/map/AddBookmarkDialog.tsx` | 2026-09-21 |
 | CW-PAR-006 | Multi-parcel portfolio summary | `PARTIAL` | `BETA` | P2 | MapPage multi-select mode | `src/components/map/selection/MultiParcelPortfolioSummary.tsx` | 2026-09-21 |
 
@@ -99,7 +99,7 @@
 | CW-SPA-001 | Draw and edit geometry (polygon, line, point) | `COMPLETE` | `PRODUCTION` | P1 | MapPage → DrawToolbar | `src/components/map/DrawToolbar.tsx`, `src/components/map/DrawControl.tsx` | 2026-09-21 |
 | CW-SPA-002 | Distance and area measurement | `COMPLETE` | `PRODUCTION` | P1 | MapPage → SpatialActionPill | `src/services/SpatialComputationService.ts` (turf measurement wrappers) | 2026-09-21 |
 | CW-SPA-003 | Parametric geodesic buffer analysis | `COMPLETE` | `PRODUCTION` | P0 | MapPage buffer panel | `src/agent-core/tools/spatialBuffer.ts`, `src/components/map/analysis/BufferAnalysisTool.tsx` | 2026-09-21 |
-| CW-SPA-004 | Parcel intersection and spatial filter | `PARTIAL` | `PRODUCTION` | P1 | MapPage spatial toolbar | `src/utils/spatialFilter.ts`, `src/agent-core/tools/spatialIntersection.ts` | 2026-09-21 |
+| CW-SPA-004 | Parcel intersection and spatial filter | `PARTIAL` | `PRODUCTION` | P0 | MapPage spatial toolbar | `src/utils/spatialFilter.ts::computeOverlapPercent` (Turf area/intersect, topology guards, 2026-09-22), `src/components/map/intersection/IntersectionResultsPanel.tsx` (overlap % badge), `src/agent-core/tools/spatialIntersection.ts` | 2026-09-22 |
 | CW-SPA-005 | OSM Overpass spatial queries (amenity, transport, POI) | `PARTIAL` | `BETA` | P2 | GIS Agent tool | `src/agent-core/tools/` osm_query, osm_geocoder | 2026-09-21 |
 
 ---
@@ -109,8 +109,8 @@
 | ID | Capability | Status | Delivery | Priority | Entry Point | Evidence | Last Verified |
 |----|-----------|--------|----------|----------|-------------|----------|---------------|
 | CW-DEC-001 | Development feasibility summary (zoning envelope + rates + flood risk) | `COMPLETE` | `PRODUCTION` | P1 | `RightDetailDrawer` statutory badge bar + Planning tab | `ParcelStatutoryBadgeBar.tsx`, `DevelopmentRightsCard.tsx`, `StatutoryBulkCalculator` | 2026-09-21 |
-| CW-DEC-002 | Deals / acquisition pipeline (CRM Kanban) | `PARTIAL` | `PRODUCTION` | P1 | `/app/deals` | `src/pages/app/DealsPage.tsx`, AddDealDialog with statutory pre-population | 2026-09-21 |
-| CW-DEC-003 | Scenario comparison (multi-parcel or multi-zoning) | `UNKNOWN` | `UNVERIFIED` | EXPERIMENT | `/app/compare` | `src/pages/app/ComparePage.tsx` exists but workflow depth unverified | 2026-09-21 |
+| CW-DEC-002 | Deals / acquisition pipeline (CRM Kanban) | `COMPLETE` | `PRODUCTION` | P1 | `/app/deals` | `src/pages/app/DealsPage.tsx`, `AddDealDialog` prefill verified `RightDetailDrawer.tsx:2419-2435` (erf/address/value/zoning, 2026-09-22) | 2026-09-22 |
+| CW-DEC-003 | Scenario comparison (multi-parcel or multi-zoning) | `PARTIAL` | `BETA` | P1 | `/app/compare` | `src/pages/app/ComparePage.tsx::scoreCompareScenarios` (extent/affordability/evidence weighting + CSV, 2026-09-22), `ComparePage.tsx`, `MultiParcelPortfolioSummary.tsx` | 2026-09-22 |
 
 ---
 
