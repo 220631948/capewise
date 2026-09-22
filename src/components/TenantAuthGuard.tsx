@@ -39,7 +39,7 @@
  * CHANGE NOTES:
  *   - Short-circuits on `/auth/onboard` to avoid a redirect loop while
  *     the user completes onboarding.
- *   - `capewise_force_bypass_errors` is a dev-only escape hatch.
+ *   - `capewise_force_bypass_errors` is a dev-only escape hatch (strictly disabled in production).
  *
  * AI AGENT NOTES:
  *   - RBAC guardrail: only `super_admin` is tenant-global; tenant_admin /
@@ -97,8 +97,17 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
     return <Navigate to="/sign-in" state={{ from: location }} replace />;
   }
 
-  // If the user is a super admin, or they have developer force bypass active, they can bypass the tenant check
-  const forceBypass = typeof window !== 'undefined' && localStorage.getItem('capewise_force_bypass_errors') === 'true';
+  // Developer force bypass is strictly restricted to non-production environments
+  const isDevEnvironment = Boolean(
+    (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) ||
+    (typeof process !== 'undefined' && process.env && process.env.NODE_ENV !== 'production')
+  );
+
+  const forceBypass =
+    isDevEnvironment &&
+    typeof window !== 'undefined' &&
+    localStorage.getItem('capewise_force_bypass_errors') === 'true';
+
   if (isSuperAdmin || forceBypass) {
     return <>{children}</>;
   }
