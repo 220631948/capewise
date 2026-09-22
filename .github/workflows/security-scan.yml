@@ -45,6 +45,7 @@ permissions:
 
 jobs:
   weekly-audit:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
