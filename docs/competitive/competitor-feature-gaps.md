@@ -1,39 +1,39 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitor-feature-gaps.md
- * PURPOSE:
- *   Technical gap analysis scoring competitor vulnerabilities and
- *   defining prioritized feature interventions using the Competitive
- *   Priority Score (CPS) and Cape Town Multiplier (CTM).
- *
- * RESPONSIBILITIES:
- *   - Formulate the Competitive Priority Score (0-100) mathematical model
- *   - Define the Cape Town Multiplier (1.0x - 1.5x) weighting framework
- *   - Score 15 critical feature opportunities across PropTech whitespace
- *   - Rank feature interventions into immediate, near-term, and roadmap tiers
- *
- * ARCHITECTURE ROLE:
- *   Quantitative prioritization engine bridging competitive intelligence
- *   with product engineering sprint backlogs.
- *
- * KEY ELEMENTS:
- *   - CPS Mathematical Formula & Weight Breakdown
- *   - Cape Town Multiplier (CTM) Statutory Criteria
- *   - Prioritized Feature Gap Matrix (15 Evaluated Capabilities)
- *   - High-Value Implementation Interventions
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *   - docs/competitive/competitive-matrix.md
- *   - docs/competitive/cape-town-competitors.md
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
- *
- * AI AGENT NOTES:
- *   - Scores must be calculated transparently with component sub-scores.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/competitor-feature-gaps.md
+PURPOSE:
+  Technical gap analysis scoring competitor vulnerabilities and
+  defining prioritized feature interventions using the Competitive
+  Priority Score (CPS) and Cape Town Multiplier (CTM).
+
+RESPONSIBILITIES:
+  - Formulate the Competitive Priority Score (0-100) mathematical model
+  - Define the Cape Town Multiplier (1.0x - 1.5x) weighting framework
+  - Score 15 critical feature opportunities across PropTech whitespace
+  - Rank feature interventions into immediate, near-term, and roadmap tiers
+
+ARCHITECTURE ROLE:
+  Quantitative prioritization engine bridging competitive intelligence
+  with product engineering sprint backlogs.
+
+KEY ELEMENTS:
+  - CPS Mathematical Formula & Weight Breakdown
+  - Cape Town Multiplier (CTM) Statutory Criteria
+  - Prioritized Feature Gap Matrix (15 Evaluated Capabilities)
+  - High-Value Implementation Interventions
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+  - docs/competitive/competitive-matrix.md
+  - docs/competitive/cape-town-competitors.md
+
+CHANGE NOTES:
+  - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
+
+AI AGENT NOTES:
+  - Scores must be calculated transparently with component sub-scores.
+============================================================
+-->
 
 # Competitor Feature Gaps & Prioritization Engine
 

@@ -1,35 +1,35 @@
-/**
- * ============================================================
- * FILE: docs/competitive/strategic-moats-and-innovations.md
- * PURPOSE:
- *   Strategic analysis benchmarking CapeWise against domestic (SA) and
- *   global property intelligence, WebGIS, planning, and urban analytics
- *   platforms. Defines competitive feature gaps, structural differentiators,
- *   and the top 3 moat-building product innovations.
- *
- * RESPONSIBILITIES:
- *   - Benchmark CapeWise against domestic (Lightstone, Property24, CityMap)
- *     and global (ArcGIS Urban, UrbanSim, Reonomy, Cherre) platforms
- *   - Map core feature gaps and architectural vulnerabilities
- *   - Detail CapeWise's unique advantages and structural differentiators
- *   - Formulate the top 3 defensible competitive moat innovations
- *
- * ARCHITECTURE ROLE:
- *   Strategic product blueprint consumed by executive leadership, product management,
- *   and AI core agent designers.
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *   - docs/competitive/competitor-feature-gaps.md
- *   - docs/competitive/competitive-matrix.md
- *   - src/services/SpatialComputationService.ts
- *   - src/services/ZoningEnvelopeMassingService.ts
- *   - src/services/valuationService.ts
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Initial release for Antigravity Strategic Position Alignment.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/strategic-moats-and-innovations.md
+PURPOSE:
+  Strategic analysis benchmarking CapeWise against domestic (SA) and
+  global property intelligence, WebGIS, planning, and urban analytics
+  platforms. Defines competitive feature gaps, structural differentiators,
+  and the top 3 moat-building product innovations.
+
+RESPONSIBILITIES:
+  - Benchmark CapeWise against domestic (Lightstone, Property24, CityMap)
+    and global (ArcGIS Urban, UrbanSim, Reonomy, Cherre) platforms
+  - Map core feature gaps and architectural vulnerabilities
+  - Detail CapeWise's unique advantages and structural differentiators
+  - Formulate the top 3 defensible competitive moat innovations
+
+ARCHITECTURE ROLE:
+  Strategic product blueprint consumed by executive leadership, product management,
+  and AI core agent designers.
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+  - docs/competitive/competitor-feature-gaps.md
+  - docs/competitive/competitive-matrix.md
+  - src/services/SpatialComputationService.ts
+  - src/services/ZoningEnvelopeMassingService.ts
+  - src/services/valuationService.ts
+
+CHANGE NOTES:
+  - 2026-09-10: Initial release for Antigravity Strategic Position Alignment.
+============================================================
+-->
 
 # CapeWise vs. Modern Property Intelligence, GIS & Urban Analytics Platforms
 ## Competitive Gap Analysis, Structural Differentiators, and Moat-Building Innovations
@@ -137,7 +137,10 @@ To establish an unassailable competitive moat that legacy providers (Lightstone,
   - Ingests SG26 parcel polygon geometry and base zoning classification (e.g., SR1, GR2, GB1).
   - Calculates permissible floor factor, gross leasable area (GLA), coverage percentage, building line setbacks, and maximum height limits.
   - Extrudes the precise 3D parametric building envelope in MapLibre WebGL, visually showing the exact maximum legal development envelope over terrain.
-- **Why It's a Moat:** Legacy portals (Property24/Lightstone) possess no 3D spatial engines or town planning logic. Building this requires deep spatial geometry algorithms and specialized statutory knowledge.
+- **Strategic Value:** High Moat. Legacy portals (Property24/Lightstone) possess no 3D spatial engines or town planning logic. Building this requires deep spatial geometry algorithms and specialized statutory knowledge.
+- **Technical Complexity:** **Medium-High** (3D WebGL geometry extrusion, Turf.js polygon inset buffering, DMS 2015 statutory matrix parsing).
+- **Execution Risk & Mitigation:** **Low-Medium** (Polygon topological edge cases on irregular shapes mitigated by bounding-box fallback logic and strict geometry validation).
+- **Customer Outcomes:** Property developers, architects, and land assembly funds can evaluate total permissible Gross Leasable Area (GLA), height envelope (10m–12m), and secondary dwelling feasibility in seconds without paying R10,000+ in town planning fees.
 
 ### Innovation 2: Real-Time Municipal Fiscal Policy & Valuation Roll Appeals Simulator
 - **The Concept:** A live statutory financial engine implementing the City of Cape Town Municipal Property Rates Act (MPRA) policies and GV2025 Valuation Roll logic.
@@ -145,15 +148,21 @@ To establish an unassailable competitive moat that legacy providers (Lightstone,
   - Computes exact monthly property rates, water, electricity, refuse, and sewerage charges using canonical `coctFY2025()` statutory tier formulas.
   - Automatically compares municipal valuations against recent registered Deeds Office transfers to detect over-valuation anomalies.
   - Generates ready-to-submit municipal valuation appeal dossiers (`valuationAppealService.ts`) backed by verified spatial comparable sales.
-- **Why It's a Moat:** Lightstone only provides static historical valuations and Property24 provides asking prices. CapeWise provides forward-looking fiscal impact modeling and automated tax appeal creation.
+- **Strategic Value:** High Moat. Replaces static, pay-per-search PDFs with a dynamic interactive financial canvas. Directly impacts deal velocity and buyer confidence.
+- **Technical Complexity:** **Low-Medium** (Statutory formulas are fully defined in `SpatialComputationService.ts`; requires UI slider controls for utility consumption tiers and tax bracket inputs).
+- **Execution Risk & Mitigation:** **Low** (Formulas are fully deterministic and backed by gazetted municipal council schedules).
+- **Customer Outcomes:** Property buyers, commercial investors, and estate agents get exact monthly holding costs, tax depreciation benefits (Section 13sex/13quad), and automated valuation appeal creation in real time.
 
-### Innovation 3: Evidence-Grounded Agentic Spatial Due Diligence & Multi-Tenant Dossier Engine
+### Innovation 3: Evidence-Grounded Agentic Spatial Due Diligence & Model Context Protocol (MCP) Ecosystem
 - **The Concept:** An AI Spatial Planner (powered by Gemini and direct MCP/Agent Core integrations) that autonomously executes complex, multi-step urban due diligence queries.
 - **How It Works:**
   - Accepts natural-language intent (e.g., *"Find all GR2 zoned parcels within 500m of a MyCiTi station in Claremont with an over-valuation variance >15%"*).
   - Orchestrates spatial buffer intersections, zoning scheme checks, and valuation roll comparisons.
   - Builds an audited `SuitabilityDossier` containing immutable evidence chains (`VerifiedEvidenceItem`), spatial map cutouts, and downloadable PDF reports.
-- **Why It's a Moat:** Replaces hours of manual research across disparate government portals with a verified, deterministic, AI-driven report generated in seconds.
+- **Strategic Value:** Dominant Ecosystem Moat. Transforms CapeWise from a web portal into the underlying spatial data infrastructure layer for urban property intelligence across South Africa.
+- **Technical Complexity:** **Medium** (Exposing Express spatial endpoints as an MCP-compliant JSON-RPC server).
+- **Execution Risk & Mitigation:** **Low** (Core agent tools and spatial computation backend are already operational and verified).
+- **Customer Outcomes:** Enterprise research teams, prop-tech developers, and financial analysts can query CapeWise spatial data directly inside their existing natural language workflows and custom enterprise tools.
 
 ---
 
