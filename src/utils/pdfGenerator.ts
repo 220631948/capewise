@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Build the PDF layout with pdf-lib (header, cadastral card, zoning, valuation, imagery)
- *   - Fetch a Street View static image from /api/streetview/static with a placeholder fallback
+ *   - Fetch Street View static image first, then cadastral static-thumbnail fallback, then placeholder
  *   - Trigger a browser download of the generated PDF
  *
  * ARCHITECTURE ROLE:
@@ -21,7 +21,7 @@
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts)
  *   - getZoningDetails from '@/utils/zoningLookup'
- *   - backend endpoint /api/streetview/static
+ *   - backend endpoints /api/streetview/static and /api/map/static-thumbnail (EPSG:4326 bbox)
  *
  * DATA FLOW:
  *   Input:
@@ -36,10 +36,13 @@
  *     trajectory block entirely; a supplied value keeps the anchored
  *     trajectory labeled illustrative. resolvePdfValuation /
  *     buildIllustrativeTrajectory are exported pure helpers for tests.
- *   - Image embedding is optional; a placeholder box renders on failure.
+ *   - Image embedding is optional; street-view first, static-thumbnail second, placeholder last.
+ *   - 2026-09-22 (CW-PAR-004-ENH): cadastral static-thumbnail fallback when WebGL/street
+ *     imagery unavailable; EPSG:4326 bbox derived from lngLat with Null-Island guard.
  *
  * AI AGENT NOTES:
- *   - Imagery first attempts JPEG embed, falling back to PNG then placeholder.
+ *   - Imagery chain: JPEG embed, PNG embed, static-thumbnail PNG, then placeholder box.
+ *   - Static bbox is EPSG:4326 [lng,lat]; reject [0,0] and out-of-range before fetch.
  *   - NEVER restore a fallback valuation literal here; unknown must stay
  *     rendered as unknown with no invented trajectory series.
  * ============================================================
@@ -409,32 +412,79 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
   const imgBoxWidth = width - (margin * 2);
   const imgBoxHeight = 150;
 
-  // Attempt to fetch and embed Street View static image
+  // Imagery chain: Street View static first, cadastral static-thumbnail second.
+  // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
   let imageEmbedded = false;
-  try {
-    const staticUrl = `${window.location.origin}/api/streetview/static?lat=${data.lngLat[1]}&lng=${data.lngLat[0]}&size=600x300`;
-    const imageRes = await fetch(staticUrl);
-    if (imageRes.ok) {
-      const imageBytes = await imageRes.arrayBuffer();
-      let embeddedImage;
+  let staticOverviewUsed = false;
+  const [lng, lat] = data.lngLat;
+  const coordsValid =
+    Number.isFinite(lng) &&
+    Number.isFinite(lat) &&
+    !(lng === 0 && lat === 0) &&
+    lng >= -180 &&
+    lng <= 180 &&
+    lat >= -90 &&
+    lat <= 90;
+
+  async function embedImageBytes(imageBytes: ArrayBuffer): Promise<boolean> {
+    let embeddedImage;
+    try {
+      embeddedImage = await pdfDoc.embedJpg(imageBytes);
+    } catch {
       try {
-        embeddedImage = await pdfDoc.embedJpg(imageBytes);
-      } catch {
         embeddedImage = await pdfDoc.embedPng(imageBytes);
-      }
-      
-      if (embeddedImage) {
-        page.drawImage(embeddedImage, {
-          x: margin,
-          y: cursorY - imgBoxHeight,
-          width: imgBoxWidth,
-          height: imgBoxHeight,
-        });
-        imageEmbedded = true;
+      } catch {
+        return false;
       }
     }
-  } catch {
-    imageEmbedded = false;
+    if (!embeddedImage) return false;
+    page.drawImage(embeddedImage, {
+      x: margin,
+      y: cursorY - imgBoxHeight,
+      width: imgBoxWidth,
+      height: imgBoxHeight,
+    });
+    return true;
+  }
+
+  if (coordsValid) {
+    try {
+      const staticUrl = `${window.location.origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
+      const imageRes = await fetch(staticUrl);
+      if (imageRes.ok) {
+        imageEmbedded = await embedImageBytes(await imageRes.arrayBuffer());
+      }
+    } catch {
+      imageEmbedded = false;
+    }
+  }
+
+  if (!imageEmbedded && coordsValid) {
+    try {
+      const dLng = 0.005;
+      const dLat = 0.0035;
+      const bbox = `${lng - dLng},${lat - dLat},${lng + dLng},${lat + dLat}`;
+      const thumbUrl =
+        `${window.location.origin}/api/map/static-thumbnail` +
+        `?bbox=${encodeURIComponent(bbox)}&width=600&height=300&label=${encodeURIComponent(`ERF ${data.erfNumber}`)}`;
+      const thumbRes = await fetch(thumbUrl);
+      if (thumbRes.ok) {
+        imageEmbedded = await embedImageBytes(await thumbRes.arrayBuffer());
+        staticOverviewUsed = imageEmbedded;
+      }
+    } catch {
+      imageEmbedded = false;
+    }
+  }
+
+  if (staticOverviewUsed) {
+    page.drawText('Static cadastral overview (WebGL/street imagery unavailable)', {
+      x: margin,
+      y: cursorY - imgBoxHeight - 10,
+      size: 7.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    });
   }
 
   if (!imageEmbedded) {
