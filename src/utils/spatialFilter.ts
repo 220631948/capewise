@@ -19,9 +19,10 @@
  * KEY ELEMENTS:
  *   - isFeatureInBBox()
  *   - filterCollectionByBBox()
+ *   - computeOverlapPercent(): Turf-based site vs overlay % with topology guards
  *
  * DEPENDENCIES:
- *   - None (Zero Turf object allocations for maximum throughput)
+ *   - None for viewport path (zero Turf allocations); @turf/turf only for overlap calc
  *
  * DATA FLOW:
  *   Input:
@@ -36,11 +37,14 @@
  *     time by >80% during viewport pans.
  *   - Falls back to true on parse/validation errors to avoid hiding data layers.
  *   - bbox order is [minLng, minLat, maxLng, maxLat].
+ *   - 2026-09-22 (CW-SPA-004): computeOverlapPercent added for site vs overlay %;
+ *     viewport path remains Turf-free; overlap uses @turf/turf area/intersect lazily.
  *
  * AI AGENT NOTES:
  *   - A null bbox or geometry short-circuits to true (show everything).
  * ============================================================
  */
+import { area as turfArea, intersect as turfIntersect, featureCollection as turfFeatureCollection, kinks as turfKinks } from '@turf/turf';
 
 /**
  * Computes Axis-Aligned Bounding Box [minLng, minLat, maxLng, maxLat] from GeoJSON geometry coordinates
@@ -145,4 +149,57 @@ export function filterCollectionByBBox<T extends { geometry?: any }>(
 ): T[] {
   if (!bbox) return collection;
   return collection.filter((item) => isFeatureInBBox(item.geometry, bbox));
+}
+
+export interface OverlapResult {
+  percent: number;
+  areaSiteSqm: number;
+  areaIntersectSqm: number;
+  hasOverlap: boolean;
+}
+
+/**
+ * Compute % of site polygon covered by an overlay polygon (CW-SPA-004).
+ * EPSG:4326 [lng,lat] input. Rejects Null-Island and out-of-range coords.
+ * Returns 0% for disjoint (no-risk vs no-data distinguished by caller),
+ * throws on self-intersecting/invalid rings so UI shows topology error.
+ */
+export function computeOverlapPercent(
+  site: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | GeoJSON.Polygon | GeoJSON.MultiPolygon,
+  overlay: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | GeoJSON.Polygon | GeoJSON.MultiPolygon
+): OverlapResult {
+  // Normalise to Feature objects for Turf APIs
+  const siteF: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> =
+    site.type === 'Feature' ? (site as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>) : { type: 'Feature', geometry: site as GeoJSON.Polygon | GeoJSON.MultiPolygon, properties: {} };
+  const overlayF: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> =
+    overlay.type === 'Feature' ? (overlay as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>) : { type: 'Feature', geometry: overlay as GeoJSON.Polygon | GeoJSON.MultiPolygon, properties: {} };
+
+  // Validate coordinate ranges — reject Null-Island and out-of-EPSG:4326 coordinates
+  const collect = (c: unknown): void => {
+    if (Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'number') {
+      const [lng, lat] = c as number[];
+      if (!(lng === 0 && lat === 0) && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90) return;
+      throw new Error('SpatialBoundaryFailure: site/overlay contains out-of-range or Null-Island coordinates.');
+    }
+    if (Array.isArray(c)) c.forEach(collect);
+  };
+  collect(siteF.geometry?.coordinates ?? []);
+  collect(overlayF.geometry?.coordinates ?? []);
+
+  const siteKinks = turfKinks(siteF as never);
+  if (siteKinks && Array.isArray(siteKinks.features) && siteKinks.features.length > 0) {
+    throw new Error('TopologyFailure: site polygon has self-intersecting rings. Simplify or redraw.');
+  }
+
+  const areaSiteSqm = turfArea(siteF as never);
+  if (!Number.isFinite(areaSiteSqm) || areaSiteSqm <= 0) {
+    throw new Error('TopologyFailure: site polygon has zero or invalid area.');
+  }
+  const intersection = turfIntersect(turfFeatureCollection([siteF as never, overlayF as never]) as never) as GeoJSON.Feature | null;
+  if (!intersection) {
+    return { percent: 0, areaSiteSqm, areaIntersectSqm: 0, hasOverlap: false };
+  }
+  const areaIntersectSqm = turfArea(intersection as never);
+  const percent = Math.min(100, Math.max(0, (areaIntersectSqm / areaSiteSqm) * 100));
+  return { percent, areaSiteSqm, areaIntersectSqm, hasOverlap: areaIntersectSqm > 0 };
 }
