@@ -39,7 +39,6 @@
  * ============================================================
  */
 import React from 'react';
-import { auth } from '@/lib/firebase';
 import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
 import { useToast } from '@/components/ui/useToast';
 
@@ -257,13 +256,9 @@ export const DataStatusDashboard: React.FC = () => {
                    <button 
                      onClick={async () => {
                        try {
-                         const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
                          const resp = await fetch('/api/recompute-tiles', {
                            method: 'POST',
-                           headers: {
-                             'Content-Type': 'application/json',
-                             ...(idToken ? { 'Authorization': `Bearer ${idToken}` } : {})
-                           },
+                           headers: { 'Content-Type': 'application/json' },
                            body: JSON.stringify({ tenantId: 'tenant_companyA', dataCollection: 'wcgp_cadastre' })
                          });
                          const data = await resp.json();

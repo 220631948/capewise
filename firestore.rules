@@ -339,16 +339,9 @@ service cloud.firestore {
 
     // ─── Project Evidence ────────────────────────────────────────────
     match /project_evidence/{evidenceId} {
-      allow read: if isDocTenantMember();
-      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update, delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
-    }
-
-    // ─── Spatial Findings (tenant-scoped) ────────────────────────────
-    match /spatial_findings/{findingId} {
-      allow read: if isDocTenantMember();
-      allow create: if isRequestTenantMatch();
-      allow update, delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
+      allow create: if isRequestOwnerMatch();
+      allow update, delete: if isDocOwner() || isSuperAdmin();
     }
 
     // ─── Property Attachments ────────────────────────────────────────

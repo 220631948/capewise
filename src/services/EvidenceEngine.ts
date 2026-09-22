@@ -162,7 +162,7 @@ export class EvidenceEngine {
       const snap = await getDocs(qFallback);
       let results = snap.docs
         .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => d.tenantId === tenantId);
+        .filter(d => !d.tenantId || d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -205,7 +205,7 @@ export class EvidenceEngine {
       const snap = await getDocs(qFallback);
       const results = snap.docs
         .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => d.tenantId === tenantId);
+        .filter(d => !d.tenantId || d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -271,7 +271,7 @@ export class EvidenceEngine {
       const snap = await getDocs(qFallback);
       const results = snap.docs
         .map(d => d.data() as SpatialFinding & { tenantId?: string })
-        .filter(d => d.tenantId === tenantId);
+        .filter(d => !d.tenantId || d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.createdAt || 0).getTime();

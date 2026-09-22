@@ -116,21 +116,15 @@ export class AuditService {
         await setDoc(tenantLogRef, fullLog);
       }
 
-      // Write to global platform logs: /__platform__/superadmin/auditLogs/{logId} (superadmin only)
-      if (actorRole === 'super_admin' || actorRole === 'superadmin') {
-        try {
-          const globalLogRef = doc(
-            db,
-            '__platform__',
-            'superadmin',
-            'auditLogs',
-            logId
-          );
-          await setDoc(globalLogRef, fullLog);
-        } catch (globalErr) {
-          console.warn('[AuditService] Non-critical platform audit write bypassed:', globalErr);
-        }
-      }
+      // Write to global platform logs: /__platform__/superadmin/auditLogs/{logId}
+      const globalLogRef = doc(
+        db,
+        '__platform__',
+        'superadmin',
+        'auditLogs',
+        logId
+      );
+      await setDoc(globalLogRef, fullLog);
 
       console.log(`[AuditService] Successfully recorded audit log [Action: ${payload.action}] [ID: ${logId}]`);
     } catch (err) {
