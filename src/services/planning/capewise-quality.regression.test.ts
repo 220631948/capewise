@@ -81,7 +81,7 @@ import { CommunityMappingService } from './CommunityMappingService';
 import { ParcelPotentialService } from './ParcelPotentialService';
 import { EvidenceEngine } from '../EvidenceEngine';
 import { EvidenceFindingService } from '../EvidenceFindingService';
-import { validateCoordinate, nullIslandGuard } from '../../types/spatial';
+import { validateCoordinate, nullIslandGuard, isValidLongitude, isValidLatitude, isValidWgs84Coord } from '../../types/spatial';
 import type { ErfRecord } from '../../types/spatial';
 import {
   validatePolygonRing,
@@ -945,6 +945,25 @@ async function main(): Promise<void> {
     assert.equal(finding.category, 'municipal_rates');
     assert.ok(finding.linkedEvidenceIds.includes(validItem.id));
     assert.equal(finding.confidenceScore, 1.0);
+  });
+
+  // 35. Spatial coordinate validation utilities (isValidLongitude, isValidLatitude, isValidWgs84Coord, validateCoordinate)
+  await check('spatial/coordinate-validation-utilities', () => {
+    assert.equal(isValidLongitude(18.4241), true);
+    assert.equal(isValidLongitude(-180.0001), false);
+    assert.equal(isValidLongitude(NaN), false);
+
+    assert.equal(isValidLatitude(-33.9249), true);
+    assert.equal(isValidLatitude(90.0001), false);
+    assert.equal(isValidLatitude(Infinity), false);
+
+    assert.equal(isValidWgs84Coord([18.4241, -33.9249]), true);
+    assert.equal(isValidWgs84Coord([181, -33.9249]), false);
+
+    assert.equal(validateCoordinate([18.4241, -33.9249]), true);
+    assert.equal(validateCoordinate(null), false);
+    assert.equal(validateCoordinate([18.4241]), false);
+    assert.equal(validateCoordinate([18.4241, -33.9249, 50]), false);
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
