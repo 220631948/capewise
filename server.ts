@@ -648,6 +648,9 @@ async function startServer() {
   });
 
   const devLoginHandler = async (req: express.Request, res: express.Response) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: "Forbidden: Dev login is disabled in production environments" });
+    }
     console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
     const { email, password } = req.body || {};
     
@@ -722,11 +725,17 @@ async function startServer() {
   app.post('/api/process-geojson', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     const { layerId, geojson, tenantId } = req.body;
-    
     if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
 
     try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      if (tenantId && decoded.tenantId && decoded.tenantId !== tenantId && decoded.role !== 'super_admin' && !decoded.isSuperAdmin) {
+        return res.status(403).json({ error: "Forbidden: Cross-tenant processing rejected" });
+      }
       console.log(`Processing GeoJSON for layer ${layerId}...`);
       // Simulate heavy processing/validation
       const featureCount = geojson.features?.length || 0;
@@ -749,9 +758,16 @@ async function startServer() {
   app.post('/api/recompute-tiles', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     const { tenantId, dataCollection } = req.body;
 
     try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      if (tenantId && decoded.tenantId && decoded.tenantId !== tenantId && decoded.role !== 'super_admin' && !decoded.isSuperAdmin) {
+        return res.status(403).json({ error: "Forbidden: Cross-tenant tile recomputation rejected" });
+      }
       console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${tenantId}...`);
       // In a real environment, this would call tippecanoe or a tile server API
       // Here we just simulate success
@@ -2252,8 +2268,8 @@ Your answers MUST adhere to the following rules:
     const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
     const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
 
-    if (!bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
-       return res.status(403).json({ error: "Invalid bootstrap secret" });
+    if (!SERVER_BOOTSTRAP_SECRET || !bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
+       return res.status(403).json({ error: "Invalid or unconfigured bootstrap secret" });
     }
 
     try {
@@ -2294,8 +2310,17 @@ Your answers MUST adhere to the following rules:
 
   app.get('/api/admin/auth-diagnostics', async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
     
     try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decoded.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const isSuper = callerClaims.role === 'super_admin' || decoded.role === 'super_admin' || Boolean(callerClaims.isSuperAdmin);
+      if (!isSuper) {
+        return res.status(403).json({ error: "Forbidden: SuperAdmin required for auth diagnostics" });
+      }
       const expectedUsers = [
         { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
         { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
@@ -2520,11 +2545,24 @@ Your answers MUST adhere to the following rules:
   }
 
   app.post('/api/auth/seed-if-empty', async (req, res) => {
-    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
-    // Given the difficulty of redirecting internal routes in express easily, 
-    // we'll just check existence here, then execute the seeding logic block
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (process.env.NODE_ENV === 'production' || idToken) {
+      if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+      try {
+        const decoded = await adminApp.auth().verifyIdToken(idToken);
+        const callerUser = await adminApp.auth().getUser(decoded.uid);
+        const claims = callerUser.customClaims || {};
+        const isSuper = claims.role === 'super_admin' || decoded.role === 'super_admin' || Boolean(claims.isSuperAdmin);
+        if (!isSuper) {
+          return res.status(403).json({ error: "Forbidden: Super admin privilege required for seeding" });
+        }
+      } catch (authErr: any) {
+        return res.status(401).json({ error: "Unauthorized: Invalid authorization token" });
+      }
+    }
     
     try {
         const usersSnap = await db.collection('users').limit(1).get();
@@ -4531,6 +4569,22 @@ Your answers MUST adhere to the following rules:
   app.post('/api/seed', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (process.env.NODE_ENV === 'production' || idToken) {
+      if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+      try {
+        const decoded = await adminApp.auth().verifyIdToken(idToken);
+        const callerUser = await adminApp.auth().getUser(decoded.uid);
+        const claims = callerUser.customClaims || {};
+        const isSuper = claims.role === 'super_admin' || decoded.role === 'super_admin' || Boolean(claims.isSuperAdmin);
+        if (!isSuper) {
+          return res.status(403).json({ error: "Forbidden: Super admin privilege required for seeding" });
+        }
+      } catch (authErr: any) {
+        return res.status(401).json({ error: "Unauthorized: Invalid authorization token" });
+      }
+    }
     
     try {
        const tenantId = 'tenant_companya';
@@ -4896,6 +4950,16 @@ Your answers MUST adhere to the following rules:
   // Geospatial Analytics via BigQuery
   let bqClient: BigQuery | null = null;
   app.post('/api/analytics/bigquery', async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch (authErr: any) {
+      return res.status(401).json({ error: "Unauthorized: Invalid ID token" });
+    }
+
     const { query, params } = req.body;
     if (!query) return res.status(400).json({ error: 'Missing query' });
 
@@ -5136,9 +5200,13 @@ Your answers MUST adhere to the following rules:
   app.get('/api/db/property-notes/:propertyId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { propertyId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       const notes = await getPropertyNotes(propertyId, db);
       res.json(notes);
     } catch (err: any) {
@@ -5182,9 +5250,13 @@ Your answers MUST adhere to the following rules:
   app.delete('/api/db/property-notes/:noteId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { noteId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       await deletePropertyNote(noteId, db);
       res.json({ success: true });
     } catch (err: any) {
@@ -5197,9 +5269,13 @@ Your answers MUST adhere to the following rules:
   app.get('/api/db/field-observations/:propertyId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { propertyId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       const observations = await getFieldObservations(propertyId, db);
       res.json(observations);
     } catch (err: any) {
@@ -5243,9 +5319,13 @@ Your answers MUST adhere to the following rules:
   app.get('/api/db/property-leads/:propertyId', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { propertyId } = req.params;
 
     try {
+      await adminApp.auth().verifyIdToken(idToken);
       const leads = await getPropertyLeads(propertyId, db);
       res.json(leads);
     } catch (err: any) {
@@ -6458,7 +6538,20 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+
+      let targetRole = 'tenant_admin';
+      if (role === 'super_admin' || role === 'superadmin') {
+        const callerUser = await adminApp.auth().getUser(uid);
+        const callerClaims = callerUser.customClaims || {};
+        const isSuper = callerClaims.role === 'super_admin' || callerClaims.role === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+        if (isSuper) {
+          targetRole = 'super_admin';
+        } else {
+          return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
+        }
+      } else if (role === 'standard_user') {
+        targetRole = 'standard_user';
+      }
 
       console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
 
@@ -6739,16 +6832,31 @@ Your answers MUST adhere to the following rules:
   });
 
   app.post('/api/validateAccess', async (req, res) => {
-    // API endpoint per requirements (validateAccess(adminClaims, targetUser))
-    const { adminClaims, targetUser } = req.body;
-    
-    if (!adminClaims || !targetUser) return res.status(400).json({error: "Bad Request"});
-    
-    let canAccess = false;
-    if (adminClaims.role === 'superadmin' || adminClaims.role === 'super_admin') canAccess = true;
-    else if (adminClaims.role === 'tenant_admin' && adminClaims.tenantId === targetUser.tenantId) canAccess = true;
-    
-    res.json({ canAccess });
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing ID token" });
+
+    const { targetUser } = req.body;
+    if (!targetUser) return res.status(400).json({ error: "Bad Request: Missing targetUser" });
+
+    try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decoded.uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decoded.role;
+      const callerTenantId = callerClaims.tenantId || decoded.tenantId;
+
+      let canAccess = false;
+      if (callerRole === 'superadmin' || callerRole === 'super_admin' || Boolean(callerClaims.isSuperAdmin)) {
+        canAccess = true;
+      } else if (callerRole === 'tenant_admin' && callerTenantId === targetUser.tenantId) {
+        canAccess = true;
+      }
+
+      res.json({ canAccess });
+    } catch (err: any) {
+      res.status(401).json({ error: "Unauthorized: Invalid token" });
+    }
   });
 
   app.post('/api/user/permissions', async (req, res) => {

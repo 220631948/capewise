@@ -44,6 +44,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
+import { auth } from '@/lib/firebase';
 import { 
   BarChart, 
   Bar, 
@@ -907,9 +908,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     setBqError(null);
     setBqFeedback(null);
     try {
+      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
       const response = await fetch('/api/analytics/bigquery', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { 'Authorization': `Bearer ${idToken}` } : {})
+        },
         body: JSON.stringify({ query: finalQuery })
       });
       const data = await response.json();
