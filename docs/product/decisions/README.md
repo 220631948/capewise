@@ -18,6 +18,7 @@ Architecture Decision Records capture durable decisions that affect multiple fea
 | [ADR-0001](ADR-0001-feature-registry-governance.md) | Feature Registry Governance & Lifecycle | `IMPLEMENTED` | 2026-09-21 | `CW-PLT-001` | None |
 | [ADR-0002](ADR-0002-map-interaction-mode-ownership.md) | Unified Map Interaction Mode Ownership | `IMPLEMENTED` | 2026-09-21 | `CW-MAP-003`, `CW-SPA-001` | None |
 | [ADR-0003](ADR-0003-statutory-valuation-source-of-truth.md) | CoCT Valuation Rates Sole Source of Truth | `IMPLEMENTED` | 2026-09-21 | `CW-VAL-001` | None |
+| [ADR-0004](ADR-0004-ai-evidence-contract.md) | AI Evidence Grounding & Citation Contract | `ACCEPTED` | 2026-09-22 | `CW-AIX-001`, `CW-AIX-003` | None |
 
 ## Creating an ADR
 
