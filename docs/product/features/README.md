@@ -33,4 +33,6 @@ Each specification file provides an exhaustive definition of the feature, includ
 | `CW-MAP-004` | Workspace Panel Layout & Resilient Canvas | Map Canvas | `COMPLETE` | [CW-MAP-004-workspace-canvas-layout.md](CW-MAP-004-workspace-canvas-layout.md) |
 | `CW-PLN-001` | Base Zoning & DMS 2015 Scheme Rules | Planning | `COMPLETE` | [CW-PLN-001-base-zoning-dms2015.md](CW-PLN-001-base-zoning-dms2015.md) |
 | `CW-ENV-001` | Stormwater & Flood Hazard Intelligence | Environment | `COMPLETE` | [CW-ENV-001-stormwater-flood-hazard.md](CW-ENV-001-stormwater-flood-hazard.md) |
+| `CW-SPA-004` | Spatial Layer Intersection & Boundary Overlap | Spatial | `COMPLETE` | [CW-SPA-004-spatial-intersection-overlap.md](CW-SPA-004-spatial-intersection-overlap.md) |
+| `CW-DEC-001` | Development Feasibility Summary & Assessment | Decision | `COMPLETE` | [CW-DEC-001-development-feasibility-summary.md](CW-DEC-001-development-feasibility-summary.md) |
 | `CW-AIX-001` | GIS Spatial AI Agent & Query Copilot | AI & Copilot | `COMPLETE` | [CW-AIX-001-gis-spatial-agent.md](CW-AIX-001-gis-spatial-agent.md) |
