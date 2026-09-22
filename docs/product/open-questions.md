@@ -1,7 +1,7 @@
 <!--
   FILE: docs/product/open-questions.md
   PURPOSE: Durable registry of open product, data, and architectural questions requiring resolution.
-  Last verified: 2026-09-21
+  Last verified: 2026-09-22
 -->
 
 # CapeWise Open Questions Registry
@@ -20,6 +20,8 @@
 | `OQ-003` | Server-Side Static Map Rendering Engine | Export | `CW-PAR-004` | `RESOLVED` | Lead Fullstack Architect |
 | `OQ-004` | Multi-Parcel Site Consolidation Legal Disclaimers | Planning | `CW-PLN-005` | `OPEN` | Urban Planning Lead |
 | `OQ-005` | Gemini Model Deprecation & Flash Migration | AI & Copilot | `CW-AIX-001` | `RESOLVED` | AI Systems Engineer |
+| `OQ-006` | Open PR backlog merge gate (33 PRs UNSTABLE) | Platform | `CW-PLT-001` | `OPEN` | Product and Architecture |
+| `OQ-007` | Compare tenant scoping for saved weights | Decision | `CW-DEC-003` | `OPEN` | Product and Architecture |
 
 ---
 
@@ -64,3 +66,19 @@
 - **Features Affected**: `CW-AIX-001`, `CW-AIX-002`, `CW-AIX-003`.
 - **Decision Owner**: AI Systems Engineer.
 - **Resolution**: **RESOLVED** on 2026-09-04 (see `GEMINI.md`). Canonical server SDK is `@google/genai` with `gemini-3-flash-preview` for DAG query parsing and `gemini-2.5-flash` for viewport-grounded spatial analysis. Direct API keys are strictly confined to `server.ts` proxy endpoints.
+
+### `OQ-006`: Open PR backlog merge gate
+- **Question**: 33 open PRs (81–113) are MERGEABLE but UNSTABLE/BEHIND on base `master`; `gh pr checks` returns 403 for this token. Can any be rebased/merged safely?
+- **Why It Matters**: User authorized "rebase and merge clean". Merging UNSTABLE would violate trunk CI gates (Gitleaks/ESLint/tsc/Actions).
+- **Features Affected**: Platform trunk integrity.
+- **Decision Owner**: Product and Architecture.
+- **Required Evidence**: CI re-run with privileged token; per-PR diff review (many are duplicate bot audit docs).
+- **Status**: `OPEN` (2026-09-22 ruling: MERGE NONE; `git fetch origin --prune` done; local `main` 34 behind / `master` 63 behind, fast-forward blocked by linked-worktree checkout; no destructive actions taken).
+
+### `OQ-007`: Compare weight persistence tenant scope
+- **Question**: Should scenario weights persist per session only, or per tenant/project in Firestore?
+- **Why It Matters**: `CW-DEC-003` MVP keeps weights in component state (session). Persisting to Firestore requires tenant-isolation audit.
+- **Features Affected**: `CW-DEC-003`.
+- **Decision Owner**: Product and Architecture.
+- **Required Evidence**: Tenant-isolation check on `CompareContext` + `useProjects` scope.
+- **Status**: `OPEN` (non-blocking; MVP ships session-only + CSV export).
