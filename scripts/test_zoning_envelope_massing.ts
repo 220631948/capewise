@@ -50,6 +50,7 @@
 import {
   getDmsZoningParams,
   calculateStatutoryBulk,
+  calculateBuildableSetbackPolygon,
   createZoningEnvelopeFeature,
   assertValidGeometry,
   validateCoordinateTuple,
@@ -420,6 +421,16 @@ async function runTests() {
     retreatEnvelopeFeature.properties.statutoryDisclaimer.includes('City of Cape Town Development Management Scheme (DMS)'),
     'Statutory disclaimer cites City of Cape Town Development Management Scheme'
   );
+
+  // Setback polygon inset calculation verification for 5 Retreat Rd
+  const retreatSetbackResult = calculateBuildableSetbackPolygon(
+    retreatRdParcel.geometry,
+    retreatEnvelopeFeature.properties.setbacks,
+    retreatEnvelopeFeature.properties.maxCoverageFootprintM2
+  );
+  assert(retreatSetbackResult.isSetbackApplied === true, '5 Retreat Rd setback polygon inset applied successfully');
+  assert(retreatSetbackResult.buildableAreaM2 <= retreatEnvelopeFeature.properties.maxCoverageFootprintM2, '5 Retreat Rd buildable area clamped to max coverage footprint');
+  assert(retreatSetbackResult.buildableGeometry.type === 'Polygon', '5 Retreat Rd buildable geometry is valid Polygon');
 
   // -------------------------------------------------------------------------
   // 5. Dynamic Camera Tilt & Perspective Coordination Contracts

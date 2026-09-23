@@ -38,7 +38,6 @@
  *   - Imagery first attempts JPEG embed, falling back to PNG then placeholder.
  * ============================================================
  */
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { getZoningDetails } from '@/utils/zoningLookup';
 
 export interface PropertyPDFData {
@@ -53,6 +52,8 @@ export interface PropertyPDFData {
 }
 
 export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<void> {
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+
   const pdfDoc = await PDFDocument.create();
   const page = pdfDoc.addPage([595.28, 841.89]); // A4 dimensions in points (72 dpi)
   const { width, height } = page.getSize();

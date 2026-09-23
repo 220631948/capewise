@@ -66,7 +66,12 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   return (
     <div className={cn("group relative overflow-hidden rounded-xl border border-surface-200 bg-surface-50 shadow-sm transition-all hover:shadow-md", className)}>
-      <div className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden" onClick={() => setIsInteractive(true)}>
+      <button
+        type="button"
+        aria-label="Toggle interactive Street View panorama"
+        onClick={() => setIsInteractive(true)}
+        className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden text-left border-none p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+      >
         <AnimatePresence mode="wait">
           {error ? (
             <motion.div 
@@ -125,7 +130,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             </div>
           </>
         )}
-      </div>
+      </button>
       
       <div className="flex items-center justify-between border-t border-surface-200 bg-surface-50 p-3 z-30 relative">
         <div className="flex flex-col">

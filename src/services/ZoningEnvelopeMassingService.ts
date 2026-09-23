@@ -53,6 +53,7 @@
  */
 
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import { buffer, area } from '@turf/turf';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -152,6 +153,8 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   opacity: number; // MapLibre fill-extrusion-opacity (~0.45)
   edgeColor: string; // Line edge highlight color
   edgeWidth: number; // Line edge highlight width
+  buildableAreaM2?: number;
+  isSetbackApplied?: boolean;
 }
 
 export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties>;
@@ -856,6 +859,71 @@ export function assertValidGeometry(geometry: unknown): Polygon | MultiPolygon {
 }
 
 // ============================================================================
+// SETBACK POLYGON INSET ENGINE
+// ============================================================================
+
+/**
+ * Computes statutory inner buildable setback footprint polygon and metrics.
+ * Applies street and common boundary setbacks using negative polygon buffer offsets,
+ * clamping buildable area to maxCoverageFootprintM2.
+ */
+export function calculateBuildableSetbackPolygon(
+  geometry: unknown,
+  setbacks: DmsSetbacks,
+  maxCoverageFootprintM2?: number
+): {
+  buildableGeometry: Polygon | MultiPolygon;
+  buildableAreaM2: number;
+  isSetbackApplied: boolean;
+} {
+  const cleanGeometry = assertValidGeometry(geometry);
+  const rawArea = Math.round(area(cleanGeometry));
+
+  // Determine average setback distance in meters (using average of street and common boundary)
+  const avgSetbackMeters = Math.max(0, (setbacks.streetMeters + setbacks.commonBoundaryMeters) / 2);
+
+  if (avgSetbackMeters <= 0.01) {
+    return {
+      buildableGeometry: cleanGeometry,
+      buildableAreaM2: maxCoverageFootprintM2 ? Math.min(rawArea, maxCoverageFootprintM2) : rawArea,
+      isSetbackApplied: false,
+    };
+  }
+
+  try {
+    const buffered = buffer(
+      { type: 'Feature', geometry: cleanGeometry, properties: {} } as any,
+      -avgSetbackMeters,
+      { units: 'meters' }
+    );
+
+    if (buffered && 'geometry' in buffered && buffered.geometry && (buffered.geometry.type === 'Polygon' || buffered.geometry.type === 'MultiPolygon')) {
+      const geom = buffered.geometry as Polygon | MultiPolygon;
+      const insetArea = Math.round(area(geom));
+      if (insetArea > 0) {
+        const buildableAreaM2 = maxCoverageFootprintM2 ? Math.min(insetArea, maxCoverageFootprintM2) : insetArea;
+        return {
+          buildableGeometry: geom,
+          buildableAreaM2,
+          isSetbackApplied: true,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[ZoningEnvelopeMassingService] Negative buffer setback calculation fallback:', err);
+  }
+
+  // Fallback for tight/narrow plots where negative buffer dissolves geometry:
+  // Return scaled polygon or original geometry with clamped area
+  const buildableAreaM2 = maxCoverageFootprintM2 ? Math.min(rawArea, maxCoverageFootprintM2) : rawArea;
+  return {
+    buildableGeometry: cleanGeometry,
+    buildableAreaM2,
+    isSetbackApplied: false,
+  };
+}
+
+// ============================================================================
 // GEOJSON MASSING ENVELOPE BUILDER
 // ============================================================================
 
@@ -882,6 +950,12 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
     heightOption: parcel.heightOption,
   });
 
+  const setbackResult = calculateBuildableSetbackPolygon(
+    cleanGeometry,
+    bulk.setbacks,
+    bulk.maxCoverageFootprintM2
+  );
+
   const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
 
   return {
@@ -897,6 +971,49 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
       opacity: 0.45,
       edgeColor: '#0284c7', // Darker cyan outline for crisp edge highlight
       edgeWidth: 2.5,
+      buildableAreaM2: setbackResult.buildableAreaM2,
+      isSetbackApplied: setbackResult.isSetbackApplied,
+    },
+  };
+}
+
+/**
+ * Generates an inner buildable setback envelope GeoJSON Feature for dual-layer 3D extrusion.
+ */
+export function createBuildableSetbackEnvelopeFeature(parcel: ParcelEnvelopeInput): ZoningEnvelopeFeature {
+  const cleanGeometry = assertValidGeometry(parcel.geometry);
+  const areaSqm = parcel.areaSqm && parcel.areaSqm > 0 ? parcel.areaSqm : 500;
+  const zoningCode = parcel.zoning || 'SR1';
+
+  const bulk = calculateStatutoryBulk({
+    parcelAreaM2: areaSqm,
+    zoningCode,
+    heightOption: parcel.heightOption,
+  });
+
+  const setbackResult = calculateBuildableSetbackPolygon(
+    cleanGeometry,
+    bulk.setbacks,
+    bulk.maxCoverageFootprintM2
+  );
+
+  const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel') + '-setback-buildable';
+
+  return {
+    type: 'Feature',
+    geometry: setbackResult.buildableGeometry,
+    properties: {
+      ...bulk,
+      id,
+      erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
+      height: bulk.maxPermissibleHeightMeters,
+      baseHeight: 0,
+      color: '#0284c7', // Darker cyan for buildable inner core
+      opacity: 0.80, // Higher opacity for buildable inner envelope
+      edgeColor: '#0369a1',
+      edgeWidth: 3.0,
+      buildableAreaM2: setbackResult.buildableAreaM2,
+      isSetbackApplied: setbackResult.isSetbackApplied,
     },
   };
 }
