@@ -659,6 +659,15 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
 // RESOLVER & ENGINE FUNCTIONS
 // ============================================================================
 
+// Performance Optimization: Pre-compile RegExp instances for base zone lookup
+const BASE_ZONE_REGEX_MAP = new Map<string, RegExp>(
+  Object.keys(DMS_ZONING_DATABASE).map(k => [k, new RegExp(`(^|[^A-Z0-9])${k}([^A-Z0-9]|$)`, 'i')])
+);
+
+// Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
+const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams>();
+const MAX_LOOKUP_CACHE_SIZE = 500;
+
 /**
  * Resolves statutory DMS parameters from any raw zoning code or descriptive string.
  */
@@ -674,27 +683,44 @@ export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
     return DMS_ZONING_DATABASE[raw];
   }
 
-  // 2. Exact token matches or prefix matches (e.g. "SR1 (Single Residential)" -> "SR1")
-  const keys = Object.keys(DMS_ZONING_DATABASE);
-  for (const k of keys) {
-    // Matches boundary or whole word
-    const regex = new RegExp(`(^|[^A-Z0-9])${k}([^A-Z0-9]|$)`, 'i');
+  // Check cache for non-exact raw strings
+  const cached = DYNAMIC_ZONING_LOOKUP_CACHE.get(raw);
+  if (cached) {
+    return cached;
+  }
+
+  let resolvedParams: DmsBaseZoneParams | undefined;
+
+  // 2. Exact token matches or prefix matches using pre-compiled regexes
+  for (const [k, regex] of BASE_ZONE_REGEX_MAP.entries()) {
     if (regex.test(raw)) {
-      return DMS_ZONING_DATABASE[k];
+      resolvedParams = DMS_ZONING_DATABASE[k];
+      break;
     }
   }
 
-  // 3. Fallback category keyword checks
-  if (raw.includes('BUSINESS 7') || raw.includes('GB7')) return DMS_ZONING_DATABASE.GB7;
-  if (raw.includes('BUSINESS 1') || raw.includes('GB1') || raw.includes('COMMERCIAL') || raw.includes('RETAIL')) return DMS_ZONING_DATABASE.GB1;
-  if (raw.includes('MIXED USE 2') || raw.includes('MU2')) return DMS_ZONING_DATABASE.MU2;
-  if (raw.includes('MIXED USE') || raw.includes('MU1')) return DMS_ZONING_DATABASE.MU1;
-  if (raw.includes('GENERAL RESIDENTIAL 2') || raw.includes('GR2') || raw.includes('FLATS') || raw.includes('APARTMENTS')) return DMS_ZONING_DATABASE.GR2;
-  if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1')) return DMS_ZONING_DATABASE.GI1;
-  if (raw.includes('INCREMENTAL') || raw.includes('SR2')) return DMS_ZONING_DATABASE.SR2;
+  if (!resolvedParams) {
+    // 3. Fallback category keyword checks
+    if (raw.includes('BUSINESS 7') || raw.includes('GB7')) resolvedParams = DMS_ZONING_DATABASE.GB7;
+    else if (raw.includes('BUSINESS 1') || raw.includes('GB1') || raw.includes('COMMERCIAL') || raw.includes('RETAIL')) resolvedParams = DMS_ZONING_DATABASE.GB1;
+    else if (raw.includes('MIXED USE 2') || raw.includes('MU2')) resolvedParams = DMS_ZONING_DATABASE.MU2;
+    else if (raw.includes('MIXED USE') || raw.includes('MU1')) resolvedParams = DMS_ZONING_DATABASE.MU1;
+    else if (raw.includes('GENERAL RESIDENTIAL 2') || raw.includes('GR2') || raw.includes('FLATS') || raw.includes('APARTMENTS')) resolvedParams = DMS_ZONING_DATABASE.GR2;
+    else if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1')) resolvedParams = DMS_ZONING_DATABASE.GI1;
+    else if (raw.includes('INCREMENTAL') || raw.includes('SR2')) resolvedParams = DMS_ZONING_DATABASE.SR2;
+    else resolvedParams = DMS_ZONING_DATABASE.SR1;
+  }
 
-  // 4. Default fallback: Single Residential 1 (SR1)
-  return DMS_ZONING_DATABASE.SR1;
+  // Store in cache (maintain maximum size limit)
+  if (DYNAMIC_ZONING_LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE_SIZE) {
+    const firstKey = DYNAMIC_ZONING_LOOKUP_CACHE.keys().next().value;
+    if (firstKey !== undefined) {
+      DYNAMIC_ZONING_LOOKUP_CACHE.delete(firstKey);
+    }
+  }
+  DYNAMIC_ZONING_LOOKUP_CACHE.set(raw, resolvedParams);
+
+  return resolvedParams;
 }
 
 /**
