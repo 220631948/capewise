@@ -1,19 +1,19 @@
-/**
- * ============================================================
- * FILE: docs/architecture/technical-debt-audit.md
- * PURPOSE:
- *   Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
- *   and Documentation Drift Audit for CapeWise Urban Property Intelligence.
- *
- * RESPONSIBILITIES:
- *   - Quantify performance bottlenecks, bundle sizes, and architectural risks.
- *   - Identify dead code candidates and obsolete root scripts.
- *   - Report documentation drift against live code contracts.
- *   - Categorize accessibility findings by WCAG 2.1 severity.
- *   - Score technical debt using Business Impact × Remediation Effort matrix.
- *   - Deliver actionable Top 10 Debt-Reduction Opportunities.
- * ============================================================
- */
+<!--
+  ============================================================
+  FILE: docs/architecture/technical-debt-audit.md
+  PURPOSE:
+    Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
+    and Documentation Drift Audit for CapeWise Urban Property Intelligence.
+
+  RESPONSIBILITIES:
+    - Quantify performance bottlenecks, bundle sizes, and architectural risks.
+    - Identify dead code candidates and obsolete root scripts.
+    - Report documentation drift against live code contracts.
+    - Categorize accessibility findings by WCAG 2.1 severity.
+    - Score technical debt using Business Impact × Remediation Effort matrix.
+    - Deliver actionable Top 10 Debt-Reduction Opportunities.
+  ============================================================
+-->
 
 # CapeWise Technical Debt & Architecture Audit
 
