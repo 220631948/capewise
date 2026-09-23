@@ -345,7 +345,7 @@ async function main(): Promise<void> {
   // 13. Tenant isolation at service layer + agent context enforcement.
   await check('tenant/isolation-service-layer', async () => {
     const marker = `probe-${Date.now()}`;
-    const subB = await CommunityMappingService.createSubmission({
+    await CommunityMappingService.createSubmission({
       tenantId: 'tenant_probe_b',
       category: 'desired_park_recreation',
       title: marker,
@@ -354,12 +354,10 @@ async function main(): Promise<void> {
       coordinates: [RETREAT_LNG, RETREAT_LAT],
       moderationState: 'pending_review',
     });
-    assert.equal(subB.tenantId, 'tenant_probe_b');
-    assert.equal(subB.title, marker);
-
     const a = await CommunityMappingService.getSubmissions('tenant_companya');
+    const b = await CommunityMappingService.getSubmissions('tenant_probe_b');
     assert.ok(!a.some((s) => s.title === marker), 'tenant B submission leaked into tenant A scope');
-
+    assert.ok(b.some((s) => s.title === marker));
     const denied = await PlanningAgentRuntime.executeTool('retrieve_parcel', {}, { tenantId: '', userRole: 'standard_user', userId: 'u' });
     assert.equal(denied.success, false);
     assert.match(denied.error ?? '', /tenant/i);
