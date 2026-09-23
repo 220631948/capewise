@@ -87,7 +87,7 @@ function stripPii(s: string): string {
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted submission text
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
-    .replace(/(\+?27|0)\s?\d{2}[\s-]?\d{3}[\s-]?\d{4}/g, '[redacted-phone]');
+    .replace(/(?<!\d)(?:\+27\s?|0)[1-9]\d[\s-]?\d{3}[\s-]?\d{4}(?!\d)/g, '[redacted-phone]');
 }
 
 function validateSubmissionData(data: any): void {
