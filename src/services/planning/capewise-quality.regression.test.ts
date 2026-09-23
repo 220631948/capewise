@@ -888,7 +888,19 @@ async function main(): Promise<void> {
     assert.ok(synth.zoning, 'Synthetic Erf record must populate zoning');
   });
 
-  // 32. EvidenceEngine & EvidenceFindingService persistence and validation invariants
+  // 32. Add-member RBAC and password hardening verification in server.ts
+  await check('api/add-member-rbac-hardening', () => {
+    const src = readRepo('server.ts');
+    const anchor = src.indexOf("app.post('/api/add-member'");
+    assert.ok(anchor > 0, '/api/add-member route missing');
+    const block = src.slice(anchor, anchor + 3000);
+    assert.ok(block.includes('ASSIGNABLE_ROLES'), 'add-member missing role allowlist');
+    assert.ok(block.includes('Only super_admin can assign super_admin'), 'add-member missing anti-escalation guard');
+    assert.ok(block.includes('crypto.randomBytes'), 'add-member using weak/default password instead of crypto.randomBytes');
+    assert.ok(block.includes("user_profiles"), 'add-member missing user_profiles sync');
+  });
+
+  // 33. EvidenceEngine & EvidenceFindingService persistence and validation invariants
   await check('evidence/engine-and-finding-invariants', () => {
     // Coordinate validation
     assert.throws(() => EvidenceEngine.validateCoordinates([0, 0]), /Null Island/);
