@@ -1918,8 +1918,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                   feature.areaSqm ||
                   500
                 }
-                zoning={feature.zoning || 'SR1'}
-                municipalValuationZar={feature.lastValuation || feature.landValue || 3100000}
+                zoning={feature.zoning || (feature.properties?.zoningCode as string) || 'SR1'}
+                municipalValuationZar={
+                  feature.lastValuation ||
+                  feature.landValue ||
+                  (feature.properties?.valuationZar as number | undefined) ||
+                  (feature.properties?.valuation as number | undefined) ||
+                  (feature.properties?.GV2025_VALUATION as number | undefined) ||
+                  3100000
+                }
               />
             )}
 
