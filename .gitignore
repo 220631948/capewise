@@ -68,6 +68,8 @@ test-results/
 !CLAUDE.md
 !docs/**/*.md
 !HANDOVER.md
+!PROJECT_CONTEXT.md
+!FRONTEND_APPLICATION_INTELLIGENCE.md
 # Tracked product docs must stay committable even though *.md is ignored above
 # (tracked files are unaffected by ignore rules; these negations protect
 # against accidental untracking and document intent).
