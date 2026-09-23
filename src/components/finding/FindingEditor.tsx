@@ -57,6 +57,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { SpatialFinding, VerifiedEvidenceItem } from '@/types/evidence';
+import { LngLatTuple } from '@/types/domain';
 import { EvidenceFindingService } from '@/services/EvidenceFindingService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 
@@ -80,7 +81,7 @@ export const FindingEditor: React.FC<FindingEditorProps> = ({
   evidence,
   valuationZar = 1850000,
   zoningCode = 'SR1',
-  coordinates = [18.4721, -34.0531],
+  coordinates = [18.4721, -34.0531] as LngLatTuple,
   onFindingsUpdated
 }) => {
   const { toast } = useToast();

@@ -41,7 +41,7 @@
  *   - Keep the error boundary from breaking Vite HMR in development
  * ============================================================
  */
-import React, {StrictMode, ErrorInfo, ReactNode} from 'react';
+import React, {Component, StrictMode, ErrorInfo, ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
@@ -80,8 +80,9 @@ interface ErrorBoundaryState {
   componentStack: string | null;
 }
 
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   props!: ErrorBoundaryProps;
+  setState!: (state: Partial<ErrorBoundaryState> | ((prevState: ErrorBoundaryState) => Partial<ErrorBoundaryState>)) => void;
   state: ErrorBoundaryState = {
     hasError: false,
     error: null,

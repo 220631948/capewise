@@ -111,7 +111,7 @@
  *   - Tabs enforce 44px touch + focus-ring; contrast AA via surface-600/300.
  * ============================================================
  */
-import React, { useState, useMemo, Suspense, useCallback } from 'react';
+import React, { Component, useState, useMemo, Suspense, useCallback } from 'react';
 import { Link } from 'react-router';
 import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -219,7 +219,9 @@ interface DrawerErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
 }
-class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, DrawerErrorBoundaryState> {
+class DrawerErrorBoundary extends Component<DrawerErrorBoundaryProps, DrawerErrorBoundaryState> {
+  props!: DrawerErrorBoundaryProps;
+  setState!: (state: Partial<DrawerErrorBoundaryState> | ((prevState: DrawerErrorBoundaryState) => Partial<DrawerErrorBoundaryState>)) => void;
   state: DrawerErrorBoundaryState = { hasError: false, error: null };
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, error };

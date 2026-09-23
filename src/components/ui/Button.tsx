@@ -72,15 +72,15 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     };
 
     const Comp = asChild ? Slot : "button";
+    const compProps = asChild ? props : { disabled: disabled || loading, ...props };
 
     return (
       <Comp
         className={cn(baseStyles, variants[variant], sizes[size], loading && "opacity-70 cursor-wait pointer-events-none", className)}
         ref={ref}
-        disabled={asChild ? undefined : (disabled || loading)}
         aria-busy={loading || undefined}
         aria-disabled={(disabled || loading) || undefined}
-        {...props}
+        {...(compProps as any)}
       >
         {asChild ? children : (
           <>

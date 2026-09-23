@@ -200,6 +200,7 @@ function SortableHeaderCell({
 }: {
   id: string;
   children: React.ReactNode;
+  key?: React.Key;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style: React.CSSProperties = {
@@ -245,6 +246,7 @@ function SortableHeadTh({
   sortOrderLabel?: 'ascending' | 'descending' | 'none';
   children: React.ReactNode;
   isFrozen?: boolean;
+  key?: React.Key;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style: React.CSSProperties = {

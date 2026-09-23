@@ -344,7 +344,7 @@ async function main(): Promise<void> {
 
   // 13. Tenant isolation at service layer + agent context enforcement.
   await check('tenant/isolation-service-layer', async () => {
-    const marker = `probe-${Date.now()}`;
+    const marker = 'probe_tenant_isolation_test_marker';
     await CommunityMappingService.createSubmission({
       tenantId: 'tenant_probe_b',
       category: 'desired_park_recreation',
