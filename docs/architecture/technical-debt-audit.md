@@ -7,7 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - Quantify performance bottlenecks, bundle sizes, and architectural risks.
- *   - Identify dead code candidates and obsolete root scripts.
+ *   - Identify dead code candidates and obsolete root scripts/assets.
  *   - Report documentation drift against live code contracts.
  *   - Categorize accessibility findings by WCAG 2.1 severity.
  *   - Score technical debt using Business Impact × Remediation Effort matrix.
@@ -35,9 +35,9 @@ All findings are scored using a standardized **Business Impact (1–5) × Remedi
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action |
 | :--- | :--- | :--- | :--- |
-| **Root Scratch Scripts** | `c.txt`, `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. |
-| **Ad-Hoc Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js` | Moderate maintenance noise; duplicated by `scripts/` and regression suites | Consolidate into `scripts/` or standard regression test runners (`npx tsx scripts/...`). |
-| **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, etc.) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. |
+| **Root Scratch Scripts** | `c.txt`, `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js`, `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. |
+| **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, `landing-page.png`, `capewise-screenshot.png`) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. |
+| **Unused Playwright Scripts** | 18 scripts under `scripts/` (e.g. `debug-map-state.ts`, `test-zoom-timing.ts`, `verify-map-layers-complete.ts`) importing missing `playwright` package | Causes TypeScript `TS2307` errors when typechecking scripts | Install `@playwright/test` / `playwright` devDependency or move ad-hoc browser scripts to `scripts/archive/`. |
 | **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. |
 | **Duplicate Component Exports** | Duplicate `default` and named exports across 23 component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`, `RightDetailDrawer`) | Minor bundle export overhead and import inconsistency | Standardize on named exports across `src/components/`. |
 
@@ -56,21 +56,22 @@ All findings are scored using a standardized **Business Impact (1–5) × Remedi
 
 ## 3. Quantified Performance Bottlenecks
 
-### A. Client Bundle Sizes (`npm run build`)
+### A. Client Bundle Sizes (`pnpm run build`)
 Analysis of production client assets output:
 
 | Chunk / Asset Name | Size (Uncompressed) | Gzipped Size | Description & Bottleneck Risk |
 | :--- | :--- | :--- | :--- |
-| **`vendor-gis`** | **1,059.55 kB** | 288.72 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
-| **`vendor-firebase`** | **631.54 kB** | 192.81 kB | Firebase Auth & Firestore SDKs. |
-| **`MapPage`** | **455.53 kB** | 125.18 kB | Main interactive WebGIS container chunk. |
+| **`vendor-gis`** | **1,062.92 kB** | 290.08 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
+| **`vendor-firebase`** | **634.96 kB** | 194.24 kB | Firebase Auth & Firestore SDKs. |
+| **`MapPage`** | **456.99 kB** | 125.46 kB | Main interactive WebGIS container chunk. |
 | **`es` (pdfmake)** | **433.13 kB** | 180.32 kB | Client PDF generation engine. |
-| **`vendor-ui`** | **350.40 kB** | 113.70 kB | Radix UI primitives and shared UI widgets. |
-| **`vendor-turf`** | **346.81 kB** | 86.25 kB | Turf.js spatial calculation functions. |
-| **`RightDetailDrawer`** | **248.17 kB** | 56.59 kB | Property & parcel detail drawer panel. |
+| **`vendor-ui`** | **354.56 kB** | 115.03 kB | Radix UI primitives and shared UI widgets. |
+| **`vendor-turf`** | **346.66 kB** | 86.15 kB | Turf.js spatial calculation functions. |
+| **`CartesianChart`** | **272.50 kB** | 79.14 kB | Recharts charting bundle. |
+| **`RightDetailDrawer`** | **247.54 kB** | 56.15 kB | Property & parcel detail drawer panel. |
 
 ### B. Express Server Build Size
-*   **`dist/server.cjs`**: **18.7 MB** (32.3 MB sourcemap).
+*   **`dist/server.cjs`**: **19.4 MB** (34.1 MB sourcemap).
 *   **Cause**: `esbuild server.ts --bundle --platform=node` bundles node_modules into a single file without externalizing heavy dependencies or optimizing bundled static resources.
 
 ### C. Spatial Computation & Viewport Bottlenecks
@@ -101,7 +102,7 @@ Analysis of production client assets output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0 - Resolved) |
-| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) |
+| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 19.4 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) |
 | **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) |
 | **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) |
 | **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) |
@@ -124,7 +125,7 @@ Analysis of production client assets output:
 ### Opportunity 2: Optimize Express Server Bundle Size (`dist/server.cjs`)
 *   **Category:** Performance / Server Architecture
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** `dist/server.cjs` is 18.7 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
+*   **Description:** `dist/server.cjs` is 19.4 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
 *   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and startup overhead.
 
 ### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md`
