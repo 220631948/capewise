@@ -133,27 +133,27 @@ To establish an unassailable competitive moat that legacy providers (Lightstone,
 
 ### Innovation 1: Algorithmic Statutory DMS Zoning Rights & 3D Envelope Massing Engine
 - **The Concept:** Converts hundreds of pages of legal town planning text (CoCT DMS 2015) into an automated computational engine (`ZoningEnvelopeMassingService.ts`).
-- **How It Works:**
-  - Ingests SG26 parcel polygon geometry and base zoning classification (e.g., SR1, GR2, GB1).
-  - Calculates permissible floor factor, gross leasable area (GLA), coverage percentage, building line setbacks, and maximum height limits.
-  - Extrudes the precise 3D parametric building envelope in MapLibre WebGL, visually showing the exact maximum legal development envelope over terrain.
-- **Why It's a Moat:** Legacy portals (Property24/Lightstone) possess no 3D spatial engines or town planning logic. Building this requires deep spatial geometry algorithms and specialized statutory knowledge.
+- **How It Works:** Ingests SG26 parcel polygon geometry and base zoning classification (SR1, GR2, GB1), computes permissible floor factor, gross leasable area (GLA), coverage percentage, setbacks, and height limits, and extrudes the 3D parametric building envelope in MapLibre WebGL.
+- **Customer Outcomes:** Property developers, architects, and site assembly funds can instantly evaluate permissible bulk, height envelopes, setback constraints, and secondary dwelling rights without paying R10,000+ in town planning feasibility fees.
+- **Strategic Value:** High Moat. Competitors lack both the 3D WebGL rendering pipeline and statutory municipal rule parsing engine. Establishes CapeWise as the indispensable tool for early-stage development feasibility.
+- **Technical Complexity:** **Medium-High** (Requires 3D geometry extrusion algorithms using Turf.js and MapLibre `fill-extrusion`, parsing DMS 2015 setback matrices per zone).
+- **Execution Risk:** **Low-Medium** (Complex edge cases on irregular polygon geometries or steep Table Mountain contour slopes requiring terrain clipping).
 
 ### Innovation 2: Real-Time Municipal Fiscal Policy & Valuation Roll Appeals Simulator
-- **The Concept:** A live statutory financial engine implementing the City of Cape Town Municipal Property Rates Act (MPRA) policies and GV2025 Valuation Roll logic.
-- **How It Works:**
-  - Computes exact monthly property rates, water, electricity, refuse, and sewerage charges using canonical `coctFY2025()` statutory tier formulas.
-  - Automatically compares municipal valuations against recent registered Deeds Office transfers to detect over-valuation anomalies.
-  - Generates ready-to-submit municipal valuation appeal dossiers (`valuationAppealService.ts`) backed by verified spatial comparable sales.
-- **Why It's a Moat:** Lightstone only provides static historical valuations and Property24 provides asking prices. CapeWise provides forward-looking fiscal impact modeling and automated tax appeal creation.
+- **The Concept:** A live statutory financial engine implementing the City of Cape Town Municipal Property Rates Act (MPRA) policies and GV2025 Valuation Roll logic (`coctFY2025()`).
+- **How It Works:** Computes exact monthly property rates, water/electricity/refuse/sewerage charges using statutory tier formulas, compares municipal valuations against recent registered Deeds Office transfers to detect over-valuation anomalies, and generates ready-to-submit valuation appeal dossiers (`valuationAppealService.ts`).
+- **Customer Outcomes:** Property buyers, commercial investors, and estate agents get exact monthly net operating income (NOI) projections, total holding costs, tax depreciation benefits, and automated valuation appeal dossiers in real time.
+- **Strategic Value:** High Moat. Replaces static, pay-per-search PDFs with a dynamic interactive financial canvas. Directly impacts deal velocity and buyer confidence.
+- **Technical Complexity:** **Low-Medium** (Statutory formulas are defined in `SpatialComputationService.ts`; requires UI slider widgets for consumption tiers and tax bracket inputs).
+- **Execution Risk:** **Low** (Formulas are fully deterministic and backed by gazetted municipal council schedules).
 
-### Innovation 3: Evidence-Grounded Agentic Spatial Due Diligence & Multi-Tenant Dossier Engine
-- **The Concept:** An AI Spatial Planner (powered by Gemini and direct MCP/Agent Core integrations) that autonomously executes complex, multi-step urban due diligence queries.
-- **How It Works:**
-  - Accepts natural-language intent (e.g., *"Find all GR2 zoned parcels within 500m of a MyCiTi station in Claremont with an over-valuation variance >15%"*).
-  - Orchestrates spatial buffer intersections, zoning scheme checks, and valuation roll comparisons.
-  - Builds an audited `SuitabilityDossier` containing immutable evidence chains (`VerifiedEvidenceItem`), spatial map cutouts, and downloadable PDF reports.
-- **Why It's a Moat:** Replaces hours of manual research across disparate government portals with a verified, deterministic, AI-driven report generated in seconds.
+### Innovation 3: Evidence-Grounded Agentic Spatial Due Diligence & Model Context Protocol (MCP) Ecosystem
+- **The Concept:** An AI Spatial Planner (powered by Gemini and direct MCP/Agent Core integrations) that autonomously executes complex, multi-step urban due diligence queries and exposes spatial tools via Model Context Protocol.
+- **How It Works:** Accepts natural-language intent (e.g., *"Find all GR2 zoned parcels within 500m of a MyCiTi station in Claremont with an over-valuation variance >15%"*), orchestrates spatial buffer intersections and valuation comparisons, and exposes CapeWise tools via JSON-RPC MCP server for desktop LLMs (Claude Desktop, Cursor).
+- **Customer Outcomes:** Enterprise research teams, real estate analysts, and prop-tech developers can query CapeWise spatial data directly inside natural language workflows and custom enterprise tools.
+- **Strategic Value:** Dominant Ecosystem Moat. Transforms CapeWise from a web portal into the underlying spatial data infrastructure layer for urban property intelligence across South Africa.
+- **Technical Complexity:** **Medium** (Exposing Express spatial endpoints as an MCP-compliant JSON-RPC server).
+- **Execution Risk:** **Low** (Core agent tools and spatial computation backend are already operational and verified).
 
 ---
 
