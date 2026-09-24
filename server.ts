@@ -6754,16 +6754,37 @@ Your answers MUST adhere to the following rules:
   });
 
   app.post('/api/validateAccess', async (req, res) => {
-    // API endpoint per requirements (validateAccess(adminClaims, targetUser))
-    const { adminClaims, targetUser } = req.body;
-    
-    if (!adminClaims || !targetUser) return res.status(400).json({error: "Bad Request"});
-    
-    let canAccess = false;
-    if (adminClaims.role === 'superadmin' || adminClaims.role === 'super_admin') canAccess = true;
-    else if (adminClaims.role === 'tenant_admin' && adminClaims.tenantId === targetUser.tenantId) canAccess = true;
-    
-    res.json({ canAccess });
+    // Security check: Verify caller authentication and authorization using Firebase Bearer ID token.
+    // Do not trust adminClaims in req.body to prevent unauthenticated access and privilege escalation.
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing authorization header', canAccess: false });
+
+    const targetTenantId = req.body.targetUser?.tenantId || req.body.targetTenantId;
+    if (!targetTenantId) return res.status(400).json({ error: 'Bad Request: Missing target tenant context', canAccess: false });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+      const callerClaims = callerUser.customClaims || {};
+
+      const callerRole = callerClaims.role || decodedToken.role;
+      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      let canAccess = false;
+      if (isSuper) {
+        canAccess = true;
+      } else if (callerRole === 'tenant_admin' && callerTenantId === targetTenantId) {
+        canAccess = true;
+      }
+
+      res.json({ canAccess });
+    } catch (err: any) {
+      console.error('[API] validateAccess auth verification failed:', err.message);
+      res.status(401).json({ error: 'Unauthorized: Invalid ID token', canAccess: false });
+    }
   });
 
   app.post('/api/user/permissions', async (req, res) => {
