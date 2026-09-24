@@ -310,6 +310,13 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
   }
 };
 
+// Performance Optimization: Pre-allocated module-level key list avoids Object.keys() array allocations per lookup
+const ZONING_KEYS = Object.keys(ZONING_DATABASE);
+
+// Performance Optimization: Bounded lookup cache for O(1) resolution on repeated/derived zoning inputs
+const ZONING_LOOKUP_CACHE = new Map<string, ZoningRestrictionDetails>();
+const MAX_ZONING_CACHE_SIZE = 500;
+
 /**
  * Resolves comprehensive City of Cape Town statutory zoning details from any zoning string or code.
  */
@@ -320,37 +327,60 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
 
   const str = zoningRaw.toUpperCase().trim();
 
-  // Direct code match check
-  for (const key of Object.keys(ZONING_DATABASE)) {
+  // 1. O(1) direct exact key match in database
+  if (ZONING_DATABASE[str]) {
+    return ZONING_DATABASE[str];
+  }
+
+  // 2. O(1) cache lookup for non-exact raw strings
+  const cached = ZONING_LOOKUP_CACHE.get(str);
+  if (cached) {
+    return cached;
+  }
+
+  let resolvedDetails: ZoningRestrictionDetails | undefined;
+
+  // 3. Direct code match check using pre-allocated key list
+  for (let i = 0; i < ZONING_KEYS.length; i++) {
+    const key = ZONING_KEYS[i];
     if (str.includes(key) || str.startsWith(key)) {
-      return ZONING_DATABASE[key];
+      resolvedDetails = ZONING_DATABASE[key];
+      break;
     }
   }
 
-  // Name keyword fallback checks
-  if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
-    return ZONING_DATABASE.GB1;
-  }
-  if (str.includes('MIXED')) {
-    return ZONING_DATABASE.MU1;
-  }
-  if (str.includes('FLAT') || str.includes('APARTMENT') || str.includes('GENERAL RES')) {
-    return ZONING_DATABASE.GR2;
-  }
-  if (str.includes('INDUSTRIAL') || str.includes('FACTORY')) {
-    return ZONING_DATABASE.GI1;
-  }
-  if (str.includes('SCHOOL') || str.includes('COMMUNITY') || str.includes('CIVIC')) {
-    return ZONING_DATABASE.CO1;
-  }
-  if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
-    return ZONING_DATABASE.OS1;
+  if (!resolvedDetails) {
+    // 4. Name keyword fallback checks
+    if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
+      resolvedDetails = ZONING_DATABASE.GB1;
+    } else if (str.includes('MIXED')) {
+      resolvedDetails = ZONING_DATABASE.MU1;
+    } else if (str.includes('FLAT') || str.includes('APARTMENT') || str.includes('GENERAL RES')) {
+      resolvedDetails = ZONING_DATABASE.GR2;
+    } else if (str.includes('INDUSTRIAL') || str.includes('FACTORY')) {
+      resolvedDetails = ZONING_DATABASE.GI1;
+    } else if (str.includes('SCHOOL') || str.includes('COMMUNITY') || str.includes('CIVIC')) {
+      resolvedDetails = ZONING_DATABASE.CO1;
+    } else if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
+      resolvedDetails = ZONING_DATABASE.OS1;
+    } else {
+      // Default fallback
+      resolvedDetails = {
+        ...ZONING_DATABASE.SR1,
+        name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
+        code: str.slice(0, 6) || 'SR1'
+      };
+    }
   }
 
-  // Default fallback
-  return {
-    ...ZONING_DATABASE.SR1,
-    name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
-    code: str.slice(0, 6) || 'SR1'
-  };
+  // Maintain bounded size for in-memory lookup cache
+  if (ZONING_LOOKUP_CACHE.size >= MAX_ZONING_CACHE_SIZE) {
+    const firstKey = ZONING_LOOKUP_CACHE.keys().next().value;
+    if (firstKey !== undefined) {
+      ZONING_LOOKUP_CACHE.delete(firstKey);
+    }
+  }
+  ZONING_LOOKUP_CACHE.set(str, resolvedDetails);
+
+  return resolvedDetails;
 }
