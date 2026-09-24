@@ -157,12 +157,11 @@ export class EvidenceEngine {
       // Fallback for missing Firestore composite index
       const qFallback = query(
         collection(db, 'project_evidence'),
-        where('propertyId', '==', propertyId)
+        where('propertyId', '==', propertyId),
+        where('tenantId', '==', tenantId)
       );
       const snap = await getDocs(qFallback);
-      let results = snap.docs
-        .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => !d.tenantId || d.tenantId === tenantId);
+      let results = snap.docs.map(d => d.data() as VerifiedEvidenceItem);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -200,12 +199,11 @@ export class EvidenceEngine {
     } catch (err: any) {
       const qFallback = query(
         collection(db, 'project_evidence'),
-        where('projectId', '==', projectId)
+        where('projectId', '==', projectId),
+        where('tenantId', '==', tenantId)
       );
       const snap = await getDocs(qFallback);
-      const results = snap.docs
-        .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => !d.tenantId || d.tenantId === tenantId);
+      const results = snap.docs.map(d => d.data() as VerifiedEvidenceItem);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -266,12 +264,11 @@ export class EvidenceEngine {
     } catch (err: any) {
       const qFallback = query(
         collection(db, 'spatial_findings'),
-        where('propertyId', '==', propertyId)
+        where('propertyId', '==', propertyId),
+        where('tenantId', '==', tenantId)
       );
       const snap = await getDocs(qFallback);
-      const results = snap.docs
-        .map(d => d.data() as SpatialFinding & { tenantId?: string })
-        .filter(d => !d.tenantId || d.tenantId === tenantId);
+      const results = snap.docs.map(d => d.data() as SpatialFinding);
 
       results.sort((a, b) => {
         const timeA = new Date(a.createdAt || 0).getTime();

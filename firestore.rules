@@ -153,7 +153,12 @@ service cloud.firestore {
     // ─── Users Collection (mirror with anti-role-escalation guard) ────
     match /users/{uid} {
       allow read: if isAuth();
-      allow create: if isOwner(uid) && isRequestUidMatch();
+      allow create: if isSuperAdmin() || (
+        isOwner(uid) &&
+        isRequestUidMatch() &&
+        request.resource.data.get('role', 'standard_user') == 'standard_user' &&
+        request.resource.data.get('isSuperAdmin', false) == false
+      );
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
         request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
@@ -166,7 +171,12 @@ service cloud.firestore {
     // ─── User Profiles (with anti-role-escalation guard) ──────────────
     match /user_profiles/{uid} {
       allow read: if isAuth();
-      allow create: if isOwner(uid) && isRequestUidMatch();
+      allow create: if isSuperAdmin() || (
+        isOwner(uid) &&
+        isRequestUidMatch() &&
+        request.resource.data.get('role', 'standard_user') == 'standard_user' &&
+        request.resource.data.get('isSuperAdmin', false) == false
+      );
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
         request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
@@ -339,16 +349,49 @@ service cloud.firestore {
 
     // ─── Project Evidence ────────────────────────────────────────────
     match /project_evidence/{evidenceId} {
-      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
-      allow create: if isRequestOwnerMatch();
-      allow update, delete: if isDocOwner() || isSuperAdmin();
+      allow read: if isDocTenantMember() || (isAuth() && (isDocOwner() || isSuperAdmin()));
+      allow create: if isRequestOwnerMatch() || isRequestTenantMatch();
+      allow update, delete: if isDocOwner() || isSuperAdmin() || (isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Spatial Findings ─────────────────────────────────────────────
+    match /spatial_findings/{findingId} {
+      allow read: if isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestTenantMatch() || isSuperAdmin();
+      allow update, delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
     }
 
     // ─── Property Attachments ────────────────────────────────────────
     match /property_attachments/{attachmentId} {
-      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
-      allow create: if isRequestOwnerMatch();
+      allow read: if isDocTenantMember() || (isAuth() && (isDocOwner() || isSuperAdmin()));
+      allow create: if isRequestOwnerMatch() || isRequestTenantMatch();
       allow update, delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Field Observations ──────────────────────────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocTenantMember() || isAuth();
+      allow create: if isAuth();
+      allow update, delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Leads ──────────────────────────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocTenantMember() || isAuth();
+      allow create: if isAuth();
+      allow update, delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Notes ──────────────────────────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocOwner() || isSuperAdmin();
+      allow create: if isAuth();
+      allow update, delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Impersonation Logs ──────────────────────────────────────────
+    match /impersonation_logs/{logId} {
+      allow read, write: if isSuperAdmin();
     }
 
     // ─── AI Configurations (admin-curated; no open authenticated write) ──
