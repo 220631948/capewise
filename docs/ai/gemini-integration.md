@@ -1,104 +1,132 @@
-# AI Integrations & Intelligence Layer
+/**
+ * ============================================================
+ * FILE: docs/ai/gemini-integration.md
+ * PURPOSE:
+ *   System architecture and API specification for AI intelligence integration
+ *   in CapeWise (Gemini 2.5 / 3.0 Pro & Flash models via Express proxy).
+ *
+ * RESPONSIBILITIES:
+ *   - Detail the Express TypeScript proxy backend (`server.ts`) security model.
+ *   - Document Gemini model selection, SSE streaming (`POST /api/agent/stream`),
+ *     and search grounding implementations.
+ *   - Provide code examples for server-side `@google/genai` SDK usage.
+ * ============================================================
+ */
 
-## 1. Overview
-The **AI Intelligence Layer** within the CapeWise platform augments traditional GIS data with deep generative reasoning. It translates complex municipal valuation data, zoning by-laws, and comparable sales matrices into actionable human-readable insights. 
+# CapeWise AI Intelligence Layer & Gemini Integration
 
-As requested, the integration relies heavily on the **Gemini @google/genai SDK** via the Server-Side FastAPI proxy, utilizing advanced models tailored to distinct cognitive loads.
+## 1. Executive Summary
 
-## 2. Core Model Architecture
+The CapeWise AI Intelligence Layer provides urban property intelligence, statutory zoning evaluation, valuation roll appeal analysis, and automated spatial planning insights.
 
-### A. Gemini 3.1 Pro (High Thinking Mode)
-*   **Model String:** `models/gemini-3.1-pro-preview`
-*   **Use Case:** Highly complex zoning analyses, urban planning compliance reports, and intricate structural audits of multi-polygon spatial conflicts.
-*   **Configuration:** `thinkingLevel` set to `ThinkingLevel.HIGH` to ensure maximum reasoning depth for regulatory and financial queries. *No `maxOutputTokens` restriction.*
+The platform executes all AI model requests through a secure **Express TypeScript API Gateway (`server.ts`)** deployed on Azure App Service, consuming Google's official **`@google/genai` SDK** (`^2.23.0`).
 
-### B. Gemini 3.5 Flash (Search Grounded)
-*   **Model String:** `models/gemini-3.5-flash`
-*   **Use Case:** Rapid extraction, live web data synthesis, up-to-date market trends, and real-time municipal policy verification.
-*   **Configuration:** Enforced use of the `googleSearch` tool integration to guarantee temporal accuracy (preventing hallucinations on fluctuating interest rates or zoning law amendments).
+---
 
-## 3. Strict Backend Execution Policy
-> **CRITICAL SECURITY MANDATE:** AI API interactions MUST occur purely on the server (FastAPI/Python or Laravel/PHP). The `GEMINI_API_KEY` must never be exposed to the Next.js browser bundle (`VITE_` or `NEXT_PUBLIC_` prefixes are strictly forbidden). 
+## 2. Core Architecture & Security Boundary
 
-The Next.js client passes a spatial payload (e.g., a GeoJSON intersection result) to the FastAPI backend, which constructs the prompt, injects the system instructions, queries Gemini, and returns structured JSON to the client.
+> **CRITICAL SECURITY INVARIANT:**
+> The `GEMINI_API_KEY` is maintained strictly as a server-side environment variable. It is NEVER exposed to the Vite client SPA bundle. All browser AI requests pass through authenticated Express endpoints (`/api/ai/*` and `/api/agent/*`).
 
-## 4. Implementation Specifications (FastAPI/Python)
-
-### A. High Reasoning Prompting (Gemini 3.1 Pro)
-
-For deep regulatory compliance checks, we utilize the high thinking capability.
-
-```python
-# spatial_service/ai_engine.py
-from google import genai
-from google.genai import types
-import os
-
-client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
-
-def generate_zoning_feasibility_report(parcel_data: dict, intersecting_zones: list):
-    system_instruction = """
-    You are CapeWise-GPT, a Principal GIS Architect and Urban Planner for the City of Cape Town.
-    Analyze the provided ERF property data against the intersecting municipal zoning schemes.
-    Identify compliance risks, maximum yield potential (Floor Factor), and statutory valuation impacts.
-    """
-    
-    prompt = f"""
-    Evaluate development feasibility for this parcel.
-    Target Parcel: {parcel_data}
-    Zoning Overlays: {intersecting_zones}
-    """
-    
-    response = client.models.generate_content(
-        model='gemini-3.1-pro-preview',
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            thinking_config=types.ThinkingConfig(thinking_budget_tokens=2048), # Enable reasoning
-            response_mime_type="application/json",
-            response_schema=types.Schema(
-                type=types.Type.OBJECT,
-                properties={
-                    "feasibility_score": types.Schema(type=types.Type.INTEGER),
-                    "regulatory_risks": types.Schema(type=types.Type.ARRAY, items=types.Schema(type=types.Type.STRING)),
-                    "executive_summary": types.Schema(type=types.Type.STRING)
-                },
-                required=["feasibility_score", "regulatory_risks", "executive_summary"]
-            )
-        )
-    )
-    
-    return response.text # Returns validated JSON string
+```
+┌───────────────────────────┐      Firebase Bearer ID Token      ┌────────────────────────────────┐
+│                           │ ─────────────────────────────────> │                                │
+│   React / Vite Client     │                                    │   Express Proxy (`server.ts`)  │
+│   (Unified Intelligence   │ <───────────────────────────────── │   Azure App Service Runtime    │
+│    Rail / GisAgentPanel)  │    Server-Sent Events / JSON      │                                │
+└───────────────────────────┘                                    └───────────────┬────────────────┘
+                                                                                 │
+                                                                                 │ Server-Side
+                                                                                 │ GEMINI_API_KEY
+                                                                                 ▼
+                                                                  ┌──────────────────────────────┐
+                                                                  │  Google Gemini API Gateway   │
+                                                                  │  (`gemini-2.5-flash`, etc.)  │
+                                                                  └──────────────────────────────┘
 ```
 
-### B. Search Grounding (Gemini 3.5 Flash)
+---
 
-For queries requiring up-to-the-minute external context (e.g., recent news affecting a suburb's property value).
+## 3. Gemini Model Routing Strategy
 
-```python
-def fetch_live_market_context(suburb_name: str):
-    prompt = f"What are the most recent real estate development news, infrastructure projects, or crime statistics reported in {suburb_name}, Cape Town over the last 6 months?"
-    
-    response = client.models.generate_content(
-        model='gemini-3.5-flash',
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            tools=[{"google_search": {}}], # Enable Google Search Grounding
-            temperature=0.2
-        )
-    )
-    
-    return {
-        "summary": response.text,
-        "search_sources": [chunk.web_uri for chunk in response.candidates[0].grounding_metadata.grounding_chunks]
-    }
+CapeWise routes requests across Gemini models depending on latency requirements, reasoning complexity, and grounding needs:
+
+| Model ID | Target Workflow | Capabilities & Configuration |
+| :--- | :--- | :--- |
+| **`gemini-2.5-flash`** | High-frequency spatial planning, quick chat summaries, zoning lookups | Low latency (<500ms), search grounding (`googleSearch` tool), cost-efficient. |
+| **`gemini-2.5-pro`** | Deep valuation appeal reasoning, complex site assembly yield modeling | High reasoning depth (`thinkingBudget`), structured JSON schema outputs. |
+| **`gemini-3-flash-preview`** | Agent Core execution loop DAG planner fallback | Complex multi-criteria spatial reasoning, JSON tool calling plan generation. |
+
+---
+
+## 4. Implementation Specifications
+
+### A. Express Server AI Endpoint (`server.ts`)
+
+```typescript
+import { GoogleGenAI } from '@google/genai';
+import express from 'express';
+
+const router = express.Router();
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+// Express endpoint for structured zoning feasibility analysis
+router.post('/api/ai/zoning-analysis', async (req, res) => {
+  try {
+    const { erfNumber, zoningCode, extentM2, coordinates } = req.body;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: `Perform urban planning feasibility analysis for ERF ${erfNumber} in Cape Town. Zoning: ${zoningCode}, Extent: ${extentM2} m², Coordinates: [${coordinates.join(', ')}].`,
+      config: {
+        systemInstruction: 'You are CapeWise-AI, a Senior Urban Planner specializing in City of Cape Town Development Management Scheme (DMS) regulations.',
+        temperature: 0.2,
+      },
+    });
+
+    res.json({ success: true, text: response.text });
+  } catch (error) {
+    res.status(500).json({ error: 'AI generation failed', details: (error as Error).message });
+  }
+});
 ```
 
-## 5. Local AI Fallback (Ollama)
-In adherence to the **local-first** architecture, environments operating without internet access or strict data-privacy requirements (where municipal data cannot leave the private network) will utilize **Ollama**.
-*   **Model Strategy:** `llama3` or `mistral` deployed locally within the docker-compose stack.
-*   **Integration:** FastAPI routes use a conditional check: If `GEMINI_API_KEY` is present, route to Google GenAI. If absent, route the payload to the local `http://ollama:11434/api/generate` endpoint.
+### B. Live SSE Agent Execution Streaming (`/api/agent/stream`)
 
-## 6. Next Actions
-*   Create the `/api/ai/zoning-report` FastAPI route integrating the `gemini-3.1-pro-preview` model function.
-*   Configure the local `.env.example` to define dummy API keys, explicitly documenting the server-only security constraint.
+The Agent Core streams step-by-step reasoning tokens, spatial tool execution events, and final evidence citations directly to the `UnifiedIntelligenceRail.tsx` frontend component via Server-Sent Events (SSE):
+
+```typescript
+router.post('/api/agent/stream', async (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+
+  const { query, context } = req.body;
+  const engine = createEngine({ fetch, now: Date.now, newId: () => crypto.randomUUID() });
+
+  res.write(`data: ${JSON.stringify({ type: 'init', status: 'Planning spatial steps...' })}\n\n`);
+
+  const result = await engine.run(query, context);
+
+  for (const step of result.steps) {
+    res.write(`data: ${JSON.stringify({ type: 'step', step })}\n\n`);
+  }
+
+  res.write(`data: ${JSON.stringify({ type: 'complete', answer: result.answer, evidence: result.evidence })}\n\n`);
+  res.end();
+});
+```
+
+---
+
+## 5. Environment & Local Development Configuration
+
+Define `GEMINI_API_KEY` in `.env` (gitignored). Example configuration in `.env.example`:
+
+```env
+# Server-side Gemini AI Key (NEVER prefix with VITE_)
+GEMINI_API_KEY=AIzaSy...
+
+# API Proxy Base URL (Client-Side)
+VITE_API_BASE_URL=http://localhost:3001
+```
