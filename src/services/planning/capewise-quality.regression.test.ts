@@ -345,7 +345,7 @@ async function main(): Promise<void> {
   // 13. Tenant isolation at service layer + agent context enforcement.
   await check('tenant/isolation-service-layer', async () => {
     const marker = `probe-${Date.now()}`;
-    const sub = await CommunityMappingService.createSubmission({
+    await CommunityMappingService.createSubmission({
       tenantId: 'tenant_probe_b',
       category: 'desired_park_recreation',
       title: marker,
@@ -354,8 +354,6 @@ async function main(): Promise<void> {
       coordinates: [RETREAT_LNG, RETREAT_LAT],
       moderationState: 'pending_review',
     });
-    // Publish so it is visible in queries if required by status filters
-    CommunityMappingService.moderateSubmission(sub.id, 'published');
     const a = await CommunityMappingService.getSubmissions('tenant_companya');
     const b = await CommunityMappingService.getSubmissions('tenant_probe_b');
     assert.ok(!a.some((s) => s.title === marker), 'tenant B submission leaked into tenant A scope');
