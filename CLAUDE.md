@@ -48,3 +48,34 @@ Guidance for Claude Code in this repo. The shared handbook above loads through t
 - Security skills: invoke `/security-review` and `/security-and-hardening` on auth/endpoints; `/accidental-data-loss-prevention` on destructive ops
 - Load the matching skill before acting when one fits (catalog: AGENTS.md §16)
 - Verify with evidence: test/build/lint output or screenshot, not assertions
+
+## Ecosystem Tools, MCP Servers & Plugins
+
+### Inbound MCP Servers (Call via `call_mcp_tool` / direct)
+- **`context7`**: Current framework docs (`resolve-library-id` → `query-docs`). Use for React 19, Tailwind v4, Vite, Drizzle, Turf.js. Scoped queries (≤3 calls/question).
+- **`chrome-devtools` & `playwright-automation`**: Real-browser inspection, console/network error tracing, a11y snapshots (`browser_snapshot`), and Lighthouse audits.
+- **`github`**: PR reviews, issues, repository file inspection.
+- **`firecrawl` & `exa-mcp-server_exa`**: Web crawling, documentation scraping, and semantic web discovery.
+- **`firebase-mcp-server` & `google-cloud-firestore`**: Firestore rules validation, document inspections, collections queries.
+- **`datacloud_*` & `supabase`**: BigQuery, Cloud SQL, AlloyDB, Spanner, and Supabase database checks.
+- **`gemini-cli-security_*`**: OSV dependency vulnerability scanner & security PoC auditor.
+- **`supermemory`**: Long-term architecture decision memory and cross-session knowledge storage.
+
+### Plugin Packs & High-Frequency Skills
+- **`ecc` (57 active skills)**: `agentic-engineering`, `tdd-workflow`, `benchmark`, `security-review`, `frontend-patterns`, `react-performance`, `docker-patterns`.
+- **`superpowers`**: `brainstorming`, `systematic-debugging`, `writing-plans`, `executing-plans`, `subagent-driven-development`, `test-driven-development`, `verification-before-completion`.
+- **`gemini-kit` (58 skills)**: `kit:chat`, `kit:do`, `kit:fix`, `kit:plan`, `kit:research`, `kit:test`, `scout`, `fullstack`.
+- **`core-pack` & `ralph`**: Autonomous quality-gated orchestration loop (`ralph:status`, `ralph:resume`).
+- **Platform Guide**: `/antigravity-guide` (`~/.gemini/config/skills/antigravity_guide/SKILL.md`).
+- **Nerve Center Index**: `~/.gemini/antigravity-shared/docs/nerve-center-directory.md`.
+
+## Metacognitive Protocol
+
+Operate through the continuous reflection loop:
+$$\text{Goal} \longrightarrow \text{Plan} \longrightarrow \text{Execute} \longrightarrow \text{Monitor} \longrightarrow \text{Evaluate} \longrightarrow \text{Detect Mistakes} \longrightarrow \text{Revise} \longrightarrow \text{Verify} \longrightarrow \text{Continue}$$
+
+1. **Context-Driven Matching**: Check prompt keywords against MCP tools and skills before writing code.
+2. **Load-Skill-Before-Acting**: When a task matches an existing skill (e.g. `frontend-patterns`, `systematic-debugging`, `security-review`), load and apply it.
+3. **Dynamic Information Retrieval**: Do not guess APIs; verify library contracts via `context7` or web search.
+4. **Autonomous Self-Correction**: When an error or test failure occurs, detect root cause systematically rather than applying speculative patches.
+
