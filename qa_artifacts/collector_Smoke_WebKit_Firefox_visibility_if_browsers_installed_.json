@@ -1,0 +1,10 @@
+{
+  "consoleErrors": [],
+  "consoleWarnings": [],
+  "pageErrors": [
+    "Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\nSecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at <anonymous>:45:5\n    at <anonymous>:46:7"
+  ],
+  "unhandledRejections": [],
+  "networkFails": [],
+  "consoleAll": []
+}

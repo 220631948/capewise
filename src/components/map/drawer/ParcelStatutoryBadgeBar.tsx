@@ -22,10 +22,11 @@
  *   - @/lib/utils for styling
  *
  * DATA FLOW:
- *   Input: zoningCode, areaSqm, monthlyRatesZar, far, buildingHeightM
+ *   Input: zoningCode, areaSqm, monthlyRatesZar, far, buildingHeightM, floodRiskTier
  *   Output: Rendered badge strip
  *
  * CHANGE NOTES:
+ *   - 2026-09-22: Added floodRiskTier badge for Swarm P0 statutory flood surface visibility.
  *   - 2026-09-21: Created ParcelStatutoryBadgeBar for at-a-glance property intelligence.
  *
  * AI AGENT NOTES:
@@ -33,7 +34,7 @@
  * ============================================================
  */
 import React from 'react';
-import { Layers, Building2, Coins, Ruler, TrendingUp } from 'lucide-react';
+import { Layers, Building2, Coins, Ruler, TrendingUp, Waves } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export interface ParcelStatutoryBadgeBarProps {
@@ -47,6 +48,8 @@ export interface ParcelStatutoryBadgeBarProps {
   far: number | undefined;
   /** Max building height in metres from zoningEnvelope */
   buildingHeightM: number | undefined;
+  /** Statutory flood risk tier */
+  floodRiskTier?: 'Critical' | 'High' | 'Moderate' | 'Low' | null;
   /** Optional className */
   className?: string;
 }
@@ -80,6 +83,7 @@ export const ParcelStatutoryBadgeBar: React.FC<ParcelStatutoryBadgeBarProps> = (
   monthlyRatesZar,
   far,
   buildingHeightM,
+  floodRiskTier,
   className,
 }) => {
   const badges: StatBadgeProps[] = [
@@ -109,6 +113,12 @@ export const ParcelStatutoryBadgeBar: React.FC<ParcelStatutoryBadgeBarProps> = (
       label: 'Max Height',
       value: buildingHeightM != null ? `${buildingHeightM}m` : '—',
     },
+    ...(floodRiskTier ? [{
+      icon: <Waves className="w-3.5 h-3.5" />,
+      label: 'Flood',
+      value: floodRiskTier,
+      accent: floodRiskTier === 'Critical' || floodRiskTier === 'High',
+    }] : []),
   ];
 
   return (

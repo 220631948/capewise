@@ -65,6 +65,8 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-09-22: Wired capewise:3d-envelope-setbacks-toggle to enable dynamic 3D
+ *     massing envelope buildable footprint extrusion with statutory setback offsets.
  *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
  *     top-center to bottom-center to free map canvas center from occlusion.
 
@@ -825,7 +827,21 @@ export const MapPage = () => {
   // Site Assembly State & 3D Envelope Modeling
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
   const [is3dEnvelopeActive, setIs3dEnvelopeActive] = useState<boolean>(false);
+  const [is3dSetbacksActive, setIs3dSetbacksActive] = useState<boolean>(false);
   const [envelopeScenario, setEnvelopeScenario] = useState<BulkScenario | null>(null);
+
+  useEffect(() => {
+    const handleSetbacksToggle = (e: Event) => {
+      const customEvent = e as CustomEvent<{ applySetbacks: boolean }>;
+      if (typeof customEvent.detail?.applySetbacks === 'boolean') {
+        setIs3dSetbacksActive(customEvent.detail.applySetbacks);
+      }
+    };
+    window.addEventListener('capewise:3d-envelope-setbacks-toggle', handleSetbacksToggle);
+    return () => {
+      window.removeEventListener('capewise:3d-envelope-setbacks-toggle', handleSetbacksToggle);
+    };
+  }, []);
 
   const handleAddCurrentFeatureToAssembly = useCallback(() => {
     if (!selectedErf) return;
@@ -880,7 +896,8 @@ export const MapPage = () => {
           erfNumber: selectedErf.erfNumber,
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
           zoning: selectedErf.zoning || 'SR1',
-          geometry: selectedErf.geometry
+          geometry: selectedErf.geometry,
+          applySetbacks: is3dSetbacksActive
         });
         return {
           type: "FeatureCollection" as const,
@@ -900,7 +917,8 @@ export const MapPage = () => {
             id: 'assembled-site',
             areaSqm: combinedAreaSqm,
             zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
-            geometry: mergedGeometry.geometry
+            geometry: mergedGeometry.geometry,
+            applySetbacks: is3dSetbacksActive
           });
           return {
             type: "FeatureCollection" as const,
@@ -913,7 +931,7 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, selectedErf, assembledParcels, envelopeScenario]);
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario]);
 
   // Drawing state
   const [drawMode, setDrawMode] = useState<DrawMode>("select");

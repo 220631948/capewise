@@ -40,3 +40,6 @@ export { EnvironmentTab } from './EnvironmentTab';
 export { IntelligenceTab } from './IntelligenceTab';
 export { ParcelStatutoryBadgeBar } from './ParcelStatutoryBadgeBar';
 export type { ParcelStatutoryBadgeBarProps } from './ParcelStatutoryBadgeBar';
+export { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
+export type { FloodWaterTableRiskCardProps } from './FloodWaterTableRiskCard';
+

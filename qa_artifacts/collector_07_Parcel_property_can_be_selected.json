@@ -1,0 +1,118 @@
+{
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "consoleWarnings": [],
+  "pageErrors": [],
+  "unhandledRejections": [],
+  "networkFails": [
+    "503 http://localhost:3100/api/maps/solar",
+    "503 http://localhost:3100/api/maps/solar",
+    "401 http://localhost:3100/api/gemini",
+    "401 http://localhost:3100/api/gemini",
+    "503 http://localhost:3100/api/maps/solar",
+    "401 http://localhost:3100/api/gemini"
+  ],
+  "consoleAll": [
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "log",
+      "text": "MapPage location.state updated: null"
+    },
+    {
+      "type": "warning",
+      "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "type": "info",
+      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "type": "info",
+      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "type": "info",
+      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
+    }
+  ]
+}

@@ -43,7 +43,11 @@ test-results/
 # committed tooling dirs requires an explicit `git rm --cached` decision,
 # never do that to .github/).
 .serena/
-.claude/
+# .claude/: share rules/settings via git; only machine-local entries ignored
+# (worktrees/ already ignored under "Local Worktrees & Tooling" above).
+.claude/.cc-writes/
+.claude/settings.local.json
+.claude/.claude/
 .codebuddy/
 .continue/
 .junie/
@@ -67,6 +71,7 @@ test-results/
 !GEMINI.md
 !CLAUDE.md
 !docs/**/*.md
+!.claude/rules/*.md
 !HANDOVER.md
 !PROJECT_CONTEXT.md
 !FRONTEND_APPLICATION_INTELLIGENCE.md

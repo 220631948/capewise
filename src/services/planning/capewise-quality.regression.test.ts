@@ -92,7 +92,7 @@ import {
 import * as turf from '@turf/turf';
 import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
-import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
+import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
 
@@ -975,6 +975,35 @@ async function main(): Promise<void> {
     assert.equal(validateCoordinate(null), false);
     assert.equal(validateCoordinate([18.4241]), false);
     assert.equal(validateCoordinate([18.4241, -33.9249, 50]), false);
+  });
+
+  // 36. Statutory Flood Plain and Water Table Risk Evaluation
+  await check('environmental/flood-and-water-table-risk-evaluation', () => {
+    // Test Case A: Retreat Road (Cafda Village) - low-lying Cape Flats catchment
+    const retreatRisk = evaluateFloodAndWaterTableRisk('Cafda Village', 6, false, [RETREAT_LNG, RETREAT_LAT]);
+    assert.equal(retreatRisk.isLowLyingCatchment, true);
+    assert.equal(retreatRisk.catchmentName, 'Keysers River & Sand River Stormwater Basin');
+    assert.equal(retreatRisk.waterTableDepthEstimate, '< 1.5m (Shallow)');
+    assert.equal(retreatRisk.waterTableDepthM, 1.2);
+    assert.equal(retreatRisk.floodRiskTier, 'High');
+    assert.equal(retreatRisk.hasWaterTableAlert, true);
+    assert.ok(retreatRisk.recommendations.some(r => r.includes('Finished Floor Level')));
+
+    // Test Case B: Designated 1:100yr Flood Hazard parcel
+    const floodHazardRisk = evaluateFloodAndWaterTableRisk('Woodstock', 15, true, [18.445, -33.931]);
+    assert.equal(floodHazardRisk.isFloodHazardArea, true);
+    assert.equal(floodHazardRisk.floodRiskTier, 'Critical');
+    assert.equal(floodHazardRisk.hasStatutoryWarning, true);
+    assert.ok(floodHazardRisk.statutoryWarning?.includes('Statutory 1:50 / 1:100-Year Flood Plain'));
+
+    // Test Case C: High elevation dry suburban parcel (e.g. Constantia hillside)
+    const dryRisk = evaluateFloodAndWaterTableRisk('Constantia Upper', 120, false, [18.42, -34.02]);
+    assert.equal(dryRisk.isFloodHazardArea, false);
+    assert.equal(dryRisk.isLowLyingCatchment, false);
+    assert.equal(dryRisk.floodRiskTier, 'Low');
+    assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
+    assert.equal(dryRisk.hasStatutoryWarning, false);
+    assert.equal(dryRisk.hasWaterTableAlert, false);
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);

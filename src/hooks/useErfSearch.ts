@@ -57,9 +57,10 @@
  *   - 2026-09-16 perf: modular @turf/centroid replaces the @turf/turf barrel
  *     (zero call-site changes via `turf` shim).
  *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without suburb-as-allotment misuse.
+ *   - 2026-09-22 (swarm P0): corrected stale (0,0)-default agent note; toValidGeoPoint() returns null per guards.
  *
  * AI AGENT NOTES:
- *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
+ *   - Parsing is defensive; toValidGeoPoint() returns null for Null Island / out-of-range / NaN (never defaults to (0,0)).
  *   - Do NOT re-declare ErfRecord inline — import ParcelRecord from domain.ts.
  * ============================================================
  */
