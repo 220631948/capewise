@@ -387,5 +387,40 @@ service cloud.firestore {
       allow create: if isAuth();
       allow update, delete: if false;
     }
+
+    // ─── Spatial Findings (tenant-scoped intelligence) ───────────────
+    match /spatial_findings/{findingId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update, delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Property Notes (tenant/user-scoped) ─────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update, delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Field Observations (tenant/user-scoped) ────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update, delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Property Leads (tenant/user-scoped) ─────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update, delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
+
+    // ─── Impersonation Logs (superadmin audit read/write) ─────────────
+    match /impersonation_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() || hasRole('tenant_admin');
+      allow update, delete: if false;
+    }
   }
 }

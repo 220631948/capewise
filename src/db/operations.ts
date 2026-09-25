@@ -82,7 +82,7 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
 }
 
 // 2. Fetch Property Notes (Keep-like notes)
-export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
+export async function getPropertyNotes(propertyId: string, firestoreDb: any, tenantId?: string) {
   
   if (isSqlActive()) {
     try {
@@ -112,9 +112,11 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
 
   // Firestore Fallback
   try {
-    const snapshot = await firestoreDb.collection('property_notes')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let queryRef = firestoreDb.collection('property_notes').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      queryRef = queryRef.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await queryRef.get();
     
     const notes: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -259,7 +261,7 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
 }
 
 // 5. Fetch Field Observations
-export async function getFieldObservations(propertyId: string, firestoreDb: any) {
+export async function getFieldObservations(propertyId: string, firestoreDb: any, tenantId?: string) {
 
   if (isSqlActive()) {
     try {
@@ -287,9 +289,11 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
 
   // Firestore fallback
   try {
-    const snapshot = await firestoreDb.collection('field_observations')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let queryRef = firestoreDb.collection('field_observations').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      queryRef = queryRef.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await queryRef.get();
 
     const results: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -390,7 +394,7 @@ export async function saveFieldObservation(
 }
 
 // 7. Fetch Property CRM Leads
-export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
+export async function getPropertyLeads(propertyId: string, firestoreDb: any, tenantId?: string) {
 
   if (isSqlActive()) {
     try {
@@ -419,9 +423,11 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
 
   // Firestore fallback
   try {
-    const snapshot = await firestoreDb.collection('property_leads')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let queryRef = firestoreDb.collection('property_leads').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      queryRef = queryRef.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await queryRef.get();
 
     const results: any[] = [];
     snapshot.forEach((doc: any) => {

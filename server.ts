@@ -722,16 +722,25 @@ async function startServer() {
   app.post('/api/process-geojson', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { layerId, geojson, tenantId } = req.body;
-    
     if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
 
     try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decoded.role === 'super_admin' || decoded.role === 'superadmin' || Boolean(decoded.isSuperAdmin);
+      const callerTenant = decoded.tenantId || decoded.uid;
+
+      if (!isSuper && (!tenantId || callerTenant !== tenantId)) {
+        return res.status(403).json({ error: "Forbidden: Tenant mismatch or missing tenantId" });
+      }
+
       console.log(`Processing GeoJSON for layer ${layerId}...`);
-      // Simulate heavy processing/validation
       const featureCount = geojson.features?.length || 0;
       
-      // Update status in Firestore
       const layerRef = db.collection('imported_geojson').doc(layerId);
       await layerRef.update({
         status: 'processed',
@@ -749,12 +758,22 @@ async function startServer() {
   app.post('/api/recompute-tiles', async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
     const { tenantId, dataCollection } = req.body;
 
     try {
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decoded.role === 'super_admin' || decoded.role === 'superadmin' || Boolean(decoded.isSuperAdmin);
+      const callerTenant = decoded.tenantId || decoded.uid;
+
+      if (!isSuper && (!tenantId || callerTenant !== tenantId)) {
+        return res.status(403).json({ error: "Forbidden: Tenant mismatch or missing tenantId" });
+      }
+
       console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${tenantId}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
       setTimeout(async () => {
         if (db) {
           await db.collection('system_events').add({
@@ -6754,16 +6773,24 @@ Your answers MUST adhere to the following rules:
   });
 
   app.post('/api/validateAccess', async (req, res) => {
-    // API endpoint per requirements (validateAccess(adminClaims, targetUser))
-    const { adminClaims, targetUser } = req.body;
-    
-    if (!adminClaims || !targetUser) return res.status(400).json({error: "Bad Request"});
-    
-    let canAccess = false;
-    if (adminClaims.role === 'superadmin' || adminClaims.role === 'super_admin') canAccess = true;
-    else if (adminClaims.role === 'tenant_admin' && adminClaims.tenantId === targetUser.tenantId) canAccess = true;
-    
-    res.json({ canAccess });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing ID token" });
+
+    const { targetUser } = req.body;
+    if (!targetUser || !targetUser.tenantId) return res.status(400).json({ error: "Bad Request: targetUser.tenantId is required" });
+
+    try {
+      if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decoded.role === 'superadmin' || decoded.role === 'super_admin' || Boolean(decoded.isSuperAdmin);
+      const isTenantAdmin = decoded.role === 'tenant_admin' && decoded.tenantId === targetUser.tenantId;
+
+      const canAccess = isSuper || isTenantAdmin;
+      res.json({ canAccess, callerUid: decoded.uid, callerTenantId: decoded.tenantId, callerRole: decoded.role });
+    } catch (err: any) {
+      console.error("[VALIDATE_ACCESS_ERROR]", err);
+      res.status(401).json({ error: "Invalid or expired authorization token", canAccess: false });
+    }
   });
 
   app.post('/api/user/permissions', async (req, res) => {
