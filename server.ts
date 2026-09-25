@@ -2833,13 +2833,27 @@ Your answers MUST adhere to the following rules:
   }
 
   app.post('/api/auth/seed-if-empty', async (req, res) => {
-    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
-    // Given the difficulty of redirecting internal routes in express easily, 
-    // we'll just check existence here, then execute the seeding logic block
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
     try {
+        const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+        const callerUser = await adminApp.auth().getUser(decodedToken.uid);
+        const callerClaims = callerUser.customClaims || {};
+        let callerRole = callerClaims.role || decodedToken.role;
+        if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
+          callerRole = 'super_admin';
+        }
+        const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+        const isTenantAdmin = callerRole === 'tenant_admin';
+
+        if (!isSuper && !isTenantAdmin) {
+          return res.status(403).json({ error: "Forbidden: Only administrators can execute seed-if-empty" });
+        }
+
         const usersSnap = await db.collection('users').limit(1).get();
         if (!usersSnap.empty) {
             return res.json({ seeded: false, message: "Database already seeded" });

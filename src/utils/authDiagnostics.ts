@@ -43,7 +43,18 @@ import { auth } from '@/lib/firebase';
 
 export async function runAuthDiagnostics() {
   try {
-    const response = await fetch('/api/admin/auth-diagnostics');
+    const headers: Record<string, string> = {};
+    if (auth.currentUser) {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        if (idToken) {
+          headers['Authorization'] = `Bearer ${idToken}`;
+        }
+      } catch (tokenErr) {
+        console.warn('Failed to retrieve ID token for auth diagnostics:', tokenErr);
+      }
+    }
+    const response = await fetch('/api/admin/auth-diagnostics', { headers });
     if (!response.ok) {
       throw new Error(`Diagnostic service returned status ${response.status}`);
     }
