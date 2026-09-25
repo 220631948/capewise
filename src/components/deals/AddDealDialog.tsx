@@ -28,9 +28,12 @@
  *   - React (useState, useEffect)
  *   - react-router (useNavigate)
  *   - @/hooks/useDeals (useDeals)
- *   - @/types/domain (DealRecord, DealStage, DealPriority, DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS)
+ *   - @/services/SpatialComputationService (coctFY2025 — canonical AGENTS.md §5 single source of truth)
+ *   - @/types/domain (DealRecord, DealStage, DealPriority, DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS, isValidLngLat, DealEvidenceDossier, StatutoryUnderwritingSnapshot, ZoningEnvelopeSnapshot, SpatialFindingSnapshot, UnderwritingChecklistItem, LngLatTuple)
+ *   - @/types/confidence (DataConfidenceTier)
+ *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
  *   - @/components/ui (Button, Input, Textarea, Dialog, DialogContent, DialogHeader, DialogTitle, useToast)
- *   - lucide-react icons
+ *   - lucide-react (Building2, MapPin, DollarSign, Calendar, ShieldCheck, ArrowRight, Layers, ChevronDown, ChevronUp, AlertCircle, FileCheck)
  *   - @/lib/utils (cn)
  *
  * DATA FLOW:
@@ -43,8 +46,8 @@
  *   - Canonical 10-stage pipeline support matching domain.ts
  *   - Form fields include priority, target close date, and investment notes
  *   - Direct integration into RightDetailDrawer and CadastreDataTableModal
- *   - Deterministic CoCT statutory rates underwriting (AGENTS.md §5) with live commercial/residential tariff calculation, R300k rebate exemption, and fixed utility charges
- *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA light-mode contrast fixes.
+ *   - Deterministic CoCT statutory rates underwriting (AGENTS.md §5) with live commercial/residential tariff calculation via canonical coctFY2025()
+ *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA surface token contrast fixes.
  *
  * AI AGENT NOTES:
  *   - Currency values formatted in ZAR (South African Rand)
@@ -55,6 +58,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals } from '@/hooks/useDeals';
+import { coctFY2025 } from '@/services/SpatialComputationService';
 import type { 
   DealRecord, 
   DealStage, 
@@ -151,41 +155,28 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
     }
   }, [initialData, isOpen]);
 
-  // Real-time statutory CoCT rates calculation per AGENTS.md Sec. 5
+  // Real-time statutory CoCT rates calculation via canonical coctFY2025() (AGENTS.md §5)
   const liveUnderwriting = React.useMemo(() => {
     const numVal = parseFloat(value) || 0;
-    const notesLower = notes.toLowerCase();
-    const isCommercial = notesLower.includes('gb') || 
-                         notesLower.includes('mu') || 
-                         notesLower.includes('commercial') || 
-                         notesLower.includes('business') || 
-                         notesLower.includes('industrial') || 
-                         notesLower.includes('gi');
-    
-    // CoCT Statutory Factors (AGENTS.md Sec. 5):
-    // Residential: 0.0063 (0.63%), R300,000 statutory rebate deduction
-    // Commercial / Business: 0.0126 (1.26%), no statutory residential rebate
-    const rateFactor = isCommercial ? 0.0126 : 0.0063;
-    const rebateDeduction = isCommercial ? 0 : 300000;
-    const taxableValuation = Math.max(0, numVal - rebateDeduction);
-    const baseRatesMonthly = Math.round((taxableValuation * rateFactor) / 12);
-    
-    // Municipal fixed service access charges (refuse + water base access)
-    const refuseCharge = isCommercial ? 280 : 160;
-    const waterCharge = 120;
-    const totalMonthlyUtilityEstimateZar = baseRatesMonthly + refuseCharge + waterCharge;
+    const zoningHint = initialData?.zoningEnvelope?.zoningCode || notes || 'Single Residential 1';
+    const matrix = coctFY2025(numVal, zoningHint);
+    const rateFactor = matrix.isCommercial 
+      ? matrix.band.commercialRateFactor 
+      : matrix.band.residentialRateFactor;
     
     return {
-      isCommercial,
+      matrix,
+      isCommercial: matrix.isCommercial,
       rateFactor,
-      rebateDeduction,
-      taxableValuation,
-      baseRatesMonthly,
-      refuseCharge,
-      waterCharge,
-      totalMonthlyUtilityEstimateZar,
+      rebateDeduction: matrix.exemptValueZar,
+      taxableValuation: matrix.taxableValueZar,
+      baseRatesMonthly: matrix.monthlyPropertyRatesZar,
+      refuseCharge: matrix.monthlyRefuseBaseZar,
+      waterCharge: matrix.monthlyWaterBaseZar,
+      electricityCharge: matrix.monthlyElectricityBaseZar,
+      totalMonthlyUtilityEstimateZar: matrix.totalMonthlyUtilityEstimateZar,
     };
-  }, [value, notes]);
+  }, [value, notes, initialData?.zoningEnvelope?.zoningCode]);
 
   const [isEvidenceExpanded, setIsEvidenceExpanded] = useState(false);
 
@@ -265,10 +256,10 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
         rebateDeductionZar: liveUnderwriting.rebateDeduction,
         monthlyRatesZar: liveUnderwriting.baseRatesMonthly,
         fixedWaterTariffZar: liveUnderwriting.waterCharge,
-        fixedElectricityServiceZar: 290,
+        fixedElectricityServiceZar: liveUnderwriting.electricityCharge,
         fixedRefuseChargeZar: liveUnderwriting.refuseCharge,
-        totalMonthlyMunicipalCostZar: liveUnderwriting.totalMonthlyUtilityEstimateZar + 290,
-        formulaReference: 'CoCT Municipal Property Rates Act (MPRA) FY2025 (AGENTS.md §5)',
+        totalMonthlyMunicipalCostZar: liveUnderwriting.totalMonthlyUtilityEstimateZar,
+        formulaReference: `CoCT Municipal Property Rates Act (MPRA) FY2025 via coctFY2025() (${liveUnderwriting.matrix.band.tier})`,
         fiscalYear: 'FY2025',
       };
 
@@ -340,13 +331,13 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="bg-surface-900 border-surface-800 text-white sm:max-w-lg shadow-2xl">
+      <DialogContent className="bg-surface-900 border-surface-800 text-surface-100 sm:max-w-lg shadow-2xl">
         <DialogHeader>
           <div className="flex items-center gap-2 mb-1">
             <span className="p-1.5 rounded-lg bg-primary-500/10 text-primary-400 border border-primary-500/20">
               <Building2 className="w-4 h-4" />
             </span>
-            <DialogTitle className="text-base font-bold font-display text-white">
+            <DialogTitle className="text-base font-bold font-display text-surface-100">
               Create Property Acquisition Deal
             </DialogTitle>
           </div>
@@ -367,7 +358,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
               placeholder="e.g. 5 Retreat Road Development Site"
-              className="bg-surface-950 border-surface-700 text-white text-xs h-9"
+              className="bg-surface-950 border-surface-700 text-surface-100 text-xs h-9"
             />
           </div>
 
@@ -385,7 +376,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   value={parcelId}
                   onChange={(e) => setParcelId(e.target.value)}
                   placeholder="e.g. Erf 1029"
-                  className="bg-surface-950 border-surface-700 text-white text-xs pl-8 h-9 font-mono"
+                  className="bg-surface-950 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
                 />
               </div>
             </div>
@@ -399,7 +390,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. Cafda Village, Retreat"
-                className="bg-surface-950 border-surface-700 text-white text-xs h-9"
+                className="bg-surface-950 border-surface-700 text-surface-100 text-xs h-9"
               />
             </div>
           </div>
@@ -416,7 +407,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   id="modal-deal-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as DealStage)}
-                  className="w-full bg-surface-950 border border-surface-700 rounded-md text-white text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                  className="w-full bg-surface-950 border border-surface-700 rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
                 >
                   {DEAL_STAGES_ORDERED.map((stg) => (
                     <option key={stg} value={stg}>
@@ -435,7 +426,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 id="modal-deal-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as DealPriority)}
-                className="w-full bg-surface-950 border border-surface-700 rounded-md text-white text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="w-full bg-surface-950 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
               >
                 <option value="High">High Priority</option>
                 <option value="Medium">Medium Priority</option>
@@ -458,7 +449,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                   placeholder="e.g. 1450000"
-                  className="bg-surface-950 border-surface-700 text-white text-xs pl-8 h-9 font-mono text-emerald-400 font-bold"
+                  className="bg-surface-950 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono text-emerald-400 font-bold"
                 />
               </div>
             </div>
@@ -474,7 +465,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   type="date"
                   value={targetDate}
                   onChange={(e) => setTargetDate(e.target.value)}
-                  className="bg-surface-950 border-surface-700 text-white text-xs pl-8 h-9 font-mono"
+                  className="bg-surface-950 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
                 />
               </div>
             </div>
@@ -485,23 +476,23 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
             <div className="p-3 rounded-xl bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 space-y-1.5 text-xs font-mono">
               <div className="flex items-center justify-between text-surface-600 dark:text-surface-300">
                 <span className="text-[11px]">CoCT Valuation (ZAR):</span>
-                <span className="font-bold text-surface-900 dark:text-white">R {(parseFloat(value) || 0).toLocaleString()}</span>
+                <span className="font-bold text-surface-900 dark:text-surface-50">R {(parseFloat(value) || 0).toLocaleString()}</span>
               </div>
               <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 text-[11px]">
                 <span>Zoning Tariff Scheme:</span>
                 <span className={cn("px-1.5 py-0.5 rounded font-semibold", liveUnderwriting.isCommercial ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20" : "bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20")}>
-                  {liveUnderwriting.isCommercial ? "Commercial / Business (1.26%)" : "Residential SR/GR (0.63%)"}
+                  {liveUnderwriting.isCommercial ? "Commercial / Business" : "Residential SR/GR"} ({((liveUnderwriting.rateFactor || 0) * 100).toFixed(2)}%)
                 </span>
               </div>
-              {!liveUnderwriting.isCommercial && (
+              {liveUnderwriting.rebateDeduction > 0 && (
                 <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 text-[11px]">
                   <span>Statutory Rebate Deduction:</span>
-                  <span>- R 300,000</span>
+                  <span>- R {liveUnderwriting.rebateDeduction.toLocaleString()}</span>
                 </div>
               )}
               <div className="flex items-center justify-between text-[11px] text-surface-500 dark:text-surface-400">
-                <span>Fixed Services (Refuse + Water):</span>
-                <span>R {liveUnderwriting.refuseCharge + liveUnderwriting.waterCharge} / mo</span>
+                <span>Fixed Services (Refuse + Water + Elec):</span>
+                <span>R {(liveUnderwriting.refuseCharge + liveUnderwriting.waterCharge + (liveUnderwriting.electricityCharge || 0)).toLocaleString()} / mo</span>
               </div>
               <div className="flex items-center justify-between pt-1.5 border-t border-surface-200 dark:border-surface-800 font-bold">
                 <span className="text-surface-700 dark:text-surface-200">Total Est. Municipal Overhead:</span>
@@ -595,7 +586,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. SR1 zoning, Floor factor 1.0, 500m to transit hub, R300k statutory rebate applied."
-              className="bg-surface-950 border-surface-700 text-white text-xs h-18 resize-none"
+              className="bg-surface-950 border-surface-700 text-surface-100 text-xs h-18 resize-none"
             />
           </div>
 
@@ -611,7 +602,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               type="button"
               variant="ghost"
               onClick={onClose}
-              className="text-xs text-surface-400 hover:text-white"
+              className="text-xs text-surface-400 hover:text-surface-100"
             >
               Cancel
             </Button>
@@ -620,7 +611,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               <Button
                 type="submit"
                 disabled={isSubmitting}
-                className="bg-surface-800 hover:bg-surface-700 text-white text-xs cursor-pointer border border-surface-700"
+                className="bg-surface-800 hover:bg-surface-700 text-surface-100 text-xs cursor-pointer border border-surface-700"
               >
                 Save Deal
               </Button>
@@ -629,7 +620,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 type="button"
                 disabled={isSubmitting}
                 onClick={(e) => handleSubmit(e, true)}
-                className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-md shadow-primary-600/20"
+                className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-md shadow-primary-600/20"
               >
                 <span>Save & View Pipeline</span>
                 <ArrowRight className="w-3.5 h-3.5" />
