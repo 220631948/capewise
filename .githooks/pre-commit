@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# ============================================================
+# FILE: .githooks/pre-commit
+# PURPOSE:
+#   Pre-commit hook to prevent secret leaks, un-redacted credentials,
+#   and accidental staging of sensitive environment or local files.
+#
+# RESPONSIBILITIES:
+#   - Check for sensitive file names in staged index
+#   - Execute gitleaks protect on staged changes
+#   - Fallback to regex pattern scanning if gitleaks binary is unavailable
+#
+# DEPENDENCIES:
+#   - gitleaks (system binary or npx)
+#   - git
+# ============================================================
+set -euo pipefail
+
+echo "🔒 [Security Gate] Running pre-commit secrets check..."
+
+# 1. Reject forbidden file patterns from being staged
+FORBIDDEN_FILES_REGEX='(\.env(\..+)?$|^seeded_credentials\.json$|credentials_export\.md$|\.pem$|\.key$|\.pfx$|\.pkcs12$)'
+STAGED_FILES=$(git diff --cached --name-only)
+
+if [ -n "$STAGED_FILES" ]; then
+  MATCHED_FORBIDDEN=$(echo "$STAGED_FILES" | grep -E "$FORBIDDEN_FILES_REGEX" || true)
+  if [ -n "$MATCHED_FORBIDDEN" ]; then
+    echo "❌ [Security Gate Error] Attempting to commit forbidden sensitive files:"
+    echo "$MATCHED_FORBIDDEN"
+    echo "Unstage them using 'git reset HEAD <file>' before committing."
+    exit 1
+  fi
+fi
+
+# 2. Run Gitleaks protect against staged changes
+if command -v gitleaks >/dev/null 2>&1; then
+  echo "🔍 [Security Gate] Scanning staged diff with gitleaks..."
+  if ! gitleaks protect -v --staged --redact; then
+    echo "❌ [Security Gate Error] Gitleaks detected secrets in staged changes!"
+    echo "Please remove the secrets or update .gitleaks.toml if verified false positive."
+    exit 1
+  fi
+else
+  echo "⚠️ [Security Gate] gitleaks binary not found in PATH; falling back to pattern scan..."
+  SECRET_PATTERNS='(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}|sk_live_[0-9a-zA-Z]{24}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)'
+  if git diff --cached -U0 | grep -E "$SECRET_PATTERNS" >/dev/null 2>&1; then
+    echo "❌ [Security Gate Error] Detected high-entropy credential or private key pattern in staged diff!"
+    exit 1
+  fi
+fi
+
+echo "✅ [Security Gate] Pre-commit secrets check passed."
+exit 0
