@@ -87,3 +87,6 @@ test-results/
 .firebase/
 .firestore/
 
+
+# Worktrees
+.worktrees/
