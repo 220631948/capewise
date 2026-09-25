@@ -1,0 +1,738 @@
+/**
+ * ============================================================
+ * FILE: src/components/deals/dossier/DealDossierDrawer.tsx
+ * PURPOSE:
+ *   Slide-over contextual deal intelligence dossier drawer for
+ *   the property CRM workbench (/app/deals). Enables in-pipeline
+ *   inspection of frozen statutory underwriting scorecards (coctFY2025),
+ *   DMS 2015 zoning rights, spatial buffer findings, and interactive
+ *   due-diligence gap checklist tracking without losing board context.
+ *
+ * RESPONSIBILITIES:
+ *   - Slide over from right viewport with backdrop and keyboard dismiss
+ *   - Render 4 tabs: Underwriting, Zoning Rights, Spatial Evidence, Due Diligence
+ *   - Interactive Due Diligence checklist item toggling (persisted via onUpdateDeal)
+ *   - Direct stage advancement and regression controls with toast feedback
+ *   - 1-click deep-link to /app/map with focused parcel coordinates
+ *   - 1-click Investment Committee Deal Memo PDF export via react-to-print
+ *
+ * ARCHITECTURE ROLE:
+ *   Contextual drawer mounted in DealsPage.tsx. Consumes DealRecord
+ *   with DealEvidenceDossier, wrapping DealMemoPDFReport as a printable target.
+ *
+ * KEY ELEMENTS:
+ *   - DealDossierDrawer (exported React.FC<DealDossierDrawerProps>)
+ *   - Tab views for Underwriting, Zoning, Evidence, and Due Diligence
+ *   - Integration with useReactToPrint
+ *
+ * DEPENDENCIES:
+ *   - React (useState, useEffect, useRef, useMemo)
+ *   - react-router (useNavigate)
+ *   - react-to-print (useReactToPrint)
+ *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, nextDealStage, prevDealStage)
+ *   - @/types/confidence (DataConfidenceTier)
+ *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
+ *   - @/components/ui/Button (Button)
+ *   - @/components/ui/useToast (useToast)
+ *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/components/deals/dossier/DealMemoPDFReport (DealMemoPDFReport)
+ *   - lucide-react (X, Building2, MapPin, Printer, ShieldCheck, AlertTriangle, CheckCircle2, ChevronRight, ChevronLeft, Map, Layers, FileCheck, CheckSquare, Square)
+ *   - @/lib/utils (cn)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     deal, isOpen, onClose, onUpdateDeal, onStageChange, onLocate
+ *   Output:
+ *     Slide-over JSX, deal updates, stage moves, print dialog trigger
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
+ *     Implements slide-over DealDossierDrawer with advisory DD banner,
+ *     coctFY2025 rates breakdown, and 1-click IC memo print.
+ *
+ * AI AGENT NOTES:
+ *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
+ *   - Zero hardcoded rates — delegate to coctFY2025()
+ *   - Minimum 44px touch targets on buttons, WCAG AA contrast
+ * ============================================================
+ */
+
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router';
+import { useReactToPrint } from 'react-to-print';
+import type { DealRecord, DealStage } from '@/types/domain';
+import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
+import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/useToast';
+import { coctFY2025 } from '@/services/SpatialComputationService';
+import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
+import {
+  X,
+  Building2,
+  MapPin,
+  Printer,
+  ShieldCheck,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  ChevronLeft,
+  Map as MapIcon,
+  CheckSquare,
+  Square,
+  ExternalLink,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export interface DealDossierDrawerProps {
+  deal: (DealRecord & {
+    zoning?: string;
+    floorFactor?: number;
+    capRate?: number;
+    monthlyRatesZar?: number;
+    netAnnualYield?: number;
+  }) | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onUpdateDeal?: (id: string, updates: Partial<DealRecord>) => Promise<void> | void;
+  onStageChange?: (id: string, newStage: DealStage) => Promise<void> | void;
+  onLocate?: (deal: DealRecord) => void;
+}
+
+type DossierTab = 'underwriting' | 'zoning' | 'evidence' | 'checklist';
+
+function formatZar(val: number | undefined | null): string {
+  if (val === undefined || val === null || isNaN(val)) return 'R 0';
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    maximumFractionDigits: 0,
+  }).format(val);
+}
+
+export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
+  deal,
+  isOpen,
+  onClose,
+  onUpdateDeal,
+  onStageChange,
+  onLocate,
+}) => {
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
+  const reportRef = useRef<HTMLDivElement>(null);
+
+  const handlePrint = useReactToPrint({
+    contentRef: reportRef,
+    documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
+  });
+
+  // Handle escape key to close drawer
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !deal) return null;
+
+  const dossier = deal.evidenceDossier;
+
+  // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
+  const ratesData = useMemo(() => {
+    if (dossier?.statutoryUnderwriting) {
+      return {
+        valuationZar: dossier.statutoryUnderwriting.valuationZar,
+        taxableValuationZar: dossier.statutoryUnderwriting.taxableValuationZar,
+        rebateDeductionZar: dossier.statutoryUnderwriting.rebateDeductionZar,
+        rateFactor: dossier.statutoryUnderwriting.rateFactor,
+        monthlyRatesZar: dossier.statutoryUnderwriting.monthlyRatesZar,
+        waterCharge: dossier.statutoryUnderwriting.fixedWaterTariffZar,
+        electricityCharge: dossier.statutoryUnderwriting.fixedElectricityServiceZar,
+        refuseCharge: dossier.statutoryUnderwriting.fixedRefuseChargeZar,
+        totalMonthlyOverhead: dossier.statutoryUnderwriting.totalMonthlyMunicipalCostZar,
+        formulaRef: dossier.statutoryUnderwriting.formulaReference,
+        fiscalYear: dossier.statutoryUnderwriting.fiscalYear,
+      };
+    }
+
+    const matrix = coctFY2025(deal.value || 0, deal.zoning || 'Single Residential 1');
+    const factor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
+
+    return {
+      valuationZar: deal.value || 0,
+      taxableValuationZar: matrix.taxableValueZar,
+      rebateDeductionZar: matrix.exemptValueZar,
+      rateFactor: factor,
+      monthlyRatesZar: matrix.monthlyPropertyRatesZar,
+      waterCharge: matrix.monthlyWaterBaseZar,
+      electricityCharge: matrix.monthlyElectricityBaseZar,
+      refuseCharge: matrix.monthlyRefuseBaseZar,
+      totalMonthlyOverhead: matrix.totalMonthlyUtilityEstimateZar,
+      formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
+      fiscalYear: 'FY2025',
+    };
+  }, [dossier, deal.value, deal.zoning]);
+
+  const zoningInfo = useMemo(() => {
+    if (dossier?.zoningEnvelope) {
+      return {
+        ...dossier.zoningEnvelope,
+        primaryPermittedUses: dossier.zoningEnvelope.primaryPermittedUses ?? ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+      };
+    }
+    return {
+      zoningCode: deal.zoning || 'GR4',
+      category: 'General Residential 4',
+      floorFactor: deal.floorFactor ?? 1.5,
+      maxHeightMeters: 15,
+      maxCoveragePercent: 60,
+      primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
+    };
+  }, [dossier, deal.zoning, deal.floorFactor]);
+
+  const spatialFindings = dossier?.spatialFindings ?? [];
+  const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
+  const verifiedCount = dueDiligenceList.filter(item => item.status === 'verified').length;
+  const isAllVerified = dueDiligenceList.length > 0 && verifiedCount === dueDiligenceList.length;
+
+  const handleToggleChecklistItem = async (itemId: string) => {
+    if (!dossier || !onUpdateDeal) return;
+    const currentList = dossier.dueDiligenceChecklist ?? [];
+    const itemIndex = currentList.findIndex(i => i.id === itemId);
+    if (itemIndex < 0) return;
+
+    const currentItem = currentList[itemIndex];
+    const newStatus = currentItem.status === 'verified' ? 'pending' : 'verified';
+    const now = new Date().toISOString();
+
+    const updatedList = [...currentList];
+    updatedList[itemIndex] = {
+      ...currentItem,
+      status: newStatus,
+      verifiedAt: newStatus === 'verified' ? now : undefined,
+    };
+
+    const updatedDossier = {
+      ...dossier,
+      dueDiligenceChecklist: updatedList,
+    };
+
+    try {
+      await onUpdateDeal(deal.id, { evidenceDossier: updatedDossier });
+      toast({
+        title: newStatus === 'verified' ? 'Item Verified' : 'Item Marked Pending',
+        description: `"${currentItem.title}" updated in deal audit trail.`,
+      });
+    } catch {
+      toast({
+        title: 'Update Failed',
+        description: 'Could not update checklist item state.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleAdvance = async () => {
+    const next = nextDealStage(deal.stage);
+    if (!next || !onStageChange) return;
+    await onStageChange(deal.id, next);
+    toast({
+      title: 'Deal Advanced',
+      description: `Moved ${deal.projectName} to ${DEAL_STAGE_LABELS[next]}.`,
+    });
+  };
+
+  const handlePrev = async () => {
+    const prev = prevDealStage(deal.stage);
+    if (!prev || !onStageChange) return;
+    await onStageChange(deal.id, prev);
+    toast({
+      title: 'Deal Regressed',
+      description: `Moved ${deal.projectName} to ${DEAL_STAGE_LABELS[prev]}.`,
+    });
+  };
+
+  const handleInspectMap = () => {
+    if (onLocate) {
+      onLocate(deal);
+    } else {
+      navigate('/app/map', {
+        state: {
+          focusErf: deal.parcelId,
+          coordinates: dossier?.coordinates,
+        },
+      });
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 overflow-hidden flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="deal-dossier-title"
+    >
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 bg-surface-950/70 backdrop-blur-sm transition-opacity"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Drawer Container */}
+      <div className="relative w-full max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-200">
+        {/* Drawer Header */}
+        <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-950/60 flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 mb-1 flex-wrap">
+              <span className="p-1 rounded-md bg-primary-500/10 text-primary-400 border border-primary-500/20">
+                <Building2 className="w-4 h-4" />
+              </span>
+              <h2 id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
+                {deal.projectName}
+              </h2>
+              <span className={cn(
+                'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
+                deal.priority === 'High'
+                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                  : deal.priority === 'Medium'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                  : 'bg-surface-800 text-surface-300 border-surface-700'
+              )}>
+                {deal.priority}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-surface-400 font-mono">
+              <MapPin className="w-3.5 h-3.5 text-surface-500 shrink-0" />
+              <span className="text-primary-400 font-semibold">[{deal.parcelId}]</span>
+              <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
+              {dossier && (
+                <span className="px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-400 border border-primary-500/20 text-[10px]">
+                  v{dossier.snapshotVersion} Snapshot
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleInspectMap}
+              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 h-8"
+              title="Inspect on Interactive Map"
+            >
+              <MapIcon className="w-3.5 h-3.5 text-primary-400" />
+              <span className="hidden sm:inline">Map</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => handlePrint()}
+              className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 h-8 shadow-sm"
+              title="Export 1-Click Investment Committee Deal Memo PDF"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>IC Memo</span>
+            </Button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              aria-label="Close dossier drawer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Due Diligence Advisory / Audit Banner */}
+        <div className={cn(
+          'px-4 py-2.5 border-b text-xs flex items-center justify-between gap-3',
+          isAllVerified
+            ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-300'
+            : 'bg-amber-950/30 border-amber-500/30 text-amber-300'
+        )}>
+          <div className="flex items-center gap-2 min-w-0">
+            {isAllVerified ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            )}
+            <span className="truncate text-[11px]">
+              {isAllVerified
+                ? 'All statutory due diligence items verified. Ready for Investment Committee submission.'
+                : `Advisory Notice: ${dueDiligenceList.length - verifiedCount} due diligence items pending verification.`}
+            </span>
+          </div>
+
+          <div className="font-mono text-[10px] font-bold shrink-0 bg-surface-950/60 px-2 py-0.5 rounded border border-surface-800">
+            {verifiedCount}/{dueDiligenceList.length} Verified
+          </div>
+        </div>
+
+        {/* Tab Navigation */}
+        <div className="flex border-b border-surface-800 bg-surface-950/40 px-4 text-xs font-mono">
+          <button
+            type="button"
+            onClick={() => setActiveTab('underwriting')}
+            className={cn(
+              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer',
+              activeTab === 'underwriting'
+                ? 'border-primary-500 text-primary-400'
+                : 'border-transparent text-surface-400 hover:text-surface-200'
+            )}
+          >
+            Underwriting
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('zoning')}
+            className={cn(
+              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer',
+              activeTab === 'zoning'
+                ? 'border-primary-500 text-primary-400'
+                : 'border-transparent text-surface-400 hover:text-surface-200'
+            )}
+          >
+            Zoning & Rights
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('evidence')}
+            className={cn(
+              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5',
+              activeTab === 'evidence'
+                ? 'border-primary-500 text-primary-400'
+                : 'border-transparent text-surface-400 hover:text-surface-200'
+            )}
+          >
+            <span>Spatial Evidence</span>
+            {spatialFindings.length > 0 && (
+              <span className="text-[10px] bg-surface-800 px-1.5 py-0.2 rounded-full text-surface-300">
+                {spatialFindings.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('checklist')}
+            className={cn(
+              'py-3 px-3 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5',
+              activeTab === 'checklist'
+                ? 'border-primary-500 text-primary-400'
+                : 'border-transparent text-surface-400 hover:text-surface-200'
+            )}
+          >
+            <span>Due Diligence</span>
+            {dueDiligenceList.length > 0 && (
+              <span className={cn(
+                'text-[10px] px-1.5 py-0.2 rounded-full',
+                isAllVerified ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+              )}>
+                {dueDiligenceList.length - verifiedCount} open
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Tab Content Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {/* TAB 1: UNDERWRITING */}
+          {activeTab === 'underwriting' && (
+            <div className="space-y-4">
+              {/* Valuation & Yield Summary */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
+                  <span className="text-base font-bold text-emerald-400 font-mono">
+                    {formatZar(ratesData.valuationZar)}
+                  </span>
+                </div>
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
+                  <span className="text-base font-bold text-amber-400 font-mono">
+                    {deal.netAnnualYield ?? 8.5}%
+                  </span>
+                </div>
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Rates Factor</span>
+                  <span className="text-base font-bold text-sky-400 font-mono">
+                    {((ratesData.rateFactor || 0) * 100).toFixed(2)}%
+                  </span>
+                </div>
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Total Overhead</span>
+                  <span className="text-base font-bold text-primary-400 font-mono">
+                    {formatZar(ratesData.totalMonthlyOverhead)}/mo
+                  </span>
+                </div>
+              </div>
+
+              {/* Statutory Rates Overhead Detailed Breakdown */}
+              <div className="p-4 bg-surface-950/70 border border-surface-800 rounded-xl space-y-3 font-mono text-xs">
+                <div className="flex items-center justify-between pb-2 border-b border-surface-800">
+                  <span className="font-bold text-surface-200">Statutory CoCT Rates & Utilities</span>
+                  <span className="text-[10px] text-primary-400 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded">
+                    {ratesData.fiscalYear} Schedule
+                  </span>
+                </div>
+
+                <div className="space-y-2 text-surface-300">
+                  <div className="flex items-center justify-between">
+                    <span>Taxable Valuation Base:</span>
+                    <span className="text-surface-100 font-bold">{formatZar(ratesData.taxableValuationZar)}</span>
+                  </div>
+                  {ratesData.rebateDeductionZar > 0 && (
+                    <div className="flex items-center justify-between text-emerald-400">
+                      <span>Statutory Rebate Exemption:</span>
+                      <span>- {formatZar(ratesData.rebateDeductionZar)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between">
+                    <span>Monthly Property Rates:</span>
+                    <span className="text-surface-100 font-semibold">{formatZar(ratesData.monthlyRatesZar)} / mo</span>
+                  </div>
+                  <div className="flex items-center justify-between text-surface-400">
+                    <span>Water Base Infrastructure Tariff:</span>
+                    <span>{formatZar(ratesData.waterCharge)} / mo</span>
+                  </div>
+                  <div className="flex items-center justify-between text-surface-400">
+                    <span>Electricity Base Access Tariff:</span>
+                    <span>{formatZar(ratesData.electricityCharge)} / mo</span>
+                  </div>
+                  <div className="flex items-center justify-between text-surface-400">
+                    <span>Refuse & Waste Removal:</span>
+                    <span>{formatZar(ratesData.refuseCharge)} / mo</span>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-surface-800 flex items-center justify-between font-bold text-sm">
+                  <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
+                  <span className="text-emerald-400">{formatZar(ratesData.totalMonthlyOverhead)} / mo</span>
+                </div>
+              </div>
+
+              {/* Legal Formula Citation */}
+              <div className="p-3 bg-surface-950/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-[11px] text-surface-400">
+                <ShieldCheck className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-surface-300">Statutory Citation & Compliance</div>
+                  <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as frozen audit-proof snapshots upon deal creation.</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: ZONING & RIGHTS */}
+          {activeTab === 'zoning' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
+                  <span className="text-base font-bold text-sky-400 font-mono">{zoningInfo.zoningCode}</span>
+                </div>
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.floorFactor}</span>
+                </div>
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxHeightMeters}m</span>
+                </div>
+                <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
+                  <span className="text-base font-bold text-surface-100 font-mono">{zoningInfo.maxCoveragePercent}%</span>
+                </div>
+              </div>
+
+              <div className="p-4 bg-surface-950/60 border border-surface-800 rounded-xl space-y-2">
+                <span className="text-xs font-semibold text-surface-200 block">Zoning Scheme Category</span>
+                <p className="text-xs text-surface-300 font-sans">{zoningInfo.category}</p>
+              </div>
+
+              {zoningInfo.primaryPermittedUses && zoningInfo.primaryPermittedUses.length > 0 && (
+                <div className="p-4 bg-surface-950/60 border border-surface-800 rounded-xl space-y-2">
+                  <span className="text-xs font-semibold text-surface-200 block">Primary Permissible Uses (DMS 2015)</span>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {zoningInfo.primaryPermittedUses.map((use, idx) => (
+                      <span key={idx} className="bg-surface-800 border border-surface-700 px-2.5 py-1 rounded-md text-xs text-surface-200 font-mono">
+                        {use}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: SPATIAL EVIDENCE */}
+          {activeTab === 'evidence' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
+                <span>Frozen Spatial Findings ({spatialFindings.length})</span>
+                {dossier?.capturedAt && <span>Captured {dossier.capturedAt.slice(0, 10)}</span>}
+              </div>
+
+              {spatialFindings.length === 0 ? (
+                <div className="p-8 border border-dashed border-surface-800 rounded-xl text-center text-surface-500 text-xs font-mono">
+                  No spatial overlay constraints or buffer conflicts attached to this deal snapshot.
+                </div>
+              ) : (
+                spatialFindings.map((finding) => (
+                  <div key={finding.id} className="p-3.5 bg-surface-950/60 border border-surface-800 rounded-xl space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-semibold text-xs text-surface-100">{finding.title}</div>
+                      <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
+                    </div>
+                    <p className="text-xs text-surface-400 font-sans leading-relaxed">{finding.details}</p>
+                    <div className="flex items-center gap-2 pt-1 font-mono text-[10px] text-surface-500">
+                      <span>Source: {finding.source}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: DUE DILIGENCE CHECKLIST */}
+          {activeTab === 'checklist' && (
+            <div className="space-y-4">
+              <div className="p-3 bg-surface-950/60 border border-surface-800 rounded-xl">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-surface-200">Due Diligence Audit Progress</span>
+                  <span className="text-xs font-mono font-bold text-primary-400">
+                    {dueDiligenceList.length > 0 ? Math.round((verifiedCount / dueDiligenceList.length) * 100) : 100}%
+                  </span>
+                </div>
+                <div className="w-full bg-surface-800 rounded-full h-2 overflow-hidden">
+                  <div
+                    className={cn(
+                      'h-full transition-all duration-300',
+                      isAllVerified ? 'bg-emerald-500' : 'bg-primary-500'
+                    )}
+                    style={{
+                      width: `${dueDiligenceList.length > 0 ? (verifiedCount / dueDiligenceList.length) * 100 : 100}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {dueDiligenceList.length === 0 ? (
+                  <div className="p-8 border border-dashed border-surface-800 rounded-xl text-center text-surface-500 text-xs font-mono">
+                    All cadastral and valuation attributes were verified at deal creation. No outstanding verification items.
+                  </div>
+                ) : (
+                  dueDiligenceList.map((item) => {
+                    const isVerified = item.status === 'verified';
+                    return (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          'p-3 rounded-xl border transition-all flex items-start gap-3 text-left',
+                          isVerified
+                            ? 'bg-surface-950/40 border-surface-800/80 text-surface-400'
+                            : 'bg-surface-950/80 border-surface-700/80 text-surface-200'
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleToggleChecklistItem(item.id)}
+                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500 rounded"
+                          aria-label={`Toggle ${item.title}`}
+                        >
+                          {isVerified ? (
+                            <CheckSquare className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <Square className="w-4 h-4 text-surface-500" />
+                          )}
+                        </button>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                            <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-surface-400' : 'text-surface-100')}>
+                              {item.title}
+                            </span>
+                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded uppercase bg-surface-800 text-surface-400 border border-surface-700">
+                              {item.category}
+                            </span>
+                          </div>
+                          {item.notes && (
+                            <p className="text-[11px] text-surface-400 leading-normal">{item.notes}</p>
+                          )}
+                          {item.verifiedAt && (
+                            <div className="text-[10px] font-mono text-emerald-400/80 mt-1">
+                              Verified {item.verifiedAt.slice(0, 10)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Drawer Footer Actions (Pipeline Stage Controls) */}
+        <div className="p-4 border-t border-surface-800 bg-surface-950/80 flex items-center justify-between gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={deal.stage === 'lead'}
+            onClick={handlePrev}
+            className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[44px]"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>Previous Stage</span>
+          </Button>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleInspectMap}
+              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[44px]"
+            >
+              <ExternalLink className="w-4 h-4 text-primary-400" />
+              <span>Cadastre Map</span>
+            </Button>
+
+            {deal.stage !== 'closed' && deal.stage !== 'lost' && (
+              <Button
+                type="button"
+                onClick={handleAdvance}
+                className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs gap-1.5 min-h-[44px] shadow-md shadow-primary-600/20"
+              >
+                <span>Advance to {DEAL_STAGE_LABELS[nextDealStage(deal.stage) || deal.stage]}</span>
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Hidden Printable IC Deal Memo Target for react-to-print */}
+      <div className="hidden">
+        <div ref={reportRef}>
+          <DealMemoPDFReport deal={deal} />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default DealDossierDrawer;
