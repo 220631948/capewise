@@ -341,10 +341,19 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 <div
                   key={comp.id}
                   onClick={() => handleFlyToMatch(comp)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleFlyToMatch(comp);
+                    }
+                  }}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Fly to comparable parcel ERF ${comp.erfNumber} at ${comp.address}`}
                   onMouseEnter={() => setHoveredId(comp.id)}
                   onMouseLeave={() => setHoveredId(null)}
                   className={cn(
-                    "p-3.5 border rounded-xl flex flex-col justify-between transition-all duration-200 cursor-pointer text-left bg-surface-900/50",
+                    "p-3.5 border rounded-xl flex flex-col justify-between transition-all duration-200 cursor-pointer text-left bg-surface-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500",
                     isSelected 
                       ? "border-cyan-500 bg-surface-900/60 shadow-[0_0_15px_-3px_rgba(6,182,212,0.18)]" 
                       : (hoveredId === comp.id ? "border-surface-700 bg-surface-900/80" : "border-surface-800 hover:border-surface-800")

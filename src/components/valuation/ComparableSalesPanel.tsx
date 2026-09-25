@@ -202,27 +202,31 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* Radius Selector */}
           <div>
-            <label className="block text-surface-500 dark:text-surface-400 mb-1">
+            <label htmlFor="cma-radius-slider" className="block text-surface-500 dark:text-surface-400 mb-1">
               Radius: <span className="font-semibold text-surface-800 dark:text-surface-200">{radiusMeters}m</span>
             </label>
             <input
+              id="cma-radius-slider"
               type="range"
               min="250"
               max="2000"
               step="250"
               value={radiusMeters}
+              aria-label="CMA Search Radius in meters"
               onChange={(e) => setRadiusMeters(Number(e.target.value))}
-              className="w-full accent-primary-500 cursor-pointer"
+              className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded"
             />
           </div>
 
           {/* Recency Selector */}
           <div>
-            <label className="block text-surface-500 dark:text-surface-400 mb-1">Max Recency</label>
+            <label htmlFor="cma-recency-select" className="block text-surface-500 dark:text-surface-400 mb-1">Max Recency</label>
             <select
+              id="cma-recency-select"
               value={maxRecencyMonths ?? 'all'}
+              aria-label="Filter comparables by max transaction recency"
               onChange={(e) => setMaxRecencyMonths(e.target.value === 'all' ? null : Number(e.target.value))}
-              className="w-full px-2 py-1 rounded bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200"
+              className="w-full px-2 py-1 rounded bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             >
               <option value="6">Last 6 Months</option>
               <option value="12">Last 12 Months</option>
@@ -235,8 +239,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="flex items-end pb-1">
             <button
               type="button"
+              aria-pressed={sameZoningOnly}
+              aria-label={`Toggle filter for same zoning (${zoning})`}
               onClick={() => setSameZoningOnly(!sameZoningOnly)}
-              className={`w-full flex items-center justify-center gap-1.5 px-2 py-1 rounded border text-xs font-medium transition-colors ${
+              className={`w-full flex items-center justify-center gap-1.5 px-2 py-1 rounded border text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer ${
                 sameZoningOnly
                   ? 'bg-primary-500 text-white border-primary-600'
                   : 'bg-surface-50 dark:bg-surface-900 border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300'
@@ -320,13 +326,38 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
             {analysis.comparables.map((sale) => {
               const unitPrice = Math.round(sale.price / sale.areaSqm);
+              const handleFlyTo = () => {
+                if (sale.coordinates && sale.coordinates.length === 2) {
+                  window.dispatchEvent(
+                    new CustomEvent('map:center-on-feature', {
+                      detail: {
+                        geometry: { type: 'Point', coordinates: sale.coordinates },
+                        parcelId: sale.erfNumber ? `cct-${sale.erfNumber}` : sale.id,
+                        address: sale.address,
+                        isComparableFlyTo: true
+                      }
+                    })
+                  );
+                }
+              };
+
               return (
                 <div
                   key={sale.id}
-                  className="p-2.5 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-xs hover:border-primary-500/50 transition-colors"
+                  onClick={handleFlyTo}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleFlyTo();
+                    }
+                  }}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Fly to comparable sale ${sale.address || sale.erfNumber || sale.id}`}
+                  className="p-2.5 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-xs hover:border-primary-500/80 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 group"
                 >
                   <div className="space-y-0.5">
-                    <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 group-hover:text-primary-600 dark:group-hover:text-primary-400">
                       <span>{sale.address || `Erf ${sale.erfNumber || sale.id}`}</span>
                       {sale.zoning && (
                         <span className="px-1.5 py-0.2 text-[10px] font-mono rounded bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300">
