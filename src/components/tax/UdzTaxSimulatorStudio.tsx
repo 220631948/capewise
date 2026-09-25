@@ -1,0 +1,728 @@
+/**
+ * ============================================================
+ * FILE: src/components/tax/UdzTaxSimulatorStudio.tsx
+ * PURPOSE:
+ *   Interactive financial intelligence studio for modeling SARS Section 13quad
+ *   Urban Development Zone (UDZ) accelerated tax depreciation allowances, cash tax
+ *   savings, and net present value (NPV) for property developments in Cape Town.
+ *
+ * RESPONSIBILITIES:
+ *   - Check and display spatial UDZ eligibility for any selected Erf / coordinate
+ *   - Provide interactive project type selectors (Refurbishment, New Erection, Low-Cost Housing)
+ *   - Model direct construction vs Section 13quad(3) developer deemed cost acquisitions (55%/30%)
+ *   - Enable dynamic capital expenditure, marginal tax rate, and discount rate adjustment
+ *   - Render comprehensive annual amortization schedules and tax shelter metrics
+ *   - Present statutory SARS compliance guidelines, land exclusion notice, and documentation checklist
+ *
+ * ARCHITECTURE ROLE:
+ *   Mounted in RightDetailDrawer.tsx, PlanningPage.tsx, and PropertyDetailPage.tsx.
+ *
+ * KEY ELEMENTS:
+ *   - UdzTaxSimulatorStudio (React.FC)
+ *   - Project type radio toggles, capex preset buttons, and financial KPI summary
+ *   - Amortization schedule table with discounted cash flow metrics
+ *   - Statutory compliance checklist and s13quad land exclusion warning
+ *
+ * DEPENDENCIES:
+ *   - @/services/tax/UdzTaxService
+ *   - @/types/tax (UdzProjectType, UdzAmortizationResult, UdzEligibilityResult, UdzAcquisitionMode)
+ *   - @/types/spatial (ErfRecord)
+ *   - lucide-react, @/components/ui/Button
+ *
+ * DATA FLOW:
+ *   Input:
+ *     feature?: ErfRecord (optional selected parcel context), coord?: [number, number]
+ *   Output:
+ *     Rendered interactive financial model, statutory badges, and tax advice summaries
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-14: Created for Antigravity Boost Product Evolution (GAP-09).
+ *   - 2026-09-14 (Review Hardening): Replaced non-standard bg-surface-0 with canonical
+ *     surface-50/surface-100 tokens; replaced hardcoded text-white with text-surface-50;
+ *     added Section 13quad(3) developer deemed cost toggles; added s13quad(1) land cost
+ *     exclusion warning; added parcel valuation sync preset; added accessible ARIA labels.
+ *   - 2026-09-14 (UDZ Task 2): Added "Indicative boundaries — approximate" text badge
+ *     + verify-against-official-cadastre/gazette notice on the eligibility card
+ *     (real text, not color-only); surfaces boundaryQuality/provenanceNote trust cues.
+ *
+ * AI AGENT NOTES:
+ *   - Complies with WCAG 2.2 AA and Tailwind v4 surface-* tokens.
+ *   - Coordinates must be EPSG:4326.
+ * ============================================================
+ */
+
+import React, { useState, useMemo, useEffect } from 'react';
+import { ErfRecord } from '@/types/spatial';
+import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import { UdzProjectType, UdzEligibilityResult, UdzAcquisitionMode } from '@/types/tax';
+import { Button } from '@/components/ui/Button';
+import {
+  Building,
+  ShieldCheck,
+  AlertTriangle,
+  FileText,
+  Percent,
+  CheckCircle2,
+  HelpCircle,
+  Clock,
+  Sparkles,
+  Info
+} from 'lucide-react';
+
+export interface UdzTaxSimulatorStudioProps {
+  feature?: ErfRecord | null;
+  coord?: [number, number] | null;
+  initialCapexZar?: number;
+  initialProjectType?: UdzProjectType;
+  onNavigateMapZone?: (zoneId: string) => void;
+}
+
+export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
+  feature,
+  coord: propCoord,
+  initialCapexZar = 10000000,
+  initialProjectType = 'refurbishment',
+  onNavigateMapZone
+}) => {
+  // Resolve parcel coordinates: propCoord, feature center, or lngLat
+  const effectiveCoord: [number, number] | null = useMemo(() => {
+    if (propCoord && Array.isArray(propCoord) && propCoord.length === 2 && Number.isFinite(propCoord[0])) {
+      return propCoord;
+    }
+    const anyFeat = feature as any;
+    if (anyFeat?.center && typeof anyFeat.center.lng === 'number' && typeof anyFeat.center.lat === 'number') {
+      return [anyFeat.center.lng, anyFeat.center.lat];
+    }
+    if (anyFeat?.lngLat && Array.isArray(anyFeat.lngLat) && anyFeat.lngLat.length === 2 && Number.isFinite(anyFeat.lngLat[0])) {
+      return [anyFeat.lngLat[0], anyFeat.lngLat[1]];
+    }
+    if (anyFeat?.geometry?.type === 'Point' && Array.isArray(anyFeat.geometry.coordinates)) {
+      return anyFeat.geometry.coordinates as [number, number];
+    }
+    return null;
+  }, [propCoord, feature]);
+
+  // Spatial Eligibility Assessment (supports point coordinates or parcel geometry)
+  const eligibility: UdzEligibilityResult | null = useMemo(() => {
+    const featGeom = (feature as any)?.geometry;
+    if (featGeom && (featGeom.type === 'Polygon' || featGeom.type === 'MultiPolygon')) {
+      try {
+        return UdzTaxService.checkEligibility(feature as any);
+      } catch {
+        // fallback to coordinate check below
+      }
+    }
+
+    if (!effectiveCoord) return null;
+    try {
+      return UdzTaxService.checkEligibility(effectiveCoord);
+    } catch {
+      return null;
+    }
+  }, [effectiveCoord, feature]);
+
+  // Financial Modeling State
+  const [projectType, setProjectType] = useState<UdzProjectType>(initialProjectType);
+  const [acquisitionMode, setAcquisitionMode] = useState<UdzAcquisitionMode>('direct_cost');
+  const [capexZar, setCapexZar] = useState<number>(initialCapexZar);
+  const [capexInputText, setCapexInputText] = useState<string>(String(initialCapexZar));
+  const [taxRatePercent, setTaxRatePercent] = useState<number>(27); // 27% Corporate default
+  const [discountRatePercent, setDiscountRatePercent] = useState<number>(10); // 10% Discount rate default
+  const [showComplianceDetails, setShowComplianceDetails] = useState<boolean>(false);
+
+  // Sync state if initialCapexZar prop updates
+  useEffect(() => {
+    if (initialCapexZar && initialCapexZar !== capexZar && capexZar === 10000000) {
+      setCapexZar(initialCapexZar);
+      setCapexInputText(String(initialCapexZar));
+    }
+  }, [initialCapexZar]);
+
+  // Amortization Schedule Calculation
+  const amortization = useMemo(() => {
+    return UdzTaxService.calculateAmortization({
+      capexZar,
+      projectType,
+      acquisitionMode,
+      marginalTaxRatePercent: taxRatePercent,
+      discountRatePercent
+    });
+  }, [capexZar, projectType, acquisitionMode, taxRatePercent, discountRatePercent]);
+
+  // Quick Capex Presets
+  const capexPresets = [
+    { label: 'R 2.5m', value: 2500000 },
+    { label: 'R 5m', value: 5000000 },
+    { label: 'R 10m', value: 10000000 },
+    { label: 'R 25m', value: 25000000 },
+    { label: 'R 50m', value: 50000000 }
+  ];
+
+  const formatZar = (val: number) => {
+    return new Intl.NumberFormat('en-ZA', {
+      style: 'currency',
+      currency: 'ZAR',
+      maximumFractionDigits: 0
+    }).format(val);
+  };
+
+  const featureValuation = feature?.lastValuation ?? (feature as any)?.currentValuationZar ?? null;
+
+  const handleZoneNavigation = () => {
+    if (onNavigateMapZone && eligibility?.zoneId) {
+      onNavigateMapZone(eligibility.zoneId);
+    } else {
+      window.dispatchEvent(new CustomEvent('map:activate-layer', { detail: { layerId: 'cct-udz-boundary' } }));
+    }
+  };
+
+  return (
+    <div className="space-y-6 text-surface-900 dark:text-surface-100 font-sans">
+      {/* Header Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-200 dark:border-surface-800 pb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
+              <Sparkles className="w-3.5 h-3.5 text-primary-500" />
+              SARS Section 13quad
+            </span>
+            <span className="text-xs text-surface-500 font-medium">Urban Development Zone</span>
+          </div>
+          <h2 className="text-lg font-bold tracking-tight text-surface-900 dark:text-surface-50 mt-1">
+            Accelerated Depreciation Tax Simulator
+          </h2>
+          <p className="text-xs text-surface-600 dark:text-surface-400 mt-0.5">
+            Evaluate annual statutory write-offs and tax cash savings for building refurbishments & new erections in CoCT.
+          </p>
+        </div>
+      </div>
+
+      {/* Spatial Eligibility Card */}
+      {eligibility && (
+        <div className={`p-4 rounded-xl border transition-all ${
+          eligibility.isEligible
+            ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60'
+            : 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60'
+        }`}>
+          <div className="flex items-start gap-3">
+            <div className={`p-2 rounded-lg mt-0.5 ${
+              eligibility.isEligible
+                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                : 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300'
+            }`}>
+              {eligibility.isEligible ? (
+                <ShieldCheck className="w-5 h-5" />
+              ) : (
+                <AlertTriangle className="w-5 h-5" />
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+                  eligibility.isEligible
+                    ? 'bg-emerald-600 text-surface-50'
+                    : 'bg-amber-600 text-surface-50'
+                }`}>
+                  {eligibility.isEligible ? 'Eligible for Section 13quad' : 'Outside UDZ Boundary'}
+                </span>
+                {feature?.erfNumber && (
+                  <span className="text-xs font-medium text-surface-600 dark:text-surface-400">
+                    Erf {feature.erfNumber} ({feature.suburb || 'Cape Town'})
+                  </span>
+                )}
+              </div>
+              <p className="text-sm font-semibold text-surface-900 dark:text-surface-100 mt-1">
+                {eligibility.isEligible
+                  ? eligibility.zoneName
+                  : `Nearest Zone: ${eligibility.nearestZoneName} (${(eligibility.distanceMeters / 1000).toFixed(1)} km away)`}
+              </p>
+              <p className="text-xs text-surface-600 dark:text-surface-400 mt-1 leading-relaxed">
+                {eligibility.isEligible
+                  ? 'This property is located inside the promulgated CoCT Urban Development Zone. Qualifying capital expenditure qualifies for accelerated tax write-offs.'
+                  : 'Section 13quad tax allowances apply strictly within gazetted UDZ nodes. Developments at this location do not qualify under standard SARS rules.'}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300 dark:border-surface-700">
+                  Indicative boundaries — approximate
+                </span>
+              </div>
+              <p className="text-[11px] text-surface-500 mt-1 leading-relaxed">
+                Zone polygons are indicative approximations for advisory simulation only — verify against the official cadastre and gazetted demarcation before relying.
+              </p>
+              {eligibility.isEligible && (
+                <button
+                  type="button"
+                  onClick={handleZoneNavigation}
+                  className="mt-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  View full zone boundary on map →
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Input Parameters Controls */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Project Classification Toggle */}
+        <div className="lg:col-span-3 bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-4">
+          <div>
+            <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
+              1. Development Project Classification (§13quad)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => setProjectType('refurbishment')}
+                className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                  projectType === 'refurbishment'
+                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                    : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    <Building className="w-3.5 h-3.5 text-primary-500" />
+                    Building Refurbishment
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                    5 Years
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-500">
+                  20% straight-line per annum for 5 years on existing building conversions or upgrades.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setProjectType('new_erection')}
+                className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                  projectType === 'new_erection'
+                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                    : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    <Building className="w-3.5 h-3.5 text-primary-500" />
+                    New Building Erection
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                    17 Years
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-500">
+                  20% in Year 1, followed by 5% per annum for 16 years (100% total write-off).
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setProjectType('low_cost_residential')}
+                className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                  projectType === 'low_cost_residential'
+                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                    : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    <Building className="w-3.5 h-3.5 text-primary-500" />
+                    Low-Cost Residential
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                    16 Years
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-500">
+                  25% in Year 1, followed by 5% per annum for 15 years on qualifying affordable units.
+                </p>
+              </button>
+            </div>
+          </div>
+
+          {/* Acquisition Method & Deemed Costs (§13quad(3)) */}
+          <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
+            <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
+              Acquisition Structure & Deemed Expenditure Ratio (§13quad(3))
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setAcquisitionMode('direct_cost')}
+                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                  acquisitionMode === 'direct_cost'
+                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 text-surface-900 dark:text-surface-100 ring-1 ring-primary-500'
+                    : 'bg-surface-100/40 dark:bg-surface-800/30 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400'
+                }`}
+              >
+                <div className="font-semibold text-xs flex items-center justify-between">
+                  <span>Direct Construction</span>
+                  <span className="font-bold text-primary-600 dark:text-primary-400">100% Capex</span>
+                </div>
+                <p className="text-[10px] text-surface-500 mt-0.5">Developer/owner incurs construction or upgrade costs directly.</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAcquisitionMode('developer_new')}
+                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                  acquisitionMode === 'developer_new'
+                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 text-surface-900 dark:text-surface-100 ring-1 ring-primary-500'
+                    : 'bg-surface-100/40 dark:bg-surface-800/30 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400'
+                }`}
+              >
+                <div className="font-semibold text-xs flex items-center justify-between">
+                  <span>Bought New from Dev</span>
+                  <span className="font-bold text-primary-600 dark:text-primary-400">55% Deemed</span>
+                </div>
+                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quad(3)(a): 55% of acquisition price deemed erection capex.</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAcquisitionMode('developer_refurb')}
+                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                  acquisitionMode === 'developer_refurb'
+                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 text-surface-900 dark:text-surface-100 ring-1 ring-primary-500'
+                    : 'bg-surface-100/40 dark:bg-surface-800/30 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-400'
+                }`}
+              >
+                <div className="font-semibold text-xs flex items-center justify-between">
+                  <span>Bought Refurbished</span>
+                  <span className="font-bold text-primary-600 dark:text-primary-400">30% Deemed</span>
+                </div>
+                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quad(3)(b): 30% of acquisition price deemed refurb capex.</p>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Capital Expenditure Input */}
+        <div className="bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+          <label htmlFor="udz-capex-input" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
+            2. {acquisitionMode === 'direct_cost' ? 'Qualifying Capex (ZAR)' : 'Purchase Price (ZAR)'}
+          </label>
+          <div className="relative">
+            <span className="absolute left-3 top-2.5 text-sm font-bold text-surface-400">R</span>
+            <input
+              id="udz-capex-input"
+              type="text"
+              inputMode="numeric"
+              value={capexInputText}
+              onChange={(e) => {
+                const val = e.target.value;
+                setCapexInputText(val);
+                const num = Number(val.replace(/[^0-9]/g, ''));
+                if (Number.isFinite(num)) {
+                  setCapexZar(num);
+                }
+              }}
+              onBlur={() => {
+                const num = Number(capexInputText.replace(/[^0-9]/g, ''));
+                const safeNum = Number.isFinite(num) ? Math.max(0, num) : 0;
+                setCapexZar(safeNum);
+                setCapexInputText(String(safeNum));
+              }}
+              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-surface-50 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {featureValuation && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCapexZar(featureValuation);
+                  setCapexInputText(String(featureValuation));
+                }}
+                className="text-[11px] px-2 py-1 rounded border border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-semibold cursor-pointer"
+                title="Sync with parcel official municipal valuation"
+              >
+                Parcel Roll ({formatZar(featureValuation)})
+              </button>
+            )}
+            {capexPresets.map(preset => (
+              <button
+                key={preset.value}
+                type="button"
+                onClick={() => {
+                  setCapexZar(preset.value);
+                  setCapexInputText(String(preset.value));
+                }}
+                className={`text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
+                  capexZar === preset.value
+                    ? 'bg-primary-50 text-primary-700 border-primary-300 dark:bg-primary-950 dark:text-primary-300 dark:border-primary-800 font-bold'
+                    : 'bg-surface-50 dark:bg-surface-800 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          {acquisitionMode !== 'direct_cost' && (
+            <p className="text-[11px] text-primary-700 dark:text-primary-300 bg-primary-50/60 dark:bg-primary-950/40 p-2 rounded border border-primary-200 dark:border-primary-800">
+              Deemed Qualifying Allowance: <strong>{amortization.deemedQualifyingPercent}%</strong> of purchase = <strong>{formatZar(amortization.totalQualifyingCapexZar)}</strong>.
+            </p>
+          )}
+        </div>
+
+        {/* Investor Marginal Tax Rate */}
+        <div className="bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+          <label htmlFor="udz-tax-rate" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
+            3. Marginal Tax Rate
+          </label>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTaxRatePercent(27)}
+              className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
+                taxRatePercent === 27
+                  ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
+                  : 'bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700'
+              }`}
+            >
+              Corporate (27%)
+            </button>
+            <button
+              type="button"
+              onClick={() => setTaxRatePercent(45)}
+              className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
+                taxRatePercent === 45
+                  ? 'bg-primary-50 text-primary-700 border-primary-400 dark:bg-primary-950 dark:text-primary-300'
+                  : 'bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700'
+              }`}
+            >
+              Trust / Indiv (45%)
+            </button>
+          </div>
+          <div className="pt-2">
+            <div className="flex justify-between text-xs text-surface-500 mb-1">
+              <span>Custom Bracket</span>
+              <span className="font-semibold text-surface-900 dark:text-surface-100">{taxRatePercent}%</span>
+            </div>
+            <input
+              id="udz-tax-rate"
+              type="range"
+              min={0}
+              max={45}
+              value={taxRatePercent}
+              aria-label="Investor marginal tax rate percentage"
+              aria-valuenow={taxRatePercent}
+              aria-valuemin={0}
+              aria-valuemax={45}
+              onChange={(e) => setTaxRatePercent(Number(e.target.value))}
+              className="w-full accent-primary-600 h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg cursor-pointer"
+            />
+          </div>
+        </div>
+
+        {/* Discount Rate (Hurdle Rate) */}
+        <div className="bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+          <label htmlFor="udz-discount-rate" className="text-xs font-bold uppercase tracking-wider text-surface-500 block">
+            4. Discount Rate for NPV
+          </label>
+          <div className="flex items-center justify-between text-xs text-surface-500 pt-1">
+            <span>Cost of Capital / Hurdle</span>
+            <span className="font-bold text-surface-900 dark:text-surface-100">{discountRatePercent}%</span>
+          </div>
+          <input
+            id="udz-discount-rate"
+            type="range"
+            min={0}
+            max={20}
+            step={0.5}
+            value={discountRatePercent}
+            aria-label="Discount rate percentage for Net Present Value"
+            aria-valuenow={discountRatePercent}
+            aria-valuemin={0}
+            aria-valuemax={20}
+            onChange={(e) => setDiscountRatePercent(Number(e.target.value))}
+            className="w-full accent-primary-600 h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg cursor-pointer mt-3"
+          />
+          <p className="text-[11px] text-surface-500 leading-tight pt-1">
+            Calculates the Net Present Value (NPV) of future tax write-offs in today's Rand terms.
+          </p>
+        </div>
+      </div>
+
+      {/* KPI Financial Summary Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
+            <Building className="w-3 h-3 text-surface-400" />
+            Qualifying Capex
+          </span>
+          <p className="text-lg sm:text-xl font-extrabold text-surface-900 dark:text-surface-50 mt-1">
+            {formatZar(amortization.totalQualifyingCapexZar)}
+          </p>
+          <span className="text-[10px] text-surface-500">
+            {amortization.deemedQualifyingPercent}% of expenditure
+          </span>
+        </div>
+
+        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+            <Percent className="w-3 h-3" />
+            Total Tax Savings
+          </span>
+          <p className="text-lg sm:text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
+            {formatZar(amortization.totalTaxSavingsZar)}
+          </p>
+          <span className="text-[10px] text-surface-500">
+            {amortization.marginalTaxRatePercent}% Cash Tax Shelter
+          </span>
+        </div>
+
+        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1">
+            <Sparkles className="w-3 h-3" />
+            Year 1 Tax Shelter
+          </span>
+          <p className="text-lg sm:text-xl font-extrabold text-primary-600 dark:text-primary-400 mt-1">
+            {formatZar(amortization.annualSchedule[0]?.taxSavingsZar || 0)}
+          </p>
+          <span className="text-[10px] text-surface-500">
+            {amortization.annualSchedule[0]?.ratePercent}% initial deduction
+          </span>
+        </div>
+
+        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 flex items-center gap-1">
+            <Clock className="w-3 h-3" />
+            NPV of Tax Savings
+          </span>
+          <p className="text-lg sm:text-xl font-extrabold text-purple-600 dark:text-purple-400 mt-1">
+            {formatZar(amortization.npvTaxSavingsZar)}
+          </p>
+          <span className="text-[10px] text-surface-500">
+            At {amortization.discountRatePercent}% discount rate
+          </span>
+        </div>
+      </div>
+
+      {/* Statutory Land Cost Warning Banner (§13quad(1)) */}
+      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-start gap-2.5">
+        <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div className="text-surface-700 dark:text-surface-300 leading-relaxed">
+          <strong className="text-amber-900 dark:text-amber-200">Statutory Land Cost Exclusion (§13quad(1)):</strong>{' '}
+          Section 13quad accelerated allowances apply solely to the cost of erecting, extending, or refurbishing a building.
+          The cost of acquiring the underlying land is <em>strictly non-qualifying</em> and cannot be amortized for tax write-offs.
+        </div>
+      </div>
+
+      {/* Amortization Schedule Table */}
+      <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 overflow-hidden shadow-xs">
+        <div className="p-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+            <FileText className="w-4 h-4 text-primary-500" />
+            Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
+          </h3>
+          <span className="text-xs text-surface-500 font-medium">
+            Section 13quad Schedule
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-surface-100 dark:bg-surface-800/60 text-surface-600 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700 uppercase font-semibold">
+              <tr>
+                <th className="py-2.5 px-4">Period</th>
+                <th className="py-2.5 px-3 text-right">Allowance %</th>
+                <th className="py-2.5 px-4 text-right">Tax Write-Off</th>
+                <th className="py-2.5 px-4 text-right text-emerald-600 dark:text-emerald-400">Cash Tax Savings</th>
+                <th className="py-2.5 px-4 text-right">Cumulative Savings</th>
+                <th className="py-2.5 px-4 text-right text-purple-600 dark:text-purple-400">NPV Present Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
+              {amortization.annualSchedule.map((row) => (
+                <tr
+                  key={row.year}
+                  className={`hover:bg-surface-100/80 dark:hover:bg-surface-800/40 transition-colors ${
+                    row.year === 1 ? 'bg-primary-50/30 dark:bg-primary-950/20 font-medium' : ''
+                  }`}
+                >
+                  <td className="py-2 px-4 font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                    Year {row.year}
+                    {row.year === 1 && (
+                      <span className="text-[9px] bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
+                        Initial
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2 px-3 text-right font-medium text-surface-600 dark:text-surface-300">
+                    {row.ratePercent}%
+                  </td>
+                  <td className="py-2 px-4 text-right font-medium text-surface-800 dark:text-surface-200">
+                    {formatZar(row.writeOffZar)}
+                  </td>
+                  <td className="py-2 px-4 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                    {formatZar(row.taxSavingsZar)}
+                  </td>
+                  <td className="py-2 px-4 text-right text-surface-600 dark:text-surface-400">
+                    {formatZar(row.cumulativeTaxSavingsZar)}
+                  </td>
+                  <td className="py-2 px-4 text-right font-medium text-purple-600 dark:text-purple-400">
+                    {formatZar(row.discountedSavingsZar)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* SARS Statutory Requirements Accordion */}
+      <div className="bg-surface-50 dark:bg-surface-900/60 rounded-xl border border-surface-200 dark:border-surface-800 p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+              SARS Statutory Compliance Requirements (§13quad Verification)
+            </span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowComplianceDetails(prev => !prev)}
+            className="text-xs cursor-pointer"
+          >
+            {showComplianceDetails ? 'Hide Checklist' : 'View Checklist'}
+          </Button>
+        </div>
+
+        {showComplianceDetails && (
+          <div className="mt-4 pt-4 border-t border-surface-200 dark:border-surface-800 grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in">
+            {amortization.sarsRequirements.map(req => (
+              <div key={req.id} className="p-3 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100">{req.title}</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-700 text-surface-600 dark:text-surface-300">
+                    {req.code}
+                  </span>
+                </div>
+                <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-1 leading-relaxed">
+                  {req.description}
+                </p>
+                {req.mandatoryForClaim && (
+                  <span className="inline-block mt-2 text-[9px] font-bold uppercase text-amber-600 dark:text-amber-400">
+                    * Mandatory for annual tax submission
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Statutory Disclaimer */}
+      <div className="p-3 rounded-lg bg-surface-100/70 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-700/50 flex items-start gap-2 text-[11px] text-surface-500 leading-relaxed">
+        <HelpCircle className="w-4 h-4 text-surface-400 shrink-0 mt-0.5" />
+        <div>
+          <strong className="text-surface-700 dark:text-surface-300">Statutory Notice:</strong> {amortization.disclaimer}
+        </div>
+      </div>
+    </div>
+  );
+};

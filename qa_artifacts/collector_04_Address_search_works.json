@@ -31,23 +31,19 @@
     },
     {
       "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+    },
+    {
+      "type": "log",
       "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
-    },
-    {
-      "type": "log",
-      "text": "MapPage location.state updated: null"
-    },
-    {
-      "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
-      "type": "warning",
-      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
+      "type": "log",
+      "text": "MapPage location.state updated: null"
     }
   ]
 }

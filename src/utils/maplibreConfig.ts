@@ -13,9 +13,11 @@
  *   - Expose window.maplibregl and window.pmtilesProtocol for diagnostic interrogation
  *
  * ARCHITECTURE ROLE:
- *   Central MapLibre GL runtime configurator imported early in the
- *   application lifecycle (main.tsx and MapPage.tsx) to eliminate
- *   unresolved GeoJSON worker dispatch promises and enable PMTiles streaming.
+ *   Central MapLibre GL runtime configurator imported by every lazy
+ *   map-creating module (MapPage, TerrainHeroMap, SpatialStoryMap,
+ *   LandingMiniMap, Map3DPage, OverviewMiniMap, MapFlythrough). Removed
+ *   from the eager entry (main.tsx) 2026-09-14 so maplibre-gl + pmtiles
+ *   stay out of the landing initial bundle and load only with map chunks.
  *
  * KEY ELEMENTS:
  *   - maplibregl (named and default export)
@@ -39,6 +41,10 @@
  *   - 2026-09-08: Configured static public /maplibre-gl-worker.mjs and /maplibre-gl-shared.mjs
  *     to eliminate module worker MIME type mismatch (HTML fallback) in production builds.
  *   - 2026-09-08 Decision D18: Registered PMTiles Protocol on maplibregl for static master cadastre streaming.
+ *   - 2026-09-14 landing perf: eager main.tsx import removed; consumers
+ *     (MapPage + lazy landing/3D/mini/flythrough map modules) import this
+ *     module so worker URL + pmtiles protocol init before map mount
+ *     without pulling vendor-gis into the entry chunk. Idempotent.
  *
  * AI AGENT NOTES:
  *   - Must be imported before any Map instance or Source element is mounted.

@@ -27,6 +27,8 @@
  *   - ParcelRecord, ParcelRecordProvenance
  *   - formatSyntheticSg26: canonical 26-character Surveyor-General key generator
  *   - DealStage (10-stage), DealRecord, DealPriority, StageTransition
+ *   - DealEvidenceDossier, StatutoryUnderwritingSnapshot, ZoningEnvelopeSnapshot,
+ *     SpatialFindingSnapshot, UnderwritingChecklistItem (Evidence-to-Decision Pipeline)
  *   - LayerDefinition, LayerCategory, GeometryType, SourceType
  *   - MapViewState, MapViewViewport, FeatureSelection, BufferState
  *   - UnifiedBaseStyle re-export, helpers isValidLngLat/isNullIsland/assertValidLngLat
@@ -195,6 +197,8 @@ export function fromGeoPoint(point: GeoPoint): LngLatTuple {
 // Parcel domain — unifies ParcelData + ErfRecord + backend trigger
 // ============================================================
 
+import { DataConfidenceTier } from './confidence';
+
 export interface ParcelRecordProvenance {
   sourceId: string;
   sourceName: string;
@@ -204,6 +208,7 @@ export interface ParcelRecordProvenance {
   verifiedAt: string | null;
   verificationStatus: string;
   displayMode: string;
+  confidenceTier?: DataConfidenceTier;
 }
 
 /**
@@ -369,6 +374,71 @@ export function isDealStage(value: unknown): value is DealStage {
   return typeof value === 'string' && (DEAL_STAGES_ORDERED as readonly string[]).includes(value);
 }
 
+// ============================================================
+// Evidence-to-Decision Pipeline Dossier & Underwriting Contracts
+// ============================================================
+
+export interface UnderwritingChecklistItem {
+  id: string;
+  title: string;
+  category: 'legal' | 'cadastral' | 'statutory' | 'environmental' | 'financial';
+  status: 'pending' | 'verified' | 'waived';
+  notes?: string;
+  verifiedAt?: string;
+  requiredForStage?: DealStage;
+}
+
+export interface StatutoryUnderwritingSnapshot {
+  valuationZar: number;
+  valuationTier: DataConfidenceTier;
+  rateFactor: number;
+  taxableValuationZar: number;
+  rebateDeductionZar: number;
+  monthlyRatesZar: number;
+  fixedWaterTariffZar: number;
+  fixedElectricityServiceZar: number;
+  fixedRefuseChargeZar: number;
+  totalMonthlyMunicipalCostZar: number;
+  formulaReference: string;
+  fiscalYear: string;
+}
+
+export interface ZoningEnvelopeSnapshot {
+  zoningCode: string;
+  description?: string;
+  category?: string;
+  floorFactor?: number;
+  maxHeightMeters?: number;
+  maxCoveragePercent?: number;
+  primaryPermittedUses?: string[];
+  riskTier?: DataConfidenceTier;
+}
+
+export interface SpatialFindingSnapshot {
+  id: string;
+  title: string;
+  tier: DataConfidenceTier;
+  source: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface DealEvidenceDossier {
+  snapshotVersion: '1.0';
+  capturedAt: string;
+  capturedByUid: string;
+  coordinates?: LngLatTuple;
+  erfNumber?: string;
+  parcelId: string;
+  address?: string;
+  areaSqm?: number;
+  areaTier?: DataConfidenceTier;
+  statutoryUnderwriting: StatutoryUnderwritingSnapshot;
+  zoningEnvelope?: ZoningEnvelopeSnapshot;
+  spatialFindings: SpatialFindingSnapshot[];
+  dueDiligenceChecklist: UnderwritingChecklistItem[];
+}
+
 /**
  * Canonical deal / CRM pipeline record.
  * Backwards-compatible with hooks/useDeals.ts Deal (6-stage) and
@@ -395,6 +465,7 @@ export interface DealRecord {
   updatedAt: string | Date | unknown;
   expectedCloseDate?: string;
   closedAt?: string;
+  evidenceDossier?: DealEvidenceDossier;
   stageHistory?: Array<{
     stage: DealStage;
     enteredAt: string;

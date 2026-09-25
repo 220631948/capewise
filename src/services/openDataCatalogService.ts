@@ -339,6 +339,21 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   }
 ];
 
+/**
+ * ⚡ Performance Optimization:
+ * Map index for O(1) dataset lookups by ID, avoiding linear O(N) searches across CURATED_OPEN_DATASETS.
+ */
+const OPEN_DATASETS_BY_ID = new Map<string, OpenDatasetItem>(
+  CURATED_OPEN_DATASETS.map(item => [item.id, item])
+);
+
+/**
+ * Fast O(1) lookup for curated open datasets by ID.
+ */
+export function getOpenDatasetById(id: string): OpenDatasetItem | undefined {
+  return OPEN_DATASETS_BY_ID.get(id);
+}
+
 export interface QueryDatasetOptions {
   limit?: number;
   bbox?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]

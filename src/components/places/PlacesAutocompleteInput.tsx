@@ -37,13 +37,15 @@
  *   - Suggestions fetched only when debounced query length >= 3
  *   - Uses app proxy endpoints, not direct Google APIs
  *   - Added aria-label on input for WCAG form field labeling compliance.
+ *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without address-as-allotment misuse.
  * ============================================================
  */
 import React, { useState, useEffect, useRef } from 'react';
-import { MapPin, Search, Loader2, X } from 'lucide-react';
+import { MapPin, Search, Loader2, X, Building } from 'lucide-react';
 import { useDebounce } from 'use-debounce';
 import { cn } from '@/lib/utils';
 import { GooglePlaceResult } from '@/hooks/useGooglePlaces';
+import { formatSyntheticSg26 } from '@/types/domain';
 
 interface PlacesAutocompleteInputProps {
   onSelect: (place: GooglePlaceResult) => void;
@@ -165,26 +167,49 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
       {isOpen && suggestions.length > 0 && (
         <div className="absolute top-full left-0 right-0 mt-1 bg-surface-50 border border-surface-200 rounded-lg shadow-lg z-50 max-h-60 overflow-y-auto overflow-x-hidden">
           <ul className="py-1">
-            {suggestions.map((suggestion, idx) => (
-              <li 
-                key={idx}
-                onClick={() => handleSelect(suggestion)}
-                className="px-4 py-2 hover:bg-surface-50 cursor-pointer flex items-start gap-3 transition-colors"
-                role="button"
-              >
-                <div className="mt-0.5 shrink-0 bg-red-100 p-1.5 rounded text-red-600">
-                   <MapPin className="w-4 h-4" />
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-medium text-surface-900 truncate">
-                    {suggestion.placePrediction.structuredFormat.mainText.text}
-                  </span>
-                  <span className="text-xs text-surface-500 truncate mt-0.5">
-                    {suggestion.placePrediction.structuredFormat.secondaryText?.text}
-                  </span>
-                </div>
-              </li>
-            ))}
+            {suggestions.map((suggestion, idx) => {
+              const mainText = suggestion.placePrediction?.structuredFormat?.mainText?.text || '';
+              const secondaryText = suggestion.placePrediction?.structuredFormat?.secondaryText?.text || '';
+              const erfMatch = mainText.match(/(?:erf|parcel)\s*#?\s*(\d+)/i) || mainText.match(/^(\d{4,8})$/);
+              const erfNum = erfMatch ? erfMatch[1] : null;
+              const sg26Code = erfNum ? formatSyntheticSg26(erfNum) : null;
+              const rawZoning = suggestion.zoning || suggestion.zoningCode;
+
+              return (
+                <li
+                  key={idx}
+                  onClick={() => handleSelect(suggestion)}
+                  className="px-4 py-2.5 hover:bg-surface-100 cursor-pointer flex items-start gap-3 transition-colors border-b border-surface-100 last:border-b-0"
+                  role="button"
+                >
+                  <div className="mt-0.5 shrink-0 bg-primary-50 p-1.5 rounded text-primary-600">
+                     {erfNum ? <Building className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                  </div>
+                  <div className="flex flex-col min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-medium text-surface-900 truncate">
+                        {mainText}
+                      </span>
+                      {rawZoning && (
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-200 text-surface-800 border border-surface-300 shrink-0">
+                          {rawZoning}
+                        </span>
+                      )}
+                      {sg26Code && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[140px]" title={`Surveyor-General Key: ${sg26Code}`}>
+                          SG: {sg26Code.substring(0, 12)}…
+                        </span>
+                      )}
+                    </div>
+                    {secondaryText && (
+                      <span className="text-xs text-surface-500 truncate mt-0.5">
+                        {secondaryText}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

@@ -25,5 +25,5 @@
     "noEmit": true
   },
   "include": ["src/**/*", "server.ts", "scripts/**/*", "bin/**/*"],
-  "exclude": ["node_modules", "dist", "firebase-functions-example.ts"]
+  "exclude": ["node_modules", "dist", "scripts/examples/**/*"]
 }

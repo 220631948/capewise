@@ -38,6 +38,7 @@
  *     googleAccessToken reactively via the hook.
  *
  * CHANGE NOTES:
+ *   - Defensive typeof localStorage checks for Node/tsx script environment compatibility.
  *   - setAuth also resets authLoading to false and stores the token.
  *   - Theme is persisted synchronously to localStorage on set.
  *   - Changing the AppState shape breaks AuthContext/ThemeContext/TenantSwitcher.
@@ -74,7 +75,7 @@ export const useAppStore = create<AppState>((set) => ({
   isAuthenticated: false,
   authLoading: true,
   googleAccessToken: null,
-  theme: (localStorage.getItem('vite-ui-theme') as Theme) || 'system',
+  theme: (typeof localStorage !== 'undefined' ? (localStorage.getItem('vite-ui-theme') as Theme) : undefined) || 'system',
   isMapFullscreen: false,
 
   setAuth: (user, googleAccessToken = null) => set({
@@ -85,7 +86,9 @@ export const useAppStore = create<AppState>((set) => ({
   }),
   setAuthLoading: (loading) => set({ authLoading: loading }),
   setTheme: (theme) => {
-    localStorage.setItem('vite-ui-theme', theme);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('vite-ui-theme', theme);
+    }
     set({ theme });
   },
   setIsMapFullscreen: (fullscreen) => set({ isMapFullscreen: fullscreen }),
@@ -95,3 +98,10 @@ export const useAppStore = create<AppState>((set) => ({
     googleAccessToken: null,
   }),
 }));
+
+// Fine-grained selector hooks to avoid broad component re-renders (Phase 7)
+export const useThemeSelector = () => useAppStore((s) => s.theme);
+export const useIsMapFullscreenSelector = () => useAppStore((s) => s.isMapFullscreen);
+export const useAuthUserSelector = () => useAppStore((s) => s.user);
+export const useAuthLoadingSelector = () => useAppStore((s) => s.authLoading);
+

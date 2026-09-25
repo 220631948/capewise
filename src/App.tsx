@@ -54,6 +54,7 @@
  *   - 2026-09-07 perf: Removed redundant /api/health probe on /app/* navigation
  *     to prevent duplicate network contention during initial route paint.
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
+ *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -126,12 +127,12 @@ const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPa
 const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
 
 const LoadingFallback = () => (
-  <div className="flex items-center justify-center h-full w-full bg-surface-50">
+  <main role="main" className="flex items-center justify-center h-full w-full bg-surface-50">
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
       <p className="text-xs text-surface-500">Loading module...</p>
     </div>
-  </div>
+  </main>
 );
 
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -202,7 +203,9 @@ export default function App() {
                     <Route element={<PublicLayout />}>
                       <Route path="/" element={<LandingPage />} />
                       <Route path="/sign-in" element={<SignInPage />} />
+                      <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
                       <Route path="/sign-up" element={<SignUpPage />} />
+                      <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
                       <Route path="/register-tenant" element={<RegisterTenantPage />} />
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />

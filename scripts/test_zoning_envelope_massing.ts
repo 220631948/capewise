@@ -450,6 +450,26 @@ async function runTests() {
   }
   assert(nullIslandCameraBlocked, 'Camera coordination rejects Null-Island coordinates with SpatialThresholdFailure');
 
+  // -------------------------------------------------------------------------
+  // 6. Statutory Setback Offsets & Buildable Footprint Massing
+  // -------------------------------------------------------------------------
+  console.log('\n[6] Statutory Setback Offsets & Buildable Footprint Massing');
+
+  const setbackEnvelope = createZoningEnvelopeFeature({
+    ...retreatRdParcel,
+    applySetbacks: true,
+  });
+
+  assert(setbackEnvelope.type === 'Feature', 'Setback envelope is a GeoJSON Feature');
+  assert(setbackEnvelope.properties.appliedSetbacks === true, 'appliedSetbacks flag is true');
+  assert(typeof setbackEnvelope.properties.buildableAreaSqm === 'number', 'buildableAreaSqm is calculated');
+  assert((setbackEnvelope.properties.buildableAreaSqm as number) > 0, 'buildableAreaSqm is positive');
+  assert((setbackEnvelope.properties.buildableAreaSqm as number) < 1640, 'buildableAreaSqm is less than total polygon geometry extent');
+  assert(typeof setbackEnvelope.properties.coveragePermittedSqm === 'number', 'coveragePermittedSqm is calculated');
+  assert(typeof setbackEnvelope.properties.sterilizedAreaSqm === 'number', 'sterilizedAreaSqm is calculated');
+  assert(typeof setbackEnvelope.properties.sterilizedPct === 'number', 'sterilizedPct is calculated');
+  assert(setbackEnvelope.geometry.type === 'Polygon' || setbackEnvelope.geometry.type === 'MultiPolygon', 'Setback geometry is valid Polygon or MultiPolygon');
+
   console.log('\n======================================================');
   console.log(`  TEST RESULTS: ${passed} PASSED, ${failed} FAILED`);
   console.log('======================================================\n');

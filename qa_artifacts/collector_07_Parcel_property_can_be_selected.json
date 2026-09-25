@@ -1,9 +1,26 @@
 {
-  "consoleErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
-  "networkFails": [],
+  "networkFails": [
+    "503 http://localhost:3100/api/maps/solar",
+    "503 http://localhost:3100/api/maps/solar",
+    "401 http://localhost:3100/api/gemini",
+    "401 http://localhost:3100/api/gemini",
+    "503 http://localhost:3100/api/maps/solar",
+    "401 http://localhost:3100/api/gemini"
+  ],
   "consoleAll": [
     {
       "type": "debug",
@@ -27,11 +44,11 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
     },
     {
       "type": "log",
@@ -39,131 +56,63 @@
     },
     {
       "type": "log",
-      "text": "MapPage location.state updated: null"
-    },
-    {
-      "type": "log",
       "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
-      "type": "warning",
-      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
+      "type": "log",
+      "text": "MapPage location.state updated: null"
     },
     {
       "type": "warning",
       "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0034 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0038 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0057 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+006F locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0064 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0073 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0074 locally instead. Error: Unimplemented type: 4"
+      "type": "info",
+      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0063 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+006B locally instead. Error: Unimplemented type: 4"
+      "type": "info",
+      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0020 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0043 locally instead. Error: Unimplemented type: 4"
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
     },
     {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0072 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0065 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0061 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0069 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0076 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+000A locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+002B locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+002E locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0025 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0047 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0056 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0041 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+006E locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+006D locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+006C locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 0, 0-255. Rendering codepoint U+0079 locally instead. Error: Unimplemented type: 4"
-    },
-    {
-      "type": "warning",
-      "text": "Unable to load glyph range 37, 9472-9727. Rendering codepoint U+25B2 locally instead. Error: Unimplemented type: 4"
+      "type": "info",
+      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
     }
   ]
 }

@@ -1,0 +1,205 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/drawer/types.ts
+ * PURPOSE:
+ *   Shared type definitions for the decomposed RightDetailDrawer tab system.
+ *   Defines the DrawerTabContext interface that bundles all pre-computed
+ *   state, handlers, and derived values that tab components need.
+ *
+ * RESPONSIBILITIES:
+ *   - Define RightDetailDrawerTab union type (re-exported from parent)
+ *   - Define DrawerTabContext: the shared prop bundle passed to each tab
+ *   - Define DrawerTabComponentProps: the standard props each tab receives
+ *
+ * ARCHITECTURE ROLE:
+ *   Contract layer between RightDetailDrawerContent (state owner) and
+ *   the 6 lazy-loaded tab components (Property, Valuation, Zoning,
+ *   Planning, Environment, Intelligence). RightDetailDrawerContent
+ *   assembles a DrawerTabContext from its hooks/memos, then passes
+ *   it to whichever tab is active.
+ *
+ * KEY ELEMENTS:
+ *   - RightDetailDrawerTab (type alias)
+ *   - DrawerTabContext (interface)
+ *   - DrawerTabComponentProps (interface)
+ *
+ * DEPENDENCIES:
+ *   - @/hooks/useErfSearch (ErfRecord)
+ *   - @/services/spatialAnalysisBus (SpatialQueryResult)
+ *   - @/hooks/useAnnotations (Annotation)
+ *   - @/types/siteAssembly (AssembledParcel, BulkScenario)
+ *   - @/types/confidence (DataConfidenceTier)
+ *
+ * DATA FLOW:
+ *   Input: None (type definitions only)
+ *   Output: Exported types consumed by tab components and RightDetailDrawer
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-16: Initial creation for Phase 3 drawer decomposition.
+ *     Extracts shared types to prevent circular imports between tab files.
+ *
+ * AI AGENT NOTES:
+ *   - This file is the single source of truth for tab prop contracts.
+ *   - Add new shared types here, not in individual tab files.
+ *   - Keep in sync with RightDetailDrawerContent's state shape.
+ * ============================================================
+ */
+
+import type { ErfRecord } from '@/hooks/useErfSearch';
+import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
+import type { Annotation } from '@/hooks/useAnnotations';
+import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
+
+/** All possible tab identifiers in the RightDetailDrawer */
+export type RightDetailDrawerTab =
+  | 'overview'
+  | 'ai'
+  | 'massing3d'
+  | 'planning'
+  | 'tax'
+  | 'assembly'
+  | 'market'
+  | 'provenance'
+  | 'env'
+  | 'notes'
+  | 'compare'
+  | 'amenities'
+  | 'comparables'
+  | 'chronology';
+
+/** Tab definition for the tab bar */
+export interface DrawerTab {
+  id: RightDetailDrawerTab;
+  label: string;
+}
+
+/**
+ * Shared context passed from RightDetailDrawerContent to each tab component.
+ * Contains all pre-computed state, memoized values, and action callbacks
+ * that tabs need. This avoids duplicating hooks across tab boundaries.
+ */
+export interface DrawerTabContext {
+  /** The currently selected parcel/feature */
+  feature: ErfRecord;
+
+  /** Active tab and setter */
+  activeTab: RightDetailDrawerTab;
+  setActiveTab: (tab: RightDetailDrawerTab) => void;
+
+  /** Elevation data */
+  elevation: number | null;
+  isElevationLoading: boolean;
+
+  /** Annotation CRUD */
+  featureAnnotations: Annotation[];
+  isEditingNote: boolean;
+  setIsEditingNote: (editing: boolean) => void;
+  editingNote: Annotation | null;
+  setEditingNote: (note: Annotation | null) => void;
+  handleSaveNote: (data: { title: string; body: string; projectId: string | null; sourceRefs: string[] }) => Promise<void>;
+  startEditNote: (note: Annotation) => void;
+  deleteAnnotation: (id: string) => Promise<void>;
+  getProjectName: (projectId?: string) => string | null | undefined;
+
+  /** Comparison state */
+  handleCompareClick: () => void;
+  isComparing: (id: string) => boolean;
+  compareItems: any[];
+
+  /** Deals */
+  isAddDealOpen: boolean;
+  setIsAddDealOpen: (open: boolean) => void;
+
+  /** Valuation computed results */
+  valuationResult: {
+    estimatedValue?: number | null;
+    confidenceScore?: number;
+    confidenceCategory?: 'High' | 'Moderate' | 'Low';
+    valuationMethod?: string;
+    valuationTimestamp?: string;
+    rentalEstimate?: number;
+    marketSegment?: string;
+    keyDrivers?: string[];
+  };
+
+  /** CoCT statutory rates */
+  coctRatesResult: any | null;
+
+  /** UDZ eligibility */
+  udzEligibility: any | null;
+
+  /** Heritage status */
+  heritageStatus: any | null;
+
+  /** Low-lying catchment flag */
+  isLowLyingCatchment: boolean;
+
+  /** DMS zoning envelope */
+  zoningEnvelope: {
+    zoningCode: string;
+    floorFactor: number;
+    maxPermissibleBulkM2: number;
+    maxHeightM: number;
+    coveragePct: number;
+    maxFootprintM2: number;
+    secondDwellingAllowed: boolean;
+    streetSetbackM: number;
+    boundarySetbackM: number;
+    primaryUses: string;
+    disclaimer: string;
+  };
+
+  /** Property risk */
+  propertyRisk: any | null;
+
+  /** Rental estimate */
+  rentalEstimate: any | null;
+
+  /** Transaction anomalies */
+  anomalyResult: any | null;
+
+  /** Market segments */
+  marketSegment: any | null;
+
+  /** Price forecast */
+  priceForecast: any | null;
+
+  /** Valuation trends (memoized) */
+  memoizedValuationTrends: any;
+  memoizedTransactionHistory: any;
+
+  /** Buffer/spatial analysis */
+  showBuffer?: boolean;
+  setShowBuffer?: (show: boolean) => void;
+  bufferResults: SpatialQueryResult[];
+  isAnalyzingBuffer: boolean;
+  bufferFeature: GeoJSON.Feature | null;
+  onSaveBufferToDrawings?: () => Promise<string | undefined> | void;
+  isSavingBuffer: boolean;
+
+  /** Site assembly */
+  assembledParcels: AssembledParcel[];
+  onRemoveAssembledParcel?: (id: string) => void;
+  onClearAssembly?: () => void;
+  onAddCurrentFeatureToAssembly?: () => void;
+
+  /** 3D envelope */
+  onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
+  is3dEnvelopeActive: boolean;
+
+  /** Comparables filter state */
+  compRadiusKm: number;
+  setCompRadiusKm: (radius: number) => void;
+  compZoningMatchOnly: boolean;
+  setCompZoningMatchOnly: (match: boolean) => void;
+  compDateWindowMonths: number;
+  setCompDateWindowMonths: (months: number) => void;
+}
+
+/**
+ * Standard props every tab component receives.
+ * Extends DrawerTabContext with optional className.
+ */
+export interface DrawerTabComponentProps extends DrawerTabContext {
+  className?: string;
+}

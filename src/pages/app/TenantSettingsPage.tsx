@@ -41,6 +41,10 @@
  *   - 2026-09-04 UI/UX: toggles use Switch primitive (focus ring, no gray-300);
  *     selects meet 44px with focus-ring token; logo hint minimum 11px.
  *   - 2026-09-04 UI/UX: brand-icon section heading uses span (not unassociated label).
+ *   - 2026-09-20 Privacy & Analytics tab: GA4 consent Switch seeded from
+ *     ga4AnalyticsHelper.getAnalyticsConsent(); onCheckedChange persists via
+ *     setAnalyticsConsent (granted/denied union); status badge + POPIA
+ *     denied-by-default notice card; tab triggers no analytics calls itself.
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -52,6 +56,7 @@ import { getTenant, updateTenant } from '@/lib/tenancy';
 import { 
   Shield, 
   Building2, 
+  BarChart3, 
   Save, 
   AlertTriangle, 
   Globe, 
@@ -72,6 +77,7 @@ import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
+import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 
 export const TenantSettingsPage: React.FC = () => {
   const { profile } = useProfile();
@@ -93,6 +99,14 @@ export const TenantSettingsPage: React.FC = () => {
   const [sessionTimeout, setSessionTimeout] = useState('30');
   const [auditLogEnabled, setAuditLogEnabled] = useState(true);
 
+  // Privacy & Analytics sub-states (GA4 consent denied by default)
+  const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
+  const analyticsStatus = !import.meta.env.VITE_GA4_MEASUREMENT_ID
+    ? { label: 'Not configured', tone: 'info' }
+    : isAnalyticsEnabled()
+      ? { label: 'Enabled', tone: 'success' }
+      : { label: 'Disabled', tone: 'warning' };
+
   // API keys Sub-states
   interface ApiKey {
     id: string;
@@ -101,10 +115,7 @@ export const TenantSettingsPage: React.FC = () => {
     createdAt: string;
     isVisible: boolean;
   }
-  const [apiKeys, setApiKeys] = useState<ApiKey[]>([
-    { id: '1', name: 'Live Geocoding Feed API', token: 'cw_live_839f20fa94bc28a1c8902ef701aa', createdAt: '2026-01-12', isVisible: false },
-    { id: '2', name: 'Spatial Buffer Sandbox API', token: 'cw_test_4810dbce190d3d02cbfa817290f1', createdAt: '2026-03-05', isVisible: false }
-  ]);
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [newKeyName, setNewKeyName] = useState('');
 
   // Customization Sub-states
@@ -332,6 +343,15 @@ export const TenantSettingsPage: React.FC = () => {
               >
                 <Shield className="w-4 h-4" />
                 Security Policies
+              </button>
+              <button
+                onClick={() => setActiveTab('privacy')}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition
+                  ${activeTab === 'privacy' ? 'bg-primary-50 text-primary-700 shadow-xs' : 'text-surface-600 hover:bg-surface-50'}
+                `}
+              >
+                <BarChart3 className="w-4 h-4" />
+                Privacy & Analytics
               </button>
               <button
                 onClick={() => setActiveTab('api')}
@@ -687,6 +707,67 @@ export const TenantSettingsPage: React.FC = () => {
                       ))}
                     </div>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* Privacy & Analytics Tab content */}
+            {activeTab === 'privacy' && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <BarChart3 className="w-5 h-5 text-primary-600" />
+                    Privacy & Analytics
+                  </h2>
+                  <p className="text-xs text-surface-500 mt-1">
+                    Control Google Analytics (GA4) data collection for this workspace. Consent is denied by default.
+                  </p>
+                </div>
+
+                <div className="bg-surface-50 border border-surface-100 rounded-xl p-4 flex items-center justify-between gap-4">
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-surface-900">Google Analytics</span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                          analyticsStatus.tone === 'success'
+                            ? 'border-state-success/30 bg-state-success/20 text-state-success'
+                            : analyticsStatus.tone === 'warning'
+                              ? 'border-state-warning/30 bg-state-warning/20 text-state-warning'
+                              : 'border-state-info/30 bg-state-info/20 text-state-info'
+                        }`}
+                      >
+                        {analyticsStatus.label}
+                      </span>
+                    </div>
+                    <p className="text-xs text-surface-500">
+                      {analyticsStatus.tone === 'success'
+                        ? 'Usage analytics are currently being collected for this tenant.'
+                        : analyticsStatus.tone === 'warning'
+                          ? 'Consent is denied. Analytics stay off until this toggle is enabled.'
+                          : 'No GA4 measurement ID is configured in this environment.'}
+                    </p>
+                  </div>
+                  <Switch
+                    id="ga4-consent"
+                    checked={analyticsConsent === 'granted'}
+                    onCheckedChange={(checked) => {
+                      setAnalyticsConsentState(checked ? 'granted' : 'denied');
+                      setAnalyticsConsent(checked);
+                    }}
+                    aria-label="Toggle Google Analytics consent"
+                  />
+                </div>
+
+                <div className="border border-state-info/20 bg-state-info/10 rounded-xl p-4 flex gap-3">
+                  <AlertTriangle className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold text-surface-900">POPIA — consent denied by default</span>
+                    <p className="text-[11px] text-surface-600">
+                      Analytics features remain off until you explicitly enable them. No personally identifiable
+                      information or property coordinates are sent to analytics providers.
+                    </p>
+                  </div>
                 </div>
               </div>
             )}

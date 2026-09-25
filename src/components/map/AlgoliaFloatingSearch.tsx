@@ -33,6 +33,7 @@
  *   - Deprecated 2026-09: removed floating fixed-position widget (top-20 right-4)
  *     and duplicate Algolia client usage. Now delegates to OmniSearchPalette.
  *   - Tenant filter and index default aligned to properties_index via lib/algolia
+ *   - 2026-09-21 (P0-2): dropped SR1 fabrication default for missing zoning.
  *
  * AI AGENT NOTES:
  *   - Do not mount this alongside OmniSearchPalette — use OmniSearchPalette in AppLayout only
@@ -80,7 +81,7 @@ export const AlgoliaFloatingSearch: React.FC<AlgoliaFloatingSearchProps> = ({ on
       latitude: lat,
       title: hit.address || hit.name || `Erf ${hit.erfNumber || hit.objectID || ''}`,
       suburb: hit.suburb || hit.allotmentArea || 'Cape Town',
-      zoning: hit.zoning || hit.zoningCode || hit.properties?.ZONING || 'SR1',
+      zoning: hit.zoning || hit.zoningCode || hit.properties?.ZONING,
       erfNo: hit.erfNumber || hit.properties?.ERF_NO || '',
       officialValue: hit.valuationZar || hit.lastValuation || hit.properties?.OFC_VAL || 0,
       properties: hit.properties || hit,
