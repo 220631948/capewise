@@ -393,6 +393,17 @@ async function main(): Promise<void> {
     assert.ok(fn.includes('TENANT_MISMATCH'), 'planning tenant helper must keep tenant-mismatch guard');
   });
 
+  // 14c. Security: /api/admin/auth-diagnostics must enforce Bearer auth and admin RBAC.
+  await check('api/admin-auth-diagnostics-rbac', () => {
+    const src = readRepo('server.ts');
+    const anchor = src.indexOf("app.get('/api/admin/auth-diagnostics'");
+    assert.ok(anchor > 0, 'admin auth-diagnostics route anchor missing');
+    const block = src.slice(anchor, anchor + 1500);
+    assert.ok(block.includes('verifyIdToken'), 'auth-diagnostics must verify Bearer token');
+    assert.ok(block.includes('Unauthorized: Missing authorization header'), 'auth-diagnostics must reject unauthenticated requests');
+    assert.ok(block.includes('Only administrators can view auth diagnostics'), 'auth-diagnostics must enforce admin RBAC check');
+  });
+
   // 15. Role escalation denial pinned in Firestore rules.
   await check('rules/anti-escalation-pinned', () => {
     const rules = readRepo('firestore.rules');

@@ -115,10 +115,7 @@ export const TenantSettingsPage: React.FC = () => {
     createdAt: string;
     isVisible: boolean;
   }
-  const [apiKeys, setApiKeys] = useState<ApiKey[]>([
-    { id: '1', name: 'Live Geocoding Feed API', token: 'cw_live_839f20fa94bc28a1c8902ef701aa', createdAt: '2026-01-12', isVisible: false },
-    { id: '2', name: 'Spatial Buffer Sandbox API', token: 'cw_test_4810dbce190d3d02cbfa817290f1', createdAt: '2026-03-05', isVisible: false }
-  ]);
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [newKeyName, setNewKeyName] = useState('');
 
   // Customization Sub-states
