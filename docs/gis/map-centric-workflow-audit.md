@@ -12,25 +12,26 @@
 ### 1.1 Objective & Scope
 This audit conducts a technical evaluation of the map-centric user workflow within CapeWise. The workflow represents the core intelligence loop for municipal property analysts, urban planners, commercial real estate developers, and ESG risk assessors operating across the City of Cape Town metropolitan region.
 
-The evaluation covers five sequential flow stages:
+The evaluation covers six sequential flow stages:
 1. **Property Identification & Search** (OmniSearch, Cadastre, SG26 Key Resolution)
 2. **Parcel Geometry & Spatial Boundaries** (Coordinates, WGS84 EPSG:4326 / EPSG:3857, Topology, Viewport Bounding Box)
 3. **Zoning Rights & 3D Massing Envelopes** (CoCT DMS 2015 Scheme, Statutory Bulk, GFA Caps, Setbacks, MapLibre 3D Fill-Extrusion)
 4. **Urban Planning Pre-Screening & By-Law Compliance** (MPBL 2015 Rules, 15-Minute City Access, Development Potential 0–100)
 5. **Environmental & Climate Intelligence** (Sentinel-2 EO STAC/COG, Open-Meteo Weather, NASA FIRMS Fire, Cape Flats Flood Catchment)
+6. **Automated Dossier & GIS Spatial Reporting** (PDF Dossier Assembly, GeoJSON/Shapefile/CSV Export, Evidence Citation Lineage)
 
 ```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                          MAP-CENTRIC SPATIAL INTELLIGENCE PIPELINE                     │
-├───────────────┬───────────────┬────────────────┬─────────────────┬─────────────────────┤
-│ 1. PROPERTY   │ 2. PARCEL     │ 3. ZONING      │ 4. PLANNING     │ 5. ENVIRONMENTAL    │
-│    IDENT      │    GEOMETRY   │    MASSING     │    SCREENING    │    INTELLIGENCE     │
-├───────────────┼───────────────┼────────────────┼─────────────────┼─────────────────────┤
-│ • SG26 Key    │ • WGS84/3857  │ • DMS 2015     │ • MPBL By-Laws  │ • Sentinel-2 NDVI   │
-│ • C016 Prefix │ • Topology    │ • GFA Bulk     │ • 15-Min Access │ • Open-Meteo Rain   │
-│ • Algolia     │ • Turf.kinks  │ • 1500m² Cap   │ • Potential 100 │ • NASA FIRMS WUI    │
-│ • Cadastre    │ • BBox Filter │ • 3D Massing   │ • District Link │ • Cape Flats Flood  │
-└───────────────┴───────────────┴────────────────┴─────────────────┴─────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                 MAP-CENTRIC SPATIAL INTELLIGENCE PIPELINE                                 │
+├───────────────┬───────────────┬────────────────┬─────────────────┬───────────────────┬────────────────────┤
+│ 1. PROPERTY   │ 2. PARCEL     │ 3. ZONING      │ 4. PLANNING     │ 5. ENVIRONMENTAL  │ 6. REPORTING &     │
+│    IDENT      │    GEOMETRY   │    MASSING     │    SCREENING    │    INTELLIGENCE   │    EXPORT          │
+├───────────────┼───────────────┼────────────────┼─────────────────┼───────────────────┼────────────────────┤
+│ • SG26 Key    │ • WGS84/3857  │ • DMS 2015     │ • MPBL By-Laws  │ • Sentinel-2 NDVI │ • Automated PDF    │
+│ • C016 Prefix │ • Topology    │ • GFA Bulk     │ • 15-Min Access │ • Open-Meteo Rain │ • GeoJSON Export   │
+│ • Algolia     │ • Turf.kinks  │ • 1500m² Cap   │ • Potential 100 │ • NASA FIRMS WUI  │ • Provenance Audit │
+│ • Cadastre    │ • BBox Filter │ • 3D Massing   │ • District Link │ • Cape Flats Flood│ • Evidence Link    │
+└───────────────┴───────────────┴────────────────┴─────────────────┴───────────────────┴────────────────────┘
 ```
 
 ### 1.2 Core Technology Stack & Spatial Standards
@@ -132,21 +133,48 @@ The evaluation covers five sequential flow stages:
 
 ---
 
-## 3. Capability Matrix & Risk Inventory
+### 2.6 Flow 6: Automated Dossier & GIS Spatial Reporting
 
-| Flow Stage | Current System Capability | GIS Correctness / Data Risk | Analyst Productivity Bottleneck | Risk Severity |
-|---|---|---|---|---|
-| **1. Property Identification** | SG26 key generation with `C016` Cape Town prefix; Algolia fuzzy search; offline cadastre store | Coordinate swap (`[lat, lon]`); allotment Erf number ambiguity across suburbs | Lack of batch ERF search and multi-parcel selection | **Medium** |
-| **2. Parcel Geometry** | Zero-allocation viewport BBox filtering; `turf.kinks` topology check; EPSG:3857/4326 projections | Unclosed polygon rings in legacy WCGP cadastre; non-compliant winding order | Static boundaries; no interactive subdivision or vertex snapping | **Medium** |
-| **3. Zoning Massing** | CoCT DMS 2015 database (SR, GR, GB, MU, GI); statutory GFA caps; MapLibre 3D massing | 3D envelopes extrude raw parcel bounds without applying setbacks; overlay zones ignored | Manual setback offset math required for buildable footprint | **HIGH** |
-| **4. Urban Planning** | MPBL 2015 pre-screening; 0–100 potential score; 1-click District Studio link | 15-min city catchment relies on Euclidean buffers during network timeouts | Proposal form does not pre-populate from statutory DMS envelope | **Medium** |
-| **5. Environmental** | Parallel weather, fire, seismic, transit, and Sentinel-2 STAC/COG NDVI processing | 10m Sentinel-2 pixel scale mismatch on small urban parcels causing edge noise | On-demand EO fetching causes minor drawer load latency | **HIGH** |
+#### Current Capabilities
+- **Comprehensive Spatial PDF Dossier Assembly:** `pdfGenerator.ts` generates professional, multi-page spatial feasibility reports compiling parcel cadastre attributes, statutory zoning rights, MPBL screening verdicts, valuation & rates roll forecasts, and environmental risk ratings.
+- **Isomorphic Export Formats:** `geoExport.ts` supports exporting selected parcel geometries, 3D setback envelopes, and spatial findings as GeoJSON, KML, and CSV data packages.
+- **Evidence Provenance & Citation Lineage:** `EvidenceFindingService.ts` and `EvidenceEngine.ts` record immutable evidence links, tenant IDs, and dataset version hashes across all reported metrics.
+
+#### GIS Correctness & Data Quality Risks
+- **Static Map Capture Resolution:** PDF reports embed static map snapshots rendered at canvas resolution. On high-DPI displays or print formats, static map tiles can suffer from label clipping or low pixel density.
+- **Unverified Spatial Attribute Drift:** Exported GeoJSON features occasionally omit projection metadata (`crs: EPSG:4326` header) or dataset versioning headers, which can cause downstream GIS software (QGIS/ArcGIS) to misinterpret coordinate systems or field schemas.
+
+#### Analyst Productivity Bottlenecks
+- **Lack of Multi-Parcel Batch Dossier Export:** Analysts preparing site assembly or portfolio reviews must generate PDF dossiers individually for each parcel rather than compiling a unified multi-parcel executive dossier.
 
 ---
 
-## 4. Top 5 GIS Strategic Enhancements
+## 3. Capability Matrix & Risk Inventory
 
-To address the findings from this audit and elevate CapeWise into the premier GIS spatial intelligence platform for the African continent, we recommend the following top 5 GIS enhancements:
+| Flow Stage | Current System Capability | GIS Correctness / Risk Category | Analyst Productivity Bottleneck | Risk Severity |
+|---|---|---|---|---|
+| **1. Property Identification** | SG26 key generation with `C016` Cape Town prefix; Algolia fuzzy search; offline cadastre store | Coordinate swap (`[lat, lon]`) [Accuracy / Data]; allotment Erf ambiguity across suburbs [UX] | Lack of batch ERF search and multi-parcel selection [UX] | **Medium** |
+| **2. Parcel Geometry** | Zero-allocation viewport BBox filtering; `turf.kinks` topology check; EPSG:3857/4326 projections | Unclosed polygon rings in legacy WCGP cadastre [Accuracy]; non-compliant winding order [Data] | Static boundaries; no interactive subdivision or vertex snapping [UX] | **Medium** |
+| **3. Zoning Massing** | CoCT DMS 2015 database (SR, GR, GB, MU, GI); statutory GFA caps; MapLibre 3D massing | 3D envelopes extrude raw parcel bounds without applying setbacks [Accuracy]; overlay zones ignored [Data] | Manual setback offset math required for buildable footprint [UX] | **HIGH** |
+| **4. Urban Planning** | MPBL 2015 pre-screening; 0–100 potential score; 1-click District Studio link | 15-min city catchment relies on Euclidean buffers during network timeouts [Accuracy / Performance] | Proposal form does not pre-populate from statutory DMS envelope [UX] | **Medium** |
+| **5. Environmental** | Parallel weather, fire, seismic, transit, and Sentinel-2 STAC/COG NDVI processing | 10m Sentinel-2 pixel scale mismatch on small urban parcels causing edge noise [Accuracy / Data] | On-demand EO fetching causes minor drawer load latency [Performance] | **HIGH** |
+| **6. Reporting & Export** | Automated PDF dossier assembly; GeoJSON/KML/CSV exports; evidence citation lineage | Static map tile resolution loss [UX]; missing projection/version headers in exports [Data] | Single-parcel PDF exports; no batch multi-parcel dossier compilation [UX] | **Medium** |
+
+---
+
+## 4. Top 5 GIS Strategic Enhancements & Impact × Effort Matrix
+
+To address the findings from this audit and elevate CapeWise into the premier GIS spatial intelligence platform for the African continent, we recommend the top 5 GIS enhancements ranked by impact and effort:
+
+### 4.0 Impact × Effort Ranking Matrix
+
+| Strategic Enhancement | GIS Risk Category Addressed | Business & User Value | Technical Effort | Impact Score (1-10) | Effort Score (1-10) | Rank |
+|---|---|---|---|:---:|:---:|:---:|
+| **1. Real-Time Setback Polygon Inset Engine** | Accuracy & UX | Eliminates statutory 3D envelope overstatement; delivers exact buildable footprint | Medium (Turf offset math & MapLibre dual extrusion) | **9.5** | **4.0** | **#1** |
+| **2. Multi-Parcel Site Assembly & Cadastral Consolidation** | UX & Performance | Accelerates commercial site assembly & portfolio review from hours to < 30 seconds | Low-Medium (Shift-select & `turf.union` dissolve) | **9.0** | **3.5** | **#2** |
+| **3. Automated DMS Overlay Zoning Conflict Resolver** | Data & Accuracy | Automated spatial intersection of HPOZ/EMOZ/PT1 overlays; prevents planning rejections | Medium (PostGIS spatial joins & rule engine) | **8.5** | **5.0** | **#3** |
+| **4. Valhalla / PG-Routing Pedestrian Isochrone Engine** | Accuracy & Performance | Replaces straight-line buffers with true barrier-aware walking accessibility models | High (Network graph routing & PostGIS pgRouting) | **8.5** | **7.0** | **#4** |
+| **5. High-Precision Parcel Raster Masking for Sentinel-2 EO** | Accuracy & Data | Eliminates road/neighbor edge-pixel noise on small urban parcels (< 500m²) | High (Server COG vector clipping & GDAL downsampling) | **8.0** | **7.5** | **#5** |
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
