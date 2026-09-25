@@ -48,6 +48,10 @@ interface AppState {
   setTheme: (theme: 'light' | 'dark' | 'system') => void;
 }
 
+/**
+ * @deprecated Legacy store barrel. Use `src/store/appStore.ts` instead.
+ * Retained for backward compatibility pending manual user audit.
+ */
 export const useAppStore = create<AppState>((set) => ({
   isAuthLoading: true,
   setAuthLoading: (isLoading) => set({ isAuthLoading: isLoading }),

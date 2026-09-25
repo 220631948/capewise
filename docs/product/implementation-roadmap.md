@@ -47,7 +47,7 @@ NL Query: "parcels within 500m of rail stations in Cape Town CBD"
 |---|---|---|---|
 | 2.1 | OSM Overpass tool (`osm_query`) | — | ✅ |
 | 2.2 | OSM Nominatim geocoder tool (`osm_geocoder`) | — | ✅ |
-| 2.3 | EvidenceEngine (Tier 0/1/2 persistence to Firestore) | High | In Progress |
+| 2.3 | EvidenceEngine (Tier 0/1/2 persistence to Firestore) | High | ✅ |
 | 2.4 | Per-tenant budget estimator + guardrails (D10) | High | In Progress |
 | 2.5 | CARTO MCP client + execute_query tool | Medium | Backlog |
 | 2.6 | CARTO Workflow publish-as-tool integration | Medium | Backlog |

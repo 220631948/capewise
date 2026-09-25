@@ -45,11 +45,12 @@ permissions:
 
 jobs:
   weekly-audit:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm

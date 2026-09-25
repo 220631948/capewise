@@ -28,7 +28,7 @@
  *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
  *
  * DEPENDENCIES:
- *   - @turf/turf (centroid)
+ *   - @turf/centroid (modular; never the @turf/turf barrel)
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
  *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
@@ -54,9 +54,13 @@
  *   - Enhanced searchSuggestions with CADASTRE_PARCELS_STORE lookup and robust
  *     TAG_VALUE/Town_name/address fallback mapping without undefined strings.
  *   - Added CADASTRE_PARCELS_STORE fixture resolution in fetchErfDetails for wcgp- IDs.
+ *   - 2026-09-16 perf: modular @turf/centroid replaces the @turf/turf barrel
+ *     (zero call-site changes via `turf` shim).
+ *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without suburb-as-allotment misuse.
+ *   - 2026-09-22 (swarm P0): corrected stale (0,0)-default agent note; toValidGeoPoint() returns null per guards.
  *
  * AI AGENT NOTES:
- *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
+ *   - Parsing is defensive; toValidGeoPoint() returns null for Null Island / out-of-range / NaN (never defaults to (0,0)).
  *   - Do NOT re-declare ErfRecord inline — import ParcelRecord from domain.ts.
  * ============================================================
  */
@@ -64,7 +68,11 @@ import { getDocs, getDoc } from '@/lib/safeFirestore';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import * as turf from '@turf/turf';
+// Modular @turf import (tree-shaken): same v7 centroid the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import centroid from '@turf/centroid';
+
+const turf = { centroid };
 import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
@@ -350,6 +358,8 @@ export function useErfSearch() {
           const offlineRecords: ErfRecord[] = offlineHits.map(m => {
             const valid = toValidGeoPoint(m.center.lng, m.center.lat);
             if (!valid) return null;
+            const rawErf = m.erfNumber || '';
+            const sg26Code = rawErf ? formatSyntheticSg26(rawErf) : undefined;
             return {
               id: m.id,
               erfNumber: m.erfNumber,
@@ -360,12 +370,14 @@ export function useErfSearch() {
               center: valid,
               status: 'statutory_verified' as const,
               zoning: m.zoningDescription || m.zoningCode,
+              sg26Code,
               lastValuation: m.valuationZar,
               areaSqm: m.extentM2,
               properties: {
                 isOfflineCadastre: true,
                 shardKey: m.shardKey,
-                zoningCode: m.zoningCode
+                zoningCode: m.zoningCode,
+                SG26_CODE: sg26Code
               },
               _isInstantCadastre: true,
               isOffline: true

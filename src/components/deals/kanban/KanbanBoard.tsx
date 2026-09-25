@@ -91,6 +91,7 @@ interface KanbanBoardProps {
   onLocate: (deal: Deal) => void;
   onAdvance: (dealId: string, stage: DealStage) => void;
   onPrev: (dealId: string, stage: DealStage) => void;
+  onSelect?: (deal: Deal) => void;
   onBulkMove?: (fromStage: DealStage, toStage: DealStage, dealIds: string[]) => void;
   className?: string;
 }
@@ -99,7 +100,7 @@ function formatZar(val: number) {
   return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filteredDeals, onStageChange, onLocate, onAdvance, onPrev, onBulkMove }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filteredDeals, onStageChange, onLocate, onAdvance, onPrev, onSelect, onBulkMove }) => {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -161,6 +162,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
                     onLocate={() => onLocate(deal)}
                     onAdvance={() => onAdvance(deal.id, deal.stage as DealStage)}
                     onPrev={() => onPrev(deal.id, deal.stage as DealStage)}
+                    onSelect={onSelect ? () => onSelect(deal) : undefined}
                   />
                 ))
               )}
@@ -172,7 +174,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ stages, deals, filtere
         {activeDragDeal ? (
           <div className="w-[320px] rotate-2 shadow-2xl">
             <div className="bg-surface-800 border border-primary-500/40 rounded-xl p-3.5">
-              <p className="text-sm font-bold text-white line-clamp-1">{activeDragDeal.projectName}</p>
+              <p className="text-sm font-bold text-surface-100 line-clamp-1">{activeDragDeal.projectName}</p>
               <p className="text-xs text-surface-300">
                 {activeDragDeal.parcelId} · {formatZar(activeDragDeal.value)}
               </p>

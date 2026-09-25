@@ -24,6 +24,7 @@
  *   - calculatePropertyRisk(floodHazardArea, distanceToCoast,
  *     zoningCompliance, planningRestrictions): PropertyRiskResult.
  *   - isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea): boolean
+ *   - evaluateFloodAndWaterTableRisk(suburbOrAddress, elevationM, floodHazardArea, coordinates): FloodAndWaterTableRiskResult
  *   - CAPE_FLATS_LOW_LYING_SUBURBS: readonly string[] list of low-lying catchment zones.
  *   - getRiskBand(score): internal mapping of score -> 'Critical' | 'High'
  *     | 'Moderate' | 'Low'.
@@ -38,9 +39,13 @@
  *     parcel feature properties.
  *   Output:
  *     PropertyRiskResult with totalScore, band, subScores, confidence
- *     score/band, missingData list, and evaluatedAt timestamp.
+ *     score/band, missingData list, and evaluatedAt timestamp;
+ *     FloodAndWaterTableRiskResult with floodRiskTier, waterTableDepthEstimate, warnings, and recommendations.
  *
  * CHANGE NOTES:
+ *   - 2026-09-22: Added evaluateFloodAndWaterTableRisk and FloodAndWaterTableRiskResult
+ *     for unified statutory flood line warnings, Cape Flats water table depth alerts,
+ *     and engineering recommendations.
  *   - 2026-09-11: Added canonical CAPE_FLATS_LOW_LYING_SUBURBS and
  *     isCapeFlatsLowLyingCatchment helper for unified stormwater hazard detection.
  *   - Hazard Exposure category and its 0.25 weight are only included when
@@ -225,3 +230,104 @@ export function isCapeFlatsLowLyingCatchment(
   const isLowElev = typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 12;
   return hasNameMatch || (isLowElev && (s.includes('cape town') || s.includes('retreat') || s.includes('cafda')));
 }
+
+export interface FloodAndWaterTableRiskResult {
+  isFloodHazardArea: boolean;
+  isLowLyingCatchment: boolean;
+  waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)';
+  waterTableDepthM: number;
+  floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low';
+  catchmentName: string;
+  hasStatutoryWarning: boolean;
+  statutoryWarning: string | null;
+  hasWaterTableAlert: boolean;
+  waterTableAlert: string | null;
+  recommendations: string[];
+}
+
+/**
+ * Comprehensive evaluator for flood hazard line intersection, Cape Flats stormwater
+ * catchment vulnerability, seasonal shallow water table depth, and civil engineering compliance.
+ */
+export function evaluateFloodAndWaterTableRisk(
+  suburbOrAddress?: string | null,
+  elevationM?: number | null,
+  floodHazardArea?: boolean | null,
+  coordinates?: [number, number] | null
+): FloodAndWaterTableRiskResult {
+  const isFloodHazardArea = floodHazardArea === true;
+  const isLowLying = isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea);
+
+  // Suburb check for specific catchment branding
+  const s = String(suburbOrAddress || '').toLowerCase();
+  let catchmentName = 'General Cape Town Catchment';
+  if (s.includes('retreat') || s.includes('cafda') || s.includes('lotus river') || s.includes('grassy park')) {
+    catchmentName = 'Keysers River & Sand River Stormwater Basin';
+  } else if (s.includes('philippi') || s.includes('pelican park') || s.includes('strandfontein')) {
+    catchmentName = 'Cape Flats Aquifer & Lotus River Basin';
+  } else if (s.includes('delft') || s.includes('gugulethu') || s.includes('nyanga') || s.includes('mitchells plain')) {
+    catchmentName = 'Kuils River & Mitchells Plain Stormwater Corridor';
+  } else if (s.includes('woodstock') || s.includes('salt river') || s.includes('maitland')) {
+    catchmentName = 'Salt River & Table Bay Low-Lying Basin';
+  } else if (isLowLying) {
+    catchmentName = 'Cape Flats Stormwater Detention Basin';
+  }
+
+  // Water table estimate
+  let waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)' = '> 3.0m (Deep)';
+  let waterTableDepthM = 4.5;
+  if (isFloodHazardArea || isLowLying) {
+    waterTableDepthEstimate = '< 1.5m (Shallow)';
+    waterTableDepthM = 1.2;
+  } else if (typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 25) {
+    waterTableDepthEstimate = '1.5m - 3.0m (Moderate)';
+    waterTableDepthM = 2.4;
+  }
+
+  // Flood risk tier
+  let floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' = 'Low';
+  if (isFloodHazardArea) {
+    floodRiskTier = 'Critical';
+  } else if (isLowLying && typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 8) {
+    floodRiskTier = 'High';
+  } else if (isLowLying) {
+    floodRiskTier = 'Moderate';
+  }
+
+  // Warnings and alerts
+  let statutoryWarning: string | null = null;
+  if (isFloodHazardArea) {
+    statutoryWarning = 'Statutory 1:50 / 1:100-Year Flood Plain: Parcel intersects designated municipal flood line corridors. Finished Floor Level (FFL) certification and engineering stormwater attenuation mandatory prior to building plan submission.';
+  } else if (isLowLying) {
+    statutoryWarning = 'Low-Lying Stormwater Detention Basin: Property sits within a vulnerable Cape Flats catchment with seasonal stormwater pooling risk under City of Cape Town Stormwater By-Law.';
+  }
+
+  let waterTableAlert: string | null = null;
+  if (isLowLying || isFloodHazardArea) {
+    waterTableAlert = 'Shallow Groundwater Alert: Seasonal water table estimated < 1.5m below ground level. Requires subsurface damp-proofing, tanking membranes, and stormwater detention servitudes.';
+  }
+
+  const recommendations: string[] = [];
+  if (isFloodHazardArea || isLowLying) {
+    recommendations.push('Establish minimum Finished Floor Level (FFL) at least 150mm above highest adjacent finished road curb or 1:50-year flood level.');
+    recommendations.push('Conduct site geotechnical groundwater percolation testing and seasonal water-table logging prior to substructure design.');
+    recommendations.push('Submit a comprehensive Stormwater Management Plan (SWMP) compliant with CoCT Catchment, Stormwater and River Management guidelines.');
+  } else {
+    recommendations.push('Standard municipal stormwater connection applicable; no statutory flood plain restrictions detected.');
+  }
+
+  return {
+    isFloodHazardArea,
+    isLowLyingCatchment: isLowLying,
+    waterTableDepthEstimate,
+    waterTableDepthM,
+    floodRiskTier,
+    catchmentName,
+    hasStatutoryWarning: Boolean(statutoryWarning),
+    statutoryWarning,
+    hasWaterTableAlert: Boolean(waterTableAlert),
+    waterTableAlert,
+    recommendations
+  };
+}
+

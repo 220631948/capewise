@@ -84,7 +84,28 @@
  * ============================================================
  */
 
-import * as turf from '@turf/turf';
+// Modular @turf imports (tree-shaken): the same v7 functions the monolithic
+// @turf/turf barrel re-exports, without the ~1MB barrel weight in vendor-turf.
+// Call sites keep `turf.*` via this shim (zero call-site changes).
+import { point } from '@turf/helpers';
+import bbox from '@turf/bbox';
+import bboxPolygon from '@turf/bbox-polygon';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import buffer from '@turf/buffer';
+import centroid from '@turf/centroid';
+import distance from '@turf/distance';
+import kinks from '@turf/kinks';
+
+const turf = {
+  point,
+  bbox,
+  bboxPolygon,
+  booleanPointInPolygon,
+  buffer,
+  centroid,
+  distance,
+  kinks,
+};
 import { 
   SpatialValidationResult, 
   MunicipalValuationBand, 
@@ -847,13 +868,22 @@ export class SpatialComputationService {
     const joinedFeatures = precincts.features.map((precinct: any) => {
       // Compute bounding box centroid for the precinct polygon
       const bbox = turf.bbox(precinct);
+      const [minX, minY, maxX, maxY] = bbox;
       const bboxPolygon = turf.bboxPolygon(bbox);
       const centroid = turf.centroid(bboxPolygon);
       
-      // Relational spatial join: find incidents within this precinct
-      // (Using booleanPointInPolygon to check if incident falls inside precinct)
-       
+      // PERF OPTIMIZATION (⚡ Bolt): Relational spatial join with O(1) BBox pre-filtering.
+      // Pre-filter candidate points using numerical bounding box checks before invoking
+      // expensive turf.booleanPointInPolygon ray-casting operations on complex precinct rings.
       const incidentsInPrecinct = validIncidents.filter((incident: any) => {
+        const coords = incident.geometry?.coordinates;
+        if (coords && Array.isArray(coords)) {
+          const lng = coords[0];
+          const lat = coords[1];
+          if (lng < minX || lng > maxX || lat < minY || lat > maxY) {
+            return false;
+          }
+        }
         try {
           return turf.booleanPointInPolygon(incident.geometry, precinct.geometry);
         } catch (e) {

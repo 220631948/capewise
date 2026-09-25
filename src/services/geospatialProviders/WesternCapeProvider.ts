@@ -54,6 +54,7 @@ import type {
 } from '@/types/geospatialProvider';
 import {
   CURATED_OPEN_DATASETS,
+  getOpenDatasetById,
   queryOpenDatasetGeoJson
 } from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
@@ -229,7 +230,8 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
-    const item = CURATED_OPEN_DATASETS.find(d => d.id === layerId);
+    // ⚡ O(1) Map lookup instead of O(N) array search
+    const item = getOpenDatasetById(layerId);
     if (item) {
       const payload = await queryOpenDatasetGeoJson(item, {
         bbox: options?.bbox,

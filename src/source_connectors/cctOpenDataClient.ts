@@ -30,7 +30,8 @@
  *   - getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
  *
  * DEPENDENCIES:
- *   - @turf/turf (rewind, cleanCoords, point, buffer, centroid)
+ *   - @turf/helpers (point), @turf/buffer, @turf/centroid, @turf/rewind,
+ *     @turf/clean-coords (modular; never the @turf/turf barrel)
  *   - ../lib/robustFetch (fetchJson with retry/backoff)
  *
  * DATA FLOW:
@@ -61,6 +62,8 @@
  *     allotmentArea corrected to use Shape__Area (m²) not OFC_SBRB_NAME.
  *     suburb added as separate field. provenance sourceId corrected to
  *     'cct-property-featureserver'.
+ *   - 2026-09-16 perf: modular @turf/* imports replace the @turf/turf barrel
+ *     (zero call-site changes via `turf` shim).
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
@@ -70,7 +73,15 @@
  * ============================================================
  */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
-import * as turf from '@turf/turf';
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import { point } from '@turf/helpers';
+import buffer from '@turf/buffer';
+import centroid from '@turf/centroid';
+import rewind from '@turf/rewind';
+import cleanCoords from '@turf/clean-coords';
+
+const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
 
@@ -421,11 +432,8 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // ============================================================
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
-export const CCT_OPEN_DATA_CONFIG = {
-  parcelsEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
-  zoningEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
-  openDataPortalQueryUrl: 'https://opendata.arcgis.com/api/v3/datasets',
-};
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+export { CCT_OPEN_DATA_CONFIG };
 
 async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
   const origin = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');

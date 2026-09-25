@@ -41,6 +41,7 @@
  * ============================================================
  */
 import { ErfRecord } from '@/hooks/useErfSearch';
+import { formatSyntheticSg26 } from '@/types/domain';
 import * as turf from '@turf/turf';
 
 export interface MunicipalAreaCode {
@@ -265,21 +266,25 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): E
 
   const areaSizeSqm = 450 + (erfInt % 1200);
   const valuationZar = Math.round((targetArea.avgLandValueZar * (0.6 + (erfInt % 100) / 100)) / 100000) * 100000;
+  const syntheticSg26 = formatSyntheticSg26(erfNum, targetArea.suburb);
 
   return {
     id: `erf-direct-${erfNum}`,
     erfNumber: erfNum,
     allotmentArea: targetArea.suburb,
+    suburb: targetArea.suburb,
     address: `Erf ${erfNum}, ${targetArea.suburb}, Cape Town (${targetArea.code})`,
     center: { lat, lng },
     geometry: parcelGeometry,
+    sg26Code: syntheticSg26,
     parcelFeature: {
       type: "Feature",
       geometry: parcelGeometry,
       properties: {
         OBJECTID: erfInt,
         ERF_NMBR: erfNum,
-        Town_name: targetArea.suburb
+        Town_name: targetArea.suburb,
+        SG26_CODE: syntheticSg26
       }
     },
     status: 'statutory_verified',

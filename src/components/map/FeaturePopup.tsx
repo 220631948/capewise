@@ -52,9 +52,10 @@
  */
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
-import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Sparkles, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
+import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Sparkles, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
+import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
@@ -152,6 +153,13 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
   const erfNo = props.ERF_NO || props.erf_no || props.erfNumber || props.PARCEL_ID || props.OBJECTID || 'N/A';
   const suburb = props.SUBURB || props.suburb || props.address || 'Cape Town Metro';
+
+  // Environmental low-lying stormwater catchment check
+  const isLowLyingCatchment = isCapeFlatsLowLyingCatchment(
+    suburb,
+    undefined,
+    Boolean(props.floodHazardArea || props.isFloodHazard)
+  );
 
   // Extract owner classification & extent parameters
   const ownerTypeRaw = props.OWNER_TYPE || props.ownerType || props.OWNERSHIP_CATEGORY || props.ownershipCategory || props.OWNER_CATEGORY || props.OWNER_NAME || props.OWNER || props.PROP_TYPE || '';
@@ -324,6 +332,23 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   </span>
                 </div>
               </div>
+
+              {/* Environmental Hazard Alert Badge */}
+              {isLowLyingCatchment && (
+                <div className="bg-cyan-950/60 border border-cyan-700/60 p-2.5 rounded-lg space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[9px] uppercase font-bold text-cyan-300 tracking-wider flex items-center gap-1">
+                      <Waves className="w-3 h-3 text-cyan-400" /> Stormwater Catchment
+                    </span>
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                      🌊 Shallow Water Table
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-cyan-200/90 leading-tight">
+                    Low-lying Cape Flats basin. Subsurface stormwater detention required under City of Cape Town Stormwater By-Law.
+                  </p>
+                </div>
+              )}
 
               {/* 1. Basic Erf Details Grid */}
               <div className="grid grid-cols-2 gap-2">
