@@ -66,8 +66,10 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-22 (Swarm P0): Wired evaluateFloodAndWaterTableRisk and passed floodRiskTier to ParcelStatutoryBadgeBar.
  *   - 2026-09-21 (Task 4): Added ParcelStatutoryBadgeBar above DrawerTabBar for
  *     at-a-glance statutory intelligence (zoning, extent, rates, FAR, height).
+
  *   - 2026-09-14: Wire dynamic CoCT Heritage Protection Overlay Zone (HPOZ) evaluation
  *     via HeritageService into the relevant overlays summary strip (Task 1).
  *   - 2026-09-14 (Architecture & React 19 Fix): Refactored component lifecycle into
@@ -154,7 +156,7 @@ import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
 import { calculatePropertyValuation } from '@/services/valuationService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
-import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
 import * as turf from '@turf/turf';
 import { getTransactionHistory, getValuationTrends } from '@/services/historyService';
 import { detectOwnershipChange } from '@/services/ownershipService';
@@ -504,6 +506,26 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     return isCapeFlatsLowLyingCatchment(sub, elevation, feature.floodHazardArea);
   }, [feature, elevation]);
 
+  // Comprehensive flood & water table risk evaluation
+  const floodWaterRisk = useMemo(() => {
+    if (!feature) return null;
+    const sub = String(feature.suburb || feature.allotmentArea || feature.address || '');
+    const featAny = feature as unknown as Record<string, unknown>;
+    const elevationM = typeof elevation === 'number' && !isNaN(elevation) ? elevation : null;
+    const isFlood = Boolean(
+      feature.floodHazardArea ||
+      featAny.floodHazardArea ||
+      (featAny.properties as Record<string, unknown> | undefined)?.FLOOD_HAZARD
+    );
+    const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : undefined);
+    const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : undefined);
+    const coords: [number, number] | null = (typeof lng === 'number' && typeof lat === 'number' && Number.isFinite(lng) && Number.isFinite(lat))
+      ? [lng, lat]
+      : null;
+    return evaluateFloodAndWaterTableRisk(sub, elevationM, isFlood, coords);
+  }, [feature, elevation]);
+
+
   // DMS 2015 Statutory Development Rights Envelope
   const zoningEnvelope = useMemo(() => {
     const rawZ = String(feature?.zoning || feature?.zoningCategory || 'SR1');
@@ -703,6 +725,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           monthlyRatesZar={coctRatesResult?.monthlyPropertyRatesZar}
           far={zoningEnvelope?.floorFactor}
           buildingHeightM={zoningEnvelope?.maxHeightM}
+          floodRiskTier={floodWaterRisk?.floodRiskTier}
           className="px-4 pb-2"
         />
       )}
@@ -2421,9 +2444,49 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           onClose={() => setIsAddDealOpen(false)}
           initialData={{
             parcelId: String(feature.erfNumber || feature.id),
+            erfNumber: feature.erfNumber ? String(feature.erfNumber) : undefined,
             projectName: `Acquisition: ERF ${feature.erfNumber || feature.id} ${feature.allotmentArea || ''}`.trim(),
             address: feature.address || feature.allotmentArea || 'Cape Town Metro',
+            coordinates: (feature.center?.lng != null && feature.center?.lat != null) 
+              ? [feature.center.lng, feature.center.lat] 
+              : undefined,
             value: feature.lastValuation || feature.landValue || 0,
+            valuationTier: (feature.lastValuation || feature.landValue || 0) > 0 
+              ? DataConfidenceTier.VERIFIED 
+              : DataConfidenceTier.UNAVAILABLE,
+            areaSqm: Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
+            areaTier: (feature.properties as any)?.['SHAPE.STArea()'] 
+              ? DataConfidenceTier.VERIFIED 
+              : (feature.areaSqm ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE),
+            zoningEnvelope: {
+              zoningCode: zoningEnvelope.zoningCode,
+              description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
+              floorFactor: zoningEnvelope.floorFactor,
+              maxHeightMeters: zoningEnvelope.maxHeightM,
+              maxCoveragePercent: zoningEnvelope.coveragePct,
+              primaryPermittedUses: [zoningEnvelope.primaryUses],
+              riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
+            },
+            spatialFindings: [
+              ...(heritageStatus && heritageStatus.status !== 'clear' ? [{
+                id: `heritage-${feature.id}`,
+                title: 'Heritage Protection Overlay (HPOZ)',
+                tier: heritageStatus.status === 'inside' ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
+                source: 'CoCT HPOZ Register',
+                details: heritageStatus.status === 'inside' 
+                  ? `${heritageStatus.zoneName} (${heritageStatus.grade || 'Statutory'})` 
+                  : `Within 50m buffer of ${heritageStatus.zoneName}`,
+                timestamp: new Date().toISOString(),
+              }] : []),
+              ...(floodWaterRisk ? [{
+                id: `flood-${feature.id}`,
+                title: 'Flood & Catchment Hazard',
+                tier: floodWaterRisk.isFloodHazardArea ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
+                source: 'CoCT Catchment Planning',
+                details: `${floodWaterRisk.floodRiskTier} Risk · ${floodWaterRisk.catchmentName}${floodWaterRisk.statutoryWarning ? ` · ${floodWaterRisk.statutoryWarning}` : ''}`,
+                timestamp: new Date().toISOString(),
+              }] : []),
+            ],
             notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0}m²`,
             stage: 'lead',
             priority: 'Medium',
