@@ -24,7 +24,7 @@
  *   - generatePlanningFeasibility(assembly, proposed)
  *
  * DEPENDENCIES:
- *   - @turf/turf (union, area, length)
+ *   - @turf/union, @turf/area, @turf/length (modular; never the barrel)
  *   - @/utils/zoningLookup (getZoningDetails, ZoningRestrictionDetails)
  *   - @/services/geminiService (getGeminiClient)
  *   - @/types/siteAssembly (AssembledParcel, BulkScenario, StatutoryFeasibilityReport)
@@ -38,13 +38,19 @@
  * CHANGE NOTES:
  *   - Uses turf.union with featureCollection handling
  *   - Fallback calculation provides deterministic CoCT municipal statutory calculations
+ *   - 2026-09-16 perf: modular @turf/union + @turf/area + @turf/length replace
+ *     the @turf/turf barrel (zero call-site changes).
  *
  * AI AGENT NOTES:
  *   - Ensure standard residential tariff (0.0063) vs commercial tariff (0.0126) matches AGENTS.md §5
  * ============================================================
  */
 
-import { union, area, length } from '@turf/turf';
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import union from '@turf/union';
+import area from '@turf/area';
+import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import type { 

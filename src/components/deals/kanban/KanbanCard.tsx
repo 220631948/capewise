@@ -13,9 +13,9 @@
  *   - Render deal metadata: projectName, parcelId/address, value,
  *     monthlyRatesZar, netAnnualYield/score, priority badge,
  *     assignedTo/ownerUid, createdAt/updatedAt, target date,
- *     nextAction, notes preview, erf link, zoning/FAR
+ *     nextAction, notes preview, erf link, zoning/FAR, evidence snapshot
  *   - Provide grip handle via useSortable listeners/attributes
- *   - Emit onLocate, onAdvance, onPrev callbacks for stage moves
+ *   - Emit onLocate, onAdvance, onPrev, onSelect callbacks
  *   - Keep touch targets ≥44px and keyboard operable
  *
  * ARCHITECTURE ROLE:
@@ -26,7 +26,7 @@
  *
  * KEY ELEMENTS:
  *   - KanbanCard (exported React.FC)
- *   - Props: deal (enriched), stageConfig, onLocate, onAdvance, onPrev
+ *   - Props: deal (enriched), stageConfig, onLocate, onAdvance, onPrev, onSelect
  *
  * DEPENDENCIES:
  *   - react
@@ -35,12 +35,12 @@
  *   - react-router (Link)
  *   - @/types/domain (DealPriority)
  *   - @/lib/utils (cn)
- *   - lucide-react (GripVertical, MapPin, Calendar, Clock3, User, etc.)
+ *   - lucide-react (GripVertical, MapPin, Calendar, Clock3, User, Building2, Map, FileText, ChevronLeft, ChevronRight, FileCheck, ShieldCheck)
  *
  * DATA FLOW:
  *   Input:
  *     deal (Deal & enriched fields), stageConfig (badge/color)
- *     callbacks for locate/advance/prev
+ *     callbacks for locate/advance/prev/select
  *   Output:
  *     Card JSX with drag transform/style and action buttons
  *
@@ -48,6 +48,8 @@
  *   - Extracted from DealsPage DraggableDealCard inline definition
  *     into dedicated file per AGENTS.md §10 and MapPage god-file rule
  *   - Retains exact visual contract so existing exports/tests still pass
+ *   - 2026-09-25: Added onSelect callback to open slide-over DealDossierDrawer,
+ *     visual evidence dossier snapshot indicator, and surface-token compliance.
  *
  * AI AGENT NOTES:
  *   - Do not re-implement yield or CoCT math here — consume enriched deal
@@ -58,7 +60,7 @@
 
 import React from 'react';
 import { Link } from 'react-router';
-import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
+import { GripVertical, MapPin, Calendar, Clock3, User, Building2, Map as MapIcon, FileText, ChevronLeft, ChevronRight, FileCheck } from 'lucide-react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
@@ -92,9 +94,10 @@ interface KanbanCardProps {
   onLocate: () => void;
   onAdvance: () => void;
   onPrev: () => void;
+  onSelect?: () => void;
 }
 
-export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLocate, onAdvance, onPrev }) => {
+export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLocate, onAdvance, onPrev, onSelect }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: deal.id, data: { stage: deal.stage } });
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -108,7 +111,14 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
     <div
       ref={setNodeRef}
       style={style}
-      className="bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left"
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, a, input, select')) return;
+        onSelect?.();
+      }}
+      className={cn(
+        "bg-surface-800 hover:bg-surface-700 border border-surface-700/80 hover:border-primary-500/50 rounded-xl p-3.5 transition-all shadow-md group flex flex-col justify-between gap-2.5 text-left",
+        onSelect && "cursor-pointer"
+      )}
       role="article"
       aria-label={`${deal.projectName} — ${stageConfig.badge}`}
     >
@@ -124,7 +134,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
             >
               <GripVertical className="h-3.5 w-3.5" aria-hidden />
             </button>
-            <h3 className="font-bold text-xs text-white group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">{deal.projectName}</h3>
+            <h3 className="font-bold text-xs text-surface-100 group-hover:text-primary-400 transition-colors font-display line-clamp-1 min-w-0">{deal.projectName}</h3>
           </div>
           <span
             className={cn(
@@ -177,6 +187,26 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
             </span>
           )}
         </div>
+
+        {deal.evidenceDossier && (
+          <div className="flex items-center gap-1.5 text-[9px] font-mono mb-2 flex-wrap">
+            <span className="inline-flex items-center gap-1 bg-primary-500/10 text-primary-400 border border-primary-500/20 px-2 py-0.5 rounded-full">
+              <FileCheck className="h-3 w-3" />
+              v{deal.evidenceDossier.snapshotVersion} Snapshot
+            </span>
+            {deal.evidenceDossier.dueDiligenceChecklist && deal.evidenceDossier.dueDiligenceChecklist.length > 0 && (
+              <span className={cn(
+                "px-1.5 py-0.5 rounded-full border text-[9px]",
+                deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length === deal.evidenceDossier.dueDiligenceChecklist.length
+                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                  : "bg-amber-500/10 text-amber-400 border-amber-500/20"
+              )}>
+                DD: {deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length}/{deal.evidenceDossier.dueDiligenceChecklist.length}
+              </span>
+            )}
+          </div>
+        )}
+
         <p className="text-[10px] text-surface-300 bg-surface-900/60 p-2 rounded-lg border border-surface-800 mb-1 leading-relaxed">
           <span className="font-semibold text-surface-200">Next:</span> {nextActionForStage(deal.stage as string)}
         </p>
@@ -192,10 +222,21 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
           >
             <MapIcon className="h-3 w-3" aria-hidden /> Map
           </button>
-          <Link to={`/app/parcel/${deal.parcelId}`} className="min-h-[44px] text-[11px] text-surface-400 hover:text-white flex items-center gap-1 font-medium" title="View Parcel Dossier">
-            <FileText className="h-3 w-3" aria-hidden /> Dossier
-          </Link>
-          <Link to={`/app/parcel/${deal.parcelId}`} className="hidden sm:inline-flex min-h-[44px] text-[11px] text-surface-500 hover:text-white items-center gap-1">
+          {onSelect ? (
+            <button
+              type="button"
+              onClick={onSelect}
+              className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500 rounded px-1"
+              title="Open In-Pipeline Intelligence Dossier"
+            >
+              <FileText className="h-3 w-3" aria-hidden /> Dossier
+            </button>
+          ) : (
+            <Link to={`/app/parcel/${deal.parcelId}`} className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium" title="View Parcel Dossier">
+              <FileText className="h-3 w-3" aria-hidden /> Dossier
+            </Link>
+          )}
+          <Link to={`/app/parcel/${deal.parcelId}`} className="hidden sm:inline-flex min-h-[44px] text-[11px] text-surface-500 hover:text-surface-100 items-center gap-1">
             <Building2 className="h-3 w-3" aria-hidden /> ERF
           </Link>
         </div>
@@ -205,7 +246,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               type="button"
               onClick={onPrev}
               aria-label={`Move ${deal.projectName} to previous stage`}
-              className="p-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Previous Stage"
             >
               <ChevronLeft className="h-3 w-3" aria-hidden />
@@ -216,7 +257,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               type="button"
               onClick={onAdvance}
               aria-label={`Advance ${deal.projectName} to next stage`}
-              className="p-1 rounded bg-primary-600 hover:bg-primary-500 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded bg-primary-600 hover:bg-primary-500 text-surface-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Advance Stage"
             >
               <ChevronRight className="h-3 w-3" aria-hidden />

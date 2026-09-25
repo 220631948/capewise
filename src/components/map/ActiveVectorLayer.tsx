@@ -52,6 +52,11 @@
  *     overlays (loading, zoom-gating) to MapCanvasStatusOverlay to prevent overlapping pills.
  *     Fixed useVectorTiles branch evaluation and source-layer mapping ('properties' for cadastre).
  *   - 2026-09-08: Passed layerId to validate so schema rules scope appropriately to layer type.
+ *   - 2026-09-14: Added thematic color mapping for CoCT Urban Development Zones (cct-udz-boundary)
+ *     matching authoritative corridor demarcations in mapLayerRegistry.
+ *   - 2026-09-20 (Task 2): Removed intrusive floating center schema error banner;
+ *     schema diagnostics are now dispatched via window events and stored in
+ *     window.vectorActiveLayersDiagnostics so the map canvas remains clear.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -62,7 +67,7 @@
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
-import { AlertCircle, ShieldAlert, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
 
@@ -128,19 +133,34 @@ export const ActiveVectorLayer: React.FC<{
   }, [data]);
 
   const thematicFill = useMemo(() => {
+    if (layerId === 'cct-udz-boundary' || layerId === 'udz') {
+      return [
+        'match',
+        ['get', 'id'],
+        'udz-cct-inner-city', '#7c3aed',
+        'udz-cct-woodstock-saltriver', '#9333ea',
+        'udz-cct-voortrekker-bellville', '#a855f7',
+        config?.color || '#8b5cf6'
+      ] as any;
+    }
     if (THEMATIC_LAYER_IDS.has(layerId)) return buildZoningFillExpression(config?.color || '#3b82f6') as any;
     if (LAND_USE_TIER_IDS.has(layerId)) return config?.color || '#3b82f6';
     return null;
   }, [layerId, config?.color]);
   const isCadastre = layerId === 'erf_boundaries' || layerId.includes('cadastre');
-  const isThematic = THEMATIC_LAYER_IDS.has(layerId);
+  const isThematic = THEMATIC_LAYER_IDS.has(layerId) || layerId === 'cct-udz-boundary' || layerId === 'udz';
   const effectiveFillOpacity = useMemo(() => {
     if (isCadastre) return ZONING_OPACITY.cadastreFill * opacity;
     if (isThematic) return Math.min(ZONING_OPACITY.fill, ZONING_OPACITY.fillMaxWithSlider) * opacity;
     const base = (config as any)?.fillOpacity ?? 0.35;
     return Math.min(base, ZONING_OPACITY.fillMaxWithSlider) * opacity;
   }, [isCadastre, isThematic, config, opacity]);
-  const thematicOutline = useMemo(() => buildZoningOutlineExpression(!!themeConfig?.highContrast), [themeConfig?.highContrast]);
+  const thematicOutline = useMemo(() => {
+    if (layerId === 'cct-udz-boundary' || layerId === 'udz') {
+      return '#7c3aed';
+    }
+    return buildZoningOutlineExpression(!!themeConfig?.highContrast);
+  }, [layerId, themeConfig?.highContrast]);
   const processedData = useMemo(() => ({
     ...data,
     features: validFeatures
@@ -158,6 +178,27 @@ export const ActiveVectorLayer: React.FC<{
       }
     };
   }, [processedData, layerId]);
+
+  useEffect(() => {
+    const w = window as any;
+    if (!w.vectorActiveLayersDiagnostics) {
+      w.vectorActiveLayersDiagnostics = {};
+    }
+    if (validationResult) {
+      w.vectorActiveLayersDiagnostics[layerId] = validationResult;
+      window.dispatchEvent(new CustomEvent('vector-layer-schema-diagnostics', {
+        detail: { layerId, validationResult }
+      }));
+      if (!validationResult.isValid) {
+        console.warn(`[ActiveVectorLayer] Schema missing fields for layer ${layerId}:`, validationResult.missingFields);
+      }
+    }
+    return () => {
+      if (w.vectorActiveLayersDiagnostics) {
+        delete w.vectorActiveLayersDiagnostics[layerId];
+      }
+    };
+  }, [validationResult, layerId]);
 
   const isPolygon = validFeatures[0]?.geometry?.type?.includes('Polygon');
 
@@ -231,12 +272,6 @@ export const ActiveVectorLayer: React.FC<{
 
   return (
     <>
-      {validationResult && !validationResult.isValid && !loading && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-amber-50 border border-amber-200 px-4 py-2 rounded-lg shadow-lg z-[100] text-sm font-medium text-amber-800 flex items-center gap-2 max-w-md">
-          <ShieldAlert className="w-5 h-5 text-amber-500 shrink-0" />
-          <span className="truncate">Schema Missing: {validationResult.missingFields.join(', ')}</span>
-        </div>
-      )}
       {isPolygon ? (
         <Source id={`src-${layerId}`} type="geojson" data={processedData}>
           <Layer

@@ -23,6 +23,7 @@
  *   - createDefaultRegistry
  *   - findTool
  *   - Phase 3 env + AI tools (env_solar, env_airquality, gemini_area_summary)
+ *   - tax_udz_simulator (SARS Section 13quad tax amortization tool)
  *
  * DEPENDENCIES:
  *   - ./spatialBuffer (spatialBufferTool)
@@ -32,6 +33,7 @@
  *   - ./osmQuery (createOsmQueryTool)
  *   - ./osmGeocoder (createOsmGeocoderTool)
  *   - ./evidenceCompile (evidenceCompileTool)
+ *   - ./taxUdzSimulator (createTaxUdzSimulatorTool)
  *   - ../types (CapeWiseTool, AgentEngineDeps)
  *
  * DATA FLOW:
@@ -47,6 +49,7 @@
  *     osm_geocoder from Nominatim); both are zero-cent Tier-1 egress tools.
  *   - 2026-09-12 (Phase 3): Registered env_solar, env_airquality (Tier-1,
  *     zero-cent), gemini_area_summary (Tier-2, zero-cent, auth-gated).
+ *   - 2026-09-14: Registered tax_udz_simulator (Tier-0, zero-cent, statutory SARS 13quad).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -69,6 +72,7 @@ import { envSolarTool } from './envSolar';
 import { envAirQualityTool } from './envAirQuality';
 import { geminiAreaSummaryTool } from './geminiAreaSummary';
 import { createNeighborhoodProfileTool } from './neighborhoodProfile';
+import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
 
 export type {
   CapeWiseTool,
@@ -96,6 +100,7 @@ export function createDefaultRegistry(
     widen(envAirQualityTool),
     widen(geminiAreaSummaryTool),
     widen(createNeighborhoodProfileTool(deps)),
+    widen(createTaxUdzSimulatorTool(deps)),
     widen(evidenceCompileTool),
   ];
 }

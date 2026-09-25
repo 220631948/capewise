@@ -38,6 +38,7 @@
  *
  * DEPENDENCIES:
  *   - ../hooks/useErfSearch (ErfRecord type)
+ *   - @/lib/firebase (auth.currentUser.getIdToken for chat/insights Bearer)
  *   - @/lib/firebaseAi (firebaseAi, AiProvider)
  *   - /api/gemini server proxy endpoint (server.ts) via fetch
  *
@@ -58,6 +59,9 @@
  *   - All fetch payloads are keyed by `action` ('parseQuery' | 'chat' |
  *     'insights') — the server routes on this field.
  *   - Typography audit: corrected local deterministic engine string.
+ *   - 2026-09-14 (TD-1): chat/insights proxy paths forward the Firebase ID
+ *     token (Authorization Bearer); guests/401 degrade to local fallbacks
+ *     (chat/parcel) or null (text/report); parseQuery stays public.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -72,10 +76,33 @@
  */
 
 import { ErfRecord } from "../hooks/useErfSearch";
+import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
+
+/**
+ * Resolve the current Firebase ID token for authenticated /api/gemini
+ * chat/insights calls. Returns null for guests (no signed-in user).
+ */
+async function resolveIdToken(): Promise<string | null> {
+  try {
+    return (await auth.currentUser?.getIdToken()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build fetch headers for an authenticated proxy path. Guests get no
+ * Bearer token; callers degrade to local fallbacks on missing token/401.
+ */
+function authHeaders(idToken: string | null): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+  return headers;
+}
 
 export interface SpatialQueryFilters {
   priceMin?: number;
@@ -151,10 +178,16 @@ export const geminiService = {
    * Generates a conversational response about market trends via server proxy.
    */
   async *streamMarketChat(query: string, viewportStats: Record<string, unknown>) {
+    // Guests (no ID token) degrade to the local deterministic engine.
+    const idToken = await resolveIdToken();
+    if (!idToken) {
+      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>);
+      return;
+    }
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(idToken),
         body: JSON.stringify({
           action: 'chat',
           payload: {
@@ -163,7 +196,12 @@ export const geminiService = {
           }
         })
       });
-      
+
+      // HTTP 401 (missing/invalid token) degrades to local fallback, never a crash.
+      if (response.status === 401) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>);
+        return;
+      }
       const data = await response.json();
       if (response.status === 429 || data.isQuotaExceeded) {
         yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
@@ -182,16 +220,20 @@ export const geminiService = {
    * Generic text generation utility via server proxy.
    */
   async generateText(prompt: string, systemInstruction: string = SYSTEM_INSTRUCTION): Promise<string | null> {
+    // Guests (no ID token) see unavailable (null); callers already null-handle.
+    const idToken = await resolveIdToken();
+    if (!idToken) return null;
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(idToken),
         body: JSON.stringify({
           action: 'insights',
           payload: { prompt, systemInstruction }
         })
       });
-      
+
+      if (response.status === 401) return null;
       const data = await response.json();
       if (response.status === 429 || data.isQuotaExceeded) {
         return data.error;
@@ -204,10 +246,13 @@ export const geminiService = {
   },
 
   async generateAdvancedReport(prompt: string, enableThinking: boolean = true, enableSearch: boolean = true): Promise<string | null> {
+    // Guests (no ID token) see unavailable (null); callers already null-handle.
+    const idToken = await resolveIdToken();
+    if (!idToken) return null;
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(idToken),
         body: JSON.stringify({
           action: 'insights',
           payload: { 
@@ -218,7 +263,8 @@ export const geminiService = {
           }
         })
       });
-      
+
+      if (response.status === 401) return null;
       const data = await response.json();
       if (response.status === 429 || data.isQuotaExceeded) {
         return data.error;
@@ -329,14 +375,23 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
 
     // PATH B — /api/gemini server proxy (with graceful local heuristic fallback)
     try {
+      const idToken = await resolveIdToken();
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(idToken),
         body: JSON.stringify({
           action: 'insights',
           payload: { prompt, systemInstruction: SYSTEM_INSTRUCTION },
         }),
       });
+
+      // HTTP 401 (guest/expired token) routes to the local fallback below,
+      // never an error yield — guests keep working parcel insights.
+      if (response.status === 401) {
+        console.info("[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine.");
+        yield* this.streamLocalParcelInsights(parcel, context);
+        return;
+      }
 
       if (response.ok) {
         const data = await response.json();

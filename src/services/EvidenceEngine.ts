@@ -154,15 +154,16 @@ export class EvidenceEngine {
       }
       return results;
     } catch (err: any) {
-      // Fallback for missing Firestore composite index
+      // Fallback for missing Firestore composite index (still server-side tenant scoped)
       const qFallback = query(
         collection(db, 'project_evidence'),
+        where('tenantId', '==', tenantId),
         where('propertyId', '==', propertyId)
       );
       const snap = await getDocs(qFallback);
       let results = snap.docs
         .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => !d.tenantId || d.tenantId === tenantId);
+        .filter(d => d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -200,12 +201,13 @@ export class EvidenceEngine {
     } catch (err: any) {
       const qFallback = query(
         collection(db, 'project_evidence'),
+        where('tenantId', '==', tenantId),
         where('projectId', '==', projectId)
       );
       const snap = await getDocs(qFallback);
       const results = snap.docs
         .map(d => d.data() as VerifiedEvidenceItem & { tenantId?: string })
-        .filter(d => !d.tenantId || d.tenantId === tenantId);
+        .filter(d => d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.provenance?.capturedAt || 0).getTime();
@@ -266,12 +268,13 @@ export class EvidenceEngine {
     } catch (err: any) {
       const qFallback = query(
         collection(db, 'spatial_findings'),
+        where('tenantId', '==', tenantId),
         where('propertyId', '==', propertyId)
       );
       const snap = await getDocs(qFallback);
       const results = snap.docs
         .map(d => d.data() as SpatialFinding & { tenantId?: string })
-        .filter(d => !d.tenantId || d.tenantId === tenantId);
+        .filter(d => d.tenantId === tenantId);
 
       results.sort((a, b) => {
         const timeA = new Date(a.createdAt || 0).getTime();

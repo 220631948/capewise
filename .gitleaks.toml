@@ -1,0 +1,32 @@
+# CapeWise gitleaks configuration.
+# Allows gitleaks (CLI + CI `gitleaks/gitleaks-action@v3`) to share one
+# allowlist for repository-wide classified false positives. Config lives at
+# the repo root so the GitHub Actions runner auto-detects it.
+
+title = "CapeWise gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Classified false positives across CapeWise repo (see AGENTS.md) — all reviewed 2026-09-21"
+regexes = [
+    # firebase-applet-config.json L4 — public Firebase web-client config
+    # (apiKey) and AI Studio legacy project config; also flagged by
+    # gcp-api-key / generic-api-key rules.
+    '''AIzaSyC_jpprSqbuZkntGzKO_4I0NUlw1FF_n_Y''',
+    # src/services/planning/UrbanObservatoryService.ts L129 — API indicator
+    # key constant, not a credential (generic-api-key rule).
+    '''c3_complaints_30d_velocity''',
+    # HANDOVER.md L35 — documented reference to a public Firebase config apiKey.
+    '''AIzaSyBmBtBdDCEO9quKb_rrxxAJKoo8ztxpA1s''',
+    # firebase-applet-config.json L4 — second public project apiKey value.
+    '''AIzaSyA4QO3vW3mXG51GzKO_4I0NUlw1FF_n_Y''',
+    # src/pages/app/TenantSettingsPage.tsx — demo/example API key toggle
+    # values and client-template prefixes (cw_<random hex>). Literals are
+    # intentional fixtures, not secrets.
+    '''cw_live_839f20fa94bc28a1c8902ef701aa''',
+    '''cw_test_4810dbce190d3d02cbfa817290f1''',
+    # src/utils/mapsDiagnostics.ts STORAGE_KEY — diagnostic flag tag string.
+    '''capewise_maps_diagnostics_v1''',
+]

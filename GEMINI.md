@@ -125,7 +125,8 @@ const responseSchema = {
 
 ## 6. Documentation Freshness
 
-*   **Last Verified:** `2026-09-08`
+*   **Last Verified:** `2026-09-20` — GA4 consent flow (`src/services/analytics/**`, AGENTS.md §15) and agent-harness docs (AGENTS.md/CLAUDE.md/GEMINI.md/copilot-instructions + §8 MCP/skills reference); no changes to §1–§5 (Gemini/AI) domains.
+*   **No-Overlap Note (2026-09-20):** GA4 consent analytics are client-side gtag only — no coupling with Gemini/AI services; nothing in §1–§5 changes.
 *   **Verification Scope:** `package.json`, `functions/package.json`, `server.ts` (`/api/gemini`, `/api/spatial-analyze`), `src/services/geminiService.ts`, `src/lib/firebaseAi.ts`, `functions/src/gisAgent.ts`, `.env.example`, `.github/workflows/ci.yml`.
 *   **Repository State:** Dual-AI (proxy + Firebase AI Logic); server models `gemini-3-flash-preview` / `gemini-3.5-flash` / `gemini-2.5-flash` / `gemini-3.1-pro-preview`; client default `gemini-2.5-flash` (+lite alternate).
 *   **Known Documentation Gaps:** `gemini-2.5-pro` has no `server.ts` call site (documented tier only); `docs/ai/gemini-integration.md` is non-authoritative (FastAPI/Next.js/Ollama).
@@ -148,4 +149,30 @@ const responseSchema = {
     - Pre-commit secret scan: Ensure zero passwords, API keys, private tokens, or credentials exist in the diff.
     - Run `npx eslint --quiet "src/"` and `npx tsc --noEmit` before merging or pushing.
     - Trigger and verify GitHub Actions workflows (`CI & Security Checks`, CodeQL) via `gh` CLI.
+
+---
+
+## 8. MCP Tools & Skills Usage (Agent Extensions)
+
+*   **Load-Skill-Before-Acting Rule:** when a task matches a skill's description, load the skill via the skill tool before acting (design, code, CLI, or research work); do not skip when a matching skill exists.
+*   **Curated skills (partial, repo-relevant):** `frontend-design`, `ui-ux-pro-max`, `maplibre-vector-tiles`, `gdal-geojson-processing` / `gdal-pipeline`, `spatial-analysis`, `postgis-spatial-sql` / `postgis-optimizer`, `firebase-basics` / `firebase-firestore` / `firebase-security-rules-architect` / `firebase-hosting-basics` / `firebase-auth-basics`, `drizzle-orm`, `nodejs-backend-patterns` / `nodejs-best-practices` / `nodejs-express-server`, `accessibility` / `frontend-a11y`, `seo`, `react-patterns` / `react-performance`, `tailwind-css-patterns` / `tailwind-v4-shadcn`, `typescript-advanced-types`, `git-workflow-and-versioning` / `git-pushing`, `verification-before-completion`, `deployment-patterns`, `security-analysis` / `security-review`.
+*   **Extension layers:** Skills, Plugins, and Connectors are THREE separate surfaces (`https://claude.ai/directory/skills`, `/plugins`, `/connectors`); never blend them into one list. Plugin-provided MCP servers run ALONGSIDE manually configured servers; track MCP by provenance.
+*   **Inbound MCP server reference (configured):**
+    *   `context7` — current library/framework docs (`resolve-library-id` → `query-docs`, ≤3 calls/question; scoped, single-concept queries).
+    *   `chrome-devtools` — real-browser testing/debugging (snapshots, console/network inspection, Lighthouse).
+    *   `github` — issues/PRs/releases/code search; `gh` CLI for workflow/check verification; pending-review workflow for line comments.
+    *   `firecrawl` — web search/scrape/map/research agents; `developer` / `research` / `pdf` / `github` categories.
+    *   `engraphis` — durable memory: proactive recall at session start, remember durable facts, start/end sessions for multi-step tasks.
+    *   `supermemory` — persistent memory search/store (`search` / `add` / `list` with user|project scope).
+    *   `cloudflare` — Cloudflare docs + API execution (`cloudflare_docs`, `cloudflare_search`, `cloudflare_execute`).
+    *   `terraform` — registry lookups (resource argument details, module search, provider guides).
+    *   `supabase` — Postgres projects/migrations/edge functions; `apply_migration` touches remote — explicit consent only.
+    *   `postgres` / `sqlite` — read-only verification queries; destructive DDL requires explicit consent.
+    *   `sentry` — issue/event search; Seer root-cause analysis (`analyze_issue_with_seer`); issue updates only when requested.
+    *   `sonarqube` — quality gates, issues, hotspots, measures.
+    *   `playwright` — browser automation; prefer a11y snapshots over screenshots for actions.
+    *   `desktop-commander` — local file/terminal/process work; REPL processes (`python3 -i` / `node -i`) for local file analysis.
+    *   `browser-use` — direct CDP browser control for automation/scraping/testing.
+    *   Web search/fetch — `brave-search`, `exa`, `websearch`, `webfetch`, `fetch` (current events/general research; library docs go to context7 / cloudflare docs first).
+*   **Tool discipline:** skills before tools; Read/Grep/Glob for reads, Edit/Write for writes; REPL processes for local data analysis; docs tools before web search for library/vendor questions; engraphis for durable facts only; AGENTS.md §16 wins on any conflict.
 

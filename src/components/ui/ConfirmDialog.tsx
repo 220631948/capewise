@@ -16,10 +16,11 @@
  *
  * KEY ELEMENTS:
  *   - ConfirmDialog component
- *   - ConfirmDialogProps interface (open, onOpenChange, title, description, confirmText, cancelText, variant, onConfirm, onCancel)
+ *   - ConfirmDialogProps interface (open, onOpenChange, title, description, confirmText, cancelText, variant, isLoading, onConfirm, onCancel)
  *
  * DEPENDENCIES:
  *   - @/components/ui/AlertDialog (all subcomponents)
+ *   - lucide-react (Loader2)
  *
  * DATA FLOW:
  *   Input:
@@ -37,6 +38,7 @@
  */
 
 import * as React from "react";
+import { Loader2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,6 +58,7 @@ interface ConfirmDialogProps {
   confirmText?: string;
   cancelText?: string;
   variant?: "default" | "destructive";
+  isLoading?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
 }
@@ -68,19 +71,22 @@ export function ConfirmDialog({
   confirmText = "Continue",
   cancelText = "Cancel",
   variant = "default",
+  isLoading = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent aria-busy={isLoading}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel
+            disabled={isLoading}
             onClick={() => {
+              if (isLoading) return;
               onCancel?.();
               onOpenChange(false);
             }}
@@ -88,12 +94,22 @@ export function ConfirmDialog({
             {cancelText}
           </AlertDialogCancel>
           <AlertDialogAction
+            disabled={isLoading}
             className={variant === "destructive" ? "bg-red-600 text-white hover:bg-red-500" : undefined}
-            onClick={() => {
+            onClick={(e) => {
+              if (isLoading) {
+                e.preventDefault();
+                return;
+              }
               onConfirm();
-              onOpenChange(false);
+              // If not controlled by external isLoading state, close the dialog immediately.
+              // When isLoading is true, the dialog remains open displaying the spinner until loading completes.
+              if (!isLoading) {
+                onOpenChange(false);
+              }
             }}
           >
+            {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
             {confirmText}
           </AlertDialogAction>
         </AlertDialogFooter>

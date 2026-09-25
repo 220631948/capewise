@@ -43,10 +43,15 @@ test-results/
 # committed tooling dirs requires an explicit `git rm --cached` decision,
 # never do that to .github/).
 .serena/
-.claude/
+# .claude/: share rules/settings via git; only machine-local entries ignored
+# (worktrees/ already ignored under "Local Worktrees & Tooling" above).
+.claude/.cc-writes/
+.claude/settings.local.json
+.claude/.claude/
 .codebuddy/
 .continue/
 .junie/
+.kilo/
 .kiro/
 .vscode/
 .idea/
@@ -66,14 +71,22 @@ test-results/
 !GEMINI.md
 !CLAUDE.md
 !docs/**/*.md
+!.claude/rules/*.md
 !HANDOVER.md
+!PROJECT_CONTEXT.md
+!FRONTEND_APPLICATION_INTELLIGENCE.md
 # Tracked product docs must stay committable even though *.md is ignored above
 # (tracked files are unaffected by ignore rules; these negations protect
 # against accidental untracking and document intent).
 !README.md
 !CHANGELOG.md
+!.github/*.md
+!.github/**/*.md
 
 # Firebase emulator persistence
 .firebase/
 .firestore/
 
+
+# Worktrees
+.worktrees/
