@@ -218,3 +218,23 @@ Every source file **MUST carry a detailed `FILE:` documentation header block** a
 *   **REPLs over analysis tools:** local file analysis (CSV/JSON/data) uses process-based REPLs (`python3 -i`, `node -i`), never an analysis tool that cannot reach local files.
 *   **Memory hygiene:** store only durable facts/decisions via engraphis; no credentials, raw logs, or transient scratch state.
 *   **Docs before APIs:** Context7 for libraries, Cloudflare docs for Cloudflare, Supabase docs for Supabase; web search for current events; AGENTS.md wins on any conflict.
+
+---
+
+## 17. Mandatory Pre-Push Security & Secrets Protocol (GitGuardian & Gitleaks Gate)
+
+*   **Zero Credentials Invariant:** Absolutely zero passwords, private API keys, bearer tokens, service account credentials, secret keys, or `.env` files may ever be committed or pushed.
+*   **Mandatory Security Skills Invocation:**
+    - Any changes touching authentication, authorization, API endpoints, payment logic, environment configuration, or secrets MUST invoke the `/security-review` and `/security-and-hardening` skills before execution.
+    - Destructive infrastructure or database operations MUST follow the `/accidental-data-loss-prevention` stop-and-verify protocol with explicit user consent.
+*   **Automated Pre-Commit & Pre-Push Hooks:**
+    - Git hooks are maintained in `.githooks/` and configured via `git config core.hooksPath .githooks` (or `npm run prepare`).
+    - `.githooks/pre-commit` runs `npm run security:protect` (`gitleaks protect --staged --verbose --redact`) and blocks forbidden files.
+    - `.githooks/pre-push` executes `npm run security:scan` (`gitleaks detect`), `npx eslint --quiet "src/"`, and `npx tsc --noEmit`.
+*   **Pre-Push Verification Standard:**
+    - Prior to running `git push`, the agent or developer MUST run:
+      1. `npm run security:scan` — verifying 0 leaks across history and outgoing commits.
+      2. `npm run lint` (`eslint "src/" --quiet && tsc --noEmit`).
+      3. `npx tsx src/services/planning/capewise-quality.regression.test.ts`.
+    - If any incident or leak is reported (e.g. by GitGuardian or Gitleaks), immediately redact the secret, revise `.gitignore` / `.gitleaks.toml`, and resolve the incident locally BEFORE pushing to remote.
+
