@@ -35,6 +35,7 @@
  *   Output: UI rendering of statutory zoning parameters and constraints
  *
  * CHANGE NOTES:
+ *   - 2026-09-22: Integrated FloodWaterTableRiskCard for statutory flood plain & water table engineering controls.
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
  *
  * AI AGENT NOTES:
@@ -44,18 +45,19 @@
  */
 
 import React from 'react';
-import { Scale, ShieldCheck, Waves } from 'lucide-react';
+import { Scale, ShieldCheck } from 'lucide-react';
 import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { DataConfidenceTier } from '@/types/confidence';
+import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
 export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
   feature,
+  elevation,
   zoningEnvelope,
   heritageStatus,
-  isLowLyingCatchment,
   propertyRisk,
   className,
 }) => {
@@ -145,27 +147,9 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
         </p>
       </div>
 
-      {/* Cape Flats Stormwater Detention Catchment */}
-      {isLowLyingCatchment && (
-        <div className="bg-cyan-500/10 dark:bg-cyan-950/40 border border-cyan-500/30 dark:border-cyan-700/50 p-4 rounded-xl flex items-start gap-3">
-          <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 shrink-0 mt-0.5">
-            <Waves className="w-4 h-4" />
-          </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-xs font-bold text-cyan-900 dark:text-cyan-100 uppercase tracking-wider">
-                Cape Flats Low-Lying Stormwater Catchment
-              </span>
-              <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 border border-cyan-500/30">
-                Water-Table &lt; 1.5m
-              </span>
-            </div>
-            <p className="text-xs text-cyan-800 dark:text-cyan-200/90 leading-relaxed">
-              Keysers River & Sand River low-lying catchment. Subsurface stormwater attenuation and damp-proofing engineering required under City of Cape Town Stormwater By-Law.
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
+      <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />
+
 
       {/* Property Risk Evaluation Panel */}
       {propertyRisk && <PropertyRiskPanel risk={propertyRisk} />}

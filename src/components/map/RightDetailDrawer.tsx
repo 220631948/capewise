@@ -43,6 +43,7 @@
  *
  * DEPENDENCIES:
  *   - ErfRecord and spatial types (SpatialQueryResult)
+ *   - @/types/confidence (DataConfidenceTier)
  *   - useAnnotations, useProjects, useCompareState, useRentalEstimate,
  *     usePropertyRisk, useDeals (tenant-scoped)
  *   - @/components/deals/AddDealDialog

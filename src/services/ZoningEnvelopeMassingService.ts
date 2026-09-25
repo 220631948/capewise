@@ -43,6 +43,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation modeling City of Cape Town DMS 2015 rights
+ *   - 2026-09-22: Added statutory setback offsets and buildable footprint extrusion to createZoningEnvelopeFeature
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -155,6 +156,14 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   opacity: number; // MapLibre fill-extrusion-opacity (~0.45)
   edgeColor: string; // Line edge highlight color
   edgeWidth: number; // Line edge highlight width
+  appliedSetbacks?: boolean;
+  buildableAreaSqm?: number;
+  coveragePermittedSqm?: number;
+  sterilizedAreaSqm?: number;
+  sterilizedPct?: number;
+  streetSetbackM?: number;
+  commonSetbackM?: number;
+  isSetbackConstrained?: boolean;
 }
 
 export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties>;
@@ -911,6 +920,7 @@ export interface ParcelEnvelopeInput {
   zoning?: string;
   geometry: unknown;
   heightOption?: 'wallPlate' | 'roof';
+  applySetbacks?: boolean;
 }
 
 /**
@@ -929,11 +939,39 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
 
   const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
 
+  let finalGeometry: Polygon | MultiPolygon = cleanGeometry;
+  let buildableMetrics: Record<string, unknown> = {};
+
+  if (parcel.applySetbacks) {
+    try {
+      const buildable = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+        cleanGeometry,
+        zoningCode,
+        areaSqm
+      );
+      if (buildable.buildablePolygon) {
+        finalGeometry = buildable.buildablePolygon;
+      }
+      buildableMetrics = {
+        buildableAreaSqm: buildable.buildableAreaSqm,
+        coveragePermittedSqm: buildable.coveragePermittedSqm,
+        sterilizedAreaSqm: buildable.sterilizedAreaSqm,
+        sterilizedPct: buildable.sterilizedPct,
+        streetSetbackM: buildable.setbackMeters.street,
+        commonSetbackM: buildable.setbackMeters.common,
+        isSetbackConstrained: buildable.isConstrained,
+      };
+    } catch (err) {
+      console.warn('[ZoningEnvelopeMassingService] Failed to calculate buildable footprint setback geometry:', err);
+    }
+  }
+
   return {
     type: 'Feature',
-    geometry: cleanGeometry,
+    geometry: finalGeometry,
     properties: {
       ...bulk,
+      ...buildableMetrics,
       id,
       erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
       height: bulk.maxPermissibleHeightMeters,
@@ -942,6 +980,7 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
       opacity: 0.45,
       edgeColor: '#0284c7', // Darker cyan outline for crisp edge highlight
       edgeWidth: 2.5,
+      appliedSetbacks: Boolean(parcel.applySetbacks),
     },
   };
 }

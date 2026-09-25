@@ -36,6 +36,7 @@
  *   Output: Buffer trigger events and save to drawings
  *
  * CHANGE NOTES:
+ *   - 2026-09-22: Integrated FloodWaterTableRiskCard for statutory flood plain & groundwater depth visibility.
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
  *
  * AI AGENT NOTES:
@@ -48,6 +49,7 @@ import React from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
+import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
 import { AirQualityPanel } from '@/components/env/AirQualityPanel';
@@ -57,6 +59,7 @@ import type { DrawerTabComponentProps } from './types';
 
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   feature,
+  elevation,
   showBuffer,
   setShowBuffer,
   bufferResults,
@@ -69,6 +72,9 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
       <PropertySpatialContextCard feature={feature} />
+
+      {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
+      <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />
 
       {/* 500m Geodesic Catchment Walking Buffer Scanner */}
       {setShowBuffer && (
