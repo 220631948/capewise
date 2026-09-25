@@ -1,41 +1,41 @@
-<!--
-============================================================
-FILE: docs/competitive/competitive-landscape.md
-PURPOSE:
-  Strategic analysis of the South African and City of Cape Town
-  property intelligence, WebGIS, valuation, and PropTech landscape.
-  Establishes competitor classifications, structural market deficits,
-  and CapeWise's evidence-backed positioning.
-
-RESPONSIBILITIES:
-  - Map all relevant South African property intelligence competitors
-  - Categorize by market tier (Tier-1, Tier-2, Tier-3)
-  - Document market dynamics and statutory drivers specific to Cape Town
-  - Define CapeWise's competitive moat and differentiation vectors
-
-ARCHITECTURE ROLE:
-  Core product strategy artifact consumed by executive planning,
-  backlog prioritization, and investor/partner technical diligence.
-
-KEY ELEMENTS:
-  - Tier-1 to Tier-3 Market Categorization
-  - Western Cape & CoCT Structural Market Drivers
-  - Moat Analysis: Statutory GIS + Financial Calculus vs Legacy Portals
-  - Competitor Profiles & Tech Stack Archaeology
-
-DEPENDENCIES:
-  - CoCT Municipal Property Rates Act (MPRA) FY2024-FY2026
-  - City of Cape Town Municipal Planning By-Law (MPBL) DMS 2015
-  - Spatial Computation Service contracts (src/services/SpatialComputationService.ts)
-
-CHANGE NOTES:
-  - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
-
-AI AGENT NOTES:
-  - Ground all competitor assessments in real market capabilities.
-  - Reference canonical FY2025 CoCT rates and DMS 2015 scheme zoning rules.
-============================================================
--->
+/**
+ * ============================================================
+ * FILE: docs/competitive/competitive-landscape.md
+ * PURPOSE:
+ *   Strategic analysis of the South African and City of Cape Town
+ *   property intelligence, WebGIS, valuation, and PropTech landscape.
+ *   Establishes competitor classifications, structural market deficits,
+ *   and CapeWise's evidence-backed positioning.
+ *
+ * RESPONSIBILITIES:
+ *   - Map all relevant South African property intelligence competitors
+ *   - Categorize by market tier (Tier-1, Tier-2, Tier-3)
+ *   - Document market dynamics and statutory drivers specific to Cape Town
+ *   - Define CapeWise's competitive moat and differentiation vectors
+ *
+ * ARCHITECTURE ROLE:
+ *   Core product strategy artifact consumed by executive planning,
+ *   backlog prioritization, and investor/partner technical diligence.
+ *
+ * KEY ELEMENTS:
+ *   - Tier-1 to Tier-3 Market Categorization
+ *   - Western Cape & CoCT Structural Market Drivers
+ *   - Moat Analysis: Statutory GIS + Financial Calculus vs Legacy Portals
+ *   - Competitor Profiles & Tech Stack Archaeology
+ *
+ * DEPENDENCIES:
+ *   - CoCT Municipal Property Rates Act (MPRA) FY2024-FY2026
+ *   - City of Cape Town Municipal Planning By-Law (MPBL) DMS 2015
+ *   - Spatial Computation Service contracts (src/services/SpatialComputationService.ts)
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
+ *
+ * AI AGENT NOTES:
+ *   - Ground all competitor assessments in real market capabilities.
+ *   - Reference canonical FY2025 CoCT rates and DMS 2015 scheme zoning rules.
+ * ============================================================
+ */
 
 # South Africa & Cape Town Property Intelligence — Competitive Landscape
 
