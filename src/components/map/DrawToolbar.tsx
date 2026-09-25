@@ -38,6 +38,7 @@
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2) for WCAG 2.5.8 compliance.
  *   - 2026-09-11 (Lighthouse Tier 0 / R1): Draw-toolbar layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame — eliminating main-thread churn during high-frequency slider drags.
+ *   - 2026-09-20 (Task 2): Enforced 44px min touch targets across all viewport breakpoints (removed sm:min-h-0 override) and added Tailwind v4 dark surface tokens (dark:bg-surface-950/dark:bg-surface-800).
  *
  * AI AGENT NOTES:
  *   - Disable mode switching mid-draw when the engine rejects it.

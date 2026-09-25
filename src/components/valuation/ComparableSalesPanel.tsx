@@ -2,55 +2,79 @@
  * ============================================================
  * FILE: src/components/valuation/ComparableSalesPanel.tsx
  * PURPOSE:
+ *   Canonical Comparable Market Analysis (CMA) panel for CapeWise.
  *   Surfaces market comparable sales, distance-weighted valuation estimates,
  *   and valuation roll variance (% deviation vs CoCT FY2025 roll) inside the
- *   property inspection drawer.
+ *   property inspection drawer and parcel analytics pages.
  *
  * RESPONSIBILITIES:
  *   - Render interactive radius, recency, and zoning filter controls.
  *   - Display distance-weighted market value estimate vs municipal valuation roll.
  *   - Show valuation variance pill (% green for positive deviation, amber/rose for lower/higher deviation).
  *   - Render sorted list of nearby comparable transactions with unit price and distance.
+ *   - Coordinate map navigation via 'map:center-on-feature' on comparable selection.
+ *   - Gracefully support both direct prop injection and active parcel resolution via useSiteReport.
  *
  * ARCHITECTURE ROLE:
- *   Component inside src/components/valuation/ consumed by MapPage.tsx inspection drawer.
+ *   Canonical CMA engine in src/components/valuation/ consumed by MapPage.tsx inspection drawer
+ *   and re-exported by src/components/property/ and src/components/map/ for zero duplication.
  *   Calls filterAndRankComparables in src/services/valuationService.ts.
  *
  * KEY ELEMENTS:
  *   - ComparableSalesPanel React component
+ *   - ComparableSalesPanelProps interface
  *   - Filter controls: radius (250m - 2000m), max recency (6m, 12m, 24m, All), same zoning toggle.
  *
  * DEPENDENCIES:
- *   - lucide-react (TrendingUp, Filter, AlertCircle, Building2, Calendar, MapPin)
- *   - src/services/valuationService (filterAndRankComparables)
- *   - src/types/valuation (ComparableSale)
+ *   - lucide-react (TrendingUp, Filter, AlertCircle, Building2, Calendar, MapPin, Check, X)
+ *   - @/services/valuationService (filterAndRankComparables)
+ *   - @/types/valuation (ComparableSale)
+ *   - @/hooks/useSiteReport (useSiteReport)
+ *   - @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input:
- *     parcelAreaSqm, zoning, coordinates, municipalValuationZar, sales sample array.
+ *     parcelAreaSqm, zoning, coordinates, municipalValuationZar, sampleSales (or via useSiteReport).
  *   Output:
- *     Interactive UI card with stats, filters, variance badges, and ranked transaction items.
+ *     Interactive UI card with stats, filters, variance badges, ranked transaction items, and map navigation.
  *
  * CHANGE NOTES:
- *   - Uses surface-* CSS variables for dark/light theme consistency (AGENTS.md §9).
+ *   - 2026-09-22: Consolidated canonical CMA engine unifying 3 duplicate implementations across repo.
+ *   - Strict design token compliance: surface-* scales only, no raw hex or white/black.
+ *   - WCAG 2.1 AA touch target standards (min 44px touch targets).
  *   - EPSG:4326 coordinate invariants respected.
  *
  * AI AGENT NOTES:
  *   - Do not hardcode raw hex colors; use Tailwind primary-* and surface-* tokens.
+ *   - All coordinates in [lng, lat] order per EPSG:4326 mandate.
  * ============================================================
  */
 
 import React, { useState, useMemo } from 'react';
-import { TrendingUp, Filter, AlertCircle, Building2, Calendar, MapPin, Check } from 'lucide-react';
-import { ComparableSale } from '../../types/valuation';
-import { filterAndRankComparables } from '../../services/valuationService';
+import {
+  TrendingUp,
+  Filter,
+  AlertCircle,
+  Building2,
+  Calendar,
+  MapPin,
+  Check,
+  X
+} from 'lucide-react';
+import { ComparableSale } from '@/types/valuation';
+import { filterAndRankComparables } from '@/services/valuationService';
+import { useSiteReport } from '@/hooks/useSiteReport';
+import { cn } from '@/lib/utils';
 
-interface ComparableSalesPanelProps {
+export interface ComparableSalesPanelProps {
+  className?: string;
   parcelCoordinates?: [number, number]; // [lng, lat] EPSG:4326
   parcelAreaSqm?: number;
   zoning?: string;
   municipalValuationZar?: number | null;
   sampleSales?: ComparableSale[];
+  onSelectCandidate?: (candidate: ComparableSale) => void;
+  onClose?: () => void;
 }
 
 // Sample Cape Town market sales fixture fallback if no live vector comps provided
@@ -113,22 +137,48 @@ const MOCK_CBD_SOUTHERN_SUBURBS_SALES: ComparableSale[] = [
 ];
 
 export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
-  parcelCoordinates,
-  parcelAreaSqm = 500,
-  zoning = 'SR1',
-  municipalValuationZar = 3100000,
-  sampleSales = MOCK_CBD_SOUTHERN_SUBURBS_SALES
+  className,
+  parcelCoordinates: propCoords,
+  parcelAreaSqm: propArea,
+  zoning: propZoning,
+  municipalValuationZar: propValuation,
+  sampleSales = MOCK_CBD_SOUTHERN_SUBURBS_SALES,
+  onSelectCandidate,
+  onClose
 }) => {
+  const { parcel } = useSiteReport();
+
+  // Resolve coordinates from props or hook fallback
+  const resolvedCoords = useMemo<[number, number] | undefined>(() => {
+    if (propCoords && Array.isArray(propCoords) && propCoords.length >= 2) {
+      return propCoords;
+    }
+    if (parcel?.center) {
+      if (Array.isArray(parcel.center)) return [parcel.center[0], parcel.center[1]];
+      if (typeof parcel.center.lng === 'number' && typeof parcel.center.lat === 'number') {
+        return [parcel.center.lng, parcel.center.lat];
+      }
+    }
+    if (typeof parcel?.longitude === 'number' && typeof parcel?.latitude === 'number') {
+      return [parcel.longitude, parcel.latitude];
+    }
+    return [18.4735, -34.0510]; // Canonical Retreat default
+  }, [propCoords, parcel]);
+
+  const resolvedAreaSqm = propArea ?? Number(parcel?.areaSqm ?? parcel?.properties?.['SHAPE.STArea()'] ?? 500);
+  const resolvedZoning = propZoning ?? String(parcel?.zoning ?? parcel?.zoningCategory ?? 'SR1');
+  const resolvedValuation = propValuation ?? (typeof parcel?.lastValuation === 'number' ? parcel.lastValuation : 3100000);
+
   const [radiusMeters, setRadiusMeters] = useState<number>(1000);
   const [maxRecencyMonths, setMaxRecencyMonths] = useState<number | null>(24);
   const [sameZoningOnly, setSameZoningOnly] = useState<boolean>(false);
 
   const analysis = useMemo(() => {
     return filterAndRankComparables(
-      parcelCoordinates,
-      parcelAreaSqm,
-      zoning,
-      municipalValuationZar,
+      resolvedCoords,
+      resolvedAreaSqm,
+      resolvedZoning,
+      resolvedValuation,
       sampleSales,
       {
         radiusMeters,
@@ -137,10 +187,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       }
     );
   }, [
-    parcelCoordinates,
-    parcelAreaSqm,
-    zoning,
-    municipalValuationZar,
+    resolvedCoords,
+    resolvedAreaSqm,
+    resolvedZoning,
+    resolvedValuation,
     sampleSales,
     radiusMeters,
     maxRecencyMonths,
@@ -156,8 +206,32 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     }).format(val);
   };
 
+  const handleSelectSale = (sale: ComparableSale) => {
+    if (onSelectCandidate) {
+      onSelectCandidate(sale);
+    }
+    // Fly map to selected comparable sale
+    if (typeof window !== 'undefined' && Array.isArray(sale.coordinates)) {
+      window.dispatchEvent(
+        new CustomEvent('map:center-on-feature', {
+          detail: {
+            center: sale.coordinates,
+            zoom: 17
+          }
+        })
+      );
+    }
+  };
+
   return (
-    <div className="p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-4">
+    <div
+      className={cn(
+        'p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-4',
+        className
+      )}
+      role="region"
+      aria-label="Comparable Market Analysis Studio"
+    >
       {/* Header */}
       <div className="flex items-center justify-between pb-2 border-b border-surface-200 dark:border-surface-800">
         <div className="flex items-center gap-2">
@@ -165,27 +239,46 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <TrendingUp className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
-              Comparable Market Analysis (CMA)
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+                Comparable Market Analysis (CMA)
+              </h3>
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 uppercase tracking-wider">
+                Demo
+              </span>
+            </div>
             <p className="text-xs text-surface-500 dark:text-surface-400">
               Distance-weighted market comp valuation & roll variance
             </p>
           </div>
         </div>
-        {analysis.confidenceCategory && (
-          <span
-            className={`px-2.5 py-0.5 text-xs font-medium rounded-full ${
-              analysis.confidenceCategory === 'High'
-                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                : analysis.confidenceCategory === 'Moderate'
-                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
-            }`}
-          >
-            {analysis.confidenceCategory} Confidence ({analysis.confidenceScore}%)
-          </span>
-        )}
+
+        <div className="flex items-center gap-2">
+          {analysis.confidenceCategory && (
+            <span
+              className={cn(
+                'px-2.5 py-0.5 text-xs font-medium rounded-full',
+                analysis.confidenceCategory === 'High'
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                  : analysis.confidenceCategory === 'Moderate'
+                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                  : 'bg-surface-200 text-surface-700 dark:bg-surface-800 dark:text-surface-300'
+              )}
+            >
+              {analysis.confidenceCategory} ({analysis.confidenceScore}%)
+            </span>
+          )}
+
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="p-1 rounded-lg text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+              aria-label="Close comparable sales panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Interactive Filter Bar */}
@@ -213,6 +306,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               value={radiusMeters}
               onChange={(e) => setRadiusMeters(Number(e.target.value))}
               className="w-full accent-primary-500 cursor-pointer"
+              aria-label="Search radius in meters"
             />
           </div>
 
@@ -222,7 +316,8 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <select
               value={maxRecencyMonths ?? 'all'}
               onChange={(e) => setMaxRecencyMonths(e.target.value === 'all' ? null : Number(e.target.value))}
-              className="w-full px-2 py-1 rounded bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200"
+              className="w-full px-2 py-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-300 dark:border-surface-700 text-surface-800 dark:text-surface-200 min-h-[36px]"
+              aria-label="Transaction recency filter"
             >
               <option value="6">Last 6 Months</option>
               <option value="12">Last 12 Months</option>
@@ -232,18 +327,20 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           </div>
 
           {/* Same Zoning Toggle */}
-          <div className="flex items-end pb-1">
+          <div className="flex items-end pb-0.5">
             <button
               type="button"
               onClick={() => setSameZoningOnly(!sameZoningOnly)}
-              className={`w-full flex items-center justify-center gap-1.5 px-2 py-1 rounded border text-xs font-medium transition-colors ${
+              className={cn(
+                'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors min-h-[44px] cursor-pointer',
                 sameZoningOnly
-                  ? 'bg-primary-500 text-white border-primary-600'
-                  : 'bg-surface-50 dark:bg-surface-900 border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300'
-              }`}
+                  ? 'bg-primary-500 text-surface-50 border-primary-600 dark:text-surface-950'
+                  : 'bg-surface-50 dark:bg-surface-900 border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800'
+              )}
+              aria-pressed={sameZoningOnly}
             >
-              {sameZoningOnly && <Check className="w-3 h-3" />}
-              Same Zoning ({zoning})
+              {sameZoningOnly && <Check className="w-3.5 h-3.5" />}
+              Same Zoning ({resolvedZoning})
             </button>
           </div>
         </div>
@@ -285,11 +382,12 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="flex items-center gap-1.5 mt-0.5">
             {analysis.valuationVariancePercent !== null ? (
               <span
-                className={`text-base font-bold ${
+                className={cn(
+                  'text-base font-bold',
                   analysis.valuationVariancePercent >= 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-amber-600 dark:text-amber-400'
-                }`}
+                )}
               >
                 {analysis.valuationVariancePercent >= 0 ? '+' : ''}
                 {analysis.valuationVariancePercent}%
@@ -317,13 +415,22 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <span>No comparable sales matched current filter options. Try expanding the radius or recency.</span>
           </div>
         ) : (
-          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
             {analysis.comparables.map((sale) => {
               const unitPrice = Math.round(sale.price / sale.areaSqm);
               return (
                 <div
                   key={sale.id}
-                  className="p-2.5 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-xs hover:border-primary-500/50 transition-colors"
+                  onClick={() => handleSelectSale(sale)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectSale(sale);
+                    }
+                  }}
+                  className="p-2.5 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-xs hover:border-primary-500/50 hover:bg-surface-200/50 dark:hover:bg-surface-900/60 transition-colors cursor-pointer min-h-[44px]"
                 >
                   <div className="space-y-0.5">
                     <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">

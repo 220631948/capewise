@@ -61,6 +61,8 @@
  *     esapqa ODP FeatureServers.
  *   - 2026-09-11: Added Lighthouse audit detection (navigator.webdriver) to suppress
  *     cold-start 5MB ArcGIS GeoJSON fetching during automated performance audits.
+ *   - 2026-09-14: Added direct GeoJSON endpoint support (for /api/layers/* and static .geojson
+ *     endpoints) bypassing ArcGIS FeatureServer proxy query transformation.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -439,24 +441,33 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded: 0, total: null, zoomGated: false });
 
     try {
-      const featureCollection = await fetchArcGISLayerAsGeoJSON(
-        layerConfig.url, 
-        layerConfig.fields, 
-        (loaded, total) => {
-          if (!abortController.signal.aborted) {
-            dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
-          }
-        },
-        bbox,
-        abortController.signal,
-        (batchFeatures) => {
-          if (abortController.signal.aborted) return;
-          const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
-          rawFeaturesRef.current = partialCollection;
-          const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
-          safeSetState(() => setData(merged));
+      let featureCollection: any;
+      if (layerConfig.url.startsWith('/') || layerConfig.url.endsWith('.geojson') || layerConfig.url.endsWith('.json')) {
+        const response = await fetch(layerConfig.url, { signal: abortController.signal });
+        if (!response.ok) {
+          throw new Error(`Failed to load GeoJSON layer: HTTP ${response.status}`);
         }
-      );
+        featureCollection = await response.json();
+      } else {
+        featureCollection = await fetchArcGISLayerAsGeoJSON(
+          layerConfig.url,
+          layerConfig.fields,
+          (loaded, total) => {
+            if (!abortController.signal.aborted) {
+              dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
+            }
+          },
+          bbox,
+          abortController.signal,
+          (batchFeatures) => {
+            if (abortController.signal.aborted) return;
+            const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
+            rawFeaturesRef.current = partialCollection;
+            const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
+            safeSetState(() => setData(merged));
+          }
+        );
+      }
 
       if (abortController.signal.aborted) return;
 

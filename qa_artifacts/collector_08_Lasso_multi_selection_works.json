@@ -27,11 +27,11 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
     },
     {
       "type": "log",
@@ -40,10 +40,6 @@
     {
       "type": "log",
       "text": "MapPage location.state updated: null"
-    },
-    {
-      "type": "warning",
-      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
     },
     {
       "type": "log",

@@ -81,7 +81,7 @@ import { CommunityMappingService } from './CommunityMappingService';
 import { ParcelPotentialService } from './ParcelPotentialService';
 import { EvidenceEngine } from '../EvidenceEngine';
 import { EvidenceFindingService } from '../EvidenceFindingService';
-import { validateCoordinate, nullIslandGuard } from '../../types/spatial';
+import { validateCoordinate, nullIslandGuard, isValidLongitude, isValidLatitude, isValidWgs84Coord } from '../../types/spatial';
 import type { ErfRecord } from '../../types/spatial';
 import {
   validatePolygonRing,
@@ -92,7 +92,7 @@ import {
 import * as turf from '@turf/turf';
 import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
-import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
+import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
 
@@ -911,7 +911,20 @@ async function main(): Promise<void> {
     assert.ok(block.includes("user_profiles"), 'add-member missing user_profiles sync');
   });
 
-  // 33. EvidenceEngine & EvidenceFindingService persistence and validation invariants
+  // 33. Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges (Backlog P0-2)
+  await check('cadastre/search-autocomplete-sg26-and-zoning-badges', () => {
+    const seaPointSynth = generateSyntheticErfRecord('5432', 'Sea Point');
+    assert.equal(seaPointSynth.erfNumber, '5432');
+    assert.ok(seaPointSynth.sg26Code, 'Search autocomplete suggestion must contain sg26Code');
+    assert.equal(seaPointSynth.sg26Code?.length, 26, 'SG26 code must be exactly 26 characters long');
+    assert.ok(seaPointSynth.sg26Code?.startsWith('C016'), 'SG26 code must start with C016 Cape Town division prefix');
+    assert.ok(seaPointSynth.zoning, 'Search autocomplete suggestion must contain statutory zoning pill metadata');
+    assert.ok(seaPointSynth.suburb.includes('Sea Point'), 'Suburb hint must match target municipal area');
+    assert.ok(seaPointSynth.center.lng > 18 && seaPointSynth.center.lng < 19, 'Coordinates must be valid EPSG:4326 WGS84');
+    assert.ok(seaPointSynth.center.lat < -33 && seaPointSynth.center.lat > -35, 'Latitude must be within Cape Town region');
+  });
+
+  // 34. EvidenceEngine & EvidenceFindingService persistence and validation invariants
   await check('evidence/engine-and-finding-invariants', () => {
     // Coordinate validation
     assert.throws(() => EvidenceEngine.validateCoordinates([0, 0]), /Null Island/);
@@ -943,6 +956,54 @@ async function main(): Promise<void> {
     assert.equal(finding.category, 'municipal_rates');
     assert.ok(finding.linkedEvidenceIds.includes(validItem.id));
     assert.equal(finding.confidenceScore, 1.0);
+  });
+
+  // 35. Spatial coordinate validation utilities (isValidLongitude, isValidLatitude, isValidWgs84Coord, validateCoordinate)
+  await check('spatial/coordinate-validation-utilities', () => {
+    assert.equal(isValidLongitude(18.4241), true);
+    assert.equal(isValidLongitude(-180.0001), false);
+    assert.equal(isValidLongitude(NaN), false);
+
+    assert.equal(isValidLatitude(-33.9249), true);
+    assert.equal(isValidLatitude(90.0001), false);
+    assert.equal(isValidLatitude(Infinity), false);
+
+    assert.equal(isValidWgs84Coord([18.4241, -33.9249]), true);
+    assert.equal(isValidWgs84Coord([181, -33.9249]), false);
+
+    assert.equal(validateCoordinate([18.4241, -33.9249]), true);
+    assert.equal(validateCoordinate(null), false);
+    assert.equal(validateCoordinate([18.4241]), false);
+    assert.equal(validateCoordinate([18.4241, -33.9249, 50]), false);
+  });
+
+  // 36. Statutory Flood Plain and Water Table Risk Evaluation
+  await check('environmental/flood-and-water-table-risk-evaluation', () => {
+    // Test Case A: Retreat Road (Cafda Village) - low-lying Cape Flats catchment
+    const retreatRisk = evaluateFloodAndWaterTableRisk('Cafda Village', 6, false, [RETREAT_LNG, RETREAT_LAT]);
+    assert.equal(retreatRisk.isLowLyingCatchment, true);
+    assert.equal(retreatRisk.catchmentName, 'Keysers River & Sand River Stormwater Basin');
+    assert.equal(retreatRisk.waterTableDepthEstimate, '< 1.5m (Shallow)');
+    assert.equal(retreatRisk.waterTableDepthM, 1.2);
+    assert.equal(retreatRisk.floodRiskTier, 'High');
+    assert.equal(retreatRisk.hasWaterTableAlert, true);
+    assert.ok(retreatRisk.recommendations.some(r => r.includes('Finished Floor Level')));
+
+    // Test Case B: Designated 1:100yr Flood Hazard parcel
+    const floodHazardRisk = evaluateFloodAndWaterTableRisk('Woodstock', 15, true, [18.445, -33.931]);
+    assert.equal(floodHazardRisk.isFloodHazardArea, true);
+    assert.equal(floodHazardRisk.floodRiskTier, 'Critical');
+    assert.equal(floodHazardRisk.hasStatutoryWarning, true);
+    assert.ok(floodHazardRisk.statutoryWarning?.includes('Statutory 1:50 / 1:100-Year Flood Plain'));
+
+    // Test Case C: High elevation dry suburban parcel (e.g. Constantia hillside)
+    const dryRisk = evaluateFloodAndWaterTableRisk('Constantia Upper', 120, false, [18.42, -34.02]);
+    assert.equal(dryRisk.isFloodHazardArea, false);
+    assert.equal(dryRisk.isLowLyingCatchment, false);
+    assert.equal(dryRisk.floodRiskTier, 'Low');
+    assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
+    assert.equal(dryRisk.hasStatutoryWarning, false);
+    assert.equal(dryRisk.hasWaterTableAlert, false);
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);

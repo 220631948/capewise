@@ -52,7 +52,14 @@ import { Settings, Ruler, Footprints, Car, X } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import * as turf from '@turf/turf';
+// Modular @turf imports (tree-shaken). Uses point(Feature) + buffer(Feature, km, opts).
+import { point } from '@turf/helpers';
+import { buffer } from '@turf/buffer';
+
+const turf = {
+  point,
+  buffer,
+};
 
 interface BufferAnalysisToolProps {
   center: [number, number] | null;

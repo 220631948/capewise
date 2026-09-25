@@ -67,7 +67,8 @@ import {
 export type MapBaseStyle = UnifiedBaseStyle;
 /** @deprecated Use UnifiedBaseStyle — kept for compat */
 export type MapBaseStyleLegacy = MapBaseStyle;
-export type HeatmapMode = 'none' | 'valuation' | 'price_sqm' | 'zoning_density';
+import type { HeatmapMode } from '@/types/spatial';
+export type { HeatmapMode };
 
 interface FloatingMapFABProps {
   is3D: boolean;

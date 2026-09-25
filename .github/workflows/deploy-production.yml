@@ -1,3 +1,43 @@
+# ============================================================
+# FILE: .github/workflows/deploy-production.yml
+# PURPOSE:
+#   Production release pipeline: validate, deploy Azure App Service
+#   (Express bundle) and Firebase Hosting (SPA) in parallel, then run
+#   the post-deploy smoke test. Triggers on trunk pushes and manual
+#   dispatch with target selection.
+#
+# RESPONSIBILITIES:
+#   - Gate releases on lint/typecheck/tests before any deploy
+#   - Serialize production runs (no overlapping deploys)
+#
+# ARCHITECTURE ROLE:
+#   Release executor; reads build artifacts from npm run build.
+#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE + FIREBASE_SERVICE_ACCOUNT
+#   must be provisioned or deploy jobs fail (by design, loudly).
+#
+# KEY ELEMENTS:
+#   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
+#
+# DEPENDENCIES:
+#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#
+# DATA FLOW:
+#   Input:
+#     Trunk push or workflow_dispatch (target, skip_tests)
+#   Output:
+#     Live Azure API + Firebase SPA, verified by smoke test
+#
+# CHANGE NOTES:
+#   - Concurrency group has no cancel: queued deploys serialize
+#     instead of aborting a live production rollout
+#   - Emergency skip_tests exists for hotfixes; default runs all gates
+#
+# AI AGENT NOTES:
+#   - Never add push triggers on feature branches here
+#   - Deploy secrets are settings-side; absence fails loud, not silent
+# ============================================================
+
 name: Production Deployment (Firebase & Azure)
 
 on:
@@ -22,6 +62,9 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: production-deployment
 
 jobs:
   validate_and_test:

@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - Camera centered on Cape Town (18.4232, -33.9249)
+ *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
+ *     + pmtiles protocol init regardless of mount context (entry config-free).
  *
  * AI AGENT NOTES:
  *   - Camera math is tuned for a fixed Cape Town view; re-center for other areas
@@ -41,6 +43,7 @@ import React, { useEffect } from 'react';
 import { useMotionValue, MotionValue } from 'motion/react';
 import Map, { Source, Layer, useMap } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import '@/utils/maplibreConfig';
 import { cn } from '@/lib/utils';
 
 interface MapFlythroughProps {
