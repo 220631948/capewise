@@ -105,7 +105,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
           <button
             type="button"
             onClick={onResetNorth}
-            className="relative w-11 h-11 rounded-full bg-surface-900 border border-surface-700/80 hover:border-rose-500/60 flex items-center justify-center shrink-0 transition-all hover:scale-105 active:scale-95 group/dial shadow-inner"
+            className="relative w-11 h-11 rounded-full bg-surface-900 border border-surface-700/80 hover:border-rose-500/60 flex items-center justify-center shrink-0 transition-all hover:scale-105 active:scale-95 group/dial shadow-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             title="Click to Reset North (bearing: 0°, pitch: 0°)"
             aria-label="Reset map orientation to true north"
           >
@@ -149,11 +149,12 @@ export const MapCompass: React.FC<MapCompassProps> = ({
 
         {/* Orientation Status Summary */}
         <div
-          className="flex flex-col flex-1 min-w-0 cursor-pointer"
+          className="flex flex-col flex-1 min-w-0 cursor-pointer rounded-md p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           onClick={() => setIsExpanded(!isExpanded)}
           role="button"
           tabIndex={0}
           aria-expanded={isExpanded}
+          aria-label={isExpanded ? "Collapse orientation details" : "Expand orientation details"}
           title={isExpanded ? "Collapse orientation details" : "Expand orientation details"}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -181,7 +182,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
         <button
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="p-1 rounded-lg hover:bg-surface-800 text-surface-400 hover:text-white transition-colors shrink-0 cursor-pointer"
+          className="p-1 rounded-lg hover:bg-surface-800 text-surface-400 hover:text-white transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           title={isExpanded ? "Collapse controls" : "Expand orientation controls"}
           aria-label={isExpanded ? "Collapse controls" : "Expand orientation controls"}
         >
@@ -197,7 +198,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
             <button
               type="button"
               onClick={() => handleRotate(-45)}
-              className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-white text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-white text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Rotate 45° CCW"
               aria-label="-45° (Rotate 45 degrees counter-clockwise)"
             >
@@ -207,7 +208,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
             <button
               type="button"
               onClick={onResetNorth}
-              className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-rose-400 text-[10px] font-mono flex items-center justify-center gap-1 transition-colors font-bold cursor-pointer"
+              className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-rose-400 text-[10px] font-mono flex items-center justify-center gap-1 transition-colors font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Reset View to True North"
               aria-label="North (Reset View to True North)"
             >
@@ -217,7 +218,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
             <button
               type="button"
               onClick={() => handleRotate(45)}
-              className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-white text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-800 text-surface-300 hover:text-white text-[10px] font-mono flex items-center justify-center gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Rotate 45° CW"
               aria-label="+45° (Rotate 45 degrees clockwise)"
             >
@@ -231,7 +232,7 @@ export const MapCompass: React.FC<MapCompassProps> = ({
             type="button"
             onClick={handleToggle3D}
             className={cn(
-              "w-full p-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border transition-all shadow-sm cursor-pointer font-mono",
+              "w-full p-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border transition-all shadow-sm cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
               pitch > 5
                 ? "bg-primary-500/20 text-primary-200 border-primary-500/40 hover:bg-primary-500/30"
                 : "bg-surface-900 hover:bg-surface-800 text-surface-300 border-surface-800"
