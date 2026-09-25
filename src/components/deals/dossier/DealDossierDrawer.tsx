@@ -139,12 +139,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !deal) return null;
-
-  const dossier = deal.evidenceDossier;
+  const dossier = deal?.evidenceDossier;
 
   // Resolve statutory rates math: either from frozen dossier or canonical coctFY2025()
   const ratesData = useMemo(() => {
+    if (!deal) return null;
     if (dossier?.statutoryUnderwriting) {
       return {
         valuationZar: dossier.statutoryUnderwriting.valuationZar,
@@ -177,9 +176,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
       fiscalYear: 'FY2025',
     };
-  }, [dossier, deal.value, deal.zoning]);
+  }, [dossier, deal?.value, deal?.zoning]);
 
   const zoningInfo = useMemo(() => {
+    if (!deal) return null;
     if (dossier?.zoningEnvelope) {
       return {
         ...dossier.zoningEnvelope,
@@ -194,7 +194,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       maxCoveragePercent: 60,
       primaryPermittedUses: ['Dwelling house', 'Second dwelling', 'Boarding house', 'Flats'],
     };
-  }, [dossier, deal.zoning, deal.floorFactor]);
+  }, [dossier, deal?.zoning, deal?.floorFactor]);
+
+  if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
 
   const spatialFindings = dossier?.spatialFindings ?? [];
   const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
