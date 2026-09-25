@@ -2591,6 +2591,7 @@ Your answers MUST adhere to the following rules:
     if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
 
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const callerUser = await adminApp.auth().getUser(decodedToken.uid);
       const callerClaims = callerUser.customClaims || {};
       let role = callerClaims.role || decodedToken.role;
