@@ -92,6 +92,9 @@ jobs:
       - name: Run Production Build
         run: npm run build
 
+      - name: Run Quality Regression Tests
+        run: npx tsx src/services/planning/capewise-quality.regression.test.ts
+
   gate:
     name: CI & Security Checks
     needs: [validate]
