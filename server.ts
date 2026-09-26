@@ -6813,9 +6813,33 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
 
-      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
+      // Security Check: Role allowlist and anti-escalation (AGENTS.md RBAC guardrail)
+      const callerUser = await adminApp.auth().getUser(uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (role && !ASSIGNABLE_ROLES.includes(role)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+      if (!isSuper && role === 'super_admin') {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
+      }
+
+      let targetRole: string;
+      if (isSuper) {
+        targetRole = role || callerRole || 'super_admin';
+      } else if (callerRole) {
+        // Retain caller's existing role when switching or joining tenant to prevent self-escalation
+        targetRole = callerRole;
+      } else {
+        // First-time onboarding user without existing role claim
+        targetRole = role || 'tenant_admin';
+      }
+
+      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId} as Role: ${targetRole}`);
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -6837,7 +6861,9 @@ Your answers MUST adhere to the following rules:
         displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
         photoURL: decodedToken.picture || null,
         roles: [targetRole],
+        role: targetRole,
         tenantId,
+        isSuperAdmin: targetRole === 'super_admin',
         status: 'active',
         lastLoginAt: new Date(),
         updatedAt: new Date()
@@ -6851,6 +6877,7 @@ Your answers MUST adhere to the following rules:
         role: targetRole,
         tenantId,
         tenantName,
+        isSuperAdmin: targetRole === 'super_admin',
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
         defaultBasemap: 'hybrid',
@@ -6875,7 +6902,7 @@ Your answers MUST adhere to the following rules:
       console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
 
       // Set custom claims which can be checked by firestore.rules
-      const claims: any = { role: targetRole, tenantId };
+      const claims: any = { role: targetRole, tenantId, isSuperAdmin: targetRole === 'super_admin' };
       await adminApp.auth().setCustomUserClaims(uid, claims);
 
       // Create custom token so the client can optionally refresh claims immediately
