@@ -160,7 +160,7 @@ jobs:
           echo "OUTFILE=$OUTFILE" >> $GITHUB_OUTPUT
 
       - name: Upload Lighthouse JSON
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lighthouse-${{ matrix.url }}-${{ matrix.device }}-run${{ matrix.run }}
           path: ${{ steps.lh.outputs.OUTFILE }}
@@ -259,7 +259,7 @@ jobs:
           node compute-report.mjs
 
       - name: Upload budget report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: budget-report
           path: budget-report.md
