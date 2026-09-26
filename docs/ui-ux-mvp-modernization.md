@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/ui-ux-mvp-modernization.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  * AI AGENT NOTES:
  *   - Keep this record truthful: unresolved items stay listed, never silently dropped.
  * ============================================================
- */
+ -->
 
 # CapeWise MVP UI/UX Modernization — Audit & Implementation Record
 

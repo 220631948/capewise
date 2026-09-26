@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENV-003-catchment-buffer-amenity.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Buffer geometry enforces EPSG:4326 with Null-Island rejection.
  * ============================================================
- */
+ -->
 ---
 id: CW-ENV-003
 title: 500m catchment buffer + amenity scanner

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PLN-002-zoning-envelope.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  *   - Cite only verified repo paths; chunk writes 15-20 lines.
  *   - Leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-PLN-002
 title: Zoning envelope (FAR, coverage, height, setbacks)

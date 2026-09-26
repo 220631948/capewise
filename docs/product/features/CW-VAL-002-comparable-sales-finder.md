@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-VAL-002-comparable-sales-finder.md
  * PURPOSE:
@@ -38,7 +38,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Never hardcode rates in UI per P0 TRUST rule.
  * ============================================================
- */
+ -->
 ---
 id: CW-VAL-002
 title: Comparable Sales Finder with distance-weighted CMA

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PAR-004-dossier-pdf-export.md
  * PURPOSE: Spec for client-ready dossier PDF export (PARTIAL).
@@ -6,7 +6,7 @@
  * AI AGENT NOTES: Mobile WebGL snapshot fallback is the P1 gap; do not
  *   claim COMPLETE until fallback exists.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-PAR-004

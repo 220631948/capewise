@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-VAL-005-transaction-history.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - PARTIAL reflects incomplete transaction data sourcing.
  * ============================================================
- */
+ -->
 ---
 id: CW-VAL-005
 title: Property transaction history

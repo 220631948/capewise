@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENV-001-stormwater-flood-hazard.md
  * PURPOSE:
@@ -30,7 +30,7 @@
  * AI AGENT NOTES:
  *   - Spatial intersections must be evaluated in WGS84 (EPSG:4326).
  * ============================================================
- */
+ -->
 
 ---
 id: CW-ENV-001

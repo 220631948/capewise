@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-MAP-001-cadastral-canvas.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Viewport renders EPSG:3857; interchange remains EPSG:4326 per S2.
  * ============================================================
- */
+ -->
 ---
 id: CW-MAP-001
 title: MapLibre GL EPSG:4326 cadastral canvas

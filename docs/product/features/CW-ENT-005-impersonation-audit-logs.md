@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENT-005-impersonation-audit-logs.md
  * PURPOSE:
@@ -32,7 +32,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-ENT-005
 title: Impersonation audit logs

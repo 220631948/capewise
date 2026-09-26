@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/mcp-spatial-tools.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Egress hosts must match server.ts allowedDomains array.
  * ============================================================
- */
+ -->
 
 # CapeWise MCP Spatial Tools Specification
 

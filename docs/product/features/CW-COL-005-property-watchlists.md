@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-COL-005-property-watchlists.md
  * PURPOSE:
@@ -32,7 +32,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-COL-005
 title: Property watchlists

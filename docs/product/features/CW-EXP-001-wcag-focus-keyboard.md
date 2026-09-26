@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-EXP-001-wcag-focus-keyboard.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - primary-500 #0e98d9; surface-* only; no raw hex or indigo-*.
  * ============================================================
- */
+ -->
 ---
 id: CW-EXP-001
 title: WCAG 2.2 AA focus ring + keyboard navigation

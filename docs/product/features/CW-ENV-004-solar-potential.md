@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENV-004-solar-potential.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - PARTIAL reflects unknown data sourcing, not missing component.
  * ============================================================
- */
+ -->
 ---
 id: CW-ENV-004
 title: Solar potential assessment

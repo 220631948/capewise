@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-DAT-004-data-status-dashboard.md
  * PURPOSE:
@@ -32,7 +32,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-DAT-004
 title: Data status dashboard and source health

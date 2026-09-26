@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-VAL-003-udz-tax-simulator.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-VAL-003
 title: UDZ tax incentive simulator

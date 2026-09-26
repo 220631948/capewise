@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENT-004-ga4-analytics-consent.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - No raw gtag() calls outside the helper; silent no-op without
  *     VITE_GA4_MEASUREMENT_ID.
  * ============================================================
- */
+ -->
 ---
 id: CW-ENT-004
 title: GA4 analytics consent (POPIA-compliant)

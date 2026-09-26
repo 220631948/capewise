@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/agent-architecture.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Do not import Express or Firebase inside src/agent-core/ (keep pure TS).
  * ============================================================
- */
+ -->
 
 # CapeWise Agent Architecture
 

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/spatial-intelligence-architecture.md
  * PURPOSE:
@@ -36,7 +36,7 @@
  *   - Never hardcode statutory municipal tax rates (use coctFY2025()).
  *   - Never mock satellite NDVI or terrain elevations (Zero-Mock policy).
  * ============================================================
- */
+ -->
 
 # CapeWise Spatial Intelligence Architecture
 

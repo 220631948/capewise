@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENV-002-air-quality-wildfire-ndvi.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-ENV-002
 title: Air quality, wildfire, and NDVI risk panel

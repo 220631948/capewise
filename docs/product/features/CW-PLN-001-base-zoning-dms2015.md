@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PLN-001-base-zoning-dms2015.md
  * PURPOSE:
@@ -30,7 +30,7 @@
  * AI AGENT NOTES:
  *   - All zoning resolutions must reflect statutory DMS 2015 rules.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-PLN-001

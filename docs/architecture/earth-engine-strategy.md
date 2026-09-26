@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/earth-engine-strategy.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Never mock or synthesize fake satellite values.
  * ============================================================
- */
+ -->
 
 # CapeWise Earth Observation Strategy (STAC-First + Swappable GEE)
 

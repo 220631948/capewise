@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/osint-strategy.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Never scrape or ingest private personal information.
  * ============================================================
- */
+ -->
 
 # CapeWise OSINT Strategy (Lawful Public-Source Intelligence)
 

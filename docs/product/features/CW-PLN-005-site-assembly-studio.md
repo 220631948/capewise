@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PLN-005-site-assembly-studio.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - EXPERIMENTAL reflects early consolidation workflow maturity.
  * ============================================================
- */
+ -->
 ---
 id: CW-PLN-005
 title: Site Assembly Studio (multi-parcel consolidation)

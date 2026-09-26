@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-DAT-001-coct-arcgis-rest.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - Polygon queries require esri rings + where=1=1 + outSR/inSR 4326,
  *     max 200 records, f=geojson.
  * ============================================================
- */
+ -->
 ---
 id: CW-DAT-001
 title: CoCT ArcGIS REST (Land Parcels + Zoning live queries)

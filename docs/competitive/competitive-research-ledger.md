@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/competitive-research-ledger.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - All 22 columns must remain strictly populated without skipping or truncating.
  * ============================================================
- */
+ -->
 
 # CapeWise Competitive Research Ledger & Scoring Matrix
 

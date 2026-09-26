@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PAR-001-cadastral-search.md
  * PURPOSE:
@@ -31,7 +31,7 @@
  * AI AGENT NOTES:
  *   - Coordinates must be EPSG:4326. Reject [0,0] Null-Island.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-PAR-001

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/ui-ux-mvp-qa-report.md
  * PURPOSE:
@@ -32,7 +32,7 @@
  * AI AGENT NOTES:
  *   - Blocked items stay blocked; rerun when tooling is free.
  * ============================================================
- */
+ -->
 
 # UI/UX MVP QA Report — 2026-09-04
 

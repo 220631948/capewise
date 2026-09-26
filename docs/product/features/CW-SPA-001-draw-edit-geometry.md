@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-SPA-001-draw-edit-geometry.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Geometry enforces EPSG:4326 with Null-Island rejection.
  * ============================================================
- */
+ -->
 ---
 id: CW-SPA-001
 title: Draw and edit geometry (polygon, line, point)

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-AIX-003-ai-parcel-insight.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - PII scrubbing is mandatory before AI dispatch.
  * ============================================================
- */
+ -->
 ---
 id: CW-AIX-003
 title: AI parcel insight (Gemini-powered, PII-scrubbed)

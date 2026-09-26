@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/carto-strategy.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Never tightly couple core database schemas to CARTO proprietary formats.
  * ============================================================
- */
+ -->
 
 # CARTO Integration & Portability Strategy
 

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-DAT-003-osm-overpass-nominatim.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Hosts must match /api/proxy allowlist; Tier-1 osm + ODbL assertion.
  * ============================================================
- */
+ -->
 ---
 id: CW-DAT-003
 title: OSM Overpass + Nominatim geocoder

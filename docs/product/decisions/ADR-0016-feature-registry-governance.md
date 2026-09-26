@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/decisions/ADR-0016-feature-registry-governance.md
  * PURPOSE:
@@ -28,7 +28,7 @@
  * AI AGENT NOTES:
  *   - Status PROPOSED until Product and Architecture accepts
  * ============================================================
- */
+ -->
 
 ---
 id: ADR-0016

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/superpowers/specs/2026-09-06-capewise-lighthouse-remediation-and-suburb-scan-spec.md
  * PURPOSE:
@@ -16,7 +16,7 @@
  * ARCHITECTURE ROLE:
  *   Design contract and execution blueprint for the CapeWise engineering team.
  * ============================================================
- */
+ -->
 
 # CapeWise \`/app/map\` 100% Lighthouse, Viewport Zero-Occlusion & Suburb Scan Spec
 

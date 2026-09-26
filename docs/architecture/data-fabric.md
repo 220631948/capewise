@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/data-fabric.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  * AI AGENT NOTES:
  *   - Never perform raw Firestore writes outside safeFirestore.ts.
  * ============================================================
- */
+ -->
 
 # CapeWise Spatial Data Fabric Architecture
 

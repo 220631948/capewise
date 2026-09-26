@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/open-data-strategy.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Always preserve upstream attribution (e.g. ODbL for OSM).
  * ============================================================
- */
+ -->
 
 # CapeWise Open Geospatial Data Strategy
 

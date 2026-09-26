@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-AIX-001-gis-spatial-agent.md
  * PURPOSE:
@@ -31,7 +31,7 @@
  * AI AGENT NOTES:
  *   - All spatial answers are advisory only. Never emit 'Approved' or 'Permit not required'.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-AIX-001

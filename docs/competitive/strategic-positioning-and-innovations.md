@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/strategic-positioning-and-innovations.md
  * PURPOSE:
@@ -15,7 +15,7 @@
  *   - Propose top 3 strategic innovations with Strategic Value, Complexity,
  *     Risk, and Customer Outcomes.
  * ============================================================
- */
+ -->
 
 # CapeWise Strategic Positioning & Innovation Blueprint
 

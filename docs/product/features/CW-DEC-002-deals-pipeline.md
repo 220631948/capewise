@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-DEC-002-deals-pipeline.md
  * PURPOSE:
@@ -37,7 +37,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-DEC-002
 title: Deals / acquisition pipeline (CRM Kanban)

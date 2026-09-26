@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-VAL-004-ai-market-valuation.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Label AI answers or [general knowledge] per agent-core tiers.
  * ============================================================
- */
+ -->
 ---
 id: CW-VAL-004
 title: AI-assisted market valuation (AVM with confidence)

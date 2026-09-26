@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-AIX-002-market-chat.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-AIX-002
 title: Market chat (viewport-aware property intelligence)

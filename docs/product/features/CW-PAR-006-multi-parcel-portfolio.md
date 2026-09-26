@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PAR-006-multi-parcel-portfolio.md
  * PURPOSE: Spec for multi-parcel portfolio summary (PARTIAL, BETA, P2).
@@ -6,7 +6,7 @@
  * AI AGENT NOTES: Aggregations must label derived values; never present
  *   sums as municipal records.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-PAR-006

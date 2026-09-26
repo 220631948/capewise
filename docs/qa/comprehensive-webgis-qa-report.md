@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/qa/comprehensive-webgis-qa-report.md
  * PURPOSE:
@@ -16,7 +16,7 @@
  *   Audit artifact consumed by engineering leads, municipal stakeholders,
  *   and platform administrators before production release.
  * ============================================================
- */
+ -->
 
 # CapeWise WebGIS Layer Rendering & Production-Readiness Comprehensive QA Report
 

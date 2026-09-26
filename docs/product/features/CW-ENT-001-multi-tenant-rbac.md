@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENT-001-multi-tenant-rbac.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-ENT-001
 title: Multi-tenant RBAC (super_admin, tenant_admin, standard_user)

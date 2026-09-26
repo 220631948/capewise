@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-MAP-004-workspace-canvas-layout.md
  * PURPOSE:
@@ -29,7 +29,7 @@
  * AI AGENT NOTES:
  *   - Canvas container MUST maintain `flex-1 min-w-0 min-h-0 relative`.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-MAP-004

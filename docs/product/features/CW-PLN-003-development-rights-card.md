@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PLN-003-development-rights-card.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Rate/bulk figures resolve through service layer, never hardcoded UI.
  * ============================================================
- */
+ -->
 ---
 id: CW-PLN-003
 title: Development rights card (secondary dwelling, FAR bulk, setback lines)

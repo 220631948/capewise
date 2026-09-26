@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-ENT-003-super-admin-dashboard.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Domain-global access is super_admin-only.
  * ============================================================
- */
+ -->
 ---
 id: CW-ENT-003
 title: Super admin dashboard (platform-wide oversight)

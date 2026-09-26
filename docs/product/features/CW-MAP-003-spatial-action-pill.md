@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-MAP-003-spatial-action-pill.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  * AI AGENT NOTES:
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  * ============================================================
- */
+ -->
 ---
 id: CW-MAP-003
 title: Unified top-center spatial action pill (draw, select, buffer, measure)

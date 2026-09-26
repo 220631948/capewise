@@ -1,11 +1,11 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PAR-005-bookmarks-notes.md
  * PURPOSE: Spec for parcel bookmarks and notes (PARTIAL, P2).
  * CHANGE NOTES: 2026-09-21 created from audit.
  * AI AGENT NOTES: Retention/quotas undefined (OQ-009) — do not over-promise.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-PAR-005

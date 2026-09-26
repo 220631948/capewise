@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/product-backlog-matrix.md
  * PURPOSE:
@@ -32,7 +32,7 @@
  * AI AGENT NOTES:
  *   - Must maintain strict adherence to schema columns without omission.
  * ============================================================
- */
+ -->
 
 # CapeWise Product Evolution Backlog Matrix
 

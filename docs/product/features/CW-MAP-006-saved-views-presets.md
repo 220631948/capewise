@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-MAP-006-saved-views-presets.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Viewport pushes debounce 2000ms+ per user preference conventions.
  * ============================================================
- */
+ -->
 ---
 id: CW-MAP-006
 title: Saved map views and basemap presets

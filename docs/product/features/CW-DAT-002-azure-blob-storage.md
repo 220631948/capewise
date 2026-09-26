@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-DAT-002-azure-blob-storage.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Uploads confined to users/{uid}/ via ID-token gating.
  * ============================================================
- */
+ -->
 ---
 id: CW-DAT-002
 title: Azure Blob Storage (SAS-gated uploads)

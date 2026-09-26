@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/next-best-feature-recommendation.md
  * PURPOSE:
@@ -30,7 +30,7 @@
  *   - ARCHITECTURE.md
  *   - HANDOVER.md
  * ============================================================
- */
+ -->
 
 # Architectural Analysis & Next Best Feature Recommendation
 

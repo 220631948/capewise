@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-SPA-005-osm-overpass-queries.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - Tier-1 source osm + ODbL assertion; hosts must match /api/proxy
  *     allowlist; remarks throw; limit 500 elements and 180s.
  * ============================================================
- */
+ -->
 ---
 id: CW-SPA-005
 title: OSM Overpass spatial queries (amenity, transport, POI)

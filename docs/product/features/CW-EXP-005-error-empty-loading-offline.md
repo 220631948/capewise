@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-EXP-005-error-empty-loading-offline.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Visual fallback cards over raw native alerts.
  * ============================================================
- */
+ -->
 ---
 id: CW-EXP-005
 title: Error, empty, loading, and offline states

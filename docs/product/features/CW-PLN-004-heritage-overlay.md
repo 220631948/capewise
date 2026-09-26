@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PLN-004-heritage-overlay.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - PARTIAL reflects incomplete boundary coverage or display gaps.
  * ============================================================
- */
+ -->
 ---
 id: CW-PLN-004
 title: Heritage overlay detection and boundary display

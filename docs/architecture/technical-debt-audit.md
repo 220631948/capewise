@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/technical-debt-audit.md
  * PURPOSE:
@@ -13,7 +13,7 @@
  *   - Score technical debt using Business Impact × Remediation Effort matrix.
  *   - Deliver actionable Top 10 Debt-Reduction Opportunities.
  * ============================================================
- */
+ -->
 
 # CapeWise Technical Debt & Architecture Audit
 

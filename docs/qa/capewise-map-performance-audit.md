@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/qa/capewise-map-performance-audit.md
  * PURPOSE:
@@ -15,7 +15,7 @@
  * ARCHITECTURE ROLE:
  *   Canonical quality report and audit trail for CapeWise GIS releases.
  * ============================================================
- */
+ -->
 
 # CapeWise GIS — Production Engineering, Performance, UX, Accessibility & Reliability Audit
 

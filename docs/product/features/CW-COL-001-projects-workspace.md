@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-COL-001-projects-workspace.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - Tenancy confined to tenantId per role mapping.
  * ============================================================
- */
+ -->
 ---
 id: CW-COL-001
 title: Projects workspace (create, add parcels, drawings)

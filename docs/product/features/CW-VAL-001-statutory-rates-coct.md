@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-VAL-001-statutory-rates-coct.md
  * PURPOSE:
@@ -31,7 +31,7 @@
  * AI AGENT NOTES:
  *   - coctFY2025() is the sole statutory entry point. Never hardcode rates.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-VAL-001

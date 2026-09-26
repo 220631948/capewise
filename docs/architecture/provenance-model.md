@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/provenance-model.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Never allow an LLM to invent coordinates or property valuations.
  * ============================================================
- */
+ -->
 
 # CapeWise Evidence & Provenance Model
 

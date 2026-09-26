@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-EXP-003-clear-center-canvas.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  *   - Cite only verified repo paths; leave uncommitted per user decision.
  *   - No floating HUD occlusion; toasts use tailwind-styled triggers.
  * ============================================================
- */
+ -->
 ---
 id: CW-EXP-003
 title: Map canvas clear-center (no floating HUD occlusion)

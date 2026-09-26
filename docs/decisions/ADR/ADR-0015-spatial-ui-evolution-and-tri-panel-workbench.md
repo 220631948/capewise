@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/decisions/ADR/ADR-0015-spatial-ui-evolution-and-tri-panel-workbench.md
  * PURPOSE:
@@ -12,7 +12,7 @@
  *   ADR-0012 (Intelligence Rail). Referenced by all Slice 1-5
  *   implementation tasks.
  * ============================================================
- */
+ -->
 
 # ADR-0015: Spatial UI Evolution & Tri-Panel Workbench
 

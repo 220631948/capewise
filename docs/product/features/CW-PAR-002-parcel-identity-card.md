@@ -1,11 +1,11 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/product/features/CW-PAR-002-parcel-identity-card.md
  * PURPOSE: Spec for parcel identity card (ERF/SG26/address/area).
  * CHANGE NOTES: 2026-09-21 created from audit.
  * AI AGENT NOTES: Honest-UNKNOWN rendering is a trust invariant; keep.
  * ============================================================
- */
+ -->
 
 ---
 id: CW-PAR-002
