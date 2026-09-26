@@ -54,8 +54,8 @@
  */
 
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
-import buffer from '@turf/buffer';
-import area from '@turf/area';
+import { buffer } from '@turf/turf'
+import { area } from '@turf/turf'
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 
 // ============================================================================

@@ -87,14 +87,14 @@
 // Modular @turf imports (tree-shaken): the same v7 functions the monolithic
 // @turf/turf barrel re-exports, without the ~1MB barrel weight in vendor-turf.
 // Call sites keep `turf.*` via this shim (zero call-site changes).
-import { point } from '@turf/helpers';
-import bbox from '@turf/bbox';
-import bboxPolygon from '@turf/bbox-polygon';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import buffer from '@turf/buffer';
-import centroid from '@turf/centroid';
-import distance from '@turf/distance';
-import kinks from '@turf/kinks';
+import { point } from '@turf/turf';
+import { bbox } from '@turf/turf'
+import { bboxPolygon } from '@turf/turf'
+import { booleanPointInPolygon } from '@turf/turf'
+import { buffer } from '@turf/turf'
+import { centroid } from '@turf/turf'
+import { distance } from '@turf/turf'
+import { kinks } from '@turf/turf'
 
 const turf = {
   point,

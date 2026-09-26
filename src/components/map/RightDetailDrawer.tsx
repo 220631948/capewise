@@ -138,6 +138,7 @@ import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { DataConfidenceTier } from '@/types/confidence';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ValuationExplainPanel } from '@/components/valuation/ValuationExplainPanel';
+import { ComparableSalesPanel } from '@/components/valuation/ComparableSalesPanel';
 import { useDeals } from '@/hooks/useDeals';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
 import { useToast } from '@/components/ui/useToast';
@@ -1651,6 +1652,22 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {/* Interactive Comparable Market Analysis (CMA) Studio */}
+                  <ComparableSalesPanel
+                    parcelCoordinates={
+                      feature.center
+                        ? Array.isArray(feature.center)
+                          ? [feature.center[0], feature.center[1]]
+                          : [feature.center.lng, feature.center.lat]
+                        : (feature as any).centroidLng && (feature as any).centroidLat
+                        ? [(feature as any).centroidLng, (feature as any).centroidLat]
+                        : undefined
+                    }
+                    parcelAreaSqm={Number(feature.areaSqm || (feature as any)?.['SHAPE.STArea()'] || (feature as any)?.extentSqm || 500)}
+                    zoning={feature.zoning || (feature as any)?.zoningCode || (feature as any)?.zoningCategory || 'SR1'}
+                    municipalValuationZar={feature.lastValuation || feature.valuation || feature.landValue || null}
+                  />
 
                   {/* Transparent explainability dossier — AVM + CoCT statutory, every input shown */}
                   <ValuationExplainPanel parcel={feature as unknown as Record<string, unknown>} />

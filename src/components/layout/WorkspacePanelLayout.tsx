@@ -75,12 +75,13 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode, type RefObject } from 'react';
 import {
-  PanelGroup,
+  Group as PanelGroup,
   Panel,
-  PanelResizeHandle,
-  type ImperativePanelHandle,
-  type PanelGroupStorage,
+  Separator as PanelResizeHandle,
 } from 'react-resizable-panels';
+
+type ImperativePanelHandle = any;
+type PanelGroupStorage = any;
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
 

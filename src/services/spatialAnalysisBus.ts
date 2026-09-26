@@ -80,12 +80,12 @@
 // Modular @turf imports (tree-shaken): the same v7 functions the monolithic
 // @turf/turf barrel re-exports, without pulling ~1MB of unshaken geo-ops into
 // the initial MapPage bundle (Lighthouse TBT). Call sites keep `turf.*` via shim.
-import { point, feature } from '@turf/helpers';
-import centroid from '@turf/centroid';
-import distance from '@turf/distance';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import booleanIntersects from '@turf/boolean-intersects';
-import buffer from '@turf/buffer';
+import { point, feature } from '@turf/turf';
+import { centroid } from '@turf/turf'
+import { distance } from '@turf/turf'
+import { booleanPointInPolygon } from '@turf/turf'
+import { booleanIntersects } from '@turf/turf'
+import { buffer } from '@turf/turf'
 
 const turf = {
   point,
