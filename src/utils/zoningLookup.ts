@@ -310,8 +310,14 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
   }
 };
 
+// Performance Optimization: Module-level pre-allocated key list and bounded Map lookup cache
+const ZONING_KEYS = Object.keys(ZONING_DATABASE);
+const ZONING_LOOKUP_CACHE = new Map<string, ZoningRestrictionDetails>();
+const MAX_CACHE_SIZE = 500;
+
 /**
  * Resolves comprehensive City of Cape Town statutory zoning details from any zoning string or code.
+ * Optimized with direct hash lookup, pre-allocated key iteration, and bounded Map caching.
  */
 export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
   if (!zoningRaw) {
@@ -320,37 +326,63 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
 
   const str = zoningRaw.toUpperCase().trim();
 
-  // Direct code match check
-  for (const key of Object.keys(ZONING_DATABASE)) {
-    if (str.includes(key) || str.startsWith(key)) {
-      return ZONING_DATABASE[key];
+  // 0. High-performance cache lookup
+  const cached = ZONING_LOOKUP_CACHE.get(str);
+  if (cached) {
+    return cached;
+  }
+
+  // 1. O(1) Direct code match check
+  if (ZONING_DATABASE[str]) {
+    if (ZONING_LOOKUP_CACHE.size >= MAX_CACHE_SIZE) {
+      const firstKey = ZONING_LOOKUP_CACHE.keys().next().value;
+      if (firstKey !== undefined) ZONING_LOOKUP_CACHE.delete(firstKey);
+    }
+    ZONING_LOOKUP_CACHE.set(str, ZONING_DATABASE[str]);
+    return ZONING_DATABASE[str];
+  }
+
+  let resolvedDetails: ZoningRestrictionDetails | undefined;
+
+  // 2. Code substring match check via pre-allocated key list
+  for (let i = 0; i < ZONING_KEYS.length; i++) {
+    const key = ZONING_KEYS[i];
+    if (str.includes(key)) {
+      resolvedDetails = ZONING_DATABASE[key];
+      break;
     }
   }
 
-  // Name keyword fallback checks
-  if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
-    return ZONING_DATABASE.GB1;
-  }
-  if (str.includes('MIXED')) {
-    return ZONING_DATABASE.MU1;
-  }
-  if (str.includes('FLAT') || str.includes('APARTMENT') || str.includes('GENERAL RES')) {
-    return ZONING_DATABASE.GR2;
-  }
-  if (str.includes('INDUSTRIAL') || str.includes('FACTORY')) {
-    return ZONING_DATABASE.GI1;
-  }
-  if (str.includes('SCHOOL') || str.includes('COMMUNITY') || str.includes('CIVIC')) {
-    return ZONING_DATABASE.CO1;
-  }
-  if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
-    return ZONING_DATABASE.OS1;
+  if (!resolvedDetails) {
+    // 3. Name keyword fallback checks
+    if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
+      resolvedDetails = ZONING_DATABASE.GB1;
+    } else if (str.includes('MIXED')) {
+      resolvedDetails = ZONING_DATABASE.MU1;
+    } else if (str.includes('FLAT') || str.includes('APARTMENT') || str.includes('GENERAL RES')) {
+      resolvedDetails = ZONING_DATABASE.GR2;
+    } else if (str.includes('INDUSTRIAL') || str.includes('FACTORY')) {
+      resolvedDetails = ZONING_DATABASE.GI1;
+    } else if (str.includes('SCHOOL') || str.includes('COMMUNITY') || str.includes('CIVIC')) {
+      resolvedDetails = ZONING_DATABASE.CO1;
+    } else if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
+      resolvedDetails = ZONING_DATABASE.OS1;
+    } else {
+      // Default fallback
+      resolvedDetails = {
+        ...ZONING_DATABASE.SR1,
+        name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
+        code: str.slice(0, 6) || 'SR1'
+      };
+    }
   }
 
-  // Default fallback
-  return {
-    ...ZONING_DATABASE.SR1,
-    name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
-    code: str.slice(0, 6) || 'SR1'
-  };
+  // Store resolved result in bounded cache
+  if (ZONING_LOOKUP_CACHE.size >= MAX_CACHE_SIZE) {
+    const firstKey = ZONING_LOOKUP_CACHE.keys().next().value;
+    if (firstKey !== undefined) ZONING_LOOKUP_CACHE.delete(firstKey);
+  }
+  ZONING_LOOKUP_CACHE.set(str, resolvedDetails);
+
+  return resolvedDetails;
 }
