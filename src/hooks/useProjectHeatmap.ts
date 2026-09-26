@@ -41,10 +41,7 @@
 import { useMemo } from 'react';
 import { useAnnotations } from './useAnnotations';
 import { useDrawings } from './useDrawings';
-// Modular @turf imports (tree-shaken). Heatmap uses: point(Feature), centroid(Feature),
-// featureCollection(points).
-import { point, featureCollection } from '@turf/helpers';
-import { centroid } from '@turf/centroid';
+import { point, featureCollection, centroid } from '@turf/turf';
 import type { Feature, FeatureCollection, Point } from 'geojson';
 
 const turf = {

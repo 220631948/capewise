@@ -36,6 +36,8 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 - **P1 Unified Right Context Rail**: `MapRightRail.tsx` consolidated floating GIS agent and market chat overlays into an accessible, tabbed container.
 - **P1 Parcel Statutory Badge Bar**: `ParcelStatutoryBadgeBar.tsx` delivers at-a-glance statutory property metrics (zoning, extent, rates/mo, FAR, height, flood tier).
 - **CI / GitHub Actions Recovery**: Restored workflows from broken `@v7` Dependabot bumps to canonical `@v4` / `@v5` / `@v2` versions.
+- **Turf Subpackage Imports Remediation**: Converted all 13 `@turf/*` subpackage imports (`@turf/helpers`, `@turf/centroid`, `@turf/buffer`, `@turf/area`, `@turf/union`, etc.) to canonical `@turf/turf` root imports.
+- **React Resizable Panels Upgrade**: Standardized `WorkspacePanelLayout.tsx` to `Group as PanelGroup` and `Separator as PanelResizeHandle` compatible with `react-resizable-panels` v4.
 
 ---
 
@@ -43,6 +45,7 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
+| **Subpackage Turf Imports** | 13 files in `src/` (`cctOpenDataClient.ts`, `useErfSearch.ts`, `useProjectHeatmap.ts`, `useSpatialSelection.ts`, `LandingMiniMap.tsx`, `SandboxPanel.tsx`, `BufferAnalysisTool.tsx`, `siteAssemblyService.ts`, `HeritageService.ts`, `ZoningEnvelopeMassingService.ts`, `SpatialComputationService.ts`, `UdzTaxService.ts`, `spatialAnalysisBus.ts`) | High impact; broke TypeScript compilation (`tsc --noEmit`) when subpackages were not installed | Migrated all subpackage imports to canonical `@turf/turf` root imports. | **RESOLVED** |
 | **Root Scratch Scripts** | `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js`, `update_map.js`, `update_map.cjs` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. | Documented Candidate |
 | **Ad-Hoc Root Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js`, `test_urls.ts` | Moderate maintenance noise; duplicated by `scripts/` and quality regression suites | Consolidate into `scripts/` or standard regression test runners (`npx tsx scripts/...`). | Documented Candidate |
 | **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, etc.) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. | Documented Candidate |
