@@ -1,36 +1,36 @@
-/**
- * ============================================================
- * FILE: docs/product/next-best-feature-recommendation.md
- * PURPOSE:
- *   Architectural analysis and Next Best Feature recommendation
- *   evaluating CapeWise GIS implementation roadmap, system architecture,
- *   dependency maps, technical risks, acceptance criteria, testing strategy,
- *   and release/rollback procedures.
- *
- * RESPONSIBILITIES:
- *   - Executive analysis of application architecture and roadmap priorities
- *   - Justify selection of "Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges" (Backlog P0-2)
- *   - Document full dependency map, unambiguous acceptance criteria, risk matrix, testing strategy, and rollout plan
- *
- * ARCHITECTURE ROLE:
- *   Canonical product strategy & feature recommendation artifact for engineering execution.
- *
- * KEY ELEMENTS:
- *   - 1. Architecture & Implementation Roadmap Analysis
- *   - 2. Next Best Feature Selection & Strategic ROI
- *   - 3. Comprehensive Dependency Map
- *   - 4. Testable & Unambiguous Acceptance Criteria
- *   - 5. Technical Risk Assessment & Mitigation Matrix
- *   - 6. Testing Strategy
- *   - 7. Release & Rollout Plan (Validation & Rollback)
- *
- * DEPENDENCIES:
- *   - docs/product/implementation-roadmap.md
- *   - docs/product/product-backlog-matrix.md
- *   - ARCHITECTURE.md
- *   - HANDOVER.md
- * ============================================================
- */
+<!--
+  ============================================================
+  FILE: docs/product/next-best-feature-recommendation.md
+  PURPOSE:
+    Architectural analysis and Next Best Feature recommendation
+    evaluating CapeWise GIS implementation roadmap, system architecture,
+    dependency maps, technical risks, acceptance criteria, testing strategy,
+    and release/rollback procedures.
+
+  RESPONSIBILITIES:
+    - Executive analysis of application architecture and roadmap priorities
+    - Justify selection of "Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges" (Backlog P0-2)
+    - Document full dependency map, unambiguous acceptance criteria, risk matrix, testing strategy, and rollout plan
+
+  ARCHITECTURE ROLE:
+    Canonical product strategy & feature recommendation artifact for engineering execution.
+
+  KEY ELEMENTS:
+    - 1. Architecture & Implementation Roadmap Analysis
+    - 2. Next Best Feature Selection & Strategic ROI
+    - 3. Comprehensive Dependency Map
+    - 4. Testable & Unambiguous Acceptance Criteria
+    - 5. Technical Risk Assessment & Mitigation Matrix
+    - 6. Testing Strategy
+    - 7. Release & Rollout Plan (Validation & Rollback)
+
+  DEPENDENCIES:
+    - docs/product/implementation-roadmap.md
+    - docs/product/product-backlog-matrix.md
+    - ARCHITECTURE.md
+    - HANDOVER.md
+  ============================================================
+-->
 
 # Architectural Analysis & Next Best Feature Recommendation
 
