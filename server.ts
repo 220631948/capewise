@@ -5531,7 +5531,18 @@ Your answers MUST adhere to the following rules:
     const { noteId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+
+      // Security Guard: Check note ownership in Firestore to prevent IDOR attacks
+      const noteDoc = await db.collection('property_notes').doc(noteId).get();
+      if (noteDoc.exists) {
+        const noteData = noteDoc.data();
+        if (!isSuper && noteData?.userUid && noteData.userUid !== decodedToken.uid) {
+          return res.status(403).json({ error: "Forbidden: Cannot delete property note owned by another user" });
+        }
+      }
+
       await deletePropertyNote(noteId, db);
       res.json({ success: true });
     } catch (err: any) {

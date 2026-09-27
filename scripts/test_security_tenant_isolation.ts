@@ -104,6 +104,12 @@ async function main() {
   );
 
   assertEqual(
+    'contract/delete-property-notes-ownership-verified',
+    serverCode.includes("Cannot delete property note owned by another user"),
+    true
+  );
+
+  assertEqual(
     'contract/get-property-notes-auth-verified',
     serverCode.includes("app.get('/api/db/property-notes/:propertyId'") &&
     serverCode.includes("Unauthorized: Missing ID token"),
