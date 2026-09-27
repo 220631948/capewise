@@ -44,6 +44,12 @@ rules_version = '2';
  *   - Never allow self role/tenant escalation; verify role == resource.role
  *     unless super_admin per AGENTS.md §3.
  *   - Verify rule changes in emulator before enforcing tighter deals guards.
+ *   - isSuperAdmin() authorizes from verified claims ONLY. A hardcoded
+ *     `email == 'fdavids0214@gmail.com'` clause was removed 2026-09-27: it
+ *     granted platform-wide super-admin (46 rule sites) to anyone able to
+ *     authenticate as that address, since the reserved `email` claim is
+ *     forgeable via unverified self-registration. Do NOT reintroduce an
+ *     email-based grant here.
  * ============================================================
  */
 service cloud.firestore {
@@ -59,10 +65,13 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
+      // Authorization derives ONLY from verified custom claims. An email
+      // address is never an authorization signal: the reserved `email` claim
+      // is forgeable by anyone able to register an unverified address, and
+      // this helper gates every tenant, profile delete, and audit log.
       return isAuth() && (
         request.auth.token.get('superadmin', false) == true ||
-        request.auth.token.get('role', '') == 'super_admin' ||
-        request.auth.token.get('email', '') == 'fdavids0214@gmail.com'
+        request.auth.token.get('role', '') == 'super_admin'
       );
     }
 

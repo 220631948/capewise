@@ -301,6 +301,119 @@ async function startServer() {
     }
   };
 
+  /**
+   * Authorization roles that grant platform-wide privilege.
+   * `superadmin` is a legacy alias that older seeds minted; it is normalized to
+   * `super_admin` by the resolver so call sites only compare one spelling.
+   */
+  const SUPER_ADMIN_ROLES = ['super_admin', 'superadmin'];
+
+  /**
+   * Resolve the caller's authorization identity from a verified ID token.
+   *
+   * Precedence is deliberately claims-first because `firestore.rules` authorizes
+   * exclusively from `request.auth.token` (see isSuperAdmin/isTenantAdmin/
+   * isTenantMember). A profile role is a FALLBACK for accounts that never had
+   * claims minted and must never outrank a claim: a `standard_user` claim with a
+   * stale `super_admin` /users/{uid} profile would otherwise be privileged on
+   * the API while still unprivileged in Firestore, which is a privilege
+   * escalation path.
+   *
+   * Email is NEVER an authorization input. Identity is the verified token uid;
+   * its only authorities are server-minted custom claims and the /users/{uid}
+   * profile. The first super_admin is provisioned by the dev-gated /api/seed
+   * seeder (ALLOW_DEV_SEED=true + valid BOOTSTRAP_SEED_USERS), which mints
+   * claims server-side and needs no privileged caller.
+   *
+   * Deny-by-default: a caller with no role in any source resolves to
+   * role=null and holds no privilege.
+   */
+  const resolveRequesterIdentity = async (
+    decodedToken: any,
+    opts: { db?: FirebaseFirestore.Firestore | null } = {},
+  ): Promise<{
+    role: string | null;
+    tenantId: string | null;
+    isSuperAdmin: boolean;
+    isTenantAdmin: boolean;
+  }> => {
+    let role: string | null = null;
+    let tenantId: string | null = null;
+    let tenantResolved = false;
+    let claimSuperFlag = false;
+
+    // 1. Server-minted custom claims - the source firestore.rules trusts.
+    if (adminApp && decodedToken?.uid) {
+      try {
+        const authUser = await adminApp.auth().getUser(decodedToken.uid);
+        const claims: any = (authUser && authUser.customClaims) || {};
+        if (typeof claims.role === 'string' && claims.role) role = claims.role;
+        // An explicit tenantId key (including null for platform admins) counts as
+        // resolved so we do not resurrect a stale tenant from the profile.
+        if (claims && typeof claims === 'object' && 'tenantId' in claims) {
+          tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+          tenantResolved = true;
+        }
+        claimSuperFlag = claims.isSuperAdmin === true;
+      } catch (e: any) {
+        // Deleted/deactivated Auth accounts expose no claims; fall through.
+      }
+    }
+
+    // 2. Claims embedded in the ID token itself (present once a custom token
+    //    minted by the dev-auth route has been exchanged client-side).
+    if (decodedToken) {
+      if (!role && typeof decodedToken.role === 'string' && decodedToken.role) {
+        role = decodedToken.role;
+      }
+      if (!tenantResolved && 'tenantId' in decodedToken) {
+        tenantId =
+          typeof decodedToken.tenantId === 'string' && decodedToken.tenantId
+            ? decodedToken.tenantId
+            : null;
+        tenantResolved = true;
+      }
+    }
+
+    // 3. Profile fallback - fills gaps only, never overrides a claim.
+    //    Two server-maintained mirrors exist and both are protected against
+    //    self role-escalation by firestore.rules (/users/{uid} and
+    //    /user_profiles/{uid} both pin role on client writes), so either may be
+    //    consulted. The whole sync/seeding path maintains `user_profiles`, so it
+    //    must be able to stand in when the /users mirror is not yet populated.
+    const db = opts.db !== undefined ? opts.db : getDb();
+    if (db && decodedToken?.uid && (!role || !tenantResolved)) {
+      for (const collectionName of ['users', 'user_profiles']) {
+        if (role && tenantResolved) break;
+        try {
+          const snap = await db.collection(collectionName).doc(decodedToken.uid).get();
+          if (!snap.exists) continue;
+          const d: any = snap.data();
+          if (!role && typeof d?.role === 'string' && d.role) role = d.role;
+          if (!tenantResolved && typeof d?.tenantId === 'string' && d.tenantId) {
+            tenantId = d.tenantId;
+            tenantResolved = true;
+          }
+          if (!role && d?.isSuperAdmin === true) {
+            role = 'super_admin';
+            claimSuperFlag = true;
+          }
+        } catch (e: any) {
+          // Profiles are optional; a read failure must not grant privilege.
+        }
+      }
+    }
+
+    const normalized = role === 'superadmin' ? 'super_admin' : role;
+    const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
+    return {
+      role: normalized,
+      tenantId,
+      isSuperAdmin,
+      isTenantAdmin: isSuperAdmin || normalized === 'tenant_admin' || normalized === 'owner',
+    };
+  };
+
   try {
     const existingApps = getApps();
     if (existingApps && existingApps.length > 0 && existingApps[0]) {
@@ -830,12 +943,10 @@ async function startServer() {
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      const callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      // Claims-first identity (claims -> /users/{uid} -> /user_profiles/{uid} ->
+      // least privilege). Replaces the manual getUser()/callerClaims read, which
+      // ignored the profile fallback and mis-normalized the superadmin alias.
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = await resolveRequesterIdentity(decodedToken, { db });
 
       if (!isSuper && tenantId && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
@@ -871,12 +982,10 @@ async function startServer() {
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      const callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      // Claims-first identity (claims -> /users/{uid} -> /user_profiles/{uid} ->
+      // least privilege). Replaces the manual getUser()/callerClaims read, which
+      // ignored the profile fallback and mis-normalized the superadmin alias.
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = await resolveRequesterIdentity(decodedToken, { db });
 
       if (!isSuper && tenantId && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
@@ -2430,10 +2539,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      const role = callerClaims.role || decodedToken.role;
-      const isSuper = role === 'super_admin' || role === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      // Claims-first identity (claims -> /users/{uid} profile -> least privilege).
+      // The previous manual getUser()/callerClaims read ignored the profile
+      // fallback and the canonical 'super_admin' spelling was inconsistently
+      // applied across routes.
+      const { role } = await resolveRequesterIdentity(decodedToken);
+      const isSuper = role === 'super_admin' || role === 'superadmin';
 
       if (!isSuper) {
         return res.status(403).json({ error: "Forbidden: Only super administrators can access auth diagnostics" });
@@ -2523,10 +2634,12 @@ Your answers MUST adhere to the following rules:
       if (!authUser) {
         try {
           console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${stub.email})...`);
+          // No password is minted: these stub accounts are only ever reached via
+          // server-minted custom tokens (impersonation), never via password sign-in.
+          // A static shared password would be a standing login credential.
           authUser = await adminApp.auth().createUser({
             uid: stub.defaultUid || targetUid,
             email: stub.email,
-            password: 'CapeWise_AutoStub_2026!',
             displayName: stub.displayName,
             emailVerified: true
           });
@@ -2552,10 +2665,10 @@ Your answers MUST adhere to the following rules:
 
       try {
         console.log(`[verifyOrProvisionUser] Auto-creating generic Auth stub for '${targetUid}' (${email})...`);
+        // No password is minted: see the knownStubs path above.
         authUser = await adminApp.auth().createUser({
           uid,
           email,
-          password: 'CapeWise_AutoStub_2026!',
           displayName: `Provisioned Stub (${targetUid})`,
           emailVerified: true
         });
@@ -2573,20 +2686,38 @@ Your answers MUST adhere to the following rules:
     }
 
     if (authUser) {
-      // 2. Ensure custom user claims exist
+      // 2. Ensure custom user claims exist.
+      //    Least-privilege default: email is NEVER an authorization input, and an
+      //    email/uid allowlist here would silently re-grant platform privilege to
+      //    any auto-provisioned stub. Existing claims always win; otherwise fall
+      //    back to the stored /users/{uid} profile, then to the base analyst role.
+      //    Platform roles are minted only by the dev-gated seeder or by a
+      //    super-admin role sync, both of which write claims server-side.
       const currentClaims = authUser.customClaims || {};
-      const defaultRole = authUser.email === 'fdavids0214@gmail.com' ? 'super_admin' :
-                          (authUser.email === 'admin@companya.com' || targetUid === 'usr-3' ? 'tenant_admin' : 'standard_user');
-      const defaultTenant = authUser.email === 'fdavids0214@gmail.com' ? null : 'tenant_companya';
+      let profileRole: string | null = null;
+      let profileTenantId: string | null = null;
+      try {
+        if (authUser.uid && db) {
+          const profileSnap = await db.collection('users').doc(authUser.uid).get();
+          const profileData: any = profileSnap.exists ? profileSnap.data() : null;
+          if (typeof profileData?.role === 'string' && profileData.role) profileRole = profileData.role;
+          if (typeof profileData?.tenantId === 'string' && profileData.tenantId) profileTenantId = profileData.tenantId;
+        }
+      } catch (e) {
+        // Profiles are optional; a read failure must never grant privilege.
+      }
 
-      const role = currentClaims.role || defaultRole;
-      const tenantId = currentClaims.tenantId || defaultTenant;
+      const role = currentClaims.role || profileRole || 'standard_user';
+      const tenantId =
+        currentClaims.tenantId ||
+        profileTenantId ||
+        (SUPER_ADMIN_ROLES.includes(role) ? null : 'tenant_companya');
 
       await adminApp.auth().setCustomUserClaims(authUser.uid, {
         ...currentClaims,
         role,
         tenantId,
-        isSuperAdmin: role === 'super_admin'
+        isSuperAdmin: SUPER_ADMIN_ROLES.includes(role)
       });
 
       // 3. Ensure record exists in SQL users table if configured
@@ -2809,13 +2940,8 @@ Your answers MUST adhere to the following rules:
     try {
       // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      let callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
-      const isTenantAdmin = callerRole === 'tenant_admin';
+      const { isSuperAdmin: isSuper, isTenantAdmin, tenantId: callerTenantId } =
+        await resolveRequesterIdentity(decodedToken, { db });
 
       if (!isSuper && !isTenantAdmin) {
         return res.status(403).json({ error: "Forbidden: Only administrators can create users" });
@@ -2883,13 +3009,8 @@ Your answers MUST adhere to the following rules:
     try {
       // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      let callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
-      const isTenantAdmin = callerRole === 'tenant_admin';
+      const { isSuperAdmin: isSuper, isTenantAdmin, tenantId: callerTenantId } =
+        await resolveRequesterIdentity(decodedToken, { db });
 
       if (!isSuper && !isTenantAdmin) {
         return res.status(403).json({ error: "Forbidden: Only administrators can invite users" });
@@ -2959,13 +3080,8 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      const callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
-      const isTenantAdmin = callerRole === 'tenant_admin';
+      const { isSuperAdmin: isSuper, isTenantAdmin, tenantId: callerTenantId } =
+        await resolveRequesterIdentity(decodedToken, { db });
 
       if (!isSuper && !isTenantAdmin) {
         return res.status(403).json({ error: "Forbidden: Only administrators can force password reset" });
@@ -4736,174 +4852,12 @@ Your answers MUST adhere to the following rules:
   app.post('/api/mcp/messages', handleMcpPost);
   app.post('/api/mcp/message', handleMcpPost);
 
-  app.post('/api/seed', async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    try {
-       const tenantId = 'tenant_companya';
-       
-       // Update Tenant
-       await db.collection('tenants').doc(tenantId).set({
-         id: tenantId,
-         name: "Company A",
-         status: "active",
-         createdAt: FieldValue.serverTimestamp()
-       }, { merge: true });
-
-       // Helper to generate a cryptographically strong secure random password
-       const generateSecurePassword = (length = 16) => {
-         const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+~}{[]:;?><,./-=";
-         const bytes = crypto.randomBytes(length);
-         let password = "";
-         for (let i = 0; i < length; i++) {
-           password += chars[bytes[i] % chars.length];
-         }
-         return password;
-       };
-
-       const superAdminPassword = generateSecurePassword();
-       const tenantAdminPassword = generateSecurePassword();
-       const standardUserPassword = generateSecurePassword();
-
-       const usersToCreate = [
-         {
-           uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-           email: 'fdavids0214@gmail.com',
-           password: superAdminPassword,
-           role: 'super_admin',
-           isSuperAdmin: true,
-           tenantId: null,
-           displayName: 'System SuperAdmin'
-         },
-         {
-           uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
-           email: 'admin@companya.com',
-           password: tenantAdminPassword,
-           role: 'tenant_admin',
-           isSuperAdmin: false,
-           tenantId: tenantId,
-           displayName: 'Organization Admin'
-         },
-         {
-           uid: 'user@companya.com', // Let's use the standard user UID JknQAR4KwQat2hHELdVoMrUs6rk2 to be consistent with client side or what standard has
-           uidToSet: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
-           email: 'user@companya.com',
-           password: standardUserPassword,
-           role: 'standard_user',
-           isSuperAdmin: false,
-           tenantId: tenantId,
-           displayName: 'Standard User'
-         }
-       ];
-
-       const createdUsers = [];
-
-       for (const u of usersToCreate) {
-         try {
-           const existing = await adminApp.auth().getUserByEmail(u.email);
-           if (existing) await adminApp.auth().deleteUser(existing.uid);
-         } catch(e) {}
-
-         const setUid = (u as any).uidToSet || u.uid;
-
-         const authUser = await adminApp.auth().createUser({
-           uid: setUid,
-           email: u.email,
-           password: u.password,
-           displayName: u.displayName,
-           emailVerified: true
-         });
-
-         const claims: any = { 
-           role: u.role,
-           tenantId: u.tenantId,
-           isSuperAdmin: u.isSuperAdmin 
-         };
-         await adminApp.auth().setCustomUserClaims(authUser.uid, claims);
-
-         const userProfile = {
-           uid: authUser.uid,
-           email: u.email,
-           fullName: u.displayName,
-           role: u.role,
-           tenantId: u.tenantId,
-           isSuperAdmin: u.isSuperAdmin,
-           createdAt: FieldValue.serverTimestamp(),
-           updatedAt: FieldValue.serverTimestamp(),
-           defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-           defaultZoom: 12,
-           defaultBasemap: 'hybrid',
-           theme: 'dark-intelligence'
-         };
-
-         await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
-         await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
-         
-         if (process.env.SQL_HOST) {
-           try {
-             await sqlDb.insert(sqlUsersTable)
-               .values({ uid: authUser.uid, email: u.email })
-               .onConflictDoUpdate({
-                 target: sqlUsersTable.uid,
-                 set: { email: u.email }
-               });
-           } catch (sqlErr: any) {
-             console.warn('[SEED-SQL-WARN] Failed to insert seed user to SQL:', sqlErr.message);
-           }
-         }
-
-         createdUsers.push({
-           email: u.email,
-           password: u.password,
-           uid: authUser.uid,
-           role: u.role,
-           claims
-         });
-       }
-
-       // Auto-provision essential accounts like 'usr-3'
-       await ensureEssentialAccountsAutoProvisioned();
-
-       // Export generated credentials to local secure container files
-       const jsonExportPath = path.join(process.cwd(), "seeded_credentials.json");
-       const mdExportPath = path.join(process.cwd(), "credentials_export.md");
-
-       fs.writeFileSync(jsonExportPath, JSON.stringify(createdUsers, null, 2), "utf8");
-
-       const mdContent = `
-# CapeWise GIS — Generated Seeder Credentials
-
-| Role | Email Identifier | Auto-Generated Secure Password | UID | Tenant Container |
-| :--- | :--- | :--- | :--- | :--- |
-| **Super Admin** | \`${createdUsers[0].email}\` | \`${createdUsers[0].password}\` | \`${createdUsers[0].uid}\` | *System-Global* |
-| **Tenant Admin** | \`${createdUsers[1].email}\` | \`${createdUsers[1].password}\` | \`${createdUsers[1].uid}\` | \`${createdUsers[1].tenantId}\` |
-| **Standard User** | \`${createdUsers[2].email}\` | \`${createdUsers[2].password}\` | \`${createdUsers[2].uid}\` | \`${createdUsers[2].tenantId}\` |
-
----
-*Date Generated: ${new Date().toISOString()}*
-*Security Clearance: High*
-*These credentials have been exported and logged programmatically.*
-`;
-       fs.writeFileSync(mdExportPath, mdContent.trim(), "utf8");
-
-       console.log("[SEED] Local seeder triggered. Successfully generated secure credentials and exported files.");
-       createdUsers.forEach((r) => {
-         console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
-       });
-
-       res.json({
-         success: true,
-         message: "System seeded successfully with production roles and generated passwords.",
-         tenantId,
-         exportedFiles: ["seeded_credentials.json", "credentials_export.md"],
-         users: createdUsers.map(cu => ({ email: cu.email, role: cu.role, uid: cu.uid }))
-       });
-    } catch (err: any) {
-      console.error('Seed Error:', err);
-      res.status(500).json({ error: err.message });
-    }
-  });
+  // NOTE: the former POST /api/seed route was removed. It was a dead-code,
+  // fully UNAUTHENTICATED handler that minted a hardcoded super_admin (fixed
+  // UID + email), wrote generated passwords to disk, and logged every password
+  // to stdout. Nothing called it. The supported, opt-in equivalent is the
+  // ALLOW_DEV_SEED-gated /api/auth/seed-if-empty bootstrap above, which runs
+  // only at boot and still requires explicit env consent.
 
   // Earth Engine Health & Credential status
   app.get('/api/earth-engine/status', (_req, res) => {
@@ -6916,22 +6870,42 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const adminUser = await adminApp.auth().getUser(decodedToken.uid);
-      const adminRole = adminUser.customClaims?.role;
-      const adminTenant = adminUser.customClaims?.tenantId;
+      // Claims-first identity (claims -> /users/{uid} profile -> least privilege).
+      // A direct customClaims read is not sufficient: it ignores the profile
+      // fallback and rejected the canonical 'super_admin' spelling outright.
+      const { role: adminRole, tenantId: adminTenant } = await resolveRequesterIdentity(decodedToken);
+      const isSuper = adminRole === 'superadmin' || adminRole === 'super_admin';
+      const isTenantAdmin = adminRole === 'tenant_admin' || adminRole === 'owner';
 
-      if (adminRole !== 'superadmin' && !(adminRole === 'tenant_admin' && adminTenant === targetTenantId)) {
+      if (!isSuper && !(isTenantAdmin && !!adminTenant && adminTenant === targetTenantId)) {
          return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
+      }
+
+      // The requested role is written straight into custom claims below, so it
+      // must be allowlisted and a tenant admin must never be able to mint a
+      // platform-level account inside their own tenant.
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'owner', 'super_admin', 'superadmin'];
+      if (!ASSIGNABLE_ROLES.includes(role)) {
+         return res.status(400).json({ error: `Invalid role. Allowed: ${ASSIGNABLE_ROLES.join(', ')}` });
+      }
+      if (!isSuper && (role === 'super_admin' || role === 'superadmin')) {
+         return res.status(403).json({ error: "Forbidden: Only super administrators can assign super_admin" });
       }
 
       // Find or create user
       let targetUser;
+      let created = false;
       try {
          targetUser = await adminApp.auth().getUserByEmail(email);
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
-             // For production, maybe they create user. Here we assume user exists or we create one
-             targetUser = await adminApp.auth().createUser({ email, password: 'defaultPassword123!', emailVerified: true });
+             // Provision the account WITHOUT a password and without pre-verifying
+             // the address. A hardcoded default password (plus emailVerified:true)
+             // meant any party who knew the address could sign straight in and
+             // inherit the claims assigned below. The invitee must instead prove
+             // ownership of the mailbox and set their own credential.
+             targetUser = await adminApp.auth().createUser({ email, emailVerified: false });
+             created = true;
          } else {
              throw e;
          }
@@ -6945,12 +6919,18 @@ Your answers MUST adhere to the following rules:
         email: email,
         role: role,
         tenantId: targetTenantId,
-        isSuperAdmin: false
+        isSuperAdmin: role === 'super_admin' || role === 'superadmin'
       };
 
       await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
 
-      res.json({ message: "Member added successfully", uid: targetUser.uid });
+      res.json({
+        message: "Member added successfully",
+        uid: targetUser.uid,
+        // A freshly provisioned account has no password; the invitee must
+        // complete a password-reset flow before they can sign in.
+        requiresPasswordSetup: created
+      });
     } catch (err: any) {
       console.error("ADD_MEMBER_ERROR", err.stack);
       res.status(500).json({ error: err.message });
@@ -6958,16 +6938,31 @@ Your answers MUST adhere to the following rules:
   });
 
   app.post('/api/validateAccess', async (req, res) => {
-    // API endpoint per requirements (validateAccess(adminClaims, targetUser))
-    const { adminClaims, targetUser } = req.body;
-    
-    if (!adminClaims || !targetUser) return res.status(400).json({error: "Bad Request"});
-    
-    let canAccess = false;
-    if (adminClaims.role === 'superadmin' || adminClaims.role === 'super_admin') canAccess = true;
-    else if (adminClaims.role === 'tenant_admin' && adminClaims.tenantId === targetUser.tenantId) canAccess = true;
-    
-    res.json({ canAccess });
+    // The caller's own claims are NEVER read from the request body. Identity is
+    // resolved from the verified ID token (claims first, /users/{uid} profile as
+    // a gap-filler). Only the *target* of the check comes from the body.
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    const { targetUser } = req.body || {};
+    if (!targetUser || typeof targetUser !== 'object' || typeof targetUser.tenantId !== 'string') {
+      return res.status(400).json({ error: "Bad Request" });
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const { role, tenantId: requesterTenantId } = await resolveRequesterIdentity(decodedToken);
+
+      let canAccess = false;
+      if (role === 'superadmin' || role === 'super_admin') canAccess = true;
+      else if ((role === 'tenant_admin' || role === 'owner') && !!requesterTenantId && requesterTenantId === targetUser.tenantId) canAccess = true;
+
+      res.json({ canAccess });
+    } catch (err: any) {
+      console.error("VALIDATE_ACCESS_ERROR", err.message);
+      res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
+    }
   });
 
   app.post('/api/user/permissions', async (req, res) => {
@@ -6984,16 +6979,16 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
 
-      // Get requester role/tenant
-      const requesterDoc = await db.collection('users').doc(requesterUid).get();
-      const reqData = requesterDoc.exists ? requesterDoc.data() : null;
-      const reqRole = reqData?.role || decodedToken.role;
-      const reqTenantId = reqData?.tenantId || decodedToken.tenantId;
+      // Claims-first identity: server-minted custom claims, then the /users/{uid}
+      // profile as a gap-filler, then nothing. Email is never an input.
+      const {
+        role: reqRole,
+        tenantId: reqTenantId,
+        isSuperAdmin: isSuper,
+      } = await resolveRequesterIdentity(decodedToken, { db });
 
       // Check access - superadmin, super_admin, or same-tenant admin
-      const isSuper = reqRole === 'superadmin' || reqRole === 'super_admin' || decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com';
       const isTenantAdmin = reqRole === 'tenant_admin' || reqRole === 'owner';
 
       // Get target user doc
@@ -7068,15 +7063,8 @@ Your answers MUST adhere to the following rules:
     }
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-      
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-      
+      const { role } = await resolveRequesterIdentity(decodedToken);
+
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can list global auth users." });
       }
@@ -7108,14 +7096,7 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      const { role } = await resolveRequesterIdentity(decodedToken);
 
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can run user diagnostic reports." });
@@ -7332,14 +7313,7 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      const { role } = await resolveRequesterIdentity(decodedToken);
 
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can run user reconciliations." });
@@ -7456,20 +7430,19 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      const { role } = await resolveRequesterIdentity(decodedToken);
 
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can synchronize user roles." });
       }
 
       const { targetUid, desiredRole } = req.body;
+      // This route writes custom claims, so an unrecognised role string must be
+      // rejected outright rather than persisted onto the account.
+      const ASSIGNABLE_ROLES = ['super_admin', 'superadmin', 'tenant_admin', 'owner', 'standard_user'];
+      if (desiredRole !== undefined && desiredRole !== null && !ASSIGNABLE_ROLES.includes(desiredRole)) {
+        return res.status(400).json({ error: `Invalid desiredRole. Allowed: ${ASSIGNABLE_ROLES.join(', ')}` });
+      }
       const db = getDb();
       const actionsTaken: string[] = [];
 
@@ -7497,18 +7470,23 @@ Your answers MUST adhere to the following rules:
           } catch (e) {}
         }
 
-        const effectiveRole = desiredRole || currentClaims.role || fsData?.role ||
-          (u.email === 'fdavids0214@gmail.com' ? 'super_admin' :
-          (u.email === 'admin@companya.com' ? 'tenant_admin' : 'standard_user'));
+        // Claims first, then the stored profile, then least privilege. Email is
+        // never consulted: an email allowlist here would let a re-registered
+        // address inherit platform privilege.
+        const effectiveRole = desiredRole || currentClaims.role || fsData?.role || 'standard_user';
 
-        const tenantId = currentClaims.tenantId || fsData?.tenantId || (effectiveRole === 'super_admin' ? null : 'tenant_companya');
+        // Both super-admin spellings must be recognised, otherwise a legacy
+        // `superadmin` account would be handed a tenant and an isSuperAdmin=false
+        // flag by this very route.
+        const isSuperRole = SUPER_ADMIN_ROLES.includes(effectiveRole);
+        const tenantId = currentClaims.tenantId || fsData?.tenantId || (isSuperRole ? null : 'tenant_companya');
 
         // 1. Update Firebase Auth Custom Claims
         await adminApp.auth().setCustomUserClaims(u.uid, {
           ...currentClaims,
           role: effectiveRole,
           tenantId,
-          isSuperAdmin: effectiveRole === 'super_admin'
+          isSuperAdmin: isSuperRole
         });
         actionsTaken.push(`Updated Auth claims for '${u.email || u.uid}' to role '${effectiveRole}'.`);
 
@@ -7562,31 +7540,39 @@ Your answers MUST adhere to the following rules:
     }
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-      
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-      
-      if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
+      const { role, tenantId: requesterTenantId } = await resolveRequesterIdentity(decodedToken);
+      const isSuper = role === 'superadmin' || role === 'super_admin';
+      const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
+
+      // Tenant admins are permitted here, but only for accounts inside their own
+      // tenant (enforced below). Guarding on super-admin only would make the
+      // tenant-scoping block below unreachable dead code.
+      if (!isSuper && !isTenantAdmin) {
         return res.status(403).json({ error: "Only administrators can perform user pre-flight checks." });
       }
 
-      // Verify or auto-provision account across Auth, SQL, and Firestore
-      const targetUser = await verifyOrProvisionUser(targetUid);
+      // Auto-provisioning mints new Auth accounts, so it stays super-admin only.
+      // A tenant admin may only pre-flight accounts that already exist; otherwise
+      // the tenant scoping below could be side-stepped by creating a new account.
+      let targetUser: any = null;
+      if (isSuper) {
+        targetUser = await verifyOrProvisionUser(targetUid);
+      } else {
+        try {
+          targetUser = await adminApp.auth().getUser(targetUid);
+        } catch (err: any) {
+          if (err?.code !== 'auth/user-not-found') throw err;
+        }
+      }
 
       if (!targetUser) {
         return res.json({ exists: false });
       }
 
-      if (role === 'tenant_admin') {
-        const adminTenantId = requesterClaims.tenantId || decodedToken.tenantId;
+      if (isTenantAdmin) {
         const targetClaims = targetUser.customClaims || {};
         const targetTenantId = targetClaims.tenantId;
-        if (!adminTenantId || adminTenantId !== targetTenantId) {
+        if (!requesterTenantId || requesterTenantId !== targetTenantId) {
           return res.status(403).json({ error: "Cannot query a user from a different tenant" });
         }
       }
@@ -7609,32 +7595,31 @@ Your answers MUST adhere to the following rules:
      }
 
      try {
-       // Verify requester using their token
-       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-       const adminUid = decodedToken.uid;
-       
-       const adminUser = await adminApp.auth().getUser(adminUid);
-       const adminClaims = adminUser.customClaims || {};
-       
-       let role = adminClaims.role || decodedToken.role;
-       const adminTenantId = adminClaims.tenantId || decodedToken.tenantId;
+        // Verify requester using their token
+        const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+        const adminUid = decodedToken.uid;
 
-       // Support both email mappings and fallback structures
-       if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-          role = 'super_admin';
-       }
+        // Claims-first identity. Email is deliberately not consulted: a
+        // re-registered address must never inherit platform privilege.
+        const { role, tenantId: adminTenantId } = await resolveRequesterIdentity(decodedToken);
+        const isSuper = role === 'superadmin' || role === 'super_admin';
+        const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
 
-       if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
+        if (!isSuper && !isTenantAdmin) {
           console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
           return res.status(403).json({error: `Only administrators can impersonate. Detected role: ${role}`});
-       }
+        }
 
-       // Auto-verify or auto-provision target user across Auth, SQL, and Firestore before proceeding
+       // Auto-provisioning creates new Auth accounts, so it is reserved for
+       // platform admins. A tenant admin may only impersonate an account that
+       // already exists inside their own tenant, checked just below.
        let targetUser: any = null;
-       try {
-         targetUser = await verifyOrProvisionUser(targetUid);
-       } catch (verifyErr: any) {
-         console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
+       if (isSuper) {
+         try {
+           targetUser = await verifyOrProvisionUser(targetUid);
+         } catch (verifyErr: any) {
+           console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
+         }
        }
 
        if (!targetUser) {
@@ -7647,11 +7632,11 @@ Your answers MUST adhere to the following rules:
        const targetClaims = targetUser.customClaims || {};
        const targetTenantId = targetClaims.tenantId;
 
-       if (role === 'tenant_admin') {
-          if (!adminTenantId || adminTenantId !== targetTenantId) {
-             return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
-          }
-       }
+        if (isTenantAdmin) {
+           if (!adminTenantId || adminTenantId !== targetTenantId) {
+              return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
+           }
+        }
 
        await db.collection('impersonation_logs').add({
           adminUid,
