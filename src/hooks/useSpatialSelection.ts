@@ -66,8 +66,8 @@
 import { useCallback, useMemo, useState } from 'react';
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import { feature } from '@turf/helpers';
-import centroid from '@turf/centroid';
+import { feature } from '@turf/turf';
+import { centroid } from '@turf/turf';
 
 const turf = { feature, centroid };
 import { queryIntersectingFeatures } from '@/services/spatialAnalysisBus';

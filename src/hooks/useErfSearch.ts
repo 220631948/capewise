@@ -70,7 +70,7 @@ import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 // Modular @turf import (tree-shaken): same v7 centroid the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import centroid from '@turf/centroid';
+import { centroid } from '@turf/turf';
 
 const turf = { centroid };
 import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
