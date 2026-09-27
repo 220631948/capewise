@@ -84,6 +84,9 @@ jobs:
       - name: Run TypeScript typecheck
         run: npx tsc --noEmit
 
+      - name: Run security guardrail tests
+        run: npm run test:security
+
       - name: Run Production Build
         run: npm run build
 

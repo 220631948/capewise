@@ -27,7 +27,11 @@
  *     Returns the seed response data; logs the users credential table.
  *
  * CHANGE NOTES:
- *   - Throws on failure (unlike checkAndSeedDatabase, which only logs).
+ *   - Throws on failure so the caller can surface the error.
+ *   - 2026-09-27: the former comment contrasting this with the anonymous
+ *     checkAndSeedDatabase helper was removed together with that helper; the
+ *     only remaining browser caller of backend seeding is this explicit,
+ *     operator-initiated re-seed flow.
  *
  * AI AGENT NOTES:
  *   - The returned data can be surfaced in the UI by the caller.

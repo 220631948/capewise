@@ -1,0 +1,75 @@
+# ============================================================
+# FILE: .gitleaks.toml
+# PURPOSE:
+#   Narrow, audited suppression policy for the CapeWise repository. It exists to
+#   keep the CI "CI & Security Checks" Gitleaks gate meaningful by suppressing
+#   only values that are provably NOT secrets, while leaving every genuine
+#   credential unsuppressed so it still fails the build.
+#
+# POLICY PRINCIPLES (do not weaken without a written security decision):
+#   1. Every entry is scoped by `paths` FIRST. There is deliberately NO
+#      `[[allowlists.global]]` block, so no suppression can escape its file.
+#   2. Every entry also pins a tight `regex` for the specific value shape, so a
+#      real secret pasted into the same file is still reported.
+#   3. A value that is a real credential is NEVER allowlisted. The historical
+#      Firecrawl API key in .kilo/kilo.json is intentionally absent here; it is
+#      remediated by rotation + history purge, not by suppression.
+#   4. Each suppression below carries the reasoning that makes it auditable.
+# ============================================================
+
+[extend]
+# Inherit the upstream gitleaks default rule set so new detectors still apply.
+useDefault = true
+
+# ------------------------------------------------------------
+# 1. Firebase Web API keys (gcp-api-key rule)
+#    RATIONALE: The Firebase Web API key is NOT a secret. Per Google's own
+#    documentation it ships inside every browser client, identifies the
+#    project, and confers no authorization. Access control is enforced by
+#    Firestore/Storage Security Rules, not by hiding this identifier.
+#    A leaked key should be RESTRICTED (API restrictions / quota), not hidden.
+#    Regex pins the exact Firebase key shape (AIza + 35 chars).
+# ------------------------------------------------------------
+[[allowlists]]
+description = "Firebase Web API key (public by design) in the Web app config"
+paths = ['''^firebase-applet-config\.json$''']
+regexes = ['''AIza[0-9A-Za-z_\-]{35}''']
+
+[[allowlists]]
+description = "Firebase Web API key (public by design) referenced in handover docs"
+paths = ['''^HANDOVER\.md$''']
+regexes = ['''AIza[0-9A-Za-z_\-]{35}''']
+
+# ------------------------------------------------------------
+# 2. Tenant Settings mock API-token fixtures
+#    RATIONALE: Local-only demo state seeded into the Tenant Settings API-key
+#    table. Values are generated at runtime by the page's own randomHex helper
+#    and are never sent to a backend. They are UI fixtures, not credentials.
+#    Regex pins the cw_live_/cw_test_ fixture prefix.
+# ------------------------------------------------------------
+[[allowlists]]
+description = "Generated mock API-token UI fixtures (cw_live_/cw_test_)"
+paths = ['''^src/pages/app/TenantSettingsPage\.tsx$''']
+regexes = ['''cw_(live|test)_[0-9a-f]{20,40}''']
+
+# ------------------------------------------------------------
+# 3. Urban Observatory indicator key names
+#    RATIONALE: `indicatorKey` holds public World Bank / StatsSA indicator
+#    identifiers (e.g. 'pop_growth_annual_pct'). They are schema field values
+#    used to key a public statistics lookup, not authentication material.
+# ------------------------------------------------------------
+[[allowlists]]
+description = "Public statistics indicator identifiers (indicatorKey values)"
+paths = ['''^src/services/planning/UrbanObservatoryService\.ts$''']
+regexes = ['''indicatorKey: '[a-z0-9_]{6,40}' ''']
+
+# ------------------------------------------------------------
+# 4. localStorage key constant
+#    RATIONALE: STORAGE_KEY is the *name* of a browser localStorage bucket
+#    ('capewise_maps_diagnostics_v1'). A storage key name is not a secret; it
+#    is a namespace label shipped to every client by definition.
+# ------------------------------------------------------------
+[[allowlists]]
+description = "Browser localStorage namespace constant (key NAME, not a value)"
+paths = ['''^src/utils/mapsDiagnostics\.ts$''']
+regexes = ['''capewise_[a-z0-9_]*_v[0-9]''']

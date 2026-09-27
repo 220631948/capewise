@@ -2,52 +2,75 @@
  * ============================================================
  * FILE: src/server/functions/seedDatabase.ts
  * PURPOSE:
- *   Cloud Functions HTTP endpoint for admin-initiated database seeding.
- *   Initializes Firestore collections with default tenants, roles, users,
- *   sample parcels, zoning registries, and writes bootstrap credentials to
- *   files for handover.
+ *   Standby Cloud Functions HTTP seeder for admin-initiated bootstrap. Upserts
+ *   the default tenant, three bootstrap users (with custom role claims), legacy
+ *   alias documents, and sample spatial/zoning reference data. NOT part of the
+ *   deployed surface: firebase.json deploys "functions/" (main lib/index.js),
+ *   and nothing in src/ or server.ts imports this module.
  *
  * RESPONSIBILITIES:
- *   - Guard the endpoint behind an admin bootstrap secret
+ *   - Guard the endpoint behind ADMIN_BOOTSTRAP_SECRET (required env var)
  *   - Create default tenant/role/user records with idempotent upserts
  *   - Seed sample spatial and zoning reference data
- *   - Write seeded_credentials.json and credentials_export.md artifacts
+ *   - Report non-secret results only (emails, roles, uids)
  *
  * ARCHITECTURE ROLE:
- *   Server-side administrative function (src/server/functions); invoked
- *   directly via HTTP, separate from the client app bundle.
+ *   Server-side administrative module (src/server/functions), separate from the
+ *   client app bundle. The live equivalent of this operation is the
+ *   ALLOW_DEV_SEED/BOOTSTRAP_SEED_USERS-gated seed-if-empty route in server.ts.
  *
  * KEY ELEMENTS:
  *   - seedDatabase (named export) = onRequest handler
- *   - ADMIN_BOOTSTRAP_SECRET authorization constant
- *   - File-output helpers for credential artifacts
+ *   - requiredEnv() = fail-closed reader for bootstrap secrets/passwords
+ *   - BOOTSTRAP_SUPER_ADMIN_PASSWORD, BOOTSTRAP_TENANT_ADMIN_PASSWORD,
+ *     BOOTSTRAP_STANDARD_USER_PASSWORD = operator-supplied credentials
  *
  * DEPENDENCIES:
- *   - firebase-functions (onRequest, logger)
- *   - firebase-admin (firestore, auth)
+ *   - firebase-functions/v2/https (onRequest)
+ *   - firebase-admin/app, firebase-admin/firestore, firebase-admin/auth
  *
  * DATA FLOW:
  *   Input:
- *     HTTP request with admin secret header
+ *     HTTP request with admin secret header, plus required env credentials
  *   Output:
- *     Seeded Firestore/Auth records; generated credential files
+ *     Seeded Firestore/Auth records; JSON response listing email/role/uid only
  *
  * CHANGE NOTES:
  *   - Idempotent where possible; safe to re-run
+ *   - 2026-09-27 (credential containment): removed three committed fixed
+ *     passwords, the committed default fallback for ADMIN_BOOTSTRAP_SECRET, the
+ *     plaintext credential file export (seeded_credentials.json,
+ *     credentials_export.md), and the per-user password console log. The
+ *     handler now fails closed with 500 and a generic message when any required
+ *     env credential is absent.
  *
  * AI AGENT NOTES:
- *   - Never log ADMIN_BOOTSTRAP_SECRET in plaintext output
+ *   - Never reintroduce a default value for ADMIN_BOOTSTRAP_SECRET, and never
+ *     commit password literals here; operators supply them via env only.
+ *   - Never log or export privileged passwords, in any form, to any sink.
+ *   - Never return raw error.message to the caller; it can leak internals.
  * ============================================================
  */
 import { onRequest } from "firebase-functions/v2/https";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
-import fs from "fs";
-import path from "path";
 
 if (getApps().length === 0) {
   initializeApp();
+}
+
+/**
+ * Fail-closed reader for required bootstrap credentials.
+ * Secrets and privileged passwords are operator-supplied environment values;
+ * they are never defaulted and never committed.
+ */
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value || value.trim().length === 0) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
 }
 
 
@@ -59,7 +82,7 @@ if (getApps().length === 0) {
 export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
   const authHeader = req.headers.authorization;
   const secretQuery = req.query.secret;
-  const expectedSecret = process.env.ADMIN_BOOTSTRAP_SECRET || "capewise-system-seed";
+  const expectedSecret = requiredEnv("ADMIN_BOOTSTRAP_SECRET");
 
   if (secretQuery !== expectedSecret && authHeader !== `Bearer ${expectedSecret}`) {
     res.status(401).send("Unauthorized seeder trigger.");
@@ -80,10 +103,10 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
 
-    // Fixed passwords for development convenience
-    const superAdminPassword = 'CapeWise_Admin_2026!';
-    const tenantAdminPassword = 'TenantAdmin_2026!';
-    const standardUserPassword = 'StandardUser_2026!';
+    // Operator-supplied credentials. Never defaulted, never committed, never logged.
+    const superAdminPassword = requiredEnv("BOOTSTRAP_SUPER_ADMIN_PASSWORD");
+    const tenantAdminPassword = requiredEnv("BOOTSTRAP_TENANT_ADMIN_PASSWORD");
+    const standardUserPassword = requiredEnv("BOOTSTRAP_STANDARD_USER_PASSWORD");
 
     const usersToSeed = [
       {
@@ -182,49 +205,21 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
 
       results.push({
         email: u.email,
-        password: u.password,
         uid: authUser.uid,
         role: u.role,
         tenantId: u.tenantId
       });
     }
 
-    // Export generated credentials to secure local files
-    const jsonExportPath = path.join(process.cwd(), "seeded_credentials.json");
-    const mdExportPath = path.join(process.cwd(), "credentials_export.md");
-
-    fs.writeFileSync(jsonExportPath, JSON.stringify(results, null, 2), "utf8");
-
-    const mdContent = `
-# CapeWise GIS — Generated Seeder Credentials
-
-| Role | Email Identifier | Auto-Generated Secure Password | UID | Tenant Container |
-| :--- | :--- | :--- | :--- | :--- |
-| **Super Admin** | \`${results[0].email}\` | \`${results[0].password}\` | \`${results[0].uid}\` | *System-Global* |
-| **Tenant Admin** | \`${results[1].email}\` | \`${results[1].password}\` | \`${results[1].uid}\` | \`${results[1].tenantId}\` |
-| **Standard User** | \`${results[2].email}\` | \`${results[2].password}\` | \`${results[2].uid}\` | \`${results[2].tenantId}\` |
-
----
-*Date Generated: ${new Date().toISOString()}*
-*Security Clearance: High*
-*These credentials have been exported and logged programmatically.*
-`;
-    fs.writeFileSync(mdExportPath, mdContent.trim(), "utf8");
-
     console.log("[SEED] Successfully seeded database collections, authenticated records, and claims.");
-    console.log("[SEED] Exported credentials saved to: seeded_credentials.json and credentials_export.md");
-    results.forEach((r) => {
-      console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
-    });
 
     res.json({
       success: true,
-      message: "CapeWise database seeded correctly using cryptographically secure auto-generated parameters.",
-      exportedFiles: ["seeded_credentials.json", "credentials_export.md"],
+      message: "CapeWise database seeded. Credentials were supplied by the operator via environment variables and are never returned, logged, or exported.",
       users: results.map((r) => ({ email: r.email, role: r.role, uid: r.uid }))
     });
   } catch (error: any) {
     console.error("[SEED] Cloud Function Failure:", error);
-    res.status(500).json({ success: false, error: error.message });
+    res.status(500).json({ success: false, error: "Seeding failed. See server logs for details." });
   }
 });

@@ -114,11 +114,31 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     and GET /api/places/details/:placeId with auth/tenant context, radius allowlist
  *     {800, 1500, 3000}, budget limiter (<=9 requests), tenant-scoped 30-day cache,
  *     and header/env fixture mode. Purged legacy mock fallback in /api/maps/placesNearby.
+ *   - 2026-09-27 (authorization containment): Dev-login routes
+ *     (/api/auth/dev-login and aliases) are registered ONLY when
+ *     ALLOW_DEV_LOGIN=true AND a well-formed DEV_AUTH_USERS JSON array is present;
+ *     otherwise they are never mounted and answer 404. Identity entries require
+ *     email/password/uid and a role in {super_admin, tenant_admin, standard_user};
+ *     limiter is 20 attempts / 15 min; enabled-state logs carry no secret material.
+ *   - 2026-09-27 (authorization containment): POST /api/auth/seed-if-empty is
+ *     registered ONLY when ALLOW_DEV_SEED=true AND BOOTSTRAP_SEED_USERS validates;
+ *     it mints custom tokens (never Firebase Auth accounts) and logs no secrets.
+ *     The separate /api/seed tenancy bootstrap is intentionally untouched.
+ *   - 2026-09-27 (authorization containment): deleted the dev-only bypass in
+ *     resolvePlanningTenant that accepted a well-known forged Bearer token as a
+ *     super_admin identity; every Bearer value must now verify via Firebase Admin.
+ *     A missing Admin app fails CLOSED in production (503 AUTH_UNAVAILABLE) instead
+ *     of trusting the caller-supplied x-user-role header.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
  *   - Never expose AZURE_STORAGE_CONNECTION_STRING or account keys to clients
  *   - Enforce EPSG:4326 invariants on all spatial endpoints
+ *   - Never hardcode account passwords, dev bearer tokens, or mock admin identities
+ *     in this file; privileged access must come from Firebase Admin verification
+ *   - Re-provisioning helpers (verifyOrProvisionUser, add-member) still contain
+ *     hard-coded legacy passwords and are a SEPARATE open finding, not covered by
+ *     the 2026-09-27 containment above
  * ============================================================
  */
 
@@ -647,76 +667,154 @@ async function startServer() {
     });
   });
 
-  const devLoginHandler = async (req: express.Request, res: express.Response) => {
-    console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
-    const { email, password } = req.body || {};
-    
-    if (!adminApp) {
-      const apps = getApps();
-      if (apps && apps.length > 0 && apps[0]) adminApp = ensureAdminAppCompat(apps[0]);
-    }
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const db = getDb();
+  // ---------------------------------------------------------------------------
+  // Development auth bootstrap (OPT-IN, default OFF)
+  //
+  // SECURITY: these routes previously registered unconditionally and matched
+  // callers against credential literals committed to this file, handing out
+  // `super_admin` custom tokens to anyone who posted the pair. They are now
+  // registered ONLY when ALLOW_DEV_LOGIN === 'true' AND a well-formed
+  // DEV_AUTH_USERS identity list is supplied out of band. Default deployment is
+  // therefore fail-closed: the paths simply do not exist (404).
+  //
+  // Production/Firebase-hosting note: this Express host is NOT the prod API
+  // host (prod SPA calls the Azure App Service). Both deployments must set the
+  // same env to keep behaviour consistent, or omit it everywhere.
+  // ---------------------------------------------------------------------------
+  const DEV_LOGIN_ENABLED = process.env.ALLOW_DEV_LOGIN === 'true';
 
-    const seeded = [
-      { email: "fdavids0214@gmail.com", password: "CapeWise_Admin_2026!", uid: "o2U7PpFq2ofuPvVXNtxF9foxZdw1", role: "super_admin", tenantId: null },
-      { email: "admin@companya.com", password: "TenantAdmin_2026!", uid: "eKcr8xABVOR2STqPaptsMP3nAUZ2", role: "tenant_admin", tenantId: "tenant_companya" },
-      { email: "user@companya.com", password: "StandardUser_2026!", uid: "JknQAR4KwQat2hHELdVoMrUs6rk2", role: "standard_user", tenantId: "tenant_companya" }
-    ];
+  interface DevAuthIdentity {
+    email: string;
+    password: string;
+    uid: string;
+    role: 'super_admin' | 'tenant_admin' | 'standard_user';
+    tenantId: string | null;
+  }
 
-    const match = seeded.find(u => u.email === email && u.password === password);
-    if (!match) {
-      return res.status(401).json({ error: "Invalid credentials" });
-    }
-
+  /**
+   * Parse the DEV_AUTH_USERS identity list. Returns [] on ANY malformed input so
+   * that a typo or partial config can never widen access — the dev routes stay
+   * unregistered instead of half-working.
+   */
+  const resolveDevAuthIdentities = (): DevAuthIdentity[] => {
+    const raw = process.env.DEV_AUTH_USERS;
+    if (!raw) return [];
+    let parsed: unknown;
     try {
-      if (db) {
-        await db.collection('users').doc(match.uid).set({
-          uid: match.uid,
-          email: match.email,
-          role: match.role,
-          tenantId: match.tenantId,
-          isSuperAdmin: match.role === 'super_admin',
-          updatedAt: FieldValue.serverTimestamp()
-        }, { merge: true });
-        
-        await db.collection('user_profiles').doc(match.uid).set({
-          uid: match.uid,
-          email: match.email,
-          role: match.role,
-          tenantId: match.tenantId,
-          displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
-        }, { merge: true });
-      }
-
-      const claims = { role: match.role, tenantId: match.tenantId, isSuperAdmin: match.role === 'super_admin' };
-      let customToken: string | null = null;
-      try {
-        customToken = await adminApp.auth().createCustomToken(match.uid, claims);
-        console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
-      } catch (tokenErr: any) {
-        console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
-      }
-
-      return res.json({
-        success: true,
-        customToken,
-        devUser: {
-          uid: match.uid,
-          email: match.email,
-          role: match.role,
-          tenantId: match.tenantId,
-          displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
-        }
-      });
-    } catch (err: any) {
-      console.error("[DEV_LOGIN_ERR]", err);
-      return res.status(500).json({ error: err.message });
+      parsed = JSON.parse(raw);
+    } catch {
+      console.error('[DEV_AUTH] DEV_AUTH_USERS is not valid JSON — dev auth routes stay disabled.');
+      return [];
     }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      console.error('[DEV_AUTH] DEV_AUTH_USERS must be a non-empty JSON array — dev auth routes stay disabled.');
+      return [];
+    }
+    const valid: DevAuthIdentity[] = [];
+    for (const entry of parsed) {
+      const e = entry as Partial<DevAuthIdentity>;
+      const roleOk = e.role === 'super_admin' || e.role === 'tenant_admin' || e.role === 'standard_user';
+      if (!e.email || !e.password || !e.uid || !roleOk) {
+        console.error('[DEV_AUTH] Rejected a malformed DEV_AUTH_USERS entry (email/password/uid/role required).');
+        return [];
+      }
+      valid.push({
+        email: String(e.email),
+        password: String(e.password),
+        uid: String(e.uid),
+        role: e.role as DevAuthIdentity['role'],
+        tenantId: e.tenantId == null ? null : String(e.tenantId),
+      });
+    }
+    return valid;
   };
 
-  app.post('/api/auth/dev-login', devLoginHandler);
-  app.post('/api/dev-login', devLoginHandler);
+  const devIdentities = DEV_LOGIN_ENABLED ? resolveDevAuthIdentities() : [];
+
+  if (DEV_LOGIN_ENABLED && devIdentities.length === 0) {
+    console.error('[DEV_AUTH] ALLOW_DEV_LOGIN=true but no valid DEV_AUTH_USERS were supplied. Routes remain disabled.');
+  } else if (DEV_LOGIN_ENABLED) {
+    console.warn(
+      `[DEV_AUTH] *** INSECURE DEVELOPMENT MODE ENABLED *** ${devIdentities.length} dev identity/identities ` +
+      `(${[...new Set(devIdentities.map(i => i.role))].join(', ')}) can mint privileged custom tokens. ` +
+      'Never enable this on a public deployment.'
+    );
+  }
+
+  if (DEV_LOGIN_ENABLED && devIdentities.length > 0) {
+    const devLoginLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many dev-login attempts. Try again later.' },
+    });
+
+    const devLoginHandler = async (req: express.Request, res: express.Response) => {
+      console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
+      const { email, password } = req.body || {};
+
+      if (!adminApp) {
+        const apps = getApps();
+        if (apps && apps.length > 0 && apps[0]) adminApp = ensureAdminAppCompat(apps[0]);
+      }
+      if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      const db = getDb();
+
+      const match = devIdentities.find(u => u.email === email && u.password === password);
+      if (!match) {
+        return res.status(401).json({ error: "Invalid credentials" });
+      }
+
+      try {
+        if (db) {
+          await db.collection('users').doc(match.uid).set({
+            uid: match.uid,
+            email: match.email,
+            role: match.role,
+            tenantId: match.tenantId,
+            isSuperAdmin: match.role === 'super_admin',
+            updatedAt: FieldValue.serverTimestamp()
+          }, { merge: true });
+
+          await db.collection('user_profiles').doc(match.uid).set({
+            uid: match.uid,
+            email: match.email,
+            role: match.role,
+            tenantId: match.tenantId,
+            displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
+          }, { merge: true });
+        }
+
+        const claims = { role: match.role, tenantId: match.tenantId, isSuperAdmin: match.role === 'super_admin' };
+        let customToken: string | null = null;
+        try {
+          customToken = await adminApp.auth().createCustomToken(match.uid, claims);
+          console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
+        } catch (tokenErr: any) {
+          console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
+        }
+
+        return res.json({
+          success: true,
+          customToken,
+          devUser: {
+            uid: match.uid,
+            email: match.email,
+            role: match.role,
+            tenantId: match.tenantId,
+            displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
+          }
+        });
+      } catch (err: any) {
+        console.error("[DEV_LOGIN_ERR]", err);
+        return res.status(500).json({ error: err.message });
+      }
+    };
+
+    app.post('/api/auth/dev-login', devLoginLimiter, devLoginHandler);
+    app.post('/api/dev-login', devLoginLimiter, devLoginHandler);
+  }
 
   // Proxy Routes
   app.post('/api/process-geojson', async (req, res) => {
@@ -2564,21 +2662,87 @@ Your answers MUST adhere to the following rules:
     }
   }
 
-  app.post('/api/auth/seed-if-empty', async (req, res) => {
-    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
-    // Given the difficulty of redirecting internal routes in express easily, 
-    // we'll just check existence here, then execute the seeding logic block
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
+  // ---------------------------------------------------------------------------
+  // First-run bootstrap seed (OPT-IN, default OFF)
+  //
+  // SECURITY: this route previously registered unconditionally and every
+  // anonymous page load POSTed to it (src/utils/dataSeeding.ts). On an empty
+  // `users` collection it created real Firebase Auth accounts using password
+  // literals committed to this file and immediately granted `super_admin`
+  // custom claims. It is now registered ONLY when ALLOW_DEV_SEED === 'true' AND
+  // a well-formed BOOTSTRAP_SEED_USERS list is supplied out of band, so the
+  // default deployment is fail-closed (404).
+  //
+  // The anonymous client trigger has been removed entirely; this exists purely
+  // as a deliberate operator bootstrap for a fresh database.
+  // ---------------------------------------------------------------------------
+  const DEV_SEED_ENABLED = process.env.ALLOW_DEV_SEED === 'true';
+
+  const resolveBootstrapSeedUsers = (): DevAuthIdentity[] => {
+    const raw = process.env.BOOTSTRAP_SEED_USERS;
+    if (!raw) return [];
+    let parsed: unknown;
     try {
+      parsed = JSON.parse(raw);
+    } catch {
+      console.error('[DEV_SEED] BOOTSTRAP_SEED_USERS is not valid JSON - bootstrap seed stays disabled.');
+      return [];
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      console.error('[DEV_SEED] BOOTSTRAP_SEED_USERS must be a non-empty JSON array - bootstrap seed stays disabled.');
+      return [];
+    }
+    const valid: DevAuthIdentity[] = [];
+    for (const entry of parsed) {
+      const e = entry as Partial<DevAuthIdentity>;
+      const roleOk = e.role === 'super_admin' || e.role === 'tenant_admin' || e.role === 'standard_user';
+      if (!e.email || !e.password || !e.uid || !roleOk) {
+        console.error('[DEV_SEED] Rejected a malformed BOOTSTRAP_SEED_USERS entry - bootstrap seed stays disabled.');
+        return [];
+      }
+      valid.push({
+        email: String(e.email),
+        password: String(e.password),
+        uid: String(e.uid),
+        role: e.role as DevAuthIdentity['role'],
+        tenantId: e.tenantId == null ? null : String(e.tenantId),
+      });
+    }
+    return valid;
+  };
+
+  const bootstrapSeedUsers = DEV_SEED_ENABLED ? resolveBootstrapSeedUsers() : [];
+
+  if (DEV_SEED_ENABLED && bootstrapSeedUsers.length === 0) {
+    console.error('[DEV_SEED] ALLOW_DEV_SEED=true but no valid BOOTSTRAP_SEED_USERS were supplied. Route remains disabled.');
+  } else if (DEV_SEED_ENABLED) {
+    console.warn(
+      '[DEV_SEED] *** INSECURE BOOTSTRAP SEED ENABLED *** will provision ' +
+      `${bootstrapSeedUsers.length} account(s) with privileged claims on an empty database. ` +
+      'Never enable this on a public deployment.'
+    );
+  }
+
+  if (DEV_SEED_ENABLED && bootstrapSeedUsers.length > 0) {
+    const devSeedLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 5,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many bootstrap attempts. Try again later.' },
+    });
+
+    app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
+      const db = getDb();
+      if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+      try {
         const usersSnap = await db.collection('users').limit(1).get();
         if (!usersSnap.empty) {
-            return res.json({ seeded: false, message: "Database already seeded" });
+          return res.json({ seeded: false, message: "Database already seeded" });
         }
-        
-        // --- SEED LOGIC (simplified and adapted) ---
-        const tenantId = 'tenant_companya';
+
+        const tenantId = bootstrapSeedUsers.find(u => u.tenantId)?.tenantId ?? 'tenant_companya';
         await db.collection('tenants').doc(tenantId).set({
           id: tenantId,
           name: "Company A",
@@ -2586,51 +2750,51 @@ Your answers MUST adhere to the following rules:
           createdAt: FieldValue.serverTimestamp()
         }, { merge: true });
 
-        const usersToCreate = [
-          { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: 'CapeWise_Admin_2026!', role: 'super_admin', isSuperAdmin: true, tenantId: null, displayName: 'System SuperAdmin' },
-          { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: 'TenantAdmin_2026!', role: 'tenant_admin', isSuperAdmin: false, tenantId: tenantId, displayName: 'Organization Admin' },
-          { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: 'StandardUser_2026!', role: 'standard_user', isSuperAdmin: false, tenantId: tenantId, displayName: 'Standard User' }
-        ];
+        for (const u of bootstrapSeedUsers) {
+          try {
+            await adminApp.auth().createUser({
+              uid: u.uid,
+              email: u.email,
+              password: u.password,
+              displayName: u.role === 'super_admin' ? 'System SuperAdmin' : u.role === 'tenant_admin' ? 'Organization Admin' : 'Standard User',
+              emailVerified: true
+            });
+          } catch (e: any) {
+            if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
+          }
 
-        for (const u of usersToCreate) {
-             try {
-                // We create directly here for simplicity
-                await adminApp.auth().createUser({
-                    uid: u.uid,
-                    email: u.email,
-                    password: u.password,
-                    displayName: u.displayName,
-                    emailVerified: true
-                });
-             } catch(e: any) {
-                if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
-             }
+          await adminApp.auth().setCustomUserClaims(u.uid, {
+            role: u.role,
+            tenantId: u.tenantId,
+            isSuperAdmin: u.role === 'super_admin',
+          });
 
-             await adminApp.auth().setCustomUserClaims(u.uid, { role: u.role, tenantId: u.tenantId, isSuperAdmin: u.isSuperAdmin });
-             
-             const userProfile = {
-                uid: u.uid,
-                email: u.email,
-                fullName: u.displayName,
-                role: u.role,
-                tenantId: u.tenantId,
-                isSuperAdmin: u.isSuperAdmin,
-                createdAt: FieldValue.serverTimestamp(),
-                updatedAt: FieldValue.serverTimestamp(),
-                defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-                defaultZoom: 12,
-                defaultBasemap: 'hybrid',
-                theme: 'dark-intelligence'
-             };
-             await db.collection('users').doc(u.uid).set(userProfile, { merge: true });
-             await db.collection('user_profiles').doc(u.uid).set(userProfile, { merge: true });
+          const userProfile = {
+            uid: u.uid,
+            email: u.email,
+            fullName: u.role === 'super_admin' ? 'System SuperAdmin' : u.role === 'tenant_admin' ? 'Organization Admin' : 'Standard User',
+            role: u.role,
+            tenantId: u.tenantId,
+            isSuperAdmin: u.role === 'super_admin',
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+            defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+            defaultZoom: 12,
+            defaultBasemap: 'hybrid',
+            theme: 'dark-intelligence'
+          };
+          await db.collection('users').doc(u.uid).set(userProfile, { merge: true });
+          await db.collection('user_profiles').doc(u.uid).set(userProfile, { merge: true });
         }
-        
+
         return res.json({ seeded: true, message: "System seeded successfully" });
-    } catch (err: any) {
-        return res.status(200).json({ seeded: false, message: "Seeding skipped: " + err.message, error: err.message });
-    }
-  });
+      } catch (err: any) {
+        // Never echo internal error text back to an unauthenticated caller.
+        console.error('[DEV_SEED_ERR]', err);
+        return res.status(500).json({ seeded: false, message: "Seeding failed" });
+      }
+    });
+  }
 
 
   app.post('/api/admin/create-user', async (req, res) => {
@@ -5483,12 +5647,23 @@ Your answers MUST adhere to the following rules:
     const headerTenant = String(req.headers['x-tenant-id'] || 'capewise-default').slice(0, 128);
     const headerRole = String(req.headers['x-user-role'] || 'standard_user').slice(0, 32);
     const headerUser = String(req.headers['x-user-id'] || 'session-user').slice(0, 128);
-    // Local dev without Firebase Admin: header identity only (never in production).
-    if (!adminApp) return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
+    // SECURITY: header identity is a LOCAL-DEV convenience only. In production a
+    // missing Firebase Admin must fail closed rather than trust x-user-role,
+    // which would hand out super_admin to any unauthenticated caller.
+    if (!adminApp) {
+      if (process.env.NODE_ENV === 'production') {
+        const e: any = new Error('Authentication unavailable: server identity provider is not initialized');
+        e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
+      }
+      return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
+    }
     // Production: verified Bearer identity only — header tenant/role never trusted alone.
     const authHeader = String(req.headers.authorization || '');
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    if (bearerToken.length === 0 || (process.env.NODE_ENV !== 'production' && bearerToken === 'dev-mock-id-token')) {
+    // SECURITY: the former dev bypass that accepted a well-known forged token
+    // (sent by the removed Demo Auth flow) as proof of a super_admin identity is
+    // deleted. Any Bearer value now has to verify against Firebase Admin.
+    if (bearerToken.length === 0) {
       if (process.env.NODE_ENV !== 'production') {
         return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
       }
