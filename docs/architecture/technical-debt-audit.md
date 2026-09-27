@@ -55,7 +55,7 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 
 | Document Path | Document Claim | Actual Code State | Drift Severity | Remediation |
 | :--- | :--- | :--- | :--- | :--- |
-| **`docs/ai/gemini-integration.md`** | Claims backend is **FastAPI/Python**, frontend is **Next.js**, and local fallback is **Ollama**. | Platform uses **Express (`server.ts`)** in TypeScript, **Vite + React 19 SPA** frontend, and canonical `@google/genai` TypeScript SDK via Express proxy. | **RESOLVED** | Rewritten to accurately document Express TypeScript proxy, React 19/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming. |
+| **`docs/ai/gemini-integration.md`** | Claims backend is **FastAPI/Python**, frontend is **Next.js**, and local fallback is **Ollama**. | Platform uses **Express (`server.ts`)** in TypeScript, **Vite + React 19 SPA** frontend, and canonical `@google/genai` TypeScript SDK via Express proxy. | **HIGH** | Explicitly marked non-authoritative in `GEMINI.md` and `AGENTS.md §11`. Scheduled for complete rewrite to Express + React/Vite + `@google/genai`. |
 | **`docs/architecture/service-boundaries.md`** | Outdated API routes and microservice boundaries. | Routes defined centrally in `server.ts` (Azure App Service runtime). | **MEDIUM** | Sync endpoint paths and service definitions with `server.ts`. |
 | **Cloud SQL Documentation** | References legacy Cloud SQL PostgreSQL connection strings & instance regions. | Production persistence uses Firestore NoSQL for real-time user state + Azure Blob Storage for uploads. | **MEDIUM** | Audit legacy PostgreSQL references across `docs/architecture/`. |
 | **Theme / Color Docs** | Legacy references to `src/theme/colors.ts` and `src/theme/capeTownPalette.ts`. | Single source of truth is `src/index.css` (Tailwind CSS 4 `@theme` & CSS variables). Parallel theme files were deleted on 2026-08-04. | **RESOLVED** | Verified in `AGENTS.md §9` and `src/index.css`. |
@@ -112,7 +112,7 @@ Analysis of production client assets output:
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
 | **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
-| **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | **RESOLVED** |
+| **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | Documented / In Progress |
 | **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
 | **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
@@ -137,11 +137,11 @@ Analysis of production client assets output:
 *   **Description:** `dist/server.cjs` is 18.7 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
 *   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and container startup overhead.
 
-### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md` (COMPLETED)
+### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md`
 *   **Category:** Documentation Integrity
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** Documentation described a legacy FastAPI/Python/Ollama/Next.js stack that did not reflect the codebase.
-*   **Action Taken:** Rewrote `docs/ai/gemini-integration.md` to document the actual Express TypeScript proxy, React/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming.
+*   **Description:** Documentation describes a legacy FastAPI/Python/Ollama/Next.js stack that does not reflect the codebase.
+*   **Remediation Steps:** Rewrite `docs/ai/gemini-integration.md` to document the actual Express TypeScript proxy, React/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming.
 
 ### Opportunity 4: Remediate Non-Interactive Click Handlers & Add Keyboard Accessibility
 *   **Category:** Accessibility (WCAG 2.1 AA)

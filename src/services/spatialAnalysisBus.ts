@@ -77,6 +77,9 @@
  * ============================================================
  */
 
+// Modular @turf imports (tree-shaken): the same v7 functions the monolithic
+// @turf/turf barrel re-exports, without pulling ~1MB of unshaken geo-ops into
+// the initial MapPage bundle (Lighthouse TBT). Call sites keep `turf.*` via shim.
 import {
   point,
   feature,
