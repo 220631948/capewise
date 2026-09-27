@@ -41,9 +41,9 @@
  *   - Don't add state here; the parent owns live camera values.
  * ============================================================
  */
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import { cn } from '@/lib/utils';
-import { Crosshair, Navigation } from 'lucide-react';
+import { Crosshair, Navigation, Check } from 'lucide-react';
 
 interface ViewportStatusBarProps {
   className?: string;
@@ -58,6 +58,19 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
   lat = -33.9249,
   lng = 18.4241
 }) => {
+  const [copied, setCopied] = useState(false);
+  const formattedCoords = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+  const handleCopy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(formattedCoords);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback if clipboard permission/API is restricted
+    }
+  }, [formattedCoords]);
+
   return (
     <div className={cn("h-8 bg-surface-950 border-t border-surface-800 flex items-center px-4 justify-between text-[11px] font-medium text-surface-300 font-mono tracking-tight shrink-0 z-20", className)}>
       <div className="flex items-center gap-4">
@@ -65,10 +78,25 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
           <Navigation className="h-3 w-3 text-surface-400" />
           z{zoom.toFixed(1)}
         </span>
-        <span className="flex items-center gap-1.5" title="Center Coordinates">
-          <Crosshair className="h-3 w-3 text-surface-400" />
-          {lat.toFixed(4)}, {lng.toFixed(4)}
-        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          aria-label={copied ? "Coordinates copied to clipboard" : `Copy center coordinates ${formattedCoords}`}
+          title={copied ? "Copied!" : "Click to copy center coordinates"}
+          className="flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded transition-colors text-surface-300 hover:text-white hover:bg-surface-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer group"
+        >
+          {copied ? (
+            <>
+              <Check className="h-3 w-3 text-emerald-400 shrink-0" />
+              <span className="text-emerald-400 font-sans font-semibold text-[10px] uppercase tracking-wider">Copied!</span>
+            </>
+          ) : (
+            <>
+              <Crosshair className="h-3 w-3 text-surface-400 group-hover:text-teal-400 transition-colors shrink-0" />
+              <span>{formattedCoords}</span>
+            </>
+          )}
+        </button>
       </div>
       
       <div className="flex items-center gap-4 text-surface-400">
