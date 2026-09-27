@@ -20,28 +20,38 @@
  *
  * KEY ELEMENTS:
  *   - main()
+ *   - requireEnvCredential(name) (fail-fast env credential resolver)
+ *   - EMULATOR_SEED_{SUPER_ADMIN,TENANT_ADMIN,STANDARD_USER}_PASSWORD
  *   - TENANTS (tenant-alpha, tenant-beta, tenant-companya) and users
  *     (capewise.dev test accounts + companya.com seeded credentials)
  *   - Emulator endpoints: Auth http://127.0.0.1:9099, Firestore http://127.0.0.1:18080
  *
  * DEPENDENCIES:
  *   - firebase-admin; emulator env vars (FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST)
+ *   - env EMULATOR_SEED_SUPER_ADMIN_PASSWORD, EMULATOR_SEED_TENANT_ADMIN_PASSWORD,
+ *     EMULATOR_SEED_STANDARD_USER_PASSWORD (all required, no defaults)
  *
  * DATA FLOW:
  *   Input:
- *     CLI args (--reset), emulator connection env vars
+ *     CLI args (--reset), emulator connection env vars,
+ *     plus the three EMULATOR_SEED_*_PASSWORD env vars
  *   Output:
  *     Auth user creation + Firestore writes in the emulator
  *
  * CHANGE NOTES:
  *   - Requires running emulators (firebase emulators:start)
  *   - Firestore emulator port aligned to firebase.json (18080, not 8080)
- *   - Includes the three seeded production credentials (companya.com) so
- *     dev-login and signInWithPassword both work against the emulator
+ *   - All fixture passwords (companya.com seeded identities AND the
+ *     capewise.dev test accounts) are sourced from EMULATOR_SEED_*_PASSWORD
+ *     env vars; nothing is hardcoded. Missing var throws at module load
+ *     before any emulator write. These are emulator-only fixtures and must
+ *     never be reused in production config.
  *   - Starts with a #! shebang (node)
  *
  * AI AGENT NOTES:
  *   - Keep seeded users consistent with CI/emulator workflows
+ *   - Never reintroduce literal passwords here: the guardrail credential scan
+ *     now covers src/, server.ts, and scripts/, so a literal here fails the build
  * ============================================================
  */
 import { initializeApp, cert } from "firebase-admin/app";
@@ -61,11 +71,25 @@ const TENANTS = [
 ];
 
 // Test users
+function requireEnvCredential(name) {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(
+      `Missing required environment variable ${name}. Export it before running emulator-seed; no default credential is provided.`
+    );
+  }
+  return value;
+}
+
+const EMULATOR_SEED_SUPER_ADMIN_PASSWORD = requireEnvCredential("EMULATOR_SEED_SUPER_ADMIN_PASSWORD");
+const EMULATOR_SEED_TENANT_ADMIN_PASSWORD = requireEnvCredential("EMULATOR_SEED_TENANT_ADMIN_PASSWORD");
+const EMULATOR_SEED_STANDARD_USER_PASSWORD = requireEnvCredential("EMULATOR_SEED_STANDARD_USER_PASSWORD");
+
 const USERS = [
   {
     uid: "o2U7PpFq2ofuPvVXNtxF9foxZdw1",
     email: "fdavids0214@gmail.com",
-    password: "CapeWise_Admin_2026!",
+    password: EMULATOR_SEED_SUPER_ADMIN_PASSWORD,
     displayName: "Super Admin",
     role: "super_admin",
     tenantId: null,
@@ -74,7 +98,7 @@ const USERS = [
   {
     uid: "eKcr8xABVOR2STqPaptsMP3nAUZ2",
     email: "admin@companya.com",
-    password: "TenantAdmin_2026!",
+    password: EMULATOR_SEED_TENANT_ADMIN_PASSWORD,
     displayName: "Company A Admin",
     role: "tenant_admin",
     tenantId: "tenant_companya",
@@ -83,7 +107,7 @@ const USERS = [
   {
     uid: "JknQAR4KwQat2hHELdVoMrUs6rk2",
     email: "user@companya.com",
-    password: "StandardUser_2026!",
+    password: EMULATOR_SEED_STANDARD_USER_PASSWORD,
     displayName: "Company A Analyst",
     role: "standard_user",
     tenantId: "tenant_companya",
@@ -92,7 +116,7 @@ const USERS = [
   {
     uid: "user-superadmin-001",
     email: "admin@capewise.dev",
-    password: "TestPass123!",
+    password: EMULATOR_SEED_SUPER_ADMIN_PASSWORD,
     displayName: "Super Admin",
     role: "super_admin",
     tenantId: "tenant-alpha",
@@ -101,7 +125,7 @@ const USERS = [
   {
     uid: "user-tenantadmin-001",
     email: "tenantadmin@capewise.dev",
-    password: "TestPass123!",
+    password: EMULATOR_SEED_TENANT_ADMIN_PASSWORD,
     displayName: "Tenant Admin Alpha",
     role: "tenant_admin",
     tenantId: "tenant-alpha",
@@ -110,7 +134,7 @@ const USERS = [
   {
     uid: "user-standard-001",
     email: "analyst@capewise.dev",
-    password: "TestPass123!",
+    password: EMULATOR_SEED_STANDARD_USER_PASSWORD,
     displayName: "Cape Town Analyst",
     role: "standard_user",
     tenantId: "tenant-alpha",
@@ -119,7 +143,7 @@ const USERS = [
   {
     uid: "user-standard-002",
     email: "viewer@capewise.dev",
-    password: "TestPass123!",
+    password: EMULATOR_SEED_STANDARD_USER_PASSWORD,
     displayName: "Read Only User",
     role: "standard_user",
     tenantId: "tenant-alpha",
@@ -128,7 +152,7 @@ const USERS = [
   {
     uid: "user-tenantadmin-002",
     email: "admin@beta.dev",
-    password: "TestPass123!",
+    password: EMULATOR_SEED_TENANT_ADMIN_PASSWORD,
     displayName: "Beta Admin",
     role: "tenant_admin",
     tenantId: "tenant-beta",

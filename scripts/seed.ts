@@ -57,25 +57,34 @@
  *
  * KEY ELEMENTS:
  *   - seedDatabase()
+ *   - requireEnvCredential(name) (fail-fast env credential resolver)
  *   - usersToCreate (admin / tenant-admin / standard-user)
  *   - suburbsToSeed, propertiesToSeed
  *
  * DEPENDENCIES:
  *   - firebase-admin, node:path, node:fs, node:crypto
  *   - firebase-applet-config.json; env FIREBASE_SERVICE_ACCOUNT_KEY
+ *   - env SEED_SUPER_ADMIN_PASSWORD, SEED_TENANT_ADMIN_PASSWORD,
+ *     SEED_STANDARD_USER_PASSWORD (all required, no defaults)
  *
  * DATA FLOW:
  *   Input:
  *     firebase-applet-config.json + service-account env credential
+ *     + the three SEED_*_PASSWORD env vars
  *   Output:
  *     Firestore writes, Auth user creation, seeded_credentials.json + credentials_export.md
  *
  * CHANGE NOTES:
  *   - projectId resolved from config file first, then GOOGLE_CLOUD_PROJECT / GCLOUD_PROJECT env
- *   - Contains hardcoded demo passwords (dev seed only)
+ *   - Demo passwords are no longer hardcoded; they are read from SEED_*_PASSWORD
+ *     env vars at seedDatabase() start and a missing var throws before any write
  *
  * AI AGENT NOTES:
  *   - Run with FIREBASE_SERVICE_ACCOUNT_KEY set; do not target production
+ *   - Never reintroduce literal passwords here: the guardrail credential scan
+ *     now covers src/, server.ts, and scripts/, so a literal here fails the build
+ *   - This file is not on the allowlist; the sole allowlisted password literal is
+ *     the negative test payload in scripts/verify-all-flows.ts
  * ============================================================
  */
 import admin from 'firebase-admin';
@@ -90,8 +99,22 @@ import crypto from 'crypto';
 // import * as dotenv from 'dotenv';
 // dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
 
+function requireEnvCredential(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(
+      `Missing required environment variable ${name}. Export it before running the seed script; no default credential is provided.`
+    );
+  }
+  return value;
+}
+
 async function seedDatabase() {
   console.log("Starting database seeding process...");
+
+  const superAdminPassword = requireEnvCredential('SEED_SUPER_ADMIN_PASSWORD');
+  const tenantAdminPassword = requireEnvCredential('SEED_TENANT_ADMIN_PASSWORD');
+  const standardUserPassword = requireEnvCredential('SEED_STANDARD_USER_PASSWORD');
 
   // Load config
   let firebaseConfig: any;
@@ -168,11 +191,6 @@ async function seedDatabase() {
       status: "active",
       createdAt: FieldValue.serverTimestamp()
     }, { merge: true });
-
-    // Fixed passwords for development convenience
-    const superAdminPassword = 'CapeWise_Admin_2026!';
-    const tenantAdminPassword = 'TenantAdmin_2026!';
-    const standardUserPassword = 'StandardUser_2026!';
 
     const usersToCreate = [
       {

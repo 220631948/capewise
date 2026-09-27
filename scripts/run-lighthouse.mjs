@@ -21,6 +21,24 @@
  *
  * DEPENDENCIES:
  *   - child_process (spawn, execSync), @playwright/test, node:fs
+ *   - env LIGHTHOUSE_SUPER_ADMIN_PASSWORD (only when the manual-fill
+ *     fallback branch runs; no default)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     Chrome/Playwright session, sign-in page, env credentials
+ *   Output:
+ *     /tmp/lighthouse-report.json, /tmp/lighthouse-summary.json, console scores
+ *
+ * CHANGE NOTES:
+ *   - SuperAdmin button path stays credential-free; the manual-fill fallback
+ *     reads LIGHTHOUSE_SUPER_ADMIN_PASSWORD lazily and throws naming the
+ *     variable instead of using a committed password
+ *
+ * AI AGENT NOTES:
+ *   - Never restore a literal password here: the guardrail credential scan now
+ *     covers src/, server.ts, and scripts/, so a regression in scripts/ fails the
+ *     build. This file is not on the allowlist.
  * ============================================================
  */
 import { spawn, execSync } from 'node:child_process';
@@ -81,8 +99,14 @@ async function main() {
       await superAdminBtn.click();
     } else {
       console.log('Filling sign-in form manually...');
+      const manualPassword = process.env.LIGHTHOUSE_SUPER_ADMIN_PASSWORD;
+      if (!manualPassword) {
+        throw new Error(
+          'Missing required environment variable LIGHTHOUSE_SUPER_ADMIN_PASSWORD. Export it before running this audit; no default credential is provided.'
+        );
+      }
       await page.fill('input[type="email"]', 'fdavids0214@gmail.com');
-      await page.fill('input[type="password"]', 'CapeWise_Admin_2026!');
+      await page.fill('input[type="password"]', manualPassword);
       await page.click('button[type="submit"]');
     }
     await page.waitForTimeout(4000);

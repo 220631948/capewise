@@ -17,13 +17,25 @@
  * KEY ELEMENTS:
  *   - Playwright chromium launcher pointing to system google-chrome
  *   - Dev authentication flow with SuperAdmin credentials
+ *   - EMAIL / PASSWORD consts (both currently unused)
  *
  * DEPENDENCIES:
  *   - @playwright/test (chromium), node:fs
+ *   - env CONSOLE_CAPTURE_SUPER_ADMIN_PASSWORD (optional; no throw)
  *
  * DATA FLOW:
  *   Input: SuperAdmin credentials, http://127.0.0.1:3000
  *   Output: Console inventory JSON, terminal summary
+ *
+ * CHANGE NOTES:
+ *   - PASSWORD no longer holds a committed literal; it reads
+ *     CONSOLE_CAPTURE_SUPER_ADMIN_PASSWORD. No throw because EMAIL and
+ *     PASSWORD are dead code - auth injects capewise_dev_user into
+ *     localStorage before any page script runs.
+ *
+ * AI AGENT NOTES:
+ *   - Do not wire PASSWORD into a login path without adding a fail-fast
+ *     check that names the missing variable.
  * ============================================================
  */
 import { chromium } from '@playwright/test';
@@ -31,7 +43,7 @@ import { writeFileSync } from 'node:fs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const EMAIL = 'fdavids0214@gmail.com';
-const PASSWORD = 'CapeWise_Admin_2026!';
+const PASSWORD = process.env.CONSOLE_CAPTURE_SUPER_ADMIN_PASSWORD;
 
 async function run() {
   console.log('Launching browser with /usr/bin/google-chrome...');
