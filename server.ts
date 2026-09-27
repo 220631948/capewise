@@ -873,7 +873,27 @@ async function startServer() {
   // ============================================================
   app.get('/api/search', async (req, res) => {
     const query = req.query.q as string || '';
-    const tenantId = req.query.tenantId as string;
+    let tenantId = req.query.tenantId as string;
+    const authHeader = req.headers.authorization;
+
+    if (adminApp && authHeader && authHeader.startsWith('Bearer ')) {
+      const idToken = authHeader.split('Bearer ')[1];
+      try {
+        const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+        const callerRole = decodedToken.role || 'standard_user';
+        const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+        const callerTenant = decodedToken.tenantId || decodedToken.uid;
+        if (!isSuper) {
+          if (tenantId && tenantId !== callerTenant) {
+            return res.status(403).json({ error: 'Forbidden: Tenant mismatch in search request' });
+          }
+          tenantId = callerTenant;
+        }
+      } catch (authErr) {
+        return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+      }
+    }
+
     const lat = req.query.lat as string;
     const lng = req.query.lng as string;
     const radius = req.query.radius as string;
@@ -1867,6 +1887,7 @@ Your answers MUST adhere to the following rules:
 
       // Resolve tenant and auth context
       let tenantId = 'default';
+      let isSuperCaller = false;
       const authHeader = req.headers.authorization;
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.split('Bearer ')[1];
@@ -1874,12 +1895,13 @@ Your answers MUST adhere to the following rules:
           if (adminApp) {
             const decoded = await adminApp.auth().verifyIdToken(token);
             tenantId = decoded.tenantId || decoded.uid || 'default';
+            isSuperCaller = decoded.role === 'super_admin' || decoded.isSuperAdmin === true;
           }
         } catch {
           // Token verification non-fatal for local dev
         }
       }
-      if (req.headers['x-tenant-id']) {
+      if (req.headers['x-tenant-id'] && (isSuperCaller || !authHeader)) {
         tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
       }
 
@@ -2180,6 +2202,7 @@ Your answers MUST adhere to the following rules:
 
       // Resolve tenant context
       let tenantId = 'default';
+      let isSuperCallerDetails = false;
       const authHeader = req.headers.authorization;
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.split('Bearer ')[1];
@@ -2187,10 +2210,11 @@ Your answers MUST adhere to the following rules:
           if (adminApp) {
             const decoded = await adminApp.auth().verifyIdToken(token);
             tenantId = decoded.tenantId || decoded.uid || 'default';
+            isSuperCallerDetails = decoded.role === 'super_admin' || decoded.isSuperAdmin === true;
           }
         } catch { /* token verify non-fatal */ }
       }
-      if (req.headers['x-tenant-id']) {
+      if (req.headers['x-tenant-id'] && (isSuperCallerDetails || !authHeader)) {
         tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
       }
 
@@ -5481,8 +5505,9 @@ Your answers MUST adhere to the following rules:
     const { propertyId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
-      const notes = await getPropertyNotes(propertyId, db);
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const tenantId = decodedToken.tenantId || decodedToken.uid;
+      const notes = await getPropertyNotes(propertyId, db, tenantId);
       res.json(notes);
     } catch (err: any) {
       console.error('[API] Fetching notes failed:', err);
@@ -5504,6 +5529,7 @@ Your answers MUST adhere to the following rules:
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
+      const tenantId = decodedToken.tenantId || uid;
 
       const savedNote = await savePropertyNote(propertyId, {
         userUid: uid,
@@ -5511,7 +5537,8 @@ Your answers MUST adhere to the following rules:
         title: title || 'Untitled Note',
         content: content || '',
         color: color || 'white',
-        isPinned: !!isPinned
+        isPinned: !!isPinned,
+        tenantId
       }, db);
 
       res.json({ success: true, note: savedNote });
@@ -5550,8 +5577,9 @@ Your answers MUST adhere to the following rules:
     const { propertyId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
-      const observations = await getFieldObservations(propertyId, db);
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const tenantId = decodedToken.tenantId || decodedToken.uid;
+      const observations = await getFieldObservations(propertyId, db, tenantId);
       res.json(observations);
     } catch (err: any) {
       console.error('[API] Loading observations failed:', err);
@@ -5573,6 +5601,7 @@ Your answers MUST adhere to the following rules:
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
+      const tenantId = decodedToken.tenantId || uid;
 
       const savedObservation = await saveFieldObservation(propertyId, {
         userUid: uid,
@@ -5580,7 +5609,8 @@ Your answers MUST adhere to the following rules:
         observationText: observationText || '',
         riskRating: riskRating || 'low',
         lat: lat ? String(lat) : undefined,
-        lng: lng ? String(lng) : undefined
+        lng: lng ? String(lng) : undefined,
+        tenantId
       }, db);
 
       res.json({ success: true, observation: savedObservation });
@@ -5600,8 +5630,9 @@ Your answers MUST adhere to the following rules:
     const { propertyId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
-      const leads = await getPropertyLeads(propertyId, db);
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const tenantId = decodedToken.tenantId || decodedToken.uid;
+      const leads = await getPropertyLeads(propertyId, db, tenantId);
       res.json(leads);
     } catch (err: any) {
       console.error('[API] Loading leads failed:', err);
@@ -5623,6 +5654,7 @@ Your answers MUST adhere to the following rules:
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
+      const tenantId = decodedToken.tenantId || uid;
 
       const savedLead = await savePropertyLead(propertyId, {
         userUid: uid,
@@ -5631,7 +5663,8 @@ Your answers MUST adhere to the following rules:
         clientContact: clientContact || '',
         interestLevel: interestLevel || 'cold',
         notes: notes || '',
-        budgetZar: budgetZar ? Number(budgetZar) : undefined
+        budgetZar: budgetZar ? Number(budgetZar) : undefined,
+        tenantId
       }, db);
 
       res.json({ success: true, lead: savedLead });
@@ -5704,9 +5737,14 @@ Your answers MUST adhere to the following rules:
     const db = getDb();
 
     try {
+      let isSuper = false;
+      let callerTenantId: string | null = null;
+
       if (adminApp && adminApp.auth) {
         try {
-          await adminApp.auth().verifyIdToken(idToken);
+          const decoded = await adminApp.auth().verifyIdToken(idToken);
+          isSuper = decoded.role === 'super_admin' || decoded.isSuperAdmin === true;
+          callerTenantId = decoded.tenantId || null;
         } catch {
           // Token verification fallback in dev mode
         }
@@ -5715,7 +5753,12 @@ Your answers MUST adhere to the following rules:
       let dbWorkspaces: any[] = [];
       if (db) {
         try {
-          const snapshots = await db.collection('tenants').limit(100).get();
+          let snapshots;
+          if (isSuper || !callerTenantId) {
+            snapshots = await db.collection('tenants').limit(100).get();
+          } else {
+            snapshots = await db.collection('tenants').where(FieldValue.documentId(), '==', callerTenantId).get();
+          }
           dbWorkspaces = snapshots.docs.map(doc => {
             const data = doc.data();
             return {
@@ -5733,18 +5776,27 @@ Your answers MUST adhere to the following rules:
       const workspaces: any[] = [];
       
       dbWorkspaces.forEach(w => {
-        if (!seen.has(w.id)) {
+        if (!seen.has(w.id) && (isSuper || !callerTenantId || w.id === callerTenantId)) {
           seen.add(w.id);
           workspaces.push(w);
         }
       });
 
-      preSeeded.forEach(w => {
-        if (!seen.has(w.id)) {
-          seen.add(w.id);
-          workspaces.push(w);
-        }
-      });
+      if (isSuper || !callerTenantId) {
+        preSeeded.forEach(w => {
+          if (!seen.has(w.id)) {
+            seen.add(w.id);
+            workspaces.push(w);
+          }
+        });
+      } else {
+        preSeeded.filter(w => w.id === callerTenantId).forEach(w => {
+          if (!seen.has(w.id)) {
+            seen.add(w.id);
+            workspaces.push(w);
+          }
+        });
+      }
 
       res.json({ success: true, workspaces });
     } catch (err: any) {
@@ -6813,7 +6865,18 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+      const callerRole = decodedToken.role || 'standard_user';
+      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      const requestedRole = role || 'tenant_admin';
+      const ALLOWED_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (!ALLOWED_ROLES.includes(requestedRole)) {
+        return res.status(400).json({ error: "Invalid role requested" });
+      }
+      if (requestedRole === 'super_admin' && !isSuper) {
+        return res.status(403).json({ error: "Forbidden: Cannot assign super_admin role" });
+      }
+      const targetRole = isSuper ? requestedRole : 'tenant_admin';
 
       console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
 
