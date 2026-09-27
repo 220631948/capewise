@@ -166,85 +166,53 @@ export function filterAndRankComparables(
   }
 
   const now = new Date();
-  const radiusMeters = defaultOptions.radiusMeters;
 
-  // PERF OPTIMIZATION (⚡ Bolt): Pre-calculate target zoning & Turf point outside loop,
-  // evaluate cheap zoning/recency filters first, use latitude-exact cosine scaling for AABB
-  // bounding box guard before turf.distance calculation, and preserve immutability.
-  const targetZoning = defaultOptions.sameZoningOnly && zoning ? zoning.trim().toUpperCase() : null;
+  // 1. Filter sales based on spatial, recency, zoning, and valid numbers
+  const filtered = sales.filter((s) => {
+    if (!s.price || s.price <= 0 || !s.areaSqm || s.areaSqm <= 0) return false;
 
-  const hasParcelCoords = Boolean(
-    parcelCoordinates &&
-    parcelCoordinates[0] !== 0 &&
-    parcelCoordinates[1] !== 0
-  );
-
-  // Exact latitude cosine scaling for longitude degrees
-  const parcelLat = hasParcelCoords ? parcelCoordinates![1] : -33.9249;
-  const metersPerDegreeLat = 111320;
-  const metersPerDegreeLng = Math.max(111320 * Math.cos((parcelLat * Math.PI) / 180), 1000);
-  const maxLatDelta = radiusMeters / metersPerDegreeLat;
-  const maxLngDelta = radiusMeters / metersPerDegreeLng;
-
-  const fromPoint = hasParcelCoords ? turf.point(parcelCoordinates!) : null;
-
-  const filteredWithDistance: { sale: ComparableSale; distance: number }[] = [];
-
-  for (let i = 0; i < sales.length; i++) {
-    const s = sales[i];
-
-    // Cheap numeric checks first
-    if (!s.price || s.price <= 0 || !s.areaSqm || s.areaSqm <= 0) continue;
-
-    // Cheap Zoning filter before spatial math
-    if (targetZoning && s.zoning) {
-      const saleZoning = s.zoning.trim().toUpperCase();
-      if (targetZoning !== saleZoning && !saleZoning.startsWith(targetZoning) && !targetZoning.startsWith(saleZoning)) {
-        continue;
-      }
+    // Calculate/verify distance meter
+    let distance = s.distanceMeter;
+    if (
+      parcelCoordinates &&
+      s.coordinates &&
+      parcelCoordinates[0] !== 0 &&
+      parcelCoordinates[1] !== 0 &&
+      s.coordinates[0] !== 0 &&
+      s.coordinates[1] !== 0
+    ) {
+      const from = turf.point(parcelCoordinates);
+      const to = turf.point(s.coordinates);
+      distance = Math.round(turf.distance(from, to, { units: 'meters' }));
     }
 
-    // Cheap Recency filter before spatial math
+    if (distance > defaultOptions.radiusMeters) return false;
+
+    // Recency filter
     if (defaultOptions.maxRecencyMonths !== null && s.date) {
       const saleDate = new Date(s.date);
       if (!isNaN(saleDate.getTime())) {
         const monthsDiff =
           (now.getFullYear() - saleDate.getFullYear()) * 12 +
           (now.getMonth() - saleDate.getMonth());
-        if (monthsDiff > defaultOptions.maxRecencyMonths) continue;
+        if (monthsDiff > defaultOptions.maxRecencyMonths) return false;
       }
     }
 
-    // Calculate/verify distance meter with exact AABB bounding box guard
-    let distance = s.distanceMeter;
-    if (
-      fromPoint &&
-      s.coordinates &&
-      s.coordinates[0] !== 0 &&
-      s.coordinates[1] !== 0
-    ) {
-      const dLat = Math.abs(s.coordinates[1] - parcelCoordinates![1]);
-      const dLng = Math.abs(s.coordinates[0] - parcelCoordinates![0]);
-      if (dLat > maxLatDelta || dLng > maxLngDelta) {
-        continue;
+    // Zoning filter
+    if (defaultOptions.sameZoningOnly && zoning && s.zoning) {
+      const targetZoning = zoning.trim().toUpperCase();
+      const saleZoning = s.zoning.trim().toUpperCase();
+      if (targetZoning !== saleZoning && !saleZoning.startsWith(targetZoning) && !targetZoning.startsWith(saleZoning)) {
+        return false;
       }
-
-      const toPoint = turf.point(s.coordinates);
-      distance = Math.round(turf.distance(fromPoint, toPoint, { units: 'meters' }));
     }
 
-    if (distance > radiusMeters) continue;
+    return true;
+  });
 
-    filteredWithDistance.push({ sale: s, distance });
-  }
-
-  // Sort by calculated distance ascending
-  filteredWithDistance.sort((a, b) => a.distance - b.distance);
-
-  // Return immutable shallow copies with updated distanceMeter if changed
-  const filtered: ComparableSale[] = filteredWithDistance.map(({ sale, distance }) =>
-    sale.distanceMeter === distance ? sale : { ...sale, distanceMeter: distance }
-  );
+  // Sort by distance meter ascending
+  filtered.sort((a, b) => a.distanceMeter - b.distanceMeter);
 
   if (filtered.length === 0) {
     return {
