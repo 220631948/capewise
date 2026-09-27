@@ -95,7 +95,7 @@ import {
   buffer,
   centroid,
   distance,
-  kinks
+  kinks,
 } from '@turf/turf';
 
 const turf = {

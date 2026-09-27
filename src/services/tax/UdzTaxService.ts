@@ -62,7 +62,7 @@ import {
   polygon,
   booleanIntersects,
   booleanPointInPolygon,
-  pointToPolygonDistance
+  pointToPolygonDistance,
 } from '@turf/turf';
 
 const turf = {

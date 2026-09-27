@@ -87,7 +87,7 @@ import {
   distance,
   booleanPointInPolygon,
   booleanIntersects,
-  buffer
+  buffer,
 } from '@turf/turf';
 
 const turf = {
