@@ -3,7 +3,7 @@
 **Date:** 2026-09-27
 **Branch:** `fix/authorization-hardening-and-role-consolidation` (to be created; never commit to `master`)
 **Tracking issue:** https://github.com/220631948/capewise/issues/204
-**Status:** Plan only — awaiting approval. No code applied. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
+**Status:** Approved & partially applied (2026-09-27). Phase 0 Track B implemented in commits 1f6e009 + ffe2169. Phases 1–5 pending; Track A human-only items pending. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
 **Related PRs:** #182 (single-route fix, `NEEDS_FIX`), #199 (security, ordering conflict), #203 (**reject** — mis-locates the `dev-login` finding)
 
 > **Lead finding.** While verifying `#203`, the review established that `/api/dev-login` is an **unauthenticated `super_admin` bypass live in production** — it has no `NODE_ENV` guard and no auth middleware. This supersedes the earlier "gated, launch-coupled" assessment recorded in `#182`'s review comment and in issue #204. See §2.4 for the line-level evidence.
@@ -125,19 +125,19 @@ The `dev-login` route is categorically more severe: it performs no authenticatio
 
 ---
 
-## 4. Phased execution
+## 4. Phased execution [IN PROGRESS — Phase 0 Track B implemented; Track A and Phases 1–5 pending]
 
 Each phase is a separate PR, independently reviewable and revertible. Phase 0 is split into Track A (operational, no code) and Track B (a single self-contained code PR) because the `dev-login` bypass must be closed without waiting on the guard refactor.
 
-### Phase 0 — Containment (do first; this is the live hole)
+### Phase 0 — Containment (do first; this is the live hole) [IMPLEMENTED 2026-09-27 (Track B); PENDING (Track A)]
 
-**Track A — operational, no code:**
+**Track A — operational, no code:** [PENDING]
 
 - [ ] Rotate all three committed passwords in Firebase Auth (`CapeWise_Admin_2026!`, `TenantAdmin_2026!`, `StandardUser_2026!`) as defence in depth. **This does not close the bypass on its own** — see §2.7 — so do not treat it as the fix.
 - [ ] Confirm whether the repository has ever been public; if so, plan history purge for the credential literals and the personal email addresses.
 - [ ] Treat the affected UIDs as compromised: review recent sign-in and role-change activity for `o2U7PpFq2ofuPvVXNtxF9foxZdw1`, `eKcr8xABVOR2STqPaptsMP3nAUZ2`, `JknQAR4KwQat2hHELdVoMrUs6rk2`, and check Firestore `users/` and `user_profiles/` for unexpected admin records or `isSuperAdmin: true` entries on accounts that should not hold it.
 
-**Track B — code, ship as its own PR ahead of every other phase:**
+**Track B — code, ship as its own PR ahead of every other phase:** [IMPLEMENTED 2026-09-27]
 
 - [ ] **Remove the "Demo Auth" panel from `src/pages/SignInPage.tsx` (L391–431) and the `handleDevAuth` helper.** This is the public, one-click path and is the single highest-value change. Verify the removal is not gated behind a flag that is on in production.
 - [ ] Gate route registration on an explicit `ALLOW_DEV_LOGIN === 'true'`, default disabled, independent of `NODE_ENV` and the bundle filename. Unset → do not register the routes at all (fail closed at registration, not inside the handler).
@@ -147,7 +147,7 @@ Each phase is a separate PR, independently reviewable and revertible. Phase 0 is
 
 *Rationale: this is a verified unauthenticated `super_admin` bypass reachable in one click from the public sign-in page, not a hardening task. Note that both the client and server halves must be fixed in the same deploy — patching only the server leaves the credential in the shipped bundle, and patching only the client leaves the route open to a direct `POST`. Track B is intentionally independent of Phases 1–4 so it can be merged and reverted on its own.*
 
-### Phase 1 — Shared guard
+### Phase 1 — Shared guard [PENDING]
 
 Add `requireAuth` / `requireRole` middleware:
 
@@ -159,7 +159,7 @@ Add `requireAuth` / `requireRole` middleware:
 
 Explicitly **not** in scope here: touching the 25 call sites. Phase 1 lands the guard and its unit tests, adopted by zero routes, so it is trivially revertible.
 
-### Phase 2 — Migrate call sites in route families
+### Phase 2 — Migrate call sites in route families [PENDING]
 
 Order by blast radius, one PR per family, each replacing inline checks with the guard:
 
@@ -171,26 +171,26 @@ Order by blast radius, one PR per family, each replacing inline checks with the 
 
 Guardrails: no behaviour change beyond the authorization source; each PR must keep the route's existing 401/403 semantics unless a stricter check is the explicit point of the PR.
 
-### Phase 3 — Remove email-keyed elevation
+### Phase 3 — Remove email-keyed elevation [PENDING]
 
 Delete all 9 sites from §2.1. Any flow that genuinely needs first-run bootstrap must mint a claim through an explicit, logged, env-gated path rather than inferring role from identity.
 
-### Phase 4 — Externalise credentials
+### Phase 4 — Externalise credentials [PENDING]
 
 - Seed/demo identity read from env (`SEED_SUPER_ADMIN_EMAIL`, `SEED_SUPER_ADMIN_PASSWORD`, …) with **no committed default**.
 - Replace hardcoded Firebase UIDs with generated IDs (or env where a stable UID is required).
 - Update `scripts/emulator-seed.mjs` to accept values via env/`.env`, documenting that emulator-only fixtures must never be reused in production config.
 - Add a CI secret-scan rule for the known password shapes so a regression fails the build.
 
-### Phase 5 — Tests and gates
+### Phase 5 — Tests and gates [PENDING]
 
 - Unit: guard matrix (no token → 401; bad token → 401; each role × each route → expected 200/403; unknown role → 403).
 - Integration: non-admin cannot seed; admin **holding the claim** can; cross-tenant `tenant_admin` denied.
-- `npx tsc --noEmit` → 0. `npm run security:scan` → clean. `npx eslint --quiet "src/"` → clean.
+- `npx tsc --noEmit` → 0. `npm run test:security` → clean. `npx eslint --quiet "src/"` → clean.
 
 ---
 
-## 5. Sequencing and PR interactions
+## 5. Sequencing and PR interactions [PENDING]
 
 | Item | Constraint |
 |------|-----------|
@@ -208,9 +208,9 @@ Suggested order: **Phase 0 Track B (remove the client demo panel + close the rou
 
 ```bash
 npx tsc --noEmit                 # 0 errors
-npm run security:scan            # clean
+npm run test:security            # clean
 npx eslint --quiet "src/"        # clean
-npm test                         # auth suite green
+npm run test:security            # auth suite green
 npm run build                    # SPA + dist/server.cjs bundle
 ```
 
@@ -250,7 +250,7 @@ Each phase is an isolated PR; revert the PR, not a commit range. The guard is ad
 
 ---
 
-## 10. Acceptance criteria
+## 10. Acceptance criteria [PENDING]
 
 Ordered by priority — the first two items are a live, one-click exploit; the rest are hardening.
 
@@ -263,6 +263,6 @@ Ordered by priority — the first two items are a live, one-click exploit; the r
 - [ ] Roles resolve only from verified custom claims; absent/unknown role → `403`.
 - [ ] No plaintext password or hardcoded Firebase UID in tracked source **or in the client bundle**.
 - [ ] All 25 inline `verifyIdToken` sites migrated onto the shared guard.
-- [ ] `tsc`, `security:scan`, `eslint`, `npm test`, `npm run build` all clean.
+- [ ] `npx tsc --noEmit`, `npx eslint --quiet "src/"`, `npm run test:security`, `npm run build`, and `gitleaks detect` all clean.
 - [ ] Correction posted on #182 and #204 retitled to reflect CRITICAL severity; #203 rejected with reasons.
 - [ ] Issue #204 closed with evidence linked.

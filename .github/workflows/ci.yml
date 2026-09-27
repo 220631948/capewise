@@ -2,7 +2,8 @@
 # FILE: .github/workflows/ci.yml
 # PURPOSE:
 #   Trunk gate for main/master: Gitleaks secret scan, ESLint,
-#   TypeScript typecheck, and production build. The gate job posts
+#   TypeScript typecheck, `npm run test:security`, and production
+#   build. The gate job posts
 #   the exact "CI & Security Checks" context required by the
 #   "Protect Default Branch" ruleset - GitHub matches required
 #   checks against job names, not workflow names.
@@ -20,8 +21,8 @@
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
-#   - gitleaks/gitleaks-action@v2
+#   - actions/checkout@v7, actions/setup-node@v7 (Node 22)
+#   - gitleaks/gitleaks-action@v3
 #
 # DATA FLOW:
 #   Input:
