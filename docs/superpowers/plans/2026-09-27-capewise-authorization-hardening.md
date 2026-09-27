@@ -125,7 +125,7 @@ The `dev-login` route is categorically more severe: it performs no authenticatio
 
 ---
 
-## 4. Phased execution [IN PROGRESS — Phase 0 Track B implemented; Track A and Phases 1–5 pending]
+## 4. Phased execution [IN PROGRESS — Phase 0 Track B and Phase 4 implemented; Track A, Phases 1–3, 5 pending]
 
 Each phase is a separate PR, independently reviewable and revertible. Phase 0 is split into Track A (operational, no code) and Track B (a single self-contained code PR) because the `dev-login` bypass must be closed without waiting on the guard refactor.
 
@@ -163,7 +163,7 @@ Explicitly **not** in scope here: touching the 25 call sites. Phase 1 lands the 
 
 Order by blast radius, one PR per family, each replacing inline checks with the guard:
 
-1. Seeding / provisioning (`/api/auth/seed-if-empty`, `/api/seed*`)
+1. Seeding / provisioning (`/api/auth/seed-if-empty`, former `/api/seed*` — the latter's only UI caller, the Seed Sample Org button, was removed in `90e7e28`; nothing left to migrate there)
 2. User & role administration (`/api/admin/*`, role assignment)
 3. Tenant management & impersonation
 4. Proxy / import routes (`/api/process-geojson`, layer writes) — preserve the existing tenant-ownership check via the attached token
@@ -175,7 +175,7 @@ Guardrails: no behaviour change beyond the authorization source; each PR must ke
 
 Delete all 9 sites from §2.1. Any flow that genuinely needs first-run bootstrap must mint a claim through an explicit, logged, env-gated path rather than inferring role from identity.
 
-### Phase 4 — Externalise credentials [PENDING]
+### Phase 4 — Externalise credentials [IMPLEMENTED 2026-09-27 (53acbcb); gates green — CRED-CLEAN, tsc 0, test:security 14/14]
 
 - Seed/demo identity read from env (`SEED_SUPER_ADMIN_EMAIL`, `SEED_SUPER_ADMIN_PASSWORD`, …) with **no committed default**.
 - Replace hardcoded Firebase UIDs with generated IDs (or env where a stable UID is required).
