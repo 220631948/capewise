@@ -1,3 +1,12 @@
+<!--
+  ============================================================
+  DOCUMENT: docs/gis/map-centric-workflow-audit.md
+  PURPOSE: Map-Centric GIS Workflow Audit & Top 5 Strategic Enhancements
+  VERSION: 1.0.0
+  DATE: September 2026
+  ============================================================
+-->
+
 # Map-Centric GIS Workflow Audit & Strategic Roadmap
 
 > **Document Version:** 1.0.0
