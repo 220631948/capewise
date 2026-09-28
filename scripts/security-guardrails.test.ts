@@ -26,6 +26,9 @@
  *   - readRepoFile / walkRepoFiles: source access helpers
  *   - routeBlock / routeScope: extract a route handler and its registration
  *     context, so a gate written outside the handler body is still seen
+ *   - guardRegistered: detect adminRequireRole(...) delegation (middleware
+ *     between path and guard accepted) so guard-migrated routes pass the
+ *     same invariant as inline verify+resolve routes
  *   - dev-login gating, seed gating, mock-identity, authorization,
  *     Firestore profile-create, and credential-literal cases
  *
@@ -54,7 +57,10 @@
  *     verifyIdToken + resolveRequesterIdentity OR an adminRequireRole(...)
  *     registration, because Phase 2 routes delegate both steps to the shared
  *     guard; a companion case asserts the adminRequireRole factory itself
- *     wires verifyIdToken and resolveRequesterIdentity.
+ *     wires verifyIdToken and resolveRequesterIdentity. The seeding gate
+ *     accepts adminRequireRole as resolver-authorization for routes that mint
+ *     super_admin (e.g. /api/admin/sync-user-roles), and registration
+ *     matching tolerates rate-limiter middleware between path and guard.
  *
  * AI AGENT NOTES:
  *   - Keep the assertions shape-based, not exact-string-based, so legitimate
@@ -114,6 +120,19 @@ function walkRepoFiles(dir: string, out: string[] = []): string[] {
 
 const server = readRepoFile('server.ts');
 const serverCode = stripComments(server);
+
+/**
+ * True when a route registration delegates auth to the shared guard factory:
+ * `app.<method>('<path>'[, <middleware>]*, adminRequireRole([...]), ...)`.
+ * Intermediate rate-limiter middleware between the path and the guard is
+ * accepted; commented-out registrations do not count (serverCode is stripped).
+ */
+function guardRegistered(routePath: string): boolean {
+  const escaped = routePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(
+    `app\\.(?:get|post|put|patch|delete)\\(\\s*['"\`]${escaped}['"\`],\\s*(?:[\\w.]+\\s*,\\s*)*adminRequireRole\\s*\\(`,
+  ).test(serverCode);
+}
 
 /**
  * Extracts the body of a named `app.<method>('<path>'` route registration by
@@ -414,10 +433,7 @@ test('privileged routes authorize through the shared resolver', () => {
       !/getUser\(\s*(?:decodedToken\.uid|uid)\s*\)\s*\.?\s*then|callerClaims|requesterClaims/.test(body),
       `${route} must not fall back to a raw customClaims read`,
     );
-    const guardRegistered = new RegExp(
-      `app\\.(?:get|post|put|patch|delete)\\(\\s*['"\`]${route}['"\`],\\s*adminRequireRole\\s*\\(`,
-    ).test(server);
-    if (guardRegistered) continue; // verify + resolve delegated to the shared guard
+    if (guardRegistered(route)) continue; // verify + resolve delegated to the shared guard
     assert.match(
       body,
       /verifyIdToken/,
@@ -513,10 +529,10 @@ test('auto-provisioning never sets a static password and is super-admin gated', 
     serverCode.indexOf('async function verifyOrProvisionUser') !== -1,
     'verifyOrProvisionUser must exist',
   );
-  assert.match(
-    serverCode,
-    /Only super administrators can synchronize user roles/,
-    'role synchronization must remain super-admin only',
+  assert.ok(
+    guardRegistered('/api/admin/sync-user-roles') ||
+      /Only super administrators can synchronize user roles/.test(serverCode),
+    'role synchronization must remain super-admin only (adminRequireRole guard or explicit 403)',
   );
   assert.match(
     serverCode,
@@ -543,7 +559,7 @@ test('no unauthenticated privileged seeding endpoint exists', () => {
       /role\s*:\s*['"`]super_admin['"`]/.test(scope);
     if (!mintsPrivileged) continue;
     assert.ok(
-      /DEV_SEED_ENABLED|ALLOW_DEV_SEED|DEV_LOGIN_ENABLED|resolveRequesterIdentity/.test(scope),
+      /DEV_SEED_ENABLED|ALLOW_DEV_SEED|DEV_LOGIN_ENABLED|resolveRequesterIdentity|adminRequireRole/.test(scope),
       `${route} can mint a super_admin and must be env-gated or resolver-authorized`,
     );
   }

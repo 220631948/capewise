@@ -2555,25 +2555,12 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/admin/auth-diagnostics', async (req, res) => {
+  app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      // Claims-first identity (claims -> /users/{uid} profile -> least privilege).
-      // The previous manual getUser()/callerClaims read ignored the profile
-      // fallback and the canonical 'super_admin' spelling was inconsistently
-      // applied across routes.
-      const { role } = await resolveRequesterIdentity(decodedToken);
-      const isSuper = role === 'super_admin' || role === 'superadmin';
-
-      if (!isSuper) {
-        return res.status(403).json({ error: "Forbidden: Only super administrators can access auth diagnostics" });
-      }
-
+      // Guard-attached auth state (Phase 2): super_admin gate enforced by
+      // adminRequireRole (resolver normalizes 'superadmin' -> 'super_admin').
       const expectedUsers = [
         { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
         { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
@@ -7057,20 +7044,10 @@ Your answers MUST adhere to the following rules:
   app.post('/api/stop-impersonation', impersonateLimiter, stopImpersonationHandler);
   app.post('/api/auth/stop-impersonation', impersonateLimiter, stopImpersonationHandler);
 
-  app.get('/api/admin/firebase-auth-users', impersonateLimiter, async (req, res) => {
+  app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) {
-      return res.status(401).json({ error: "Missing authorization header" });
-    }
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { role } = await resolveRequesterIdentity(decodedToken);
-
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can list global auth users." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       const listUsersResult = await adminApp.auth().listUsers(100);
       const users = listUsersResult.users.map((userRecord) => ({
         uid: userRecord.uid,
@@ -7089,21 +7066,11 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/admin/user-mismatch-report', impersonateLimiter, async (req, res) => {
+  app.get('/api/admin/user-mismatch-report', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) {
-      return res.status(401).json({ error: "Missing authorization header" });
-    }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { role } = await resolveRequesterIdentity(decodedToken);
-
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can run user diagnostic reports." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       // 1. Fetch Firebase Auth Users
       const listUsersResult = await adminApp.auth().listUsers(1000);
       const authUsers = listUsersResult.users.map((u) => ({
@@ -7308,19 +7275,11 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/fix-user-mismatch', impersonateLimiter, async (req, res) => {
+  app.post('/api/admin/fix-user-mismatch', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Missing authorization header" });
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { role } = await resolveRequesterIdentity(decodedToken);
-
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can run user reconciliations." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       const db = getDb();
       const actionsTaken: string[] = [];
 
@@ -7425,19 +7384,11 @@ Your answers MUST adhere to the following rules:
   });
 
   // Endpoint: Sync roles across Firebase Auth, SQL, and Firestore
-  app.post('/api/admin/sync-user-roles', impersonateLimiter, async (req, res) => {
+  app.post('/api/admin/sync-user-roles', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Missing authorization header" });
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { role } = await resolveRequesterIdentity(decodedToken);
-
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can synchronize user roles." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       const { targetUid, desiredRole } = req.body;
       // This route writes custom claims, so an unrecognised role string must be
       // rejected outright rather than persisted onto the account.
