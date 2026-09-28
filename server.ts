@@ -185,6 +185,11 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import {
+  createRequireRole,
+  type AuthedRequest,
+  type AuthGuardDeps,
+} from './src/server/authGuard.ts';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
@@ -411,6 +416,25 @@ async function startServer() {
       tenantId,
       isSuperAdmin,
       isTenantAdmin: isSuperAdmin || normalized === 'tenant_admin' || normalized === 'owner',
+    };
+  };
+
+  // Phase 2: routes gate through the shared guard so authorization stays on
+  // one auditable path (guard wraps resolveRequesterIdentity - no parallel
+  // logic). Built per request because adminApp/getDb() are read at call time
+  // and may still be null before init completes.
+  const adminRequireRole = (roles: readonly string[]): express.RequestHandler => {
+    return (req, res, next) => {
+      const db = getDb();
+      if (!adminApp || !db) {
+        res.status(500).json({ error: 'Firebase Admin not initialized' });
+        return;
+      }
+      const deps: AuthGuardDeps = {
+        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+      };
+      createRequireRole(roles, deps)(req, res, next);
     };
   };
 
@@ -2928,25 +2952,18 @@ Your answers MUST adhere to the following rules:
   }
 
 
-  app.post('/api/admin/create-user', async (req, res) => {
+  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    // Guard-attached auth state (Phase 2): claims-first identity, no inline verify.
+    const { identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const callerTenantId = identity.tenantId ?? null;
 
     const { email, password, displayName, role, tenantId } = req.body;
 
     try {
-      // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { isSuperAdmin: isSuper, isTenantAdmin, tenantId: callerTenantId } =
-        await resolveRequesterIdentity(decodedToken, { db });
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Forbidden: Only administrators can create users" });
-      }
-
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot create user for a different tenant" });
       }
@@ -2997,25 +3014,17 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/invite', async (req, res) => {
+  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const callerTenantId = identity.tenantId ?? null;
 
     const { email, displayName, role, tenantId } = req.body;
 
     try {
-      // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { isSuperAdmin: isSuper, isTenantAdmin, tenantId: callerTenantId } =
-        await resolveRequesterIdentity(decodedToken, { db });
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Forbidden: Only administrators can invite users" });
-      }
-
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
       }
@@ -3068,25 +3077,18 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/force-password-reset', async (req, res) => {
+  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+    const { identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const callerTenantId = identity.tenantId ?? null;
 
     const { uid } = req.body;
     if (!uid) return res.status(400).json({ error: "Missing required parameter: uid" });
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { isSuperAdmin: isSuper, isTenantAdmin, tenantId: callerTenantId } =
-        await resolveRequesterIdentity(decodedToken, { db });
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Forbidden: Only administrators can force password reset" });
-      }
-
       // Retrieve target user and verify tenant scoping
       const targetUserRecord = await adminApp.auth().getUser(uid);
       const targetClaims = targetUserRecord.customClaims || {};

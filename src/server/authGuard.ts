@@ -43,6 +43,9 @@
  *   - A resolver failure after successful token verification surfaces as
  *     500 via next(err), not 401 - the token was valid, only the profile
  *     lookup failed.
+ *   - RequesterIdentity.role is string|null to mirror the claims-first
+ *     resolver: a deny-by-default caller with no role resolves to null
+ *     and can never satisfy a role allow-list.
  *
  * AI AGENT NOTES:
  *   - Never reintroduce email-keyed role elevation (plan section 2.1).
@@ -54,9 +57,9 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 
 export interface RequesterIdentity {
-  role: string;
+  role: string | null;
   isSuperAdmin: boolean;
-  tenantId?: string;
+  tenantId?: string | null;
 }
 
 export interface AuthedRequest extends Request {
@@ -115,7 +118,7 @@ export function createRequireRole(
       }
       if (res.headersSent) return;
       const { identity } = (req as AuthedRequest).auth;
-      if (!identity.isSuperAdmin && !roles.includes(identity.role)) {
+      if (!identity.isSuperAdmin && (identity.role === null || !roles.includes(identity.role))) {
         res.status(403).json({ error: 'insufficient role' });
         return;
       }

@@ -50,6 +50,11 @@
  *     committed seed passwords previously lived in scripts/*.mjs undetected.
  *   - This file names its one allowed literal in an allowlist, so it excludes
  *     itself from that scan to avoid a self-referential false positive.
+ *   - Privileged-route token/resolver checks accept EITHER inline
+ *     verifyIdToken + resolveRequesterIdentity OR an adminRequireRole(...)
+ *     registration, because Phase 2 routes delegate both steps to the shared
+ *     guard; a companion case asserts the adminRequireRole factory itself
+ *     wires verifyIdToken and resolveRequesterIdentity.
  *
  * AI AGENT NOTES:
  *   - Keep the assertions shape-based, not exact-string-based, so legitimate
@@ -405,6 +410,14 @@ test('privileged routes authorize through the shared resolver', () => {
   ];
   for (const route of privilegedRoutes) {
     const body = stripComments(routeBlock(server, route));
+    assert.ok(
+      !/getUser\(\s*(?:decodedToken\.uid|uid)\s*\)\s*\.?\s*then|callerClaims|requesterClaims/.test(body),
+      `${route} must not fall back to a raw customClaims read`,
+    );
+    const guardRegistered = new RegExp(
+      `app\\.(?:get|post|put|patch|delete)\\(\\s*['"\`]${route}['"\`],\\s*adminRequireRole\\s*\\(`,
+    ).test(server);
+    if (guardRegistered) continue; // verify + resolve delegated to the shared guard
     assert.match(
       body,
       /verifyIdToken/,
@@ -415,11 +428,23 @@ test('privileged routes authorize through the shared resolver', () => {
       /resolveRequesterIdentity/,
       `${route} must authorize via resolveRequesterIdentity, not a raw claims read`,
     );
-    assert.ok(
-      !/getUser\(\s*(?:decodedToken\.uid|uid)\s*\)\s*\.?\s*then|callerClaims|requesterClaims/.test(body),
-      `${route} must not fall back to a raw customClaims read`,
-    );
   }
+});
+
+test('adminRequireRole routes verification and resolution through the shared resolver', () => {
+  const idx = serverCode.indexOf('const adminRequireRole');
+  assert.ok(idx !== -1, 'server.ts must define the adminRequireRole guard factory');
+  const factory = serverCode.slice(idx, idx + 1400);
+  assert.match(
+    factory,
+    /verifyIdToken/,
+    'adminRequireRole must verify the caller ID token',
+  );
+  assert.match(
+    factory,
+    /resolveRequesterIdentity/,
+    'adminRequireRole must authorize via resolveRequesterIdentity',
+  );
 });
 
 test('role assignment is allowlisted and cannot be escalated by a tenant admin', () => {
