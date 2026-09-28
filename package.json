@@ -11,7 +11,7 @@
     "seed": "tsx scripts/seed.ts",
     "clean": "rm -rf dist",
     "lint": "eslint src/ && tsc --noEmit",
-    "test:security": "tsx --test scripts/security-guardrails.test.ts",
+    "test:security": "tsx --test scripts/security-guardrails.test.ts scripts/auth-guard.test.ts",
     "deploy:hosting": "./scripts/deploy-firebase.sh",
     "deploy:azure": "./scripts/deploy-azure.sh",
     "deploy:all": "./scripts/deploy-all.sh",

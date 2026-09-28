@@ -1,0 +1,125 @@
+/**
+ * ============================================================
+ * FILE: src/server/authGuard.ts
+ * PURPOSE:
+ *   Phase 1 shared authentication/authorization guard for the Express
+ *   API surface. Wraps the claims-first identity resolver pattern
+ *   (resolveRequesterIdentity in server.ts) behind a declarative
+ *   middleware pair so routes adopt one auditable authorization path
+ *   instead of ad-hoc inline checks.
+ *
+ * RESPONSIBILITIES:
+ *   - Extract and verify Bearer tokens (401 on missing/invalid)
+ *   - Resolve requester identity through an injected claims-first resolver
+ *   - Enforce role allow-lists (403 on disallowed role)
+ *   - Attach the decoded token and identity to the request for
+ *     downstream tenant-ownership checks
+ *
+ * ARCHITECTURE ROLE:
+ *   Consumed by server.ts route handlers during the Phase 2 migration;
+ *   Phase 1 ships the guard with zero adopted routes so it is trivially
+ *   revertible. Verification and identity resolution are injected deps,
+ *   so unit tests run without Firebase credentials or a live server.
+ *
+ * KEY ELEMENTS:
+ *   - AuthGuardDeps { verifyToken, resolveIdentity }
+ *   - RequesterIdentity, AuthedRequest
+ *   - extractBearerToken, createRequireAuth, createRequireRole
+ *
+ * DEPENDENCIES:
+ *   - express, firebase-admin/auth (type imports only; erased at runtime)
+ *   - No runtime imports; all behaviour supplied via AuthGuardDeps
+ *
+ * DATA FLOW:
+ *   Input: Authorization: Bearer <idToken> header on an Express request
+ *   Output: req.auth = { decodedToken, identity } on success; 401/403
+ *           JSON error responses on rejection; next() on pass; resolver
+ *           failures forwarded to Express error handling (500).
+ *
+ * CHANGE NOTES:
+ *   - Role decisions read resolver output (verified claims first), never
+ *     email/address identity; isSuperAdmin from verified claims always
+ *     satisfies createRequireRole.
+ *   - A resolver failure after successful token verification surfaces as
+ *     500 via next(err), not 401 - the token was valid, only the profile
+ *     lookup failed.
+ *
+ * AI AGENT NOTES:
+ *   - Never reintroduce email-keyed role elevation (plan section 2.1).
+ *   - Keep this module dependency-free of live Firebase initialisation so
+ *     the node test runner can import it with zero side effects.
+ * ============================================================
+ */
+import type { Request, Response, NextFunction, RequestHandler } from 'express';
+import type { DecodedIdToken } from 'firebase-admin/auth';
+
+export interface RequesterIdentity {
+  role: string;
+  isSuperAdmin: boolean;
+  tenantId?: string;
+}
+
+export interface AuthedRequest extends Request {
+  auth: {
+    decodedToken: DecodedIdToken;
+    identity: RequesterIdentity;
+  };
+}
+
+export interface AuthGuardDeps {
+  verifyToken: (idToken: string) => Promise<DecodedIdToken>;
+  resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
+}
+
+export function extractBearerToken(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string') return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return match ? match[1] : null;
+}
+
+export function createRequireAuth(deps: AuthGuardDeps): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const token = extractBearerToken(req);
+      if (!token) {
+        res.status(401).json({ error: 'missing bearer token' });
+        return;
+      }
+      let decoded: DecodedIdToken;
+      try {
+        decoded = await deps.verifyToken(token);
+      } catch {
+        res.status(401).json({ error: 'invalid or expired token' });
+        return;
+      }
+      const identity = await deps.resolveIdentity(decoded);
+      (req as AuthedRequest).auth = { decodedToken: decoded, identity };
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+export function createRequireRole(
+  roles: readonly string[],
+  deps: AuthGuardDeps
+): RequestHandler {
+  const authenticate = createRequireAuth(deps);
+  return (req: Request, res: Response, next: NextFunction) => {
+    authenticate(req, res, (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      if (res.headersSent) return;
+      const { identity } = (req as AuthedRequest).auth;
+      if (!identity.isSuperAdmin && !roles.includes(identity.role)) {
+        res.status(403).json({ error: 'insufficient role' });
+        return;
+      }
+      next();
+    });
+  };
+}
