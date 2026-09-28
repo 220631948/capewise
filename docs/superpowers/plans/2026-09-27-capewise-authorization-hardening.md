@@ -1,9 +1,9 @@
 # Implementation Plan — CapeWise Authorization Hardening & Role Consolidation
 
 **Date:** 2026-09-27
-**Branch:** `fix/security-audit-and-api-authorization-7183198011399418672` (never commit to `master`)
+**Branch:** `feat/map-canvas-p0-recovery` (renamed mid-flight by concurrent frontend work; never commit to `master`)
 **Tracking issue:** https://github.com/220631948/capewise/issues/204
-**Status:** Approved & partially applied (2026-09-27). Phase 0 Track B (1f6e009 + ffe2169), Phase 4 (53acbcb), Phase 3 (2a5e70e) and Phase 1 (51b23c5) implemented; guardrails suite also hardened by 90d283a (Firestore profile self-escalation block, 16 tests). Phase 2 (call-site adoption) and 5 pending; Track A human-only items pending. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
+**Status:** Approved & mostly applied (2026-09-27/28). Phase 0 Track B (1f6e009 + ffe2169), Phase 4 (53acbcb), Phase 3 (2a5e70e), Phase 1 (51b23c5) and Phase 2 route families 1–4 (c7c0316, b6590b2, a9942e4, 0cf9dfa, dca05b5) implemented; guardrails suite also hardened by 90d283a (Firestore profile self-escalation block, 16 tests). Phase 2 family 5 (analytics/misc) surveyed — remaining inline verify sites are hybrid/action-scoped and out of scope (see Phase 2 note). Phase 5 pending; Track A human-only items pending. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
 **Related PRs:** #182 (single-route fix, `NEEDS_FIX`), #199 (security, ordering conflict), #203 (**reject** — mis-locates the `dev-login` finding)
 
 > **Lead finding.** While verifying `#203`, the review established that `/api/dev-login` is an **unauthenticated `super_admin` bypass live in production** — it has no `NODE_ENV` guard and no auth middleware. This supersedes the earlier "gated, launch-coupled" assessment recorded in `#182`'s review comment and in issue #204. See §2.4 for the line-level evidence.
@@ -159,15 +159,15 @@ Add `requireAuth` / `requireRole` middleware:
 
 Explicitly **not** in scope here: touching the 25 call sites. Phase 1 lands the guard and its unit tests, adopted by zero routes, so it is trivially revertible.
 
-### Phase 2 — Migrate call sites in route families [PENDING — resolver (2a5e70e) resolves identity from verified claims at ~16 call sites and Phase 1 guard now exists (51b23c5); remaining work is wrapping routes with `requireAuth`/`requireRole` in family batches]
+### Phase 2 — Migrate call sites in route families [IMPLEMENTED 2026-09-27/28 — resolver (2a5e70e) resolves identity from verified claims; guard adopted in family batches: seed/provisioning (a9942e4), admin remainder + self-service (c7c0316, b6590b2), tenant/impersonation (0cf9dfa), proxy/import (dca05b5). Gates green at each commit: tsc/eslint/test:security 27/27/build/gitleaks. Family 5 (analytics/misc) surveyed and intentionally NOT migrated: `/api/gemini` token gate is action-scoped (`areaSummary` only), places nearbySearch/details verify optionally for tenant cache scoping, `authenticateMcp` is API-key/Bearer hybrid, `resolvePlanningTenant` is a dev-header/Bearer hybrid helper fail-closed in production, and `/api/analytics/*` + `/api/agent/run|stream` have no inline verify at all — migrating any of these to `requireAuth()` would be a behaviour change, violating the family guardrail. Express 5 note: routes with `:param` + strict-string use need `String(req.params.x)` coercion when `requireAuth()` is inserted (typed `RequestHandler` params fall back to `ParamsDictionary` = `string | string[]`)]
 
 Order by blast radius, one PR per family, each replacing inline checks with the guard:
 
-1. Seeding / provisioning (`/api/auth/seed-if-empty`, former `/api/seed*` — the latter's only UI caller, the Seed Sample Org button, was removed in `90e7e28`; nothing left to migrate there)
-2. User & role administration (`/api/admin/*`, role assignment)
-3. Tenant management & impersonation
-4. Proxy / import routes (`/api/process-geojson`, layer writes) — preserve the existing tenant-ownership check via the attached token
-5. Analytics / BigQuery routes
+1. Seeding / provisioning (`/api/auth/seed-if-empty`, former `/api/seed*` — the latter's only UI caller, the Seed Sample Org button, was removed in `90e7e28`; nothing left to migrate there) — **done (a9942e4)**
+2. User & role administration (`/api/admin/*`, role assignment) — **done (c7c0316, b6590b2)**
+3. Tenant management & impersonation — **done (0cf9dfa)**
+4. Proxy / import routes (`/api/process-geojson`, layer writes, azure SAS/blob, property-notes/field-observations/property-leads POST, `/api/workspaces`) — preserve the existing tenant-ownership check via the attached token — **done (dca05b5)**
+5. Analytics / BigQuery routes — **surveyed, out of scope (see header note)**
 
 Guardrails: no behaviour change beyond the authorization source; each PR must keep the route's existing 401/403 semantics unless a stricter check is the explicit point of the PR.
 
