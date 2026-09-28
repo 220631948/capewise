@@ -3,16 +3,17 @@
  * FILE: scripts/security-guardrails.test.ts
  * PURPOSE:
  *   Offline regression guard for the 2026-09-27 privilege-escalation
- *   containment (dev-login bypass, anonymous super_admin bootstrap, and the
- *   persisted mock super-admin session). Each case asserts a source-level
- *   invariant so a future edit cannot silently reintroduce a browser-reachable
- *   path to a privileged role.
+ *   containment (dev-login bypass, anonymous super_admin bootstrap, persisted
+ *   mock super-admin session, and Firestore profile self-provisioning). Each
+ *   case asserts a source-level invariant so a future edit cannot silently
+ *   reintroduce a browser-reachable path to a privileged role.
  *
  * RESPONSIBILITIES:
  *   - Assert privileged routes are gated behind explicit env opt-in
  *   - Assert no forged mock identity survives in client or server code
  *   - Assert no anonymous client bootstrap-seed call survives
  *   - Assert requester identity resolves claims-first, then canonical profile
+ *   - Assert Firestore profile creation cannot self-escalate role or tenant
  *   - Assert no credential literals are embedded in src/, server.ts, or scripts/
  *
  * ARCHITECTURE ROLE:
@@ -25,20 +26,23 @@
  *   - readRepoFile / walkRepoFiles: source access helpers
  *   - routeBlock / routeScope: extract a route handler and its registration
  *     context, so a gate written outside the handler body is still seen
- *   - dev-login gating, seed gating, mock-identity, authorization, and
- *     credential-literal cases
+ *   - dev-login gating, seed gating, mock-identity, authorization,
+ *     Firestore profile-create, and credential-literal cases
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path
  *   - No network, no emulator, no Firebase credentials.
  *
  * DATA FLOW:
- *   Input: files under src/ and scripts/, plus server.ts (repo root)
+ *   Input: server.ts, firestore.rules, and files under src/ and scripts/
  *   Output: TAP assertions; non-zero exit on any violated invariant
  *
  * CHANGE NOTES:
  *   - Purely static: it cannot prove runtime behaviour, only that the dangerous
  *     code shapes are absent. Runtime proof is a separate local boot probe.
+ *   - Firestore profile-create coverage is also static: it verifies that both
+ *     profile create rules require the least-privilege guard; emulator tests
+ *     must separately verify allow/deny behaviour.
  *   - Deliberately does not assert on test-only scripts that still write the
  *     legacy localStorage marker; those are dev harness fixtures, not the
  *     shipped hydration path (asserted separately in the AuthContext case).
@@ -52,6 +56,9 @@
  *     refactors do not break the gate
  *   - A route gate may sit OUTSIDE the handler body; use routeScope, not
  *     routeBlock, when asserting on an opt-in env guard
+ *   - A Firestore create guard must cover BOTH /users/{uid} and
+ *     /user_profiles/{uid}, including role aliases, the roles array, and
+ *     tenant assignment
  *   - If you genuinely need to re-enable a dev auth surface, delete or
  *     deliberately update the corresponding assertion in the same change
  * ============================================================
@@ -338,6 +345,48 @@ test('Firestore rules never authorize from an email address', () => {
   assert.ok(
     !/email/i.test(superAdminFn),
     'isSuperAdmin() must not reference the email claim',
+  );
+});
+
+test('Firestore profile creation cannot self-escalate privilege', () => {
+  const rulesCode = stripComments(readRepoFile('firestore.rules'));
+  const createRuleFor = (collection: string): string => {
+    const rule = rulesCode.match(
+      new RegExp(`match\\s+\\/${collection}\\/\\{uid\\}\\s*\\{[\\s\\S]*?allow create:[^;]+;`),
+    )?.[0];
+    assert.ok(rule, `${collection}/{uid} must have an explicit create rule`);
+    return rule;
+  };
+  const usersCreate = createRuleFor('users');
+  const profilesCreate = createRuleFor('user_profiles');
+
+  for (const createRule of [usersCreate, profilesCreate]) {
+    assert.match(
+      createRule,
+      /\(isSuperAdmin\(\)\s*\|\|\s*!isSelfEscalatingCreate\(\)\)/,
+      'profile creation must allow only a claims-verified super-admin or non-escalating state',
+    );
+  }
+  assert.ok(
+    !/allow create:\s*if\s*isOwner\(uid\)\s*&&\s*isRequestUidMatch\(\)\s*;/.test(rulesCode),
+    'profile creation must not rely only on owner and UID matching',
+  );
+
+  const guard = rulesCode.match(/function isSelfEscalatingCreate\(\)\s*\{[\s\S]*?\n    \}/)?.[0];
+  assert.ok(guard, 'isSelfEscalatingCreate() helper must exist in firestore.rules');
+  for (const alias of ['super_admin', 'superadmin', 'tenant_admin', 'owner']) {
+    assert.ok(
+      guard.includes(`'${alias}'`),
+      `create guard must block the privileged role alias ${alias}`,
+    );
+  }
+  assert.ok(
+    /get\('isSuperAdmin'/.test(guard) && /get\('role'/.test(guard) && /\.hasAny\(/.test(guard),
+    'create guard must inspect isSuperAdmin, role, and the roles array',
+  );
+  assert.ok(
+    /get\('tenantId',\s*null\)/.test(guard),
+    'create guard must distinguish an absent tenant from an asserted tenant',
   );
 });
 
