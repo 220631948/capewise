@@ -6813,7 +6813,24 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+      const callerUser = await adminApp.auth().getUser(uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      // Validate requested role against allowlist
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (role && !ASSIGNABLE_ROLES.includes(role)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+
+      // Prevent privilege escalation: non-superadmin callers cannot request super_admin
+      if (!isSuper && role === 'super_admin') {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
+      }
+
+      // Retain caller's existing role if already assigned and non-superadmin, or default appropriately
+      const targetRole = role || (callerRole && ASSIGNABLE_ROLES.includes(callerRole) ? callerRole : 'tenant_admin');
 
       console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
 
