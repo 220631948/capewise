@@ -60,8 +60,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the landing bundle (LCP/TBT).
-import { point } from "@turf/helpers";
-import buffer from "@turf/buffer";
+import { point, buffer } from '@turf/turf';
 import { MapPin, ScanLine, Trash2, X } from "lucide-react";
 import type { HeroCanvasBridge, InspectSelection } from "./heroCanvasTypes";
 import type { HeroInspectPoint } from "./heroInspectPoints";

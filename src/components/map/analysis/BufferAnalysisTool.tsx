@@ -53,13 +53,8 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 // Modular @turf imports (tree-shaken). Uses point(Feature) + buffer(Feature, km, opts).
-import { point } from '@turf/helpers';
-import { buffer } from '@turf/buffer';
-
-const turf = {
-  point,
-  buffer,
-};
+import { point, buffer } from '@turf/turf';
+const turf = { point, buffer };
 
 interface BufferAnalysisToolProps {
   center: [number, number] | null;

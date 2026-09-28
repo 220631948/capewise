@@ -79,7 +79,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import {
   Search,
@@ -617,7 +617,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   }, []);
 
   // Combined address results: Instant Cadastre first (0ms), then Algolia, then Google, then Erf supplement, dedup by id/erf/address + ranked by relevance
-  const combinedAddressResults = (() => {
+  // Performance Optimization (⚡ Bolt): Memoized and ranked via Schwartzian transform O(N) scoring to avoid O(N log N) re-scoring on every sort comparison & re-render
+  const combinedAddressResults = useMemo(() => {
     const seenKeys = new Set<string>();
     const out: any[] = [];
     const push = (arr: any[]) => {
@@ -644,13 +645,17 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     // Only add erf hits if combined still small
     if (out.length < 6) push(erfHitsNormalized as any[]);
 
-    // Rank hits by relevance to user query so exact Erf/SG/Address matches appear first
-    if (query.trim()) {
-      out.sort((a, b) => scoreSearchResult(b, query, biasCenter) - scoreSearchResult(a, query, biasCenter));
+    // Rank hits by relevance to user query using Schwartzian transform (score O(N) once instead of O(N log N) during sort)
+    if (query.trim() && out.length > 1) {
+      const q = query;
+      return out
+        .map(hit => ({ hit, score: scoreSearchResult(hit, q, biasCenter) }))
+        .sort((a, b) => b.score - a.score)
+        .map(item => item.hit);
     }
 
     return out;
-  })();
+  }, [query, instantCadastreResults, results, googleResults, erfHitsNormalized, biasCenter.latitude, biasCenter.longitude, scoreSearchResult]);
 
   // Execute AI Spatial Query
   const handleExecuteAiQuery = async (customPrompt?: string) => {
