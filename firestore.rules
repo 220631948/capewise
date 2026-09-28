@@ -62,7 +62,7 @@ service cloud.firestore {
       return isAuth() && (
         request.auth.token.get('superadmin', false) == true ||
         request.auth.token.get('role', '') == 'super_admin' ||
-        request.auth.token.get('email', '') == 'fdavids0214@gmail.com'
+        request.auth.token.get('isSuperAdmin', false) == true
       );
     }
 
@@ -386,6 +386,42 @@ service cloud.firestore {
       allow read: if isSuperAdmin();
       allow create: if isAuth();
       allow update, delete: if false;
+    }
+
+    // ─── Property Notes ──────────────────────────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Field Observations ──────────────────────────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Leads ──────────────────────────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Area Summaries ──────────────────────────────────────────────
+    match /areaSummaries/{summaryId} {
+      allow read: if isDocTenantMember() || isSuperAdmin();
+      allow create, update: if isDocTenantMember() || isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Place Cache ─────────────────────────────────────────────────
+    match /placeCache/{cacheId} {
+      allow read, write: if isAuth();
     }
   }
 }
