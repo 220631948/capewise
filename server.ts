@@ -6849,26 +6849,21 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/add-member', async (req, res) => {
+  app.post('/api/add-member', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization header"});
-    
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+
     const { email, role, targetTenantId } = req.body;
     if (!email || !role || !targetTenantId) {
        return res.status(400).json({error: "Missing required fields"});
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      // Claims-first identity (claims -> /users/{uid} profile -> least privilege).
-      // A direct customClaims read is not sufficient: it ignores the profile
-      // fallback and rejected the canonical 'super_admin' spelling outright.
-      const { role: adminRole, tenantId: adminTenant } = await resolveRequesterIdentity(decodedToken);
-      const isSuper = adminRole === 'superadmin' || adminRole === 'super_admin';
-      const isTenantAdmin = adminRole === 'tenant_admin' || adminRole === 'owner';
+      const { identity } = (req as AuthedRequest).auth;
+      const isSuper = identity.isSuperAdmin;
+      const isTenantAdmin = identity.role === 'tenant_admin' || identity.role === 'owner';
+      const adminTenant = identity.tenantId;
 
       if (!isSuper && !(isTenantAdmin && !!adminTenant && adminTenant === targetTenantId)) {
          return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
@@ -6930,13 +6925,12 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/validateAccess', async (req, res) => {
+  app.post('/api/validateAccess', requireAuth(), async (req, res) => {
     // The caller's own claims are NEVER read from the request body. Identity is
     // resolved from the verified ID token (claims first, /users/{uid} profile as
-    // a gap-filler). Only the *target* of the check comes from the body.
+    // a gap-filler) by the shared guard. Only the *target* of the check comes
+    // from the body.
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
     const { targetUser } = req.body || {};
     if (!targetUser || typeof targetUser !== 'object' || typeof targetUser.tenantId !== 'string') {
@@ -6944,8 +6938,7 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { role, tenantId: requesterTenantId } = await resolveRequesterIdentity(decodedToken);
+      const { identity: { role, tenantId: requesterTenantId } } = (req as AuthedRequest).auth;
 
       let canAccess = false;
       if (role === 'superadmin' || role === 'super_admin') canAccess = true;
@@ -6958,12 +6951,11 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/user/permissions', async (req, res) => {
+  app.post('/api/user/permissions', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
 
     const { userId, datasetId, permissionType, value } = req.body;
     if (!userId || !datasetId || !permissionType || typeof value !== 'boolean') {
@@ -6971,15 +6963,13 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-
       // Claims-first identity: server-minted custom claims, then the /users/{uid}
       // profile as a gap-filler, then nothing. Email is never an input.
       const {
         role: reqRole,
         tenantId: reqTenantId,
         isSuperAdmin: isSuper,
-      } = await resolveRequesterIdentity(decodedToken, { db });
+      } = (req as AuthedRequest).auth.identity;
 
       // Check access - superadmin, super_admin, or same-tenant admin
       const isTenantAdmin = reqRole === 'tenant_admin' || reqRole === 'owner';
@@ -7023,12 +7013,11 @@ Your answers MUST adhere to the following rules:
   const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization header"});
 
+    // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
+    // needed here -- only the token's impersonatedBy claim matters.
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const decodedToken = (req as AuthedRequest).auth.decodedToken;
       const adminUid = decodedToken.impersonatedBy;
       
       if (!adminUid) {
@@ -7045,8 +7034,8 @@ Your answers MUST adhere to the following rules:
     }
   };
 
-  app.post('/api/stop-impersonation', impersonateLimiter, stopImpersonationHandler);
-  app.post('/api/auth/stop-impersonation', impersonateLimiter, stopImpersonationHandler);
+  app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
+  app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
@@ -7488,17 +7477,19 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/auth/check-user-exists', impersonateLimiter, async (req, res) => {
+  app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const { targetUid } = req.body;
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!targetUid || !idToken) {
+    if (!targetUid) {
       return res.status(400).json({ error: "Missing targetUid or authorization header" });
     }
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { role, tenantId: requesterTenantId } = await resolveRequesterIdentity(decodedToken);
-      const isSuper = role === 'superadmin' || role === 'super_admin';
+      const {
+        role,
+        tenantId: requesterTenantId,
+        isSuperAdmin: isSuper,
+      } = (req as AuthedRequest).auth.identity;
       const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
 
       // Tenant admins are permitted here, but only for accounts inside their own
@@ -7545,21 +7536,20 @@ Your answers MUST adhere to the following rules:
      const db = getDb();
      if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
      const { targetUid } = req.body;
-     const idToken = req.headers.authorization?.split('Bearer ')[1];
-     
-     if (!targetUid || !idToken) {
+
+     if (!targetUid) {
         return res.status(400).json({error: "Missing targetUid or authorization header"});
      }
 
+     // Bearer verify + identity resolution handled by requireAuth (Phase 2) at
+     // both route registrations; role/tenant checks stay in this handler.
      try {
-        // Verify requester using their token
-        const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+        const { decodedToken, identity } = (req as AuthedRequest).auth;
         const adminUid = decodedToken.uid;
 
         // Claims-first identity. Email is deliberately not consulted: a
         // re-registered address must never inherit platform privilege.
-        const { role, tenantId: adminTenantId } = await resolveRequesterIdentity(decodedToken);
-        const isSuper = role === 'superadmin' || role === 'super_admin';
+        const { role, tenantId: adminTenantId, isSuperAdmin: isSuper } = identity;
         const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
 
         if (!isSuper && !isTenantAdmin) {
@@ -7618,8 +7608,8 @@ Your answers MUST adhere to the following rules:
      }
   };
 
-  app.post('/api/impersonate', impersonateLimiter, impersonateHandler);
-  app.post('/api/auth/impersonate', impersonateLimiter, impersonateHandler);
+  app.post('/api/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
+  app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

@@ -487,16 +487,18 @@ test('/api/validateAccess ignores body-supplied caller claims', () => {
     !/adminClaims/.test(body),
     '/api/validateAccess must not read caller claims from the request body',
   );
-  assert.match(
-    body,
-    /verifyIdToken/,
-    '/api/validateAccess must authenticate the requester with a verified ID token',
-  );
-  assert.match(
-    body,
-    /resolveRequesterIdentity\s*\(\s*decodedToken/,
-    '/api/validateAccess must resolve the requester server-side',
-  );
+  if (!guardRegistered('/api/validateAccess')) {
+    assert.match(
+      body,
+      /verifyIdToken/,
+      '/api/validateAccess must authenticate the requester with a verified ID token',
+    );
+    assert.match(
+      body,
+      /resolveRequesterIdentity\s*\(\s*decodedToken/,
+      '/api/validateAccess must resolve the requester server-side',
+    );
+  }
   // Only the target may come from the body.
   assert.match(
     body,
@@ -562,7 +564,7 @@ test('no unauthenticated privileged seeding endpoint exists', () => {
       /role\s*:\s*['"`]super_admin['"`]/.test(scope);
     if (!mintsPrivileged) continue;
     assert.ok(
-      /DEV_SEED_ENABLED|ALLOW_DEV_SEED|DEV_LOGIN_ENABLED|resolveRequesterIdentity|adminRequireRole/.test(scope),
+      /DEV_SEED_ENABLED|ALLOW_DEV_SEED|DEV_LOGIN_ENABLED|resolveRequesterIdentity|adminRequireRole|requireAuth/.test(scope),
       `${route} can mint a super_admin and must be env-gated or resolver-authorized`,
     );
   }
