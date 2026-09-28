@@ -5183,10 +5183,9 @@ Your answers MUST adhere to the following rules:
   }
 
   // Mint a short-lived SAS URL (write for uploads, read for private downloads).
-  app.post('/api/storage/azure/sas', azureStorageLimiter, async (req, res) => {
+  app.post('/api/storage/azure/sas', azureStorageLimiter, requireAuth(), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
       return res.status(503).json({
@@ -5195,7 +5194,7 @@ Your answers MUST adhere to the following rules:
       });
     }
     try {
-      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const decoded = (req as AuthedRequest).auth.decodedToken;
       const { blobPath: rawPath, contentType, operation } = req.body || {};
       const blobPath = assertUserBlobPath(decoded.uid, rawPath);
       if (operation !== 'write' && operation !== 'read') {
@@ -5237,10 +5236,9 @@ Your answers MUST adhere to the following rules:
 
   // Delete a user-scoped blob (metadata cleanup; source data retention
   // policy for migrated Firebase objects is unchanged: copy, don't move).
-  app.delete('/api/storage/azure/blob', azureStorageLimiter, async (req, res) => {
+  app.delete('/api/storage/azure/blob', azureStorageLimiter, requireAuth(), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
       return res.status(503).json({
@@ -5249,7 +5247,7 @@ Your answers MUST adhere to the following rules:
       });
     }
     try {
-      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const decoded = (req as AuthedRequest).auth.decodedToken;
       const { blobPath: rawPath } = req.body || {};
       const blobPath = assertUserBlobPath(decoded.uid, rawPath);
       const sdk = await loadAzureBlobSdk();
@@ -5305,19 +5303,16 @@ Your answers MUST adhere to the following rules:
   });
 
   // C. Save or update Keep-Like property note
-  app.post('/api/db/property-notes/:propertyId', async (req, res) => {
+  app.post('/api/db/property-notes/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const { propertyId } = req.params;
+    const propertyId = String(req.params.propertyId);
     const { title, content, color, isPinned } = req.body;
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
+    // Bearer verify handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
+      const uid = (req as AuthedRequest).auth.decodedToken.uid;
+      const email = (req as AuthedRequest).auth.decodedToken.email || '';
 
       const savedNote = await savePropertyNote(propertyId, {
         userUid: uid,
@@ -5366,19 +5361,16 @@ Your answers MUST adhere to the following rules:
   });
 
   // F. Create a new field observation (geospatial verified intelligence)
-  app.post('/api/db/field-observations/:propertyId', async (req, res) => {
+  app.post('/api/db/field-observations/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const { propertyId } = req.params;
+    const propertyId = String(req.params.propertyId);
     const { observationText, riskRating, lat, lng } = req.body;
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
+    // Bearer verify handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
+      const uid = (req as AuthedRequest).auth.decodedToken.uid;
+      const email = (req as AuthedRequest).auth.decodedToken.email || '';
 
       const savedObservation = await saveFieldObservation(propertyId, {
         userUid: uid,
@@ -5412,19 +5404,16 @@ Your answers MUST adhere to the following rules:
   });
 
   // H. Create CRM Lead for property intake
-  app.post('/api/db/property-leads/:propertyId', async (req, res) => {
+  app.post('/api/db/property-leads/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const { propertyId } = req.params;
+    const propertyId = String(req.params.propertyId);
     const { clientName, clientContact, interestLevel, notes, budgetZar } = req.body;
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
+    // Bearer verify handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
+      const uid = (req as AuthedRequest).auth.decodedToken.uid;
+      const email = (req as AuthedRequest).auth.decodedToken.email || '';
 
       const savedLead = await savePropertyLead(propertyId, {
         userUid: uid,
@@ -5493,27 +5482,18 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/workspaces', async (req, res) => {
+  app.get('/api/workspaces', requireAuth(), async (req, res) => {
     const preSeeded = [
       { id: 'tenant_coct_statutory', name: 'CoCT Statutory Valuation Services' },
       { id: 'tenant_primary', name: 'Cape Town Southern Suburbs Property Hub' },
       { id: 'tenant_tygervalley', name: 'TygerValley Urban Planning Hub' },
     ];
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
-
+    // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode
+    // fallback silently accepted invalid tokens, the guard now rejects them.
     const db = getDb();
 
     try {
-      if (adminApp && adminApp.auth) {
-        try {
-          await adminApp.auth().verifyIdToken(idToken);
-        } catch {
-          // Token verification fallback in dev mode
-        }
-      }
-      
       let dbWorkspaces: any[] = [];
       if (db) {
         try {
