@@ -56,11 +56,7 @@
 // centroid, point, polygon, booleanIntersects, booleanPointInPolygon,
 // pointToPolygonDistance. All @turf/* packages are individually importable in v7;
 // point/polygon are factories exported from @turf/helpers.
-import { centroid } from '@turf/centroid';
-import { point, polygon } from '@turf/helpers';
-import { booleanIntersects } from '@turf/boolean-intersects';
-import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
-import { pointToPolygonDistance } from '@turf/point-to-polygon-distance';
+import { centroid, point, polygon, booleanIntersects, booleanPointInPolygon, pointToPolygonDistance } from '@turf/turf';
 
 const turf = {
   centroid,
