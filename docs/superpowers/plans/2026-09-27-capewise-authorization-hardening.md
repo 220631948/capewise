@@ -3,7 +3,7 @@
 **Date:** 2026-09-27
 **Branch:** `fix/authorization-hardening-and-role-consolidation` (to be created; never commit to `master`)
 **Tracking issue:** https://github.com/220631948/capewise/issues/204
-**Status:** Approved & partially applied (2026-09-27). Phase 0 Track B implemented in commits 1f6e009 + ffe2169. Phases 1–5 pending; Track A human-only items pending. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
+**Status:** Approved & partially applied (2026-09-27). Phase 0 Track B (1f6e009 + ffe2169), Phase 4 (53acbcb) and Phase 3 (2a5e70e) implemented. Phases 1–2 and 5 pending; Track A human-only items pending. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
 **Related PRs:** #182 (single-route fix, `NEEDS_FIX`), #199 (security, ordering conflict), #203 (**reject** — mis-locates the `dev-login` finding)
 
 > **Lead finding.** While verifying `#203`, the review established that `/api/dev-login` is an **unauthenticated `super_admin` bypass live in production** — it has no `NODE_ENV` guard and no auth middleware. This supersedes the earlier "gated, launch-coupled" assessment recorded in `#182`'s review comment and in issue #204. See §2.4 for the line-level evidence.
@@ -125,7 +125,7 @@ The `dev-login` route is categorically more severe: it performs no authenticatio
 
 ---
 
-## 4. Phased execution [IN PROGRESS — Phase 0 Track B and Phase 4 implemented; Track A, Phases 1–3, 5 pending]
+## 4. Phased execution [IN PROGRESS — Phase 0 Track B, Phase 4 and Phase 3 implemented; Track A, Phases 1–2, 5 pending]
 
 Each phase is a separate PR, independently reviewable and revertible. Phase 0 is split into Track A (operational, no code) and Track B (a single self-contained code PR) because the `dev-login` bypass must be closed without waiting on the guard refactor.
 
@@ -147,7 +147,7 @@ Each phase is a separate PR, independently reviewable and revertible. Phase 0 is
 
 *Rationale: this is a verified unauthenticated `super_admin` bypass reachable in one click from the public sign-in page, not a hardening task. Note that both the client and server halves must be fixed in the same deploy — patching only the server leaves the credential in the shipped bundle, and patching only the client leaves the route open to a direct `POST`. Track B is intentionally independent of Phases 1–4 so it can be merged and reverted on its own.*
 
-### Phase 1 — Shared guard [PENDING]
+### Phase 1 — Shared guard [PENDING — design review: 2a5e70e landed a claims-first resolver (`resolveRequesterIdentity`, ~16 call sites) instead of per-route guards; decide whether the guard wraps the resolver before implementing, to avoid a parallel authorization path]
 
 Add `requireAuth` / `requireRole` middleware:
 
@@ -159,7 +159,7 @@ Add `requireAuth` / `requireRole` middleware:
 
 Explicitly **not** in scope here: touching the 25 call sites. Phase 1 lands the guard and its unit tests, adopted by zero routes, so it is trivially revertible.
 
-### Phase 2 — Migrate call sites in route families [PENDING]
+### Phase 2 — Migrate call sites in route families [PENDING — partially advanced by 2a5e70e: 16 call sites now resolve identity from verified claims; remaining work is guard adoption per Phase 1]
 
 Order by blast radius, one PR per family, each replacing inline checks with the guard:
 
@@ -171,7 +171,7 @@ Order by blast radius, one PR per family, each replacing inline checks with the 
 
 Guardrails: no behaviour change beyond the authorization source; each PR must keep the route's existing 401/403 semantics unless a stricter check is the explicit point of the PR.
 
-### Phase 3 — Remove email-keyed elevation [PENDING]
+### Phase 3 — Remove email-keyed elevation [IMPLEMENTED 2026-09-27 (2a5e70e); verified — all 9 §2.1 sites removed, `isSuper` derives only from verified role claims, email equality survives only in non-authorizing data tables, test:security 15/15]
 
 Delete all 9 sites from §2.1. Any flow that genuinely needs first-run bootstrap must mint a claim through an explicit, logged, env-gated path rather than inferring role from identity.
 
