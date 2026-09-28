@@ -1,6 +1,6 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitor-workflow-research.md
+<!--
+============================================================
+FILE: docs/competitive/competitor-workflow-research.md
  * PURPOSE:
  *   Reconstructs end-to-end user workflows for top South African and
  *   Cape Town property intelligence platforms, identifying interaction
@@ -33,8 +33,8 @@
  *
  * AI AGENT NOTES:
  *   - Ground workflow steps in observable public UI patterns and documented product flows.
- * ============================================================
- */
+============================================================
+-->
 
 # Competitor Workflow Reconstruction & Friction Analysis
 

@@ -1,35 +1,35 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitive-matrix.md
- * PURPOSE:
- *   Feature-by-feature comparative matrix benchmarking CapeWise
- *   against South African PropTech, GIS, and real estate valuation
- *   competitors.
- *
- * RESPONSIBILITIES:
- *   - Provide granular capability comparison across 24 technical dimensions
- *   - Score each competitor: Yes (Full), Partial, or No
- *   - Document specific architectural advantages of CapeWise
- *
- * ARCHITECTURE ROLE:
- *   Competitive benchmark matrix supporting product roadmapping,
- *   sales positioning, and technical gap closure.
- *
- * KEY ELEMENTS:
- *   - 6 Capability Categories: Cadastre/GIS, Zoning, Valuation, Analytics, UX, Business
- *   - 8 Market Competitors evaluated
- *   - Scoring Legend and Gap Summary
- *
- * DEPENDENCIES:
- *   - docs/competitive/competitive-landscape.md
- *
- * CHANGE NOTES:
- *   - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
- *
- * AI AGENT NOTES:
- *   - Strictly adhere to verified market capabilities; avoid strawman claims.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/competitive/competitive-matrix.md
+PURPOSE:
+  Feature-by-feature comparative matrix benchmarking CapeWise
+  against South African PropTech, GIS, and real estate valuation
+  competitors.
+
+RESPONSIBILITIES:
+  - Provide granular capability comparison across 24 technical dimensions
+  - Score each competitor: Yes (Full), Partial, or No
+  - Document specific architectural advantages of CapeWise
+
+ARCHITECTURE ROLE:
+  Competitive benchmark matrix supporting product roadmapping,
+  sales positioning, and technical gap closure.
+
+KEY ELEMENTS:
+  - 6 Capability Categories: Cadastre/GIS, Zoning, Valuation, Analytics, UX, Business
+  - 8 Market Competitors evaluated
+  - Scoring Legend and Gap Summary
+
+DEPENDENCIES:
+  - docs/competitive/competitive-landscape.md
+
+CHANGE NOTES:
+  - 2026-09-10: Initial release for Antigravity Boost Product Evolution.
+
+AI AGENT NOTES:
+  - Strictly adhere to verified market capabilities; avoid strawman claims.
+============================================================
+-->
 
 # South Africa Property Intelligence — Feature & Capability Matrix
 

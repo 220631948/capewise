@@ -1,6 +1,6 @@
-/**
- * ============================================================
- * FILE: docs/competitive/cape-town-competitors.md
+<!--
+============================================================
+FILE: docs/competitive/cape-town-competitors.md
  * PURPOSE:
  *   Deep dive on City of Cape Town and Western Cape specific
  *   competitors, municipal GIS systems, and regional property data
@@ -31,8 +31,8 @@
  *
  * AI AGENT NOTES:
  *   - Use precise South African legal terminology: SG26, DMS 2015, GV2025 roll.
- * ============================================================
- */
+============================================================
+-->
 
 # City of Cape Town & Western Cape Competitor Deep Dive
 

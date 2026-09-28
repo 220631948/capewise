@@ -1,6 +1,6 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitive-evidence.md
+<!--
+============================================================
+FILE: docs/competitive/competitive-evidence.md
  * PURPOSE:
  *   Authoritative, immutable evidence registry cataloging statutory,
  *   spatial API, performance benchmark, and competitor intelligence
@@ -33,8 +33,8 @@
  * AI AGENT NOTES:
  *   - All statutory figures must match official gazettes and canonical coctFY2025().
  *   - Endpoints must match actual production proxy configurations.
- * ============================================================
- */
+============================================================
+-->
 
 # CapeWise Competitive & Statutory Evidence Catalog
 

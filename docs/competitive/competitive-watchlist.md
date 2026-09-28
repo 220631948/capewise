@@ -1,6 +1,6 @@
-/**
- * ============================================================
- * FILE: docs/competitive/competitive-watchlist.md
+<!--
+============================================================
+FILE: docs/competitive/competitive-watchlist.md
  * PURPOSE:
  *   Dynamic competitive intelligence watchlist, priority queue,
  *   review cadences, and automated trigger event response matrices
@@ -32,8 +32,8 @@
  *
  * AI AGENT NOTES:
  *   - Maintain realistic market observations without underestimating incumbents.
- * ============================================================
- */
+============================================================
+-->
 
 # CapeWise Dynamic Competitive Watchlist & Trigger Matrices
 
