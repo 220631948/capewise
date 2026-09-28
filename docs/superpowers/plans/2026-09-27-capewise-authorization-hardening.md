@@ -1,9 +1,9 @@
 # Implementation Plan — CapeWise Authorization Hardening & Role Consolidation
 
 **Date:** 2026-09-27
-**Branch:** `fix/authorization-hardening-and-role-consolidation` (to be created; never commit to `master`)
+**Branch:** `fix/security-audit-and-api-authorization-7183198011399418672` (never commit to `master`)
 **Tracking issue:** https://github.com/220631948/capewise/issues/204
-**Status:** Approved & partially applied (2026-09-27). Phase 0 Track B (1f6e009 + ffe2169), Phase 4 (53acbcb) and Phase 3 (2a5e70e) implemented. Phases 1–2 and 5 pending; Track A human-only items pending. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
+**Status:** Approved & partially applied (2026-09-27). Phase 0 Track B (1f6e009 + ffe2169), Phase 4 (53acbcb), Phase 3 (2a5e70e) and Phase 1 (51b23c5) implemented; guardrails suite also hardened by 90d283a (Firestore profile self-escalation block, 16 tests). Phase 2 (call-site adoption) and 5 pending; Track A human-only items pending. No `dev-login` incident has been reported to the maintainer yet; see §2.4.
 **Related PRs:** #182 (single-route fix, `NEEDS_FIX`), #199 (security, ordering conflict), #203 (**reject** — mis-locates the `dev-login` finding)
 
 > **Lead finding.** While verifying `#203`, the review established that `/api/dev-login` is an **unauthenticated `super_admin` bypass live in production** — it has no `NODE_ENV` guard and no auth middleware. This supersedes the earlier "gated, launch-coupled" assessment recorded in `#182`'s review comment and in issue #204. See §2.4 for the line-level evidence.
@@ -125,7 +125,7 @@ The `dev-login` route is categorically more severe: it performs no authenticatio
 
 ---
 
-## 4. Phased execution [IN PROGRESS — Phase 0 Track B, Phase 4 and Phase 3 implemented; Track A, Phases 1–2, 5 pending]
+## 4. Phased execution [IN PROGRESS — Phase 0 Track B, Phase 4, Phase 3 and Phase 1 implemented; Track A, Phases 2, 5 pending]
 
 Each phase is a separate PR, independently reviewable and revertible. Phase 0 is split into Track A (operational, no code) and Track B (a single self-contained code PR) because the `dev-login` bypass must be closed without waiting on the guard refactor.
 
@@ -147,7 +147,7 @@ Each phase is a separate PR, independently reviewable and revertible. Phase 0 is
 
 *Rationale: this is a verified unauthenticated `super_admin` bypass reachable in one click from the public sign-in page, not a hardening task. Note that both the client and server halves must be fixed in the same deploy — patching only the server leaves the credential in the shipped bundle, and patching only the client leaves the route open to a direct `POST`. Track B is intentionally independent of Phases 1–4 so it can be merged and reverted on its own.*
 
-### Phase 1 — Shared guard [PENDING — design review: 2a5e70e landed a claims-first resolver (`resolveRequesterIdentity`, ~16 call sites) instead of per-route guards; decide whether the guard wraps the resolver before implementing, to avoid a parallel authorization path]
+### Phase 1 — Shared guard [IMPLEMENTED 2026-09-27 (51b23c5) — design decision: guard wraps the resolver. `requireAuth`/`requireRole` in `src/server/authGuard.ts` delegate to the injected claims-first resolver (`resolveRequesterIdentity`, wired at Phase 2 adoption), so there is no parallel authorization path. 401 missing/invalid Bearer, 403 role outside allow-list, verified `isSuperAdmin` bypass, `req.auth` attached for tenant checks. Zero routes adopt it yet (trivially revertible, per plan); 10 unit cases in `scripts/auth-guard.test.ts`, test:security 26/26, tsc/eslint/build green]
 
 Add `requireAuth` / `requireRole` middleware:
 
@@ -159,7 +159,7 @@ Add `requireAuth` / `requireRole` middleware:
 
 Explicitly **not** in scope here: touching the 25 call sites. Phase 1 lands the guard and its unit tests, adopted by zero routes, so it is trivially revertible.
 
-### Phase 2 — Migrate call sites in route families [PENDING — partially advanced by 2a5e70e: 16 call sites now resolve identity from verified claims; remaining work is guard adoption per Phase 1]
+### Phase 2 — Migrate call sites in route families [PENDING — resolver (2a5e70e) resolves identity from verified claims at ~16 call sites and Phase 1 guard now exists (51b23c5); remaining work is wrapping routes with `requireAuth`/`requireRole` in family batches]
 
 Order by blast radius, one PR per family, each replacing inline checks with the guard:
 
