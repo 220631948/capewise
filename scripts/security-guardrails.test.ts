@@ -26,9 +26,10 @@
  *   - readRepoFile / walkRepoFiles: source access helpers
  *   - routeBlock / routeScope: extract a route handler and its registration
  *     context, so a gate written outside the handler body is still seen
- *   - guardRegistered: detect adminRequireRole(...) delegation (middleware
- *     between path and guard accepted) so guard-migrated routes pass the
- *     same invariant as inline verify+resolve routes
+ *   - guardRegistered: detect adminRequireRole(...)/requireAuth()
+ *     delegation (middleware between path and guard accepted) so
+ *     guard-migrated routes pass the same invariant as inline
+ *     verify+resolve routes
  *   - dev-login gating, seed gating, mock-identity, authorization,
  *     Firestore profile-create, and credential-literal cases
  *
@@ -54,13 +55,15 @@
  *   - This file names its one allowed literal in an allowlist, so it excludes
  *     itself from that scan to avoid a self-referential false positive.
  *   - Privileged-route token/resolver checks accept EITHER inline
- *     verifyIdToken + resolveRequesterIdentity OR an adminRequireRole(...)
- *     registration, because Phase 2 routes delegate both steps to the shared
- *     guard; a companion case asserts the adminRequireRole factory itself
- *     wires verifyIdToken and resolveRequesterIdentity. The seeding gate
- *     accepts adminRequireRole as resolver-authorization for routes that mint
- *     super_admin (e.g. /api/admin/sync-user-roles), and registration
- *     matching tolerates rate-limiter middleware between path and guard.
+ *     verifyIdToken + resolveRequesterIdentity OR a shared-guard
+ *     registration (adminRequireRole([...]) for role-gated routes,
+ *     requireAuth() for self-service routes), because Phase 2 routes
+ *     delegate both steps to the shared guard; a companion case asserts
+ *     the adminRequireRole factory itself wires verifyIdToken and
+ *     resolveRequesterIdentity. The seeding gate accepts adminRequireRole
+ *     as resolver-authorization for routes that mint super_admin (e.g.
+ *     /api/admin/sync-user-roles), and registration matching tolerates
+ *     rate-limiter middleware between path and guard.
  *
  * AI AGENT NOTES:
  *   - Keep the assertions shape-based, not exact-string-based, so legitimate
@@ -122,15 +125,15 @@ const server = readRepoFile('server.ts');
 const serverCode = stripComments(server);
 
 /**
- * True when a route registration delegates auth to the shared guard factory:
- * `app.<method>('<path>'[, <middleware>]*, adminRequireRole([...]), ...)`.
+ * True when a route registration delegates auth to a shared guard factory:
+ * `app.<method>('<path>'[, <middleware>]*, adminRequireRole([...])|requireAuth(), ...)`.
  * Intermediate rate-limiter middleware between the path and the guard is
  * accepted; commented-out registrations do not count (serverCode is stripped).
  */
 function guardRegistered(routePath: string): boolean {
   const escaped = routePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(
-    `app\\.(?:get|post|put|patch|delete)\\(\\s*['"\`]${escaped}['"\`],\\s*(?:[\\w.]+\\s*,\\s*)*adminRequireRole\\s*\\(`,
+    `app\\.(?:get|post|put|patch|delete)\\(\\s*['"\`]${escaped}['"\`],\\s*(?:[\\w.]+\\s*,\\s*)*(?:adminRequireRole|requireAuth)\\s*\\(`,
   ).test(serverCode);
 }
 

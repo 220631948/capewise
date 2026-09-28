@@ -186,6 +186,7 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import {
+  createRequireAuth,
   createRequireRole,
   type AuthedRequest,
   type AuthGuardDeps,
@@ -435,6 +436,24 @@ async function startServer() {
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
       createRequireRole(roles, deps)(req, res, next);
+    };
+  };
+
+  // Phase 2 (self-service family): any-authenticated gate. Verifies the bearer
+  // token and resolves identity via the same resolver; role/tenant checks stay
+  // in the handler on (req as AuthedRequest).auth.identity.
+  const requireAuth = (): express.RequestHandler => {
+    return (req, res, next) => {
+      const db = getDb();
+      if (!adminApp || !db) {
+        res.status(500).json({ error: 'Firebase Admin not initialized' });
+        return;
+      }
+      const deps: AuthGuardDeps = {
+        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+      };
+      createRequireAuth(deps)(req, res, next);
     };
   };
 
@@ -954,23 +973,17 @@ async function startServer() {
   }
 
   // Proxy Routes
-  app.post('/api/process-geojson', async (req, res) => {
+  app.post('/api/process-geojson', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
 
     const { layerId, geojson, tenantId } = req.body;
     
     if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      // Claims-first identity (claims -> /users/{uid} -> /user_profiles/{uid} ->
-      // least privilege). Replaces the manual getUser()/callerClaims read, which
-      // ignored the profile fallback and mis-normalized the superadmin alias.
-      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = await resolveRequesterIdentity(decodedToken, { db });
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
       if (!isSuper && tenantId && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
@@ -995,21 +1008,15 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', async (req, res) => {
+  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
 
     const { tenantId, dataCollection } = req.body;
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      // Claims-first identity (claims -> /users/{uid} -> /user_profiles/{uid} ->
-      // least privilege). Replaces the manual getUser()/callerClaims read, which
-      // ignored the profile fallback and mis-normalized the superadmin alias.
-      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = await resolveRequesterIdentity(decodedToken, { db });
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
       if (!isSuper && tenantId && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
@@ -5263,15 +5270,14 @@ Your answers MUST adhere to the following rules:
   // ==========================================
 
   // A. Sync user registration to Cloud SQL and Backup Firestore Profile
-  app.post('/api/db/sync-user', async (req, res) => {
+  app.post('/api/db/sync-user', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
+      // the caller may only sync their own verified uid/email.
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
 
@@ -5437,18 +5443,18 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/register-tenant', async (req, res) => {
+  app.post('/api/register-tenant', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    
-    if (!tenantName || !idToken) {
-       return res.status(400).json({error: "Missing tenantName or authorization header"});
+
+    if (!tenantName) {
+       return res.status(400).json({error: "Missing tenantName"});
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
 
@@ -6605,12 +6611,9 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/onboard', async (req, res) => {
+  app.post('/api/onboard', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
 
     const { tenantId, tenantName, role } = req.body;
     if (!tenantId || !tenantName) {
@@ -6618,7 +6621,9 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
+      // provisioning targets the verified caller's own uid only.
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
       const targetRole = role || 'tenant_admin';
 
@@ -6695,12 +6700,9 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/invite/validate', async (req, res) => {
+  app.post('/api/invite/validate', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
 
     const { inviteCode } = req.body;
     if (!inviteCode || typeof inviteCode !== 'string') {
@@ -6708,7 +6710,9 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
+      // invite redemption acts on the verified caller's own uid.
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
       const cleanCode = inviteCode.trim().toUpperCase();
 
