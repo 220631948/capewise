@@ -131,6 +131,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const [mapError, setMapError] = useState(false);
   // onMetrics stored in ref so an inline parent callback cannot re-trigger the metrics effect loop.
   const onMetricsRef = useRef(onMetrics);
   onMetricsRef.current = onMetrics;
@@ -182,9 +183,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
     }
   }, [latencyMs, bufferCircle]);
 
-  // Initialize MapLibre instance.
-  // P1 semantics resolved: static preview (interactive:false) + role=img + aria-label on wrapper.
-  // Do NOT set interactive:true without also swapping role to region + accessible label (be consistent).
+  // Initialize MapLibre instance with WebGL error isolation
   useEffect(() => {
     if (!containerRef.current) return;
     if (mapRef.current) return;
@@ -196,15 +195,30 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
       return;
     }
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: MINI_MAP_STYLE,
-      center: center,
-      zoom: 15,
-      attributionControl: false,
-      interactive: false,
-      pitchWithRotate: false,
-      dragRotate: false,
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: MINI_MAP_STYLE,
+        center: center,
+        zoom: 15,
+        attributionControl: false,
+        interactive: false,
+        pitchWithRotate: false,
+        dragRotate: false,
+      });
+    } catch (err) {
+      console.warn("[LandingMiniMap] WebGL initialization failed, switching to SVG vector fallback:", err);
+      setMapError(true);
+      return;
+    }
+
+    map.on("error", (e) => {
+      const msg = e.error?.message?.toLowerCase() || "";
+      if (msg.includes("webgl") || msg.includes("context") || msg.includes("support")) {
+        console.warn("[LandingMiniMap] Runtime WebGL context error:", e.error);
+        setMapError(true);
+      }
     });
 
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
@@ -362,6 +376,50 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
       map.setPaintProperty("landing-buffer-fill", "fill-opacity", layerMode === 'hotspots' ? 0.05 : 0.2);
     }
   }, [isMapLoaded, bufferCircle, erfPolygon, layerMode, hotspotsGeoJSON]);
+
+  if (mapError) {
+    return (
+      <div
+        className="relative w-full overflow-hidden rounded-xl border border-surface-700/60 bg-surface-950 p-4 shadow-inner flex flex-col items-center justify-center text-center"
+        style={{ height: `${height}px` }}
+        role="region"
+        aria-label={`Vector preview centered at ${lng.toFixed(4)}, ${lat.toFixed(4)} showing ${erfNumber} and 500m buffer`}
+      >
+        <svg viewBox="0 0 300 200" className="absolute inset-0 w-full h-full opacity-25 pointer-events-none" aria-hidden="true">
+          <defs>
+            <radialGradient id={`mini-map-grad-${erfNumber}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.3" />
+              <stop offset="100%" stopColor="#0e98d9" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <circle cx="150" cy="100" r="70" fill={`url(#mini-map-grad-${erfNumber})`} stroke="#0e98d9" strokeWidth="1.5" strokeDasharray="4 2" />
+          <rect x="135" y="85" width="30" height="30" fill="#fbbf24" fillOpacity="0.35" stroke="#fbbf24" strokeWidth="2" rx="4" />
+          <circle cx="150" cy="100" r="4" fill="#ffffff" stroke="#0e98d9" strokeWidth="2" />
+          <line x1="0" y1="100" x2="300" y2="100" stroke="#334155" strokeWidth="0.5" strokeDasharray="3 3" />
+          <line x1="150" y1="0" x2="150" y2="200" stroke="#334155" strokeWidth="0.5" strokeDasharray="3 3" />
+        </svg>
+
+        {/* Top-left erf badge */}
+        <div className="absolute left-2 top-2 z-10 flex items-center gap-1.5 rounded-full bg-surface-950/85 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-surface-50 border border-surface-700/60 backdrop-blur-md">
+          <span className="h-1.5 w-1.5 rounded-full bg-state-success" aria-hidden />
+          {erfNumber} - {zoningCode}
+        </div>
+
+        {/* Bottom-left coordinate HUD */}
+        <div className="absolute bottom-2 left-2 z-10 rounded-full bg-surface-950/85 px-2.5 py-1 text-[10px] font-mono text-surface-200 border border-surface-700/60 backdrop-blur-md">
+          EPSG:4326 [{lng.toFixed(4)}, {lat.toFixed(4)}] · 500m Buffer
+        </div>
+
+        {/* Center CTA button */}
+        <a
+          href="/app/map"
+          className="relative z-10 inline-flex items-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        >
+          Launch Live Map Workspace
+        </a>
+      </div>
+    );
+  }
 
   return (
     <div

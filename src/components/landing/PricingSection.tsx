@@ -133,7 +133,7 @@ export const PricingSection: React.FC = () => {
 
   return (
     <section
-      className="relative z-10 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
+      className="relative z-10 border-t border-slate-800 bg-slate-950 py-24 px-4 sm:py-32 sm:px-6 text-white"
       aria-labelledby="pricing-heading"
     >
       <div className="max-w-7xl mx-auto">
@@ -157,7 +157,7 @@ export const PricingSection: React.FC = () => {
         <div className="mb-12 flex items-center justify-center gap-3">
           <span
             id="billing-monthly-label"
-            className={`text-xs font-semibold ${!isAnnual ? "text-white" : "text-surface-400"}`}
+            className={`text-xs font-semibold ${!isAnnual ? "text-white" : "text-slate-400"}`}
           >
             Monthly
           </span>
@@ -167,7 +167,7 @@ export const PricingSection: React.FC = () => {
             aria-checked={isAnnual}
             aria-labelledby="billing-monthly-label billing-annual-label"
             onClick={() => setIsAnnual(!isAnnual)}
-            className="relative flex min-h-[44px] min-w-[44px] w-12 cursor-pointer items-center rounded-full border border-surface-700 bg-surface-800 p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="relative flex min-h-[44px] min-w-[44px] w-12 cursor-pointer items-center rounded-full border border-slate-700 bg-slate-800 p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <div
               aria-hidden="true"
@@ -176,7 +176,7 @@ export const PricingSection: React.FC = () => {
           </button>
           <span
             id="billing-annual-label"
-            className={`flex items-center gap-1.5 text-xs font-semibold ${isAnnual ? "text-white" : "text-surface-400"}`}
+            className={`flex items-center gap-1.5 text-xs font-semibold ${isAnnual ? "text-white" : "text-slate-400"}`}
           >
             Annual Billing
             <span className="rounded-full border border-state-success/30 bg-state-success/20 px-2 py-0.5 font-mono text-[10px] font-bold text-state-success">
@@ -198,8 +198,8 @@ export const PricingSection: React.FC = () => {
                 transition={{ delay: idx * 0.1, duration: 0.4 }}
                 className={`relative flex flex-col justify-between rounded-3xl p-8 backdrop-blur-xl transition-all ${
                   plan.popular
-                    ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
-                    : "border border-surface-800 bg-surface-900/50 hover:border-surface-700"
+                    ? "border-2 border-primary-500/70 bg-slate-900/95 shadow-2xl shadow-primary-500/10 text-white"
+                    : "border border-slate-800 bg-slate-900/70 hover:border-slate-700 text-white"
                 }`}
               >
                 {/* Popular badge */}
@@ -218,24 +218,24 @@ export const PricingSection: React.FC = () => {
                         {plan.name}
                       </h3>
                       {!plan.popular && (
-                        <span className="rounded border border-surface-700 bg-surface-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-400">
+                        <span className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-slate-300">
                           {plan.badge}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-surface-300">{plan.description}</p>
+                    <p className="text-xs text-slate-300">{plan.description}</p>
                   </div>
 
                   {/* Price */}
-                  <div className="mb-6 border-b border-surface-800 pb-6">
+                  <div className="mb-6 border-b border-slate-800 pb-6">
                     {price !== null ? (
                       <>
                         <div className="flex items-baseline gap-1">
-                          <span className="font-mono text-xs text-surface-300">ZAR</span>
+                          <span className="font-mono text-xs text-slate-400">ZAR</span>
                           <span className="font-mono text-4xl font-extrabold text-white">
                             R {price.toLocaleString()}
                           </span>
-                          <span className="text-xs text-surface-300">/ seat / mo</span>
+                          <span className="text-xs text-slate-400">/ seat / mo</span>
                         </div>
                         {isAnnual && (
                           <p className="mt-1 font-mono text-[11px] font-semibold text-state-success">
@@ -255,7 +255,7 @@ export const PricingSection: React.FC = () => {
                     {plan.features.map((feat, fIdx) => (
                       <div
                         key={fIdx}
-                        className="flex items-start gap-2.5 text-xs text-surface-200"
+                        className="flex items-start gap-2.5 text-xs text-slate-200"
                       >
                         <Check
                           className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"

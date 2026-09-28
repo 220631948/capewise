@@ -55,7 +55,7 @@ export const AreaIndexPage = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 Areas & Precincts
-                <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
+                <span className="rounded border border-amber-400 bg-amber-100 dark:border-amber-600 dark:bg-amber-950/80 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300 tabular-nums">DEMO</span>
               </h1>
               <p className="text-surface-500 mt-1 text-sm">
                 Explore local planning areas, suburbs, and strategic zones.

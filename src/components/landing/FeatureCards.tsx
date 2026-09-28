@@ -218,7 +218,7 @@ export const FeatureCards: React.FC = () => {
                         aria-hidden="true"
                       />
                     </div>
-                    <span className="rounded bg-surface-800 border border-surface-700 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-300">
+                    <span className="rounded bg-slate-800 border border-slate-700 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-slate-300">
                       {feature.badge}
                     </span>
                   </div>
@@ -226,7 +226,7 @@ export const FeatureCards: React.FC = () => {
                   <h3 className="mb-2 font-display text-lg font-semibold text-white transition-colors group-hover:text-primary-300">
                     {feature.title}
                   </h3>
-                  <p className="mb-4 text-sm font-light leading-relaxed text-surface-400">
+                  <p className="mb-4 text-sm font-light leading-relaxed text-slate-300">
                     {feature.desc}
                   </p>
 

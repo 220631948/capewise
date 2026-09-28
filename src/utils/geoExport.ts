@@ -178,3 +178,64 @@ export function convertGeoJsonToKml(geojson: any): string {
   return kml;
 }
 
+/**
+ * Serializes GeoJSON geometry (Points, LineStrings, Polygons, MultiPolygons) into
+ * standard AutoCAD DXF Release 12 (ASCII) text for CAD/BIM import.
+ * Coordinates are written in EPSG:4326 or projected Cartesian units.
+ */
+export function convertGeoJsonToDxf(geojson: any, layerName = 'CAPEWISE_PARCELS'): string {
+  if (!geojson) return '';
+  const features = geojson.type === 'FeatureCollection' ? geojson.features : [geojson];
+  if (!features || features.length === 0) return '';
+
+  const lines: string[] = [];
+
+  // DXF Header
+  lines.push('0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '0', 'ENDSEC');
+
+  // DXF Tables
+  lines.push('0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '1');
+  lines.push('0', 'LAYER', '2', layerName, '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC');
+
+  // DXF Entities
+  lines.push('0', 'SECTION', '2', 'ENTITIES');
+
+  for (const f of features) {
+    if (!f || !f.geometry) continue;
+    const geom = f.geometry;
+    const geomLayer = String(f.properties?.layer || f.properties?.zoning || layerName).replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    if (geom.type === 'Point') {
+      const [x, y, z = 0] = geom.coordinates;
+      lines.push('0', 'POINT', '8', geomLayer, '10', String(x), '20', String(y), '30', String(z));
+    } else if (geom.type === 'LineString') {
+      lines.push('0', 'POLYLINE', '8', geomLayer, '66', '1', '70', '0');
+      for (const pt of geom.coordinates) {
+        lines.push('0', 'VERTEX', '8', geomLayer, '10', String(pt[0]), '20', String(pt[1]), '30', String(pt[2] ?? 0));
+      }
+      lines.push('0', 'SEQEND', '8', geomLayer);
+    } else if (geom.type === 'Polygon') {
+      for (const ring of geom.coordinates) {
+        lines.push('0', 'POLYLINE', '8', geomLayer, '66', '1', '70', '1'); // 70=1 is closed polyline
+        for (const pt of ring) {
+          lines.push('0', 'VERTEX', '8', geomLayer, '10', String(pt[0]), '20', String(pt[1]), '30', String(pt[2] ?? 0));
+        }
+        lines.push('0', 'SEQEND', '8', geomLayer);
+      }
+    } else if (geom.type === 'MultiPolygon') {
+      for (const poly of geom.coordinates) {
+        for (const ring of poly) {
+          lines.push('0', 'POLYLINE', '8', geomLayer, '66', '1', '70', '1');
+          for (const pt of ring) {
+            lines.push('0', 'VERTEX', '8', geomLayer, '10', String(pt[0]), '20', String(pt[1]), '30', String(pt[2] ?? 0));
+          }
+          lines.push('0', 'SEQEND', '8', geomLayer);
+        }
+      }
+    }
+  }
+
+  lines.push('0', 'ENDSEC', '0', 'EOF', '');
+  return lines.join('\n');
+}
+

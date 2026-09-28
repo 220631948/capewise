@@ -787,7 +787,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-[100] flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+          className="fixed inset-0 z-overlay flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setIsOpen(false)}
         >
           <div

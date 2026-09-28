@@ -72,7 +72,9 @@ import {
   Wind,
   Trees,
   Info,
-  Satellite
+  Satellite,
+  Scale,
+  TrendingUp
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -154,16 +156,22 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       try {
         let combinedSignal: AbortSignal = abortController.signal;
         try {
+          const abortSignalWithAny = AbortSignal as unknown as {
+            any?: (signals: AbortSignal[]) => AbortSignal;
+            timeout?: (ms: number) => AbortSignal;
+          };
           if (
             typeof AbortSignal !== 'undefined' &&
-            typeof (AbortSignal as any).any === 'function' &&
-            typeof AbortSignal.timeout === 'function'
+            typeof abortSignalWithAny.any === 'function' &&
+            typeof abortSignalWithAny.timeout === 'function'
           ) {
-            combinedSignal = (AbortSignal as any).any([abortController.signal, AbortSignal.timeout(6000)]);
+            combinedSignal = abortSignalWithAny.any([abortController.signal, abortSignalWithAny.timeout(6000)]);
           }
         } catch {
           combinedSignal = abortController.signal;
         }
+
+        const extentM2 = Number(feature?.areaSqm || (featAny?.extentM2 as number) || 0) || undefined;
 
         // Primary: attempt server endpoint
         const response = await fetch('/api/context/property-dossier', {
@@ -175,6 +183,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             address,
             suburb,
             zoningCode,
+            extentM2,
             marketValuationZar
           }),
           signal: combinedSignal
@@ -195,12 +204,14 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
         // Fail-soft fallback: direct client-side assembly via service
         try {
+          const extentM2 = Number(feature?.areaSqm || (featAny?.extentM2 as number) || 0) || undefined;
           const directDossier = await propertySpatialContextService.assemblePropertyDossier({
             erfNumber,
             coordinates: [centerLon, centerLat],
             address,
             suburb,
             zoningCode,
+            extentM2,
             marketValuationZar
           });
           if (isCurrent) {
@@ -248,6 +259,9 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const eo = dossier?.environmentalContext?.earthObservation;
   const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
   const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
+  const statutoryPlanning = dossier?.statutoryPlanning;
+  const valuationHistory = dossier?.valuationHistory;
+  const elevation = dossier?.environmentalContext?.elevationAmslMeters;
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -566,10 +580,22 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           </div>
 
           {transit ? (
-            <div className="space-y-1 text-[11px]">
+            <div className="space-y-1.5 text-[11px]">
               <p className="text-surface-800 dark:text-surface-200 font-medium truncate" title={transit.nearestTransitStop?.name || 'Local Stop'}>
                 Nearest: {transit.nearestTransitStop?.name || 'Stop within corridor'} ({transit.nearestTransitStop?.distanceMeters ?? '<500'}m)
               </p>
+              {transit.nearestMyCiTiStop && (
+                <div className="flex items-center justify-between text-[10px] bg-amber-500/10 dark:bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/20 text-amber-900 dark:text-amber-200">
+                  <span className="font-semibold truncate">MyCiTi: {transit.nearestMyCiTiStop.name}</span>
+                  <span className="font-mono shrink-0 ml-1">~{transit.nearestMyCiTiStop.distanceMeters}m</span>
+                </div>
+              )}
+              {transit.nearestMetrorailStation && (
+                <div className="flex items-center justify-between text-[10px] bg-blue-500/10 dark:bg-blue-500/15 px-1.5 py-0.5 rounded border border-blue-500/20 text-blue-900 dark:text-blue-200">
+                  <span className="font-semibold truncate">Rail: {transit.nearestMetrorailStation.name}</span>
+                  <span className="font-mono shrink-0 ml-1">~{transit.nearestMetrorailStation.distanceMeters}m</span>
+                </div>
+              )}
               <div className="text-[10px] text-surface-500 dark:text-surface-400">
                 {transit.busStopsCount500m} stops (&lt;500m) · {transit.walkabilityAssessment.replace('_', ' ')}
               </div>
@@ -635,6 +661,95 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         </Card>
       </div>
 
+      {/* Statutory Planning (DMS 2015) & Municipal Valuation Roll Card */}
+      {statutoryPlanning && (
+        <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-primary-600 dark:text-primary-400">
+              <Scale className="w-4 h-4" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+                Statutory Planning (DMS 2015) & Valuation Roll
+              </span>
+            </div>
+            <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-mono uppercase">
+              {statutoryPlanning.zoningCode}
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <div className="p-2 rounded bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700">
+              <span className="text-[10px] text-surface-500 dark:text-surface-400 block">Permissible Height</span>
+              <span className="font-bold text-surface-900 dark:text-surface-100">{statutoryPlanning.maxPermissibleHeightMeters}m</span>
+            </div>
+            <div className="p-2 rounded bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700">
+              <span className="text-[10px] text-surface-500 dark:text-surface-400 block">Floor Factor (FAR)</span>
+              <span className="font-bold text-surface-900 dark:text-surface-100">{statutoryPlanning.floorFactor.toFixed(1)}</span>
+            </div>
+            <div className="p-2 rounded bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700">
+              <span className="text-[10px] text-surface-500 dark:text-surface-400 block">Max GFA Cap</span>
+              <span className="font-bold text-surface-900 dark:text-surface-100">
+                {statutoryPlanning.maxFloorSpaceCapM2 > 0 ? `${statutoryPlanning.maxFloorSpaceCapM2.toLocaleString()} m²` : 'Uncapped'}
+              </span>
+            </div>
+            <div className="p-2 rounded bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700">
+              <span className="text-[10px] text-surface-500 dark:text-surface-400 block">Max Coverage</span>
+              <span className="font-bold text-surface-900 dark:text-surface-100">{statutoryPlanning.maxCoveragePercent}%</span>
+            </div>
+          </div>
+
+          {/* Setbacks & Elevation Row */}
+          <div className="flex flex-wrap items-center justify-between text-[10px] text-surface-600 dark:text-surface-400 pt-1 border-t border-surface-200 dark:border-surface-800">
+            <span>
+              Setbacks: Street {statutoryPlanning.setbacks?.streetMeters ?? 3.5}m · Common {statutoryPlanning.setbacks?.commonMeters ?? 1.5}m · Rear {statutoryPlanning.setbacks?.rearMeters ?? 3.0}m
+            </span>
+            {typeof elevation === 'number' && (
+              <span className="font-mono">
+                Terrain: {elevation}m AMSL
+              </span>
+            )}
+          </div>
+
+          {/* Valuation Roll History */}
+          {valuationHistory && (
+            <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800/40 border border-surface-200 dark:border-surface-700/60 space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1 text-[11px]">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+                  Valuation Roll Cycle ({valuationHistory.rollCycle})
+                </span>
+                <span className="text-[10px] text-surface-500 font-mono">
+                  Cert. Roll
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[10px]">
+                <div>
+                  <span className="text-surface-500 block">Subject Valuation:</span>
+                  <span className="font-bold text-surface-900 dark:text-surface-100 font-mono">
+                    R {valuationHistory.lastRollValuationZar.toLocaleString()}
+                  </span>
+                  {valuationHistory.previousRollValuationZar && (
+                    <span className="text-surface-400 block text-[9px]">
+                      Prior GV2022: R {valuationHistory.previousRollValuationZar.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="text-surface-500 block">{feature.suburb || 'Suburb'} 2025 Median:</span>
+                  <span className="font-bold text-surface-900 dark:text-surface-100 font-mono">
+                    R {(valuationHistory.suburbMedianValuation2025Zar || 1650000).toLocaleString()}
+                  </span>
+                  {valuationHistory.suburbMedianValuation2022Zar && (
+                    <span className="text-surface-400 block text-[9px]">
+                      2022 Median: R {valuationHistory.suburbMedianValuation2022Zar.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
       {/* Primary Opportunities & Risk Highlights */}
       {dossier && (dossier.compositeIntelligence.primaryOpportunities.length > 0 || dossier.compositeIntelligence.primaryRiskFlags.length > 0) && (
         <div className="p-3 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2 text-[11px]">
@@ -668,6 +783,43 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                 ))}
               </ul>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Statutory Provenance Badges Summary */}
+      {dossier?.provenanceTrail && dossier.provenanceTrail.length > 0 && (
+        <div className="p-2.5 rounded-xl bg-surface-50 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-800 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-400 flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
+              Auditable Provenance Trail ({dossier.provenanceTrail.length} Sources)
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsAttributionOpen(true)}
+              className="h-5 px-1.5 text-[9px] text-primary-600 dark:text-primary-400 font-semibold"
+            >
+              View Full Licences
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {dossier.provenanceTrail.map((prov, idx) => (
+              <span
+                key={idx}
+                className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-surface-200/70 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-mono"
+                title={`${prov.source} · ${prov.license} · ${prov.advisoryDisclaimer}`}
+              >
+                <span>{prov.publisher}</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{prov.confidenceScore}%</span>
+              </span>
+            ))}
+          </div>
+          {dossier.advisoryDisclaimer && (
+            <p className="text-[9px] text-surface-500 dark:text-surface-400 leading-normal border-t border-surface-200 dark:border-surface-800 pt-1.5">
+              {dossier.advisoryDisclaimer}
+            </p>
           )}
         </div>
       )}

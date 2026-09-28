@@ -675,7 +675,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="cadastre-spreadsheet-title">
+    <div className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="cadastre-spreadsheet-title">
       <div className={cn('bg-surface-950 border border-surface-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300', isFullScreen ? 'w-full h-full rounded-none m-0' : 'w-full max-w-7xl max-h-[90vh]')}>
         <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-surface-800 bg-surface-900/90 shrink-0">
           <div className="flex items-center gap-3 min-w-0">

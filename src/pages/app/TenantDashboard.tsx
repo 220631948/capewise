@@ -194,13 +194,13 @@ export const TenantDashboard: React.FC = () => {
             className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 flex items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1.5 min-w-0">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-surface-600 dark:text-surface-300 flex items-center gap-1.5">
                 {item.label}
                 {item.demo && (
-                  <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[11px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
+                  <span className="rounded border border-amber-400 bg-amber-100 dark:border-amber-600 dark:bg-amber-950/80 px-1 py-px font-mono text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300 tabular-nums">DEMO</span>
                 )}
               </span>
-              <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
+              <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight tabular-nums">
                 {item.value}
               </span>
               <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">

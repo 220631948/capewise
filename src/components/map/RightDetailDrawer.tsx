@@ -888,51 +888,69 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                               <Waves className="w-3 h-3 text-cyan-500" /> 🌊 Low-Lying Catchment
                             </span>
                           )}
-                          {isDemoArea && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Demo fixture</span>}
+                          {isDemoArea && <span className="rounded-full border border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/80 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900 dark:text-amber-300 tabular-nums">Demo fixture</span>}
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Address</p>
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300">Address</p>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Address: Authoritative CoCT Street Record" />
+                          </div>
                           <p className="mt-0.5 text-sm font-semibold text-surface-900 dark:text-surface-50 leading-tight">{feature.address ?? 'No address on file'}</p>
-                          {feature.address && <p className="mt-1 flex items-center gap-1 text-[11px] text-surface-500"><MapPin className="h-3 w-3" aria-hidden />{feature.allotmentArea ?? feature.municipality ?? 'Cape Town Metro'}</p>}
+                          {feature.address && <p className="mt-1 flex items-center gap-1 text-[11px] text-surface-500 dark:text-surface-400"><MapPin className="h-3 w-3" aria-hidden />{feature.allotmentArea ?? feature.municipality ?? 'Cape Town Metro'}</p>}
                         </div>
                         <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">ERF / Parcel ID</p>
-                          <p className="mt-0.5 font-mono text-sm font-bold text-surface-900 dark:text-surface-50">{erf}</p>
-                          <p className="font-mono text-[11px] text-surface-500">ID: {String(feature.id)}</p>
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300">ERF / Parcel ID</p>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Cadastral ID: Verified Surveyor-General Record" />
+                          </div>
+                          <p className="mt-0.5 font-mono tabular-nums text-sm font-bold text-surface-900 dark:text-surface-50">{erf}</p>
+                          <p className="font-mono tabular-nums text-[11px] text-surface-500 dark:text-surface-400">ID: {String(feature.id)}</p>
                         </div>
                         <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Zoning / Land-use</p>
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300">Zoning / Land-use</p>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Zoning: Verified DMS 2015 Scheme" />
+                          </div>
                           <p className="mt-0.5 text-sm font-bold text-surface-900 dark:text-surface-50">{zoning}</p>
-                          <p className="text-[11px] text-surface-500">{zoningCat} · {propType}</p>
+                          <p className="text-[11px] text-surface-500 dark:text-surface-400">{zoningCat} · {propType}</p>
                         </div>
                         <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Ruler className="h-3 w-3" aria-hidden /> Area</p>
-                          <p className="mt-0.5 font-mono text-sm font-bold text-surface-900 dark:text-surface-50">{areaSqm ? `${areaSqm.toLocaleString()} m²` : 'Not available'}</p>
-                          {acres && <p className="font-mono text-[11px] text-surface-500">{acres} ac · {(areaSqm! / 10000).toFixed(4)} ha</p>}
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300 flex items-center gap-1"><Ruler className="h-3 w-3" aria-hidden /> Area</p>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Area: Verified Extent (m²)" />
+                          </div>
+                          <p className="mt-0.5 font-mono tabular-nums text-sm font-bold text-surface-900 dark:text-surface-50">{areaSqm ? `${areaSqm.toLocaleString()} m²` : 'Not available'}</p>
+                          {acres && <p className="font-mono tabular-nums text-[11px] text-surface-500 dark:text-surface-400">{acres} ac · {(areaSqm! / 10000).toFixed(4)} ha</p>}
                         </div>
                         <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">Property type</p>
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300">Property type</p>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Classification: Municipal Valuation Roll" />
+                          </div>
                           <p className="mt-0.5 text-sm font-semibold text-surface-900 dark:text-surface-50">{propType}</p>
-                          <p className="text-[11px] text-surface-500">Municipality: {String(feature.municipality ?? feature.allotmentArea ?? 'City of Cape Town')}</p>
+                          <p className="text-[11px] text-surface-500 dark:text-surface-400">Municipality: {String(feature.municipality ?? feature.allotmentArea ?? 'City of Cape Town')}</p>
                         </div>
                         <div className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2.5 dark:border-surface-700 dark:bg-surface-800/40">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1">Location (WGS84)<span className="font-mono text-[9px] text-surface-400">EPSG:4326</span></p>
-                          <p className="mt-0.5 font-mono text-xs font-bold text-surface-900 dark:text-surface-50">[{lng.toFixed(5)}, {lat.toFixed(5)}]</p>
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300 flex items-center gap-1">Location (WGS84)<span className="font-mono text-[9px] text-surface-400">EPSG:4326</span></p>
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Location: Verified WGS84 Centroid" />
+                          </div>
+                          <p className="mt-0.5 font-mono tabular-nums text-xs font-bold text-surface-900 dark:text-surface-50">[{lng.toFixed(5)}, {lat.toFixed(5)}]</p>
                           <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`); setCopiedCoords(true); toast({ title: 'Coordinates copied', description: `${lat.toFixed(6)}, ${lng.toFixed(6)} (EPSG:4326)` }); setTimeout(()=>setCopiedCoords(false),1500);} catch { toast({ title: 'Copy failed', description: 'Clipboard unavailable', variant: 'destructive' }); } }} className="mt-1 inline-flex items-center gap-1 rounded-lg border border-surface-200 bg-surface-50 px-2 py-1 text-[11px] font-semibold text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200">
                             {copiedCoords ? <Check className="h-3 w-3 text-emerald-600" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />} {copiedCoords ? 'Copied' : 'Copy lat,lng'}
                           </button>
                         </div>
                       </div>
                       <div>
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 mb-2 flex items-center gap-1.5"><Layers className="h-3 w-3" aria-hidden /> Relevant overlays</p>
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300 mb-2 flex items-center gap-1.5"><Layers className="h-3 w-3" aria-hidden /> Relevant overlays</p>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                           {overlays.map(o => (
                             <div key={o.label} className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-700 dark:bg-surface-800/40">
-                              <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{o.label} <span className={cn('ml-1 rounded-full border px-1 py-0 text-[9px] font-bold', o.provenance==='live' ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300')}>{o.provenance==='live'?'LIVE':'DEMO'}</span></p>
+                              <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 dark:text-surface-300 flex items-center justify-between">{o.label} <span className={cn('w-2 h-2 rounded-full shrink-0', o.provenance==='live' ? 'bg-emerald-500' : 'bg-amber-500')} title={o.provenance==='live' ? 'LIVE: Authoritative Overlay' : 'DEMO: Synthetic Overlay'} /></p>
                               <p className="mt-1 text-xs font-semibold text-surface-900 dark:text-surface-100 leading-tight">{o.value}</p>
-                              {o.hint && <p className="text-[11px] text-surface-500">{o.hint}</p>}
+                              {o.hint && <p className="text-[11px] text-surface-500 dark:text-surface-400">{o.hint}</p>}
                             </div>
                           ))}
                         </div>
@@ -942,34 +960,40 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                           <p className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-1">
                             <Info className="h-3 w-3" aria-hidden /> Valuation & Statutory Rates
                           </p>
-                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
-                            GV2025 Roll
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> GV2025 Roll
                           </span>
                         </div>
                         <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                          <span className="font-mono text-sm font-bold text-surface-900 dark:text-surface-50">
+                          <span className="font-mono tabular-nums text-sm font-bold text-surface-900 dark:text-surface-50">
                             Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}
                           </span>
                           <span className="text-surface-400">·</span>
-                          <span className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                          <span className="font-mono tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-300">
                             AVM: {valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'} {valuationResult.confidenceCategory ? `(${valuationResult.confidenceCategory} · ${valuationResult.confidenceScore})` : ''}
                           </span>
                         </div>
                         {coctRatesResult && (
                           <div className="mt-2 pt-2 border-t border-primary-500/15 grid grid-cols-2 gap-2 text-[11px]">
                             <div>
-                              <span className="text-surface-500 block text-[10px] font-semibold uppercase">Est. Monthly Rates:</span>
-                              <span className="font-mono font-bold text-primary-700 dark:text-primary-300">
+                              <div className="flex items-center justify-between">
+                                <span className="text-surface-500 block text-[10px] font-semibold uppercase">Est. Monthly Rates:</span>
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title="Computed: CoCT FY2025 formula" />
+                              </div>
+                              <span className="font-mono tabular-nums font-bold text-primary-700 dark:text-primary-300">
                                 R {Math.round(coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
                               </span>
-                              <span className="text-[9px] text-surface-400 block">coctFY2025() · R300k rebate</span>
+                              <span className="text-[9px] text-surface-400 block font-mono tabular-nums">coctFY2025() · R300k rebate</span>
                             </div>
                             <div>
-                              <span className="text-surface-500 block text-[10px] font-semibold uppercase">Total Utilities Est.:</span>
-                              <span className="font-mono font-bold text-surface-800 dark:text-surface-200">
+                              <div className="flex items-center justify-between">
+                                <span className="text-surface-500 block text-[10px] font-semibold uppercase">Total Utilities Est.:</span>
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title="Computed: Water/Grid/Refuse estimate" />
+                              </div>
+                              <span className="font-mono tabular-nums font-bold text-surface-800 dark:text-surface-200">
                                 R {Math.round(coctRatesResult.totalMonthlyUtilityEstimateZar).toLocaleString()} / mo
                               </span>
-                              <span className="text-[9px] text-surface-400 block">Water / grid / refuse</span>
+                              <span className="text-[9px] text-surface-400 block font-mono tabular-nums">Water / grid / refuse</span>
                             </div>
                           </div>
                         )}

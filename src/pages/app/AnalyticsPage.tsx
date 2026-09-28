@@ -1082,7 +1082,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div>
             <div className="flex items-center gap-2">
               <span className="bg-primary-50 text-primary-700 text-xs font-mono py-1 px-2.5 rounded-sm uppercase tracking-wider font-semibold">Intelligence Dashboard</span>
-              <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
+              <span className="text-amber-900 bg-amber-100 border border-amber-400 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-600 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1 tabular-nums">● SEED DATA — DEMO</span>
             </div>
             <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight mt-1 font-display">Property Market Analytics</h1>
             <p className="text-surface-500 mt-0.5 text-sm">Spatial distribution, value progression indices, and zoning breakdown dashboards for Cape Town Metro.</p>

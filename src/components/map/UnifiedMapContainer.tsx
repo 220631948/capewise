@@ -75,8 +75,7 @@ export const UnifiedMapContainer: FC<UnifiedMapContainerProps> = ({
     <div 
       ref={containerRef} 
       id={id}
-      className={`relative w-full h-full select-none overflow-hidden ${className}`}
-      style={{ minHeight: '300px' }}
+      className={`relative w-full h-full min-h-0 min-w-0 flex flex-col select-none overflow-hidden ${className}`}
     >
       {children}
     </div>

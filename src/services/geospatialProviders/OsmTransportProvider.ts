@@ -61,11 +61,30 @@ export interface TransitAmenityRecord {
   type: 'bus_stop' | 'train_station' | 'taxi_rank' | 'cycleway' | 'pedestrian';
   coordinates: [number, number]; // [lon, lat]
   distanceMeters: number;
+  operator?: string;
+  routeCode?: string;
+  line?: string;
+  isMyCiTi?: boolean;
+  isMetrorail?: boolean;
+}
+
+export interface NearestMyCiTiStop {
+  name: string;
+  distanceMeters: number;
+  routeCode?: string;
+}
+
+export interface NearestMetrorailStation {
+  name: string;
+  distanceMeters: number;
+  line?: string;
 }
 
 export interface PropertyTransitSummary {
   transitScore: number; // 0-100 score
   nearestTransitStop: TransitAmenityRecord | null;
+  nearestMyCiTiStop?: NearestMyCiTiStop | null;
+  nearestMetrorailStation?: NearestMetrorailStation | null;
   busStopsCount500m: number;
   railStationsCount1000m: number;
   taxiRanksCount1000m: number;
@@ -168,6 +187,26 @@ export class OsmTransportProvider implements GeospatialDataProvider {
 
         const nearest = amenities.length > 0 ? amenities[0] : null;
 
+        // Differentiate MyCiTi bus rapid transit from Metrorail commuter rail corridors
+        const myCiTiMatches = amenities.filter(a => a.isMyCiTi);
+        const metrorailMatches = amenities.filter(a => a.isMetrorail || a.type === 'train_station');
+
+        const nearestMyCiTiStop: NearestMyCiTiStop | null = myCiTiMatches.length > 0
+          ? {
+              name: myCiTiMatches[0].name,
+              distanceMeters: myCiTiMatches[0].distanceMeters,
+              routeCode: myCiTiMatches[0].routeCode || 'MyCiTi Corridor'
+            }
+          : this.findClosestRegionalMyCiTiStop(lat, lon);
+
+        const nearestMetrorailStation: NearestMetrorailStation | null = metrorailMatches.length > 0
+          ? {
+              name: metrorailMatches[0].name,
+              distanceMeters: metrorailMatches[0].distanceMeters,
+              line: metrorailMatches[0].line || 'Metrorail Western Cape'
+            }
+          : this.findClosestRegionalMetrorailStation(lat, lon);
+
         // Calculate a 0-100 transit score
         let score = 20; // baseline
         if (nearest) {
@@ -188,6 +227,8 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         return {
           transitScore: score,
           nearestTransitStop: nearest,
+          nearestMyCiTiStop,
+          nearestMetrorailStation,
           busStopsCount500m: busStops.filter(b => b.distanceMeters <= 500).length,
           railStationsCount1000m: railStations.length,
           taxiRanksCount1000m: taxiRanks.length,
@@ -236,7 +277,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         const data = await res.json();
         if (!Array.isArray(data.elements)) continue;
 
-        return data.elements.map((el: any) => {
+        return data.elements.map((el: { id: number | string; lat: number; lon: number; tags?: Record<string, string> }) => {
           const elLon = el.lon;
           const elLat = el.lat;
           const dist = Math.round(this.haversineMeters(lat, lon, elLat, elLon));
@@ -245,14 +286,24 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           if (el.tags?.railway === 'station') kind = 'train_station';
           else if (el.tags?.amenity === 'taxi') kind = 'taxi_rank';
 
-          const name = el.tags?.name || (kind === 'bus_stop' ? 'Bus Stop' : 'Transit Node');
+          const name = el.tags?.name || (kind === 'bus_stop' ? 'Bus Stop' : kind === 'train_station' ? 'Train Station' : 'Transit Node');
+          const operator = el.tags?.operator || el.tags?.network || '';
+          const isMyCiTi = /myciti/i.test(operator) || /myciti/i.test(name) || /myciti/i.test(el.tags?.bus || '');
+          const isMetrorail = kind === 'train_station' || /metrorail/i.test(operator) || /prasa/i.test(operator) || /metrorail/i.test(name);
+          const routeCode = el.tags?.route_ref || el.tags?.ref || (isMyCiTi ? 'MyCiTi Corridor' : undefined);
+          const line = el.tags?.line || el.tags?.['railway:line'] || (isMetrorail ? 'Metrorail Western Cape' : undefined);
 
           return {
             id: `osm_${el.id}`,
             name,
             type: kind,
             coordinates: [elLon, elLat] as [number, number],
-            distanceMeters: dist
+            distanceMeters: dist,
+            operator: operator || undefined,
+            routeCode,
+            line,
+            isMyCiTi,
+            isMetrorail
           };
         });
       } catch {
@@ -263,6 +314,86 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     }
 
     return [];
+  }
+
+  private readonly CAPE_TOWN_MYCITI_STATIONS: Array<{ name: string; lat: number; lon: number; routeCode: string }> = [
+    { name: 'Civic Centre Station', lat: -33.9213, lon: 18.4290, routeCode: 'T01 / 101' },
+    { name: 'Thibault Square', lat: -33.9189, lon: 18.4235, routeCode: 'T01' },
+    { name: 'Table View Station', lat: -33.8242, lon: 18.4930, routeCode: 'T01' },
+    { name: 'Wood Drive Station', lat: -33.8200, lon: 18.5080, routeCode: 'T01' },
+    { name: 'Century City Station', lat: -33.8910, lon: 18.5080, routeCode: 'T03' },
+    { name: 'Omuramba Station', lat: -33.8860, lon: 18.4980, routeCode: 'T04' },
+    { name: 'Dunoon Station', lat: -33.8110, lon: 18.5360, routeCode: 'T01' },
+    { name: 'Queens Beach Station', lat: -33.9240, lon: 18.3790, routeCode: '104' },
+    { name: 'Waterfront Silo', lat: -33.9080, lon: 18.4230, routeCode: '104' },
+    { name: 'Camps Bay Station', lat: -33.9510, lon: 18.3780, routeCode: '106' },
+    { name: 'Hout Bay Harbour', lat: -34.0500, lon: 18.3470, routeCode: '108' },
+    { name: 'Mitchells Plain Town Centre', lat: -34.0480, lon: 18.6250, routeCode: 'D01' },
+    { name: 'Khayelitsha Kuyasa', lat: -34.0520, lon: 18.6830, routeCode: 'D02' },
+    { name: 'Wynberg Interchange', lat: -34.0040, lon: 18.4680, routeCode: 'W01' },
+    { name: 'Retreat Station Interchange', lat: -34.0580, lon: 18.4740, routeCode: 'R01' }
+  ];
+
+  private readonly CAPE_TOWN_METRORAIL_STATIONS: Array<{ name: string; lat: number; lon: number; line: string }> = [
+    { name: 'Retreat Station', lat: -34.0580, lon: 18.4740, line: 'Southern Line' },
+    { name: 'Heathfield Station', lat: -34.0494, lon: 18.4697, line: 'Southern Line' },
+    { name: 'Steenberg Station', lat: -34.0725, lon: 18.4680, line: 'Southern Line' },
+    { name: 'Plumstead Station', lat: -34.0200, lon: 18.4700, line: 'Southern Line' },
+    { name: 'Wynberg Station', lat: -34.0040, lon: 18.4660, line: 'Southern Line' },
+    { name: 'Claremont Station', lat: -33.9810, lon: 18.4650, line: 'Southern Line' },
+    { name: 'Rondebosch Station', lat: -33.9630, lon: 18.4720, line: 'Southern Line' },
+    { name: 'Observatory Station', lat: -33.9370, lon: 18.4690, line: 'Southern Line' },
+    { name: 'Salt River Station', lat: -33.9310, lon: 18.4610, line: 'Southern / Northern Line' },
+    { name: 'Woodstock Station', lat: -33.9270, lon: 18.4460, line: 'Southern Line' },
+    { name: 'Cape Town Station', lat: -33.9230, lon: 18.4270, line: 'Southern / Northern / Central Line' },
+    { name: 'Muizenberg Station', lat: -34.1080, lon: 18.4690, line: 'Southern Line' },
+    { name: 'Fish Hoek Station', lat: -34.1350, lon: 18.4310, line: 'Southern Line' },
+    { name: 'Simon’s Town Station', lat: -34.1920, lon: 18.4310, line: 'Southern Line' },
+    { name: 'Bellville Station', lat: -33.9010, lon: 18.6290, line: 'Northern Line' },
+    { name: 'Athlone Station', lat: -33.9610, lon: 18.5030, line: 'Central Line' },
+    { name: 'Philippi Station', lat: -34.0080, lon: 18.5600, line: 'Central Line' },
+    { name: 'Mitchells Plain Station', lat: -34.0480, lon: 18.6230, line: 'Central Line' },
+    { name: 'Khayelitsha Station', lat: -34.0370, lon: 18.6750, line: 'Central Line' }
+  ];
+
+  private findClosestRegionalMyCiTiStop(lat: number, lon: number): NearestMyCiTiStop {
+    let closest = this.CAPE_TOWN_MYCITI_STATIONS[0];
+    let minDist = this.haversineMeters(lat, lon, closest.lat, closest.lon);
+
+    for (let i = 1; i < this.CAPE_TOWN_MYCITI_STATIONS.length; i++) {
+      const stop = this.CAPE_TOWN_MYCITI_STATIONS[i];
+      const dist = this.haversineMeters(lat, lon, stop.lat, stop.lon);
+      if (dist < minDist) {
+        minDist = dist;
+        closest = stop;
+      }
+    }
+
+    return {
+      name: closest.name,
+      distanceMeters: Math.round(minDist),
+      routeCode: closest.routeCode
+    };
+  }
+
+  private findClosestRegionalMetrorailStation(lat: number, lon: number): NearestMetrorailStation {
+    let closest = this.CAPE_TOWN_METRORAIL_STATIONS[0];
+    let minDist = this.haversineMeters(lat, lon, closest.lat, closest.lon);
+
+    for (let i = 1; i < this.CAPE_TOWN_METRORAIL_STATIONS.length; i++) {
+      const station = this.CAPE_TOWN_METRORAIL_STATIONS[i];
+      const dist = this.haversineMeters(lat, lon, station.lat, station.lon);
+      if (dist < minDist) {
+        minDist = dist;
+        closest = station;
+      }
+    }
+
+    return {
+      name: closest.name,
+      distanceMeters: Math.round(minDist),
+      line: closest.line
+    };
   }
 
   private haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {

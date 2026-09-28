@@ -1,60 +1,80 @@
 # React Composition Patterns
 
-A structured repository for React composition patterns that scale. These
-patterns help avoid boolean prop proliferation by using compound components,
-lifting state, and composing internals.
+Local vendored skill snapshot for scalable React composition patterns. It helps avoid boolean-prop proliferation through compound components, lifted state, explicit variants, and React 19 API updates.
 
-## Structure
+## Snapshot facts
 
-- `rules/` - Individual rule files (one per rule)
-  - `_sections.md` - Section metadata (titles, impacts, descriptions)
-  - `_template.md` - Template for creating new rules
-  - `area-description.md` - Individual rule files
-- `metadata.json` - Document metadata (version, organization, abstract)
-- **`AGENTS.md`** - Compiled output (generated)
+- Skill name: `vercel-composition-patterns`
+- Version: `1.0.0`
+- Organization: `Engineering`
+- Date: `January 2026`
+- License: `MIT`
+- Source of these facts: `SKILL.md` and `metadata.json` in this directory
 
-## Rules
+## Directory map
 
-### Component Architecture (CRITICAL)
+```text
+.agents/skills/composition-patterns/
+├── AGENTS.md
+├── README.md
+├── SKILL.md
+├── metadata.json
+└── rules/
+    ├── _sections.md
+    ├── _template.md
+    ├── architecture-avoid-boolean-props.md
+    ├── architecture-compound-components.md
+    ├── patterns-children-over-render-props.md
+    ├── patterns-explicit-variants.md
+    ├── react19-no-forwardref.md
+    ├── state-context-interface.md
+    ├── state-decouple-implementation.md
+    └── state-lift-state.md
+```
 
-- `architecture-avoid-boolean-props.md` - Don't add boolean props to customize
-  behavior
-- `architecture-compound-components.md` - Structure as compound components with
-  shared context
+Local inventory: 8 rule files plus `_sections.md` and `_template.md`.
 
-### State Management (HIGH)
+## Rule inventory
 
-- `state-lift-state.md` - Lift state into provider components
-- `state-context-interface.md` - Define clear context interfaces
-  (state/actions/meta)
-- `state-decouple-implementation.md` - Decouple state management from UI
+### Component Architecture
 
-### Implementation Patterns (MEDIUM)
+Impact: HIGH. Prefix: `architecture-`.
 
-- `patterns-children-over-render-props.md` - Prefer children over renderX props
-- `patterns-explicit-variants.md` - Create explicit component variants
+- `architecture-avoid-boolean-props.md`
+- `architecture-compound-components.md`
 
-## Core Principles
+### State Management
 
-1. **Composition over configuration** — Instead of adding props, let consumers
-   compose
-2. **Lift your state** — State in providers, not trapped in components
-3. **Compose your internals** — Subcomponents access context, not props
-4. **Explicit variants** — Create ThreadComposer, EditComposer, not Composer
-   with isThread
+Impact: MEDIUM. Prefix: `state-`.
 
-## Creating a New Rule
+- `state-context-interface.md`
+- `state-decouple-implementation.md`
+- `state-lift-state.md`
 
-1. Copy `rules/_template.md` to `rules/area-description.md`
-2. Choose the appropriate area prefix:
-   - `architecture-` for Component Architecture
-   - `state-` for State Management
-   - `patterns-` for Implementation Patterns
-3. Fill in the frontmatter and content
-4. Ensure you have clear examples with explanations
+### Implementation Patterns
 
-## Impact Levels
+Impact: MEDIUM. Prefix: `patterns-`.
 
-- `CRITICAL` - Foundational patterns, prevents unmaintainable code
-- `HIGH` - Significant maintainability improvements
-- `MEDIUM` - Good practices for cleaner code
+- `patterns-children-over-render-props.md`
+- `patterns-explicit-variants.md`
+
+### React 19 APIs
+
+Impact: MEDIUM. Prefix: `react19-`. React 19+ only.
+
+- `react19-no-forwardref.md`
+
+## How to use
+
+1. Load this skill through the agent skill mechanism.
+2. Read `SKILL.md` for trigger conditions and the quick reference.
+3. Read the relevant file under `rules/` for rationale and incorrect/correct examples.
+4. Use `AGENTS.md` for the full compiled composition-patterns document.
+5. Use `rules/_template.md` when adding a new local rule.
+6. Update `rules/_sections.md` only if adding or reordering a category.
+
+## Local maintenance notes
+
+- There is no local `package.json`, `src/`, build script, validator, or test-case extractor in this snapshot.
+- Do not document `pnpm build`, `pnpm validate`, `pnpm extract-tests`, or generated `test-cases.json` here; those files and scripts are absent.
+- Keep `SKILL.md`, `rules/_sections.md`, rule filenames, and this README consistent when rules change.

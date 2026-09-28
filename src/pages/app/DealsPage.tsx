@@ -571,7 +571,7 @@ export default function DealsPage() {
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-50 p-4 sm:p-6 md:p-8 selection:bg-primary-500/30">
-      <a href="#deals-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">Skip to deals content</a>
+      <a href="#deals-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-toast focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">Skip to deals content</a>
       <div className="max-w-[1700px] mx-auto space-y-6 sm:space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-surface-800 pb-6">
           <div className="min-w-0">

@@ -48,7 +48,7 @@ import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { Drawing } from '@/hooks/useDrawings';
 import { Annotation } from '@/hooks/useAnnotations';
-import { convertGeoJsonToCsv, convertGeoJsonToKml } from '@/utils/geoExport';
+import { convertGeoJsonToCsv, convertGeoJsonToKml, convertGeoJsonToDxf } from '@/utils/geoExport';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
 
@@ -70,7 +70,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   activeLayers
 }) => {
   const [exportScope, setExportScope] = useState<'drawings' | 'selected-parcel' | 'active-layers'>('drawings');
-  const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv'>('geojson');
+  const [exportFormat, setExportFormat] = useState<'geojson' | 'kml' | 'csv' | 'dxf'>('geojson');
   const [isExporting, setIsExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const { toast } = useToast();
@@ -219,6 +219,10 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           outputString = convertGeoJsonToKml(exportData);
           mimeType = 'application/vnd.google-earth.kml+xml';
           extension = 'kml';
+        } else if (exportFormat === 'dxf') {
+          outputString = convertGeoJsonToDxf(exportData, filename);
+          mimeType = 'application/dxf';
+          extension = 'dxf';
         } else {
           outputString = convertGeoJsonToCsv(exportData);
           mimeType = 'text/csv';
@@ -330,7 +334,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           {/* Step 2: Format Choice */}
           <div className="space-y-2">
             <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 block">2. Select file format</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 onClick={() => { setExportFormat('geojson'); setSuccessMsg(null); }}
                 className={cn(
@@ -368,6 +372,19 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               >
                 <FileSpreadsheet className="h-4 w-4 text-emerald-600 shrink-0" />
                 <span className="text-[10px]">CSV (.csv)</span>
+              </button>
+
+              <button
+                onClick={() => { setExportFormat('dxf'); setSuccessMsg(null); }}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-all",
+                  exportFormat === 'dxf'
+                    ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
+                    : "border-surface-200 hover:border-emerald-400 text-surface-500"
+                )}
+              >
+                <Layers className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span className="text-[10px]">AutoCAD DXF (.dxf)</span>
               </button>
             </div>
           </div>

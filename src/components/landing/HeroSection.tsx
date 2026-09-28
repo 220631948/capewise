@@ -92,6 +92,7 @@ import { Button } from "@/components/ui/Button";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { LayerToggles } from "@/components/landing/LayerToggles";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
+import { LandingMapErrorBoundary } from "@/components/landing/LandingMapErrorBoundary";
 import { HERO_INSPECT_POINTS } from "@/components/landing/heroInspectPoints";
 import type {
   HeroCanvasBridge,
@@ -235,16 +236,25 @@ export const HeroSection: React.FC = () => {
     >
       {/* ── Full-bleed 3D canvas backdrop ──────────────────────────────── */}
       {scene === "map" && (
-        <React.Suspense fallback={null}>
-          <TerrainHeroMap
-            ref={canvasRef}
-            initialMode={spatialMode}
-            onReady={() => setMapReady(true)}
-            onActivePoint={setActivePointId}
-            onModeChange={setSpatialMode}
-            enableCameraSweep={!reduceMotion}
-          />
-        </React.Suspense>
+        <LandingMapErrorBoundary
+          name="HeroSection:TerrainHeroMap"
+          fallback={
+            <div className="absolute inset-0">
+              <ReducedMotionFallback points={HERO_INSPECT_POINTS} />
+            </div>
+          }
+        >
+          <React.Suspense fallback={null}>
+            <TerrainHeroMap
+              ref={canvasRef}
+              initialMode={spatialMode}
+              onReady={() => setMapReady(true)}
+              onActivePoint={setActivePointId}
+              onModeChange={setSpatialMode}
+              enableCameraSweep={!reduceMotion}
+            />
+          </React.Suspense>
+        </LandingMapErrorBoundary>
       )}
       {scene === "fallback" && (
         <div className="absolute inset-0">
@@ -325,7 +335,7 @@ export const HeroSection: React.FC = () => {
               className="min-h-[48px] rounded-xl border-0 bg-primary-600 px-7 py-3.5 text-base font-bold text-white shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Link to="/app/map">
-                Explore Live Map
+                Launch Live Map Workspace
                 <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
               </Link>
             </Button>

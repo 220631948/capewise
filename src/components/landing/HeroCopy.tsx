@@ -105,7 +105,7 @@ export const HeroCopy: React.FC<HeroCopyProps> = ({ showChips = false }) => {
           to="/app/map"
           className="min-h-[46px] w-full sm:w-auto px-7 py-3.5 text-base rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 active:scale-95 border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
-          Explore Live Map <ArrowRight className="w-4 h-4 ml-2 inline" aria-hidden="true" />
+          Launch Live Map Workspace <ArrowRight className="w-4 h-4 ml-2 inline" aria-hidden="true" />
         </Link>
         <Link
           to="/app/planning"

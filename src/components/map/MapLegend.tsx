@@ -103,9 +103,21 @@ interface MapLegendProps {
   activeLayers: string[];
   className?: string;
   forceMinimize?: boolean;
+  layerOpacities?: Record<string, number>;
+  onOpacityChange?: (layerId: string, opacity: number) => void;
+  layerBlendModes?: Record<string, 'normal' | 'multiply'>;
+  onBlendModeChange?: (layerId: string, mode: 'normal' | 'multiply') => void;
 }
 
-export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, forceMinimize }) => {
+export const MapLegend: React.FC<MapLegendProps> = ({
+  activeLayers,
+  className,
+  forceMinimize,
+  layerOpacities,
+  onOpacityChange,
+  layerBlendModes,
+  onBlendModeChange,
+}) => {
   const [isOpen, setIsOpen] = useState(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -468,6 +480,52 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         )}
                       </span>
                     </h4>
+
+                    {/* Inline Layer Opacity & Blending Controls for Active Layers */}
+                    {isItemActive && (
+                      <div className="flex items-center justify-between gap-2 px-2 py-1.5 bg-surface-100/70 dark:bg-surface-900/60 rounded-lg border border-surface-200/60 dark:border-surface-800/60">
+                        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                          <label htmlFor={`opacity-slider-${item.id}`} className="text-[9px] font-mono uppercase text-surface-500 font-semibold shrink-0">
+                            Opacity
+                          </label>
+                          <input
+                            id={`opacity-slider-${item.id}`}
+                            type="range"
+                            min="0"
+                            max="1"
+                            step="0.05"
+                            value={layerOpacities?.[item.id] ?? 1}
+                            onChange={(e) => onOpacityChange?.(item.id, parseFloat(e.target.value))}
+                            className="w-full h-1 bg-surface-200 dark:bg-surface-700 rounded appearance-none cursor-pointer accent-primary-500"
+                            aria-label={`${item.name} Opacity`}
+                            title={`${item.name} Opacity: ${Math.round((layerOpacities?.[item.id] ?? 1) * 100)}%`}
+                          />
+                          <span className="text-[9px] font-mono tabular-nums text-surface-600 dark:text-surface-300 shrink-0 w-8 text-right">
+                            {Math.round((layerOpacities?.[item.id] ?? 1) * 100)}%
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const current = layerBlendModes?.[item.id] || 'normal';
+                              const next = current === 'normal' ? 'multiply' : 'normal';
+                              onBlendModeChange?.(item.id, next);
+                            }}
+                            className={cn(
+                              "text-[9px] font-mono px-1.5 py-0.5 rounded border transition-colors cursor-pointer",
+                              layerBlendModes?.[item.id] === 'multiply'
+                                ? "bg-primary-500/20 text-primary-400 border-primary-500/40 font-bold"
+                                : "bg-surface-200/60 dark:bg-surface-800/60 text-surface-500 border-surface-300 dark:border-surface-700 hover:text-surface-800 dark:hover:text-surface-200"
+                            )}
+                            title="Toggle Layer Blend Mode (Multiply / Normal)"
+                            aria-label={`Toggle blend mode for ${item.name}`}
+                          >
+                            {layerBlendModes?.[item.id] === 'multiply' ? 'Multiply' : 'Normal'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     <div className="space-y-1.5 pl-4 bg-surface-100/50 dark:bg-surface-900/40 p-1.5 rounded-lg border border-surface-200/60 dark:border-surface-800/60">
                       {item.colors.length === 0 && (
                         <p className="text-[10px] text-surface-500 dark:text-surface-400">

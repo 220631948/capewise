@@ -68,6 +68,7 @@ import { useAppStore } from '@/store/appStore';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
+import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
 
 interface AuthContextType {
   user: User | null;
@@ -362,6 +363,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     } catch {
       // Storage unavailable; never fatal on sign-out.
     }
+    // Decision A (2026-09-28): Server-side restore only. Clear all local map
+    // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
+    clearAllMapLocalState();
     await signOutUser();
     setUser(null);
     setClaims(null);

@@ -232,7 +232,7 @@ export const ActiveVectorLayer: React.FC<{
   return (
     <>
       {validationResult && !validationResult.isValid && !loading && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-amber-50 border border-amber-200 px-4 py-2 rounded-lg shadow-lg z-[100] text-sm font-medium text-amber-800 flex items-center gap-2 max-w-md">
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-amber-50 border border-amber-200 px-4 py-2 rounded-lg shadow-lg z-overlay text-sm font-medium text-amber-800 flex items-center gap-2 max-w-md">
           <ShieldAlert className="w-5 h-5 text-amber-500 shrink-0" />
           <span className="truncate">Schema Missing: {validationResult.missingFields.join(', ')}</span>
         </div>

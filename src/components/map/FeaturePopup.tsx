@@ -354,7 +354,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Erf Number</span>
-                  <span className="block text-xs font-mono font-bold text-white truncate">{erfNo}</span>
+                  <span className="block text-xs font-mono tabular-nums font-bold text-white truncate">{erfNo}</span>
                 </div>
                 <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Suburb / Area</span>
@@ -362,13 +362,13 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </div>
                 <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Extent Area</span>
-                  <span className="block text-xs font-mono font-bold text-primary-300">
+                  <span className="block text-xs font-mono tabular-nums font-bold text-primary-300">
                     {areaSqm ? `${Math.round(Number(areaSqm))} m²` : 'N/A'}
                   </span>
                 </div>
                 <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Official Valuation</span>
-                  <span className="block text-xs font-mono font-bold text-emerald-300">
+                  <span className="block text-xs font-mono tabular-nums font-bold text-emerald-300">
                     {officialValue ? formatCurrency(officialValue) : 'N/A'}
                   </span>
                 </div>
@@ -407,15 +407,15 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     </div>
                     <div>
                       <span className="text-surface-400 block text-[9px]">Height Limit</span>
-                      <span className="text-surface-200 font-mono font-medium">{zoningDetails.maxHeight}</span>
+                      <span className="text-surface-200 font-mono tabular-nums font-medium">{zoningDetails.maxHeight}</span>
                     </div>
                     <div>
                       <span className="text-surface-400 block text-[9px]">Max Coverage</span>
-                      <span className="text-primary-300 font-mono font-medium">{zoningDetails.maxCoverage}</span>
+                      <span className="text-primary-300 font-mono tabular-nums font-medium">{zoningDetails.maxCoverage}</span>
                     </div>
                     <div>
                       <span className="text-surface-400 block text-[9px]">FAR / Floor Factor</span>
-                      <span className="text-amber-300 font-mono font-medium">{zoningDetails.far}</span>
+                      <span className="text-amber-300 font-mono tabular-nums font-medium">{zoningDetails.far}</span>
                     </div>
                   </div>
 
@@ -686,7 +686,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       {/* Full Interactive Google Street View Window Modal */}
       {showStreetViewModal && (
         <div 
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-surface-950/90 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-950/90 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
           onClick={() => setShowStreetViewModal(false)}
         >
           <div 

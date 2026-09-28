@@ -102,6 +102,16 @@
   --color-state-error: var(--state-error);
   --color-state-info: var(--state-info);
   --color-focus-ring: var(--focus-ring);
+
+  /* Semantic z-index scale (Decision P0.2, 2026-09-28) */
+  --z-canvas: 0;
+  --z-hud: 10;
+  --z-controls: 20;
+  --z-panel: 30;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+  --z-emergency: 70;
 }
 
 :root {
@@ -417,4 +427,20 @@ body {
   .spatial-pulse-beacon::before {
     animation: none !important;
   }
+}
+
+/* Landing dark-editorial pin: landing page is an immersive dark spatial canvas regardless of theme */
+.landing-dark-editorial,
+[data-theme="dark-editorial"] {
+  --surface-50: #020617;
+  --surface-100: #0b0f19;
+  --surface-200: #0f172a;
+  --surface-300: #1e293b;
+  --surface-400: #334155;
+  --surface-500: #64748b;
+  --surface-600: #94a3b8;
+  --surface-700: #cbd5e1;
+  --surface-800: #e2e8f0;
+  --surface-900: #0f172a;
+  --surface-950: #020617;
 }

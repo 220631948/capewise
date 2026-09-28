@@ -143,7 +143,7 @@ if ('serviceWorker' in navigator) {
 
 function EnvWarningBanner({ onDismiss }: { onDismiss: () => void }) {
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-surface-950 p-6 font-sans">
+    <div className="fixed inset-0 z-emergency flex items-center justify-center bg-surface-950 p-6 font-sans">
       <div className="w-full max-w-lg bg-surface-900 border border-amber-500/20 rounded-xl p-6 shadow-2xl text-surface-100">
         <div className="flex items-center gap-3 mb-4">
           <span className="text-3xl text-amber-500">⚠️</span>

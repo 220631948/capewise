@@ -64,6 +64,7 @@ import {
   Map as MapIcon,
 } from "lucide-react";
 import type { StoryCameraState } from "./SpatialStoryMap";
+import { LandingMapErrorBoundary } from "./LandingMapErrorBoundary";
 
 const SpatialStoryMap = React.lazy(() =>
   import("./SpatialStoryMap").then((m) => ({ default: m.SpatialStoryMap }))
@@ -234,12 +235,14 @@ export const SpatialStorySection: React.FC = () => {
           <div className="relative hidden md:block" style={{ height: "320vh" }}>
             {/* Pinned canvas (decorative) */}
             <div className="sticky top-0 h-screen overflow-hidden rounded-3xl border border-surface-50/10 bg-surface-950/40">
-              <React.Suspense fallback={null}>
-                <SpatialStoryMap
-                  points={STORY_CHAPTERS}
-                  activeIndex={chapter}
-                />
-              </React.Suspense>
+              <LandingMapErrorBoundary name="SpatialStoryMap">
+                <React.Suspense fallback={null}>
+                  <SpatialStoryMap
+                    points={STORY_CHAPTERS}
+                    activeIndex={chapter}
+                  />
+                </React.Suspense>
+              </LandingMapErrorBoundary>
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface-950/85 via-surface-950/10 to-surface-950/85" aria-hidden="true" />
               {/* Chapter overlays (accessible text; canvas is decorative) */}
               <div className="absolute inset-x-0 bottom-0 p-6 md:p-10">

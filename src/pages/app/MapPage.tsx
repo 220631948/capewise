@@ -182,7 +182,8 @@ import Map, {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
-import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
+import { WorkspacePanelLayout, resetWorkspaceLayout } from "@/components/layout/WorkspacePanelLayout";
+import type { ImperativePanelHandle } from "react-resizable-panels";
 import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
@@ -375,6 +376,14 @@ export const MapPage = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const mapRef = useRef<MapRef>(null);
   const drawRef = useRef<MapboxDraw>(null);
+
+  // MapLibre ResizeObserver sync (Task 3.2): Ensures map canvas is resized within 16ms of layout changes
+  const handleMapContainerResize = useCallback(() => {
+    requestAnimationFrame(() => {
+      mapRef.current?.resize();
+    });
+  }, []);
+
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -388,6 +397,12 @@ export const MapPage = () => {
 
   const initialSavedSessionRef = useRef(getSavedMapSessionState());
   const initialSession = initialSavedSessionRef.current;
+  const [hydrationComplete, setHydrationComplete] = useState(false);
+  const localSeedLayersRef = useRef<string[]>(
+    initialSession.activeLayers && initialSession.activeLayers.length > 0
+      ? initialSession.activeLayers
+      : ['erf_boundaries', 'zoning_dms']
+  );
 
   // 1. View State & Base Configuration States
   const initialViewStateRef = useRef({
@@ -453,6 +468,23 @@ export const MapPage = () => {
   const [desktopWidth, setDesktopWidth] = useState(360);
   const [isPanelExpanded, setIsPanelExpanded] = useState(true);
   const [panelWidth, setPanelWidth] = useState(320);
+
+  // Imperative refs for WorkspacePanelLayout coordination and reset (Task 6.2)
+  const layoutSidebarRef = useRef<ImperativePanelHandle>(null);
+  const layoutLayerPanelRef = useRef<ImperativePanelHandle>(null);
+  const layoutDetailDrawerRef = useRef<ImperativePanelHandle>(null);
+
+  const handleResetLayout = useCallback(() => {
+    resetWorkspaceLayout(layoutSidebarRef, layoutLayerPanelRef, layoutDetailDrawerRef);
+    setSidebarCollapsed(false);
+    setIsPanelExpanded(true);
+    setDrawerOpen(false);
+    toast({
+      title: "Map Layout Reset",
+      description: "Workspace panels have been restored to their default dimensions.",
+      duration: 3000,
+    });
+  }, [toast]);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
   const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
@@ -1473,6 +1505,11 @@ export const MapPage = () => {
   const [showProjectPulse, setShowProjectPulse] = useState(true);
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
+  const [showSpatialBuilder, setShowSpatialBuilder] = useState(false);
+  const [showGisAgent, setShowGisAgent] = useState(false);
+  const [gisAgentState, setGisAgentState] = useState<any>(null);
+  const [isZenMode, setIsZenMode] = useState(false);
+  const [layerBlendModes, setLayerBlendModes] = useState<Record<string, 'normal' | 'multiply'>>({});
   const [webglAvailable] = useState(() => isWebGLAvailable());
   const isLighthouseAudit = useMemo(() => typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent)), []);
 
@@ -1516,6 +1553,7 @@ export const MapPage = () => {
   }, [activeLayers, eeActiveLayers]);
 
   // Auto-save map session state (center, zoom, enabled layers, base map) to local storage
+  // Guarded by hydrationComplete so localStorage write does not race against Firestore hydration
   useMapSessionPersistence({
     center: { lat: viewState.latitude, lng: viewState.longitude },
     zoom: viewState.zoom,
@@ -1523,6 +1561,8 @@ export const MapPage = () => {
     bearing: viewState.bearing,
     activeLayers,
     baseMap
+  }, {
+    writeEnabled: hydrationComplete
   });
   const [mapTheme, setMapTheme] = useState<string>('analyst-neutral');
 
@@ -1845,57 +1885,77 @@ export const MapPage = () => {
   const handledSavedMapIdRef = useRef<string | null>(null);
   const handledDrawingIdRef = useRef<string | null>(null);
 
-  // Initialize base on profile defaults
+  // Initialize base on profile defaults & intelligent Firestore/localStorage hydration
   useEffect(() => {
     if (mapInitRef.current) return;
-    if (profile && profile.defaultMapCenter) {
-      mapInitRef.current = true;
-      // Only apply defaults if location.state didn't override it bounds
-      const state = location.state as any;
-      if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
-        if (layerPrefs?.viewState) {
-          setViewState((prev) => ({
-            ...prev,
-            ...layerPrefs.viewState
-          }));
-        } else {
-          setViewState((prev) => ({
-            ...prev,
-            latitude: profile.defaultMapCenter.lat,
-            longitude: profile.defaultMapCenter.lng,
-            zoom: (profile.defaultZoom && profile.defaultZoom >= 13) ? profile.defaultZoom : 14,
-          }));
-        }
+    // Wait until profile or layerPrefs has loaded
+    if (!profile && !layerPrefs) return;
+
+    mapInitRef.current = true;
+    const state = location.state as any;
+
+    // Viewport resolution:
+    // Decision C: Viewport persists to localStorage only (device-specific).
+    // Only apply profile defaultMapCenter if NO valid local session existed and routing state doesn't override
+    if (!state?.focusErf && !state?.focusDrawing && !state?.savedMapId) {
+      const hasValidLocalSession = initialSavedSessionRef.current?.schemaVersion === 1;
+      if (!hasValidLocalSession && profile?.defaultMapCenter) {
+        setViewState((prev) => ({
+          ...prev,
+          latitude: profile.defaultMapCenter.lat,
+          longitude: profile.defaultMapCenter.lng,
+          zoom: (profile.defaultZoom && profile.defaultZoom >= 13) ? profile.defaultZoom : 14,
+        }));
       }
-      if (layerPrefs?.defaultViews || profile?.preferredLayers) {
-        const allDesiredLayers = Array.from(
-          new Set(layerPrefs?.defaultViews?.length
-            ? layerPrefs.defaultViews
-            : (profile?.preferredLayers ?? []))
-        );
-        if (allDesiredLayers.length > 0) {
-          // Lean Core Default: Keep initial active layers lean on cold start (<= 5).
-          // Do not auto-expand to 50+ layers after 3s, which causes network storms and crashes LCP.
-          const CRITICAL_LAYER_COUNT = 5;
-          const criticalLayers = allDesiredLayers.slice(0, CRITICAL_LAYER_COUNT);
-          setActiveLayers(criticalLayers);
-        }
-      } else {
-        // Lean Core Default: Keep initial active layers lean on cold start.
-        // User-triggered toggles and explicit layer preferences remain fully supported.
-      }
-      if (layerPrefs?.opacities) {
-        setLayerOpacities(layerPrefs.opacities);
-      }
-      if (layerPrefs?.mapTheme) {
-        setMapTheme(layerPrefs.mapTheme);
-      }
-      if (layerPrefs?.baseMap) {
-        setBaseMap(layerPrefs.baseMap as any);
-      }
-      initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state]);
+
+    // Layers resolution: Decision B (Firestore is canonical, localStorage is instant-seed cache)
+    const firestoreLayers = layerPrefs?.defaultViews ?? [];
+    const localSeed = localSeedLayersRef.current;
+    let layersToApply: string[];
+
+    if (firestoreLayers.length > 0) {
+      // Firestore has real data — it wins
+      layersToApply = firestoreLayers.map(migrateLegacyLayerId);
+    } else {
+      // Firestore is empty/new doc — trust local seed
+      layersToApply = localSeed;
+      if (localSeed.length > 0 && updatePreferences) {
+        updatePreferences({ defaultViews: localSeed }).catch(console.warn);
+      }
+    }
+
+    const CRITICAL_LAYER_COUNT = 5;
+    const cappedLayers = layersToApply.slice(0, CRITICAL_LAYER_COUNT);
+    if (cappedLayers.length > 0) {
+      setActiveLayers(Array.from(new Set(cappedLayers)));
+    }
+
+    if (layerPrefs?.opacities) {
+      setLayerOpacities(layerPrefs.opacities);
+    }
+    if (layerPrefs?.mapTheme) {
+      setMapTheme(layerPrefs.mapTheme);
+    }
+    if (layerPrefs?.baseMap) {
+      setBaseMap(layerPrefs.baseMap as any);
+    }
+
+    initialLockRef.current = true;
+    setHydrationComplete(true);
+  }, [profile, layerPrefs, location.state, updatePreferences]);
+
+  // Safety fallback: if offline or guest user, unlock persistence after 2500ms
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!mapInitRef.current) {
+        mapInitRef.current = true;
+        initialLockRef.current = true;
+        setHydrationComplete(true);
+      }
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleToggleLayer = (layerId: string) => {
     setActiveLayers((prev) => {
@@ -2772,23 +2832,72 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChange('lasso');
       if (e.key === '4') handleSelectionModeChange('box');
       if (e.key === 'Escape') {
+        // Priority 0: Zen Mode Exit
+        if (isZenMode) {
+          setIsZenMode(false);
+          return;
+        }
+        // Priority 1: Context menu
         if (contextMenu) {
           setContextMenu(null);
+          return;
+        }
+        // Priority 2: Modals & Dialogs
+        if (saveMapDialogOpen) {
+          setSaveMapDialogOpen(false);
+          return;
+        }
+        if (isSpreadsheetOpen) {
+          setIsSpreadsheetOpen(false);
+          return;
+        }
+        if (osintPending) {
+          setOsintPending(null);
+          return;
+        }
+        // Priority 3: Studios and Analysis HUDs
+        if (isSuitabilityStudioOpen) {
+          setIsSuitabilityStudioOpen(false);
+          return;
+        }
+        if (isValuationAppealStudioOpen) {
+          setIsValuationAppealStudioOpen(false);
+          return;
+        }
+        if (isBufferPanelOpen) {
+          setIsBufferPanelOpen(false);
+          return;
+        }
+        // Priority 4: Floating Agent / Chat Drawers
+        if (showGisAgent) {
+          setShowGisAgent(false);
+          return;
+        }
+        if (showMarketChat) {
+          setShowMarketChat(false);
           return;
         }
         if (osintDrawerInfo) {
           setOsintDrawerInfo(null);
           return;
         }
+        // Priority 5: Right Detail Drawer
         if (drawerOpen) {
           setDrawerOpen(false);
           return;
         }
+        // Priority 6: Active drawing/tool mode (exit to select)
+        if (drawMode && drawMode !== 'select') {
+          handleModeChange('select');
+          return;
+        }
+        // Priority 7: Selected Erf and Hover popup
         if (popupInfo || selectedErf) {
           setPopupInfo(null);
           setSelectedErf(null);
           return;
         }
+        // Priority 8: Multi-selection
         if (spatialSelection.selectedCount > 0) {
           spatialSelection.clear();
           return;
@@ -2797,7 +2906,73 @@ export const MapPage = () => {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection.mode, spatialSelection.selectedCount, spatialSelection.clear, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf]);
+  }, [
+    isZenMode,
+    spatialSelection.mode,
+    spatialSelection.selectedCount,
+    spatialSelection.clear,
+    contextMenu,
+    saveMapDialogOpen,
+    isSpreadsheetOpen,
+    osintPending,
+    isSuitabilityStudioOpen,
+    isValuationAppealStudioOpen,
+    isBufferPanelOpen,
+    showGisAgent,
+    showMarketChat,
+    osintDrawerInfo,
+    drawerOpen,
+    drawMode,
+    popupInfo,
+    selectedErf,
+  ]);
+
+  // Global Zen / Presentation Mode hotkey (F or Shift+F)
+  useEffect(() => {
+    const handleZenHotkey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          target.getAttribute('role') === 'textbox')
+      ) {
+        return;
+      }
+
+      if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setIsZenMode((prev) => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleZenHotkey);
+    return () => window.removeEventListener('keydown', handleZenHotkey);
+  }, []);
+
+  // Graceful 3D Pitch listener (fallback for Street View or massing preview)
+  useEffect(() => {
+    const handlePitch3dEvent = (e: any) => {
+      const { pitch = 45, center } = e.detail || {};
+      setIs3DMap(true);
+      if (center && mapRef.current) {
+        mapRef.current.flyTo({
+          center,
+          pitch,
+          zoom: Math.max(mapRef.current.getZoom() || 16, 17),
+          duration: 1200
+        });
+      } else if (mapRef.current) {
+        mapRef.current.easeTo({
+          pitch,
+          duration: 1000
+        });
+      }
+    };
+    window.addEventListener('capewise:map:pitch-3d', handlePitch3dEvent as EventListener);
+    return () => window.removeEventListener('capewise:map:pitch-3d', handlePitch3dEvent as EventListener);
+  }, []);
 
   const handleDeleteDrawing = async () => {
     if (selectedDrawingId) {
@@ -3148,10 +3323,6 @@ export const MapPage = () => {
     return { lat: center.lat, lng: center.lng };
   };
 
-  const [showSpatialBuilder, setShowSpatialBuilder] = useState(false);
-  const [showGisAgent, setShowGisAgent] = useState(false);
-  const [gisAgentState, setGisAgentState] = useState<any>(null);
-
   // Auto-collapse docked drawer/panels during active spatial drawing (Zero Viewport Occlusion)
   useEffect(() => {
     if (drawMode !== 'select') {
@@ -3399,6 +3570,9 @@ export const MapPage = () => {
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
+        sidebarRef={layoutSidebarRef}
+        layerPanelRef={layoutLayerPanelRef}
+        detailDrawerRef={layoutDetailDrawerRef}
         sidebarContent={
           <CollapsibleSidebar
             isCollapsed={sidebarCollapsed}
@@ -4159,7 +4333,11 @@ export const MapPage = () => {
                   </div>
                 </div>
               ) : (
-                <UnifiedMapContainer className={cn("w-full h-full relative", isMapMoving && "map-is-moving")} id="unified-map-wrapper">
+                <UnifiedMapContainer
+                  className={cn("w-full h-full relative min-h-0 min-w-0 flex flex-col", isMapMoving && "map-is-moving")}
+                  id="unified-map-wrapper"
+                  onResize={handleMapContainerResize}
+                >
                   <Map
                     ref={mapRef}
                     id="map-canvas"
@@ -5943,41 +6121,43 @@ export const MapPage = () => {
             </div>
 
             {/* Top-Left Spatial Orientation HUD & Traffic Container */}
-            <div className="absolute top-4 left-4 z-30 flex flex-col gap-2.5 pointer-events-auto max-w-xs">
-              {/* Visual Spatial Compass & 3D Orientation Indicator */}
-              <MapCompass
-                bearing={viewState.bearing || 0}
-                pitch={viewState.pitch || 0}
-                onResetNorth={handleResetNorth}
-                onSetBearingPitch={handleSetBearingPitch}
-              />
+            {!isZenMode && (
+              <div className="absolute top-4 left-4 z-30 flex flex-col gap-2.5 pointer-events-auto max-w-xs">
+                {/* Visual Spatial Compass & 3D Orientation Indicator */}
+                <MapCompass
+                  bearing={viewState.bearing || 0}
+                  pitch={viewState.pitch || 0}
+                  onResetNorth={handleResetNorth}
+                  onSetBearingPitch={handleSetBearingPitch}
+                />
 
-              {/* Live Traffic Overlay Status Pill */}
-              {activeLayers.includes('google-traffic') && (
-                <div className="flex items-center gap-2 bg-surface-950/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
-                  <span className="relative flex h-2.5 w-2.5 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                  </span>
-                  <Car className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-[11px] font-bold text-white leading-none truncate">Google Live Traffic</span>
-                    <span className="text-[11px] text-emerald-400 font-mono mt-0.5 truncate">Real-Time Flow Active</span>
+                {/* Live Traffic Overlay Status Pill */}
+                {activeLayers.includes('google-traffic') && (
+                  <div className="flex items-center gap-2 bg-surface-950/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                    </span>
+                    <Car className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[11px] font-bold text-white leading-none truncate">Google Live Traffic</span>
+                      <span className="text-[11px] text-emerald-400 font-mono mt-0.5 truncate">Real-Time Flow Active</span>
+                    </div>
+                    <button 
+                      onClick={() => setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'))}
+                      className="text-surface-400 hover:text-white ml-2 p-1 rounded-md hover:bg-surface-900 transition-colors shrink-0 cursor-pointer"
+                      title="Disable Traffic Overlay"
+                      aria-label="Disable Traffic Overlay"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <button 
-                    onClick={() => setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'))}
-                    className="text-surface-400 hover:text-white ml-2 p-1 rounded-md hover:bg-surface-900 transition-colors shrink-0 cursor-pointer"
-                    title="Disable Traffic Overlay"
-                    aria-label="Disable Traffic Overlay"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {/* Site Dimension & Measurement HUD Overlay */}
-            {(isMeasuringMode || liveMeasurement) && (
+            {!isZenMode && (isMeasuringMode || liveMeasurement) && (
               <div 
                 style={{
                   right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
@@ -6000,12 +6180,25 @@ export const MapPage = () => {
             )}
 
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
-            <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
-              <MapLegend forceMinimize={forceMinimize} activeLayers={activeLayers} />
-            </div>
+            {!isZenMode && (
+              <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
+                <MapLegend 
+                  forceMinimize={forceMinimize} 
+                  activeLayers={activeLayers}
+                  layerOpacities={layerOpacities}
+                  onOpacityChange={(layerId, opacity) => {
+                    setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
+                  }}
+                  layerBlendModes={layerBlendModes}
+                  onBlendModeChange={(layerId, mode) => {
+                    setLayerBlendModes(prev => ({ ...prev, [layerId]: mode }));
+                  }}
+                />
+              </div>
+            )}
 
             {/* Dynamic Open Geospatial Data & External Provider Attribution Bar */}
-            {injectedOpenDataLayers.length > 0 && (
+            {!isZenMode && injectedOpenDataLayers.length > 0 && (
               <LayerAttributionBar
                 activeLayers={injectedOpenDataLayers}
                 onRemoveLayer={handleRemoveInjectedLayer}
@@ -6015,52 +6208,56 @@ export const MapPage = () => {
             )}
 
             {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
-            <div 
-              style={{
-                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                  ? `${desktopWidth + 16}px`
-                  : '16px'
-              }}
-              className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
-            >
-              {isMapReady && !isLighthouseAudit && (
-                <Suspense fallback={null}>
-                  <OverviewMiniMap
-                    mainViewState={viewState}
-                    viewportBBox={viewportBBox}
-                    mapTheme={mapTheme}
-                    getMapStyle={getMapStyle}
-                    onMiniMapClick={handleMiniMapClick}
-                  />
-                </Suspense>
-              )}
-            </div>
+            {!isZenMode && (
+              <div 
+                style={{
+                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                    ? `${desktopWidth + 16}px`
+                    : '16px'
+                }}
+                className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
+              >
+                {isMapReady && !isLighthouseAudit && (
+                  <Suspense fallback={null}>
+                    <OverviewMiniMap
+                      mainViewState={viewState}
+                      viewportBBox={viewportBBox}
+                      mapTheme={mapTheme}
+                      getMapStyle={getMapStyle}
+                      onMiniMapClick={handleMiniMapClick}
+                    />
+                  </Suspense>
+                )}
+              </div>
+            )}
 
             {/* Custom Unified Map Controller Overlay (Docked bottom-right beside FAB) */}
-            <MapController
-              style={{
-                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                  ? `${desktopWidth + 80}px`
-                  : '80px'
-              }}
-              mapRef={mapRef}
-              baseMap={baseMap as any}
-              setBaseMap={setBaseMap as any}
-              activeLayers={activeLayers}
-              setActiveLayers={setActiveLayers}
-              currentViewport={{
-                latitude: viewState.latitude,
-                longitude: viewState.longitude,
-                zoom: viewState.zoom,
-              }}
-              isMapFullscreen={isMapFullscreen}
-              setIsMapFullscreen={setIsMapFullscreen}
-              showCrosshair={showCrosshair}
-              setShowCrosshair={setShowCrosshair}
-              bearing={viewState.bearing || 0}
-              pitch={viewState.pitch || 0}
-              onSetBearingPitch={handleSetBearingPitch}
-            />
+            {!isZenMode && (
+              <MapController
+                style={{
+                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                    ? `${desktopWidth + 80}px`
+                    : '80px'
+                }}
+                mapRef={mapRef}
+                baseMap={baseMap as any}
+                setBaseMap={setBaseMap as any}
+                activeLayers={activeLayers}
+                setActiveLayers={setActiveLayers}
+                currentViewport={{
+                  latitude: viewState.latitude,
+                  longitude: viewState.longitude,
+                  zoom: viewState.zoom,
+                }}
+                isMapFullscreen={isMapFullscreen}
+                setIsMapFullscreen={setIsMapFullscreen}
+                showCrosshair={showCrosshair}
+                setShowCrosshair={setShowCrosshair}
+                bearing={viewState.bearing || 0}
+                pitch={viewState.pitch || 0}
+                onSetBearingPitch={handleSetBearingPitch}
+              />
+            )}
 
             {showExportDialog && (
               <Suspense fallback={null}>
@@ -6299,35 +6496,37 @@ export const MapPage = () => {
             )}
 
             {/* Floating Action Button (FAB) Menu for quick geospatial tools (Docked bottom-right) */}
-            <FloatingMapFAB
-              style={{
-                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                  ? `${desktopWidth + 16}px`
-                  : '16px'
-              }}
-              is3D={is3DMap}
-              onToggle3D={handleToggle3D}
-              currentBaseMap={baseMap as MapBaseStyle}
-              onSelectBaseMap={(style) => setBaseMap(style as any)}
-              activeHeatmap={activeHeatmapMode}
-              onToggleHeatmap={setActiveHeatmapMode}
-              isMeasuring={isMeasuringMode}
-              onToggleMeasure={() => setIsMeasuringMode(!isMeasuringMode)}
-              onResetNorth={handleResetNorth}
-              onJumpToLocation={handleJumpToLocation}
-              isHoverInspectActive={isHoverInspectActive}
-              onToggleHoverInspect={() => setIsHoverInspectActive(!isHoverInspectActive)}
-              isTimeSeriesActive={isTimeSeriesOpen}
-              onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
-              isTrafficActive={activeLayers.includes('google-traffic')}
-              onToggleTraffic={() => {
-                if (activeLayers.includes('google-traffic')) {
-                  setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
-                } else {
-                  setActiveLayers([...activeLayers, 'google-traffic']);
-                }
-              }}
-            />
+            {!isZenMode && (
+              <FloatingMapFAB
+                style={{
+                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                    ? `${desktopWidth + 16}px`
+                    : '16px'
+                }}
+                is3D={is3DMap}
+                onToggle3D={handleToggle3D}
+                currentBaseMap={baseMap as MapBaseStyle}
+                onSelectBaseMap={(style) => setBaseMap(style as any)}
+                activeHeatmap={activeHeatmapMode}
+                onToggleHeatmap={setActiveHeatmapMode}
+                isMeasuring={isMeasuringMode}
+                onToggleMeasure={() => setIsMeasuringMode(!isMeasuringMode)}
+                onResetNorth={handleResetNorth}
+                onJumpToLocation={handleJumpToLocation}
+                isHoverInspectActive={isHoverInspectActive}
+                onToggleHoverInspect={() => setIsHoverInspectActive(!isHoverInspectActive)}
+                isTimeSeriesActive={isTimeSeriesOpen}
+                onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
+                isTrafficActive={activeLayers.includes('google-traffic')}
+                onToggleTraffic={() => {
+                  if (activeLayers.includes('google-traffic')) {
+                    setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
+                  } else {
+                    setActiveLayers([...activeLayers, 'google-traffic']);
+                  }
+                }}
+              />
+            )}
 
             {/* High-Level User Onboarding Wizard */}
             <OnboardingFlow
@@ -6344,7 +6543,7 @@ export const MapPage = () => {
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
-                 className="pointer-events-none absolute z-[60] bg-surface-900/90 backdrop-blur-md text-white text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
+                 className="pointer-events-none absolute z-toast bg-surface-900/90 backdrop-blur-md text-white text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
                  style={{ 
                    left: mousePos.x + 15,
                    top: mousePos.y + 15,
@@ -6368,7 +6567,7 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[60] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
+               <div className="absolute bottom-6 left-6 z-toast max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
                  <div className="flex gap-3">
                    <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                    <div className="flex-1">
@@ -6610,9 +6809,9 @@ export const MapPage = () => {
             )}
           </Suspense>
         }
-        isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
-        isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo)}
+        isSidebarOpen={!sidebarCollapsed && !isMapFullscreen && !isZenMode}
+        isLayerOpen={isPanelExpanded && !isMapFullscreen && !isZenMode}
+        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo) && !isZenMode)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleDetail={(open) => {
@@ -6624,6 +6823,23 @@ export const MapPage = () => {
           }
         }}
       />
+
+      {/* Zen / Presentation Mode Floating Escape Hatch */}
+      {isZenMode && (
+        <motion.button
+          initial={{ opacity: 0, y: -10, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -10, scale: 0.95 }}
+          onClick={() => setIsZenMode(false)}
+          className="fixed top-4 right-4 z-emergency flex items-center gap-2 bg-surface-950/95 hover:bg-surface-900 border border-primary-500/60 text-white px-4 py-2 rounded-full text-xs font-mono font-bold shadow-2xl backdrop-blur-xl transition-all hover:scale-105 cursor-pointer ring-2 ring-primary-500/30"
+          title="Exit Zen / Presentation Mode (Press 'F' or 'Esc')"
+          aria-label="Exit Zen / Presentation Mode"
+        >
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span>Exit Zen Mode</span>
+          <span className="text-[10px] text-surface-400 bg-surface-800 px-1.5 py-0.5 rounded border border-surface-700">F</span>
+        </motion.button>
+      )}
 
       {bookmarkDialogOpen && (
         <Suspense fallback={null}>
@@ -6708,7 +6924,7 @@ export const MapPage = () => {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ duration: 0.12 }}
-            className="absolute rounded-xl bg-surface-950 border border-surface-800 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-[999] pointer-events-auto flex flex-col gap-0.5"
+            className="absolute rounded-xl bg-surface-950 border border-surface-800 shadow-[0_10px_25px_-5px_rgba(0,0,0,0.5)] p-1.5 w-52 z-overlay pointer-events-auto flex flex-col gap-0.5"
             style={{ top: contextMenu.y, left: contextMenu.x }}
           >
             <div className="px-2 py-1.5 border-b border-surface-900 mb-1 text-[11px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
@@ -6774,7 +6990,7 @@ export const MapPage = () => {
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="absolute top-24 left-1/2 -translate-x-1/2 z-[1000] bg-surface-950 border border-surface-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-100 font-semibold"
+            className="absolute top-24 left-1/2 -translate-x-1/2 z-toast bg-surface-950 border border-surface-800 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-100 font-semibold"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
             <span>{toastMsg}</span>
@@ -6783,7 +6999,7 @@ export const MapPage = () => {
       </AnimatePresence>
 
       {cctServerOffline && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[60] bg-red-100 border border-red-500 rounded-full px-4 py-2 flex items-center gap-2 shadow-lg text-xs font-semibold text-red-900 animate-in fade-in slide-in-from-top-5">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-toast bg-red-100 border border-red-500 rounded-full px-4 py-2 flex items-center gap-2 shadow-lg text-xs font-semibold text-red-900 animate-in fade-in slide-in-from-top-5">
           <AlertTriangle className="w-4 h-4 text-red-600" />
           <span>Warning: Cape Town Cadastre Server is currently offline. Viewing cached/estimated boundary data.</span>
           <button 
@@ -6796,11 +7012,14 @@ export const MapPage = () => {
       )}
 
       {/* Bottom Status Bar */}
-      <ViewportStatusBar
-        zoom={viewState.zoom}
-        lat={viewState.latitude}
-        lng={viewState.longitude}
-      />
+      {!isZenMode && (
+        <ViewportStatusBar
+          zoom={viewState.zoom}
+          lat={viewState.latitude}
+          lng={viewState.longitude}
+          onResetLayout={handleResetLayout}
+        />
+      )}
       <ConfirmDialog
         open={confirmDialog.open}
         onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}

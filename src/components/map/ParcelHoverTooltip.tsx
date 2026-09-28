@@ -97,11 +97,11 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
     >
       {/* Header Tag */}
       <div className="flex items-center justify-between pb-1.5 border-b border-surface-800">
-        <div className="flex items-center gap-1.5 font-bold text-cyan-400">
+        <div className="flex items-center gap-1.5 font-bold font-mono tabular-nums text-cyan-400">
           <Building className="w-3.5 h-3.5" />
           <span>Erf {erfNum}</span>
         </div>
-        <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+        <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono tabular-nums">
           GV2025 Roll
         </span>
       </div>
@@ -133,18 +133,18 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
       <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px]">
         <div className="p-1.5 rounded-lg bg-surface-900 border border-surface-800">
           <div className="text-surface-400 text-[9px]">Market Val</div>
-          <div className="font-bold text-emerald-400">
+          <div className="font-bold text-emerald-400 font-mono tabular-nums">
             {valuation >= 1000000 ? `R ${(valuation / 1000000).toFixed(2)}M` : `R ${(valuation / 1000).toFixed(0)}k`}
           </div>
         </div>
         <div className="p-1.5 rounded-lg bg-surface-900 border border-surface-800">
           <div className="text-surface-400 text-[9px]">Est. Rates</div>
-          <div className="font-bold text-amber-300 font-mono">R {monthlyRatesZar.toLocaleString()} / mo</div>
+          <div className="font-bold text-amber-300 font-mono tabular-nums">R {monthlyRatesZar.toLocaleString()} / mo</div>
         </div>
       </div>
 
       {/* Footer Area Tag */}
-      <div className="flex items-center justify-between text-[10px] font-mono text-surface-400 pt-0.5 border-t border-surface-800/60">
+      <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-surface-400 pt-0.5 border-t border-surface-800/60">
         <span>Cadastral Extent:</span>
         <span className="text-cyan-300 font-bold">{areaSqm.toLocaleString()} m²</span>
       </div>

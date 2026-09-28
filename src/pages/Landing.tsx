@@ -58,7 +58,7 @@ export const LandingPage = () => {
   // Root is <div>, not <main> — PublicLayout already renders
   // <main id="main-content"> and nested main landmarks confuse AT navigation.
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
+    <div className="landing-dark-editorial relative min-h-screen overflow-x-hidden bg-slate-950 text-white selection:bg-primary-500/30">
       <div className="relative z-10">
         <HeroSection />
 

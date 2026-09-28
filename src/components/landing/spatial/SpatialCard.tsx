@@ -54,11 +54,11 @@ export interface SpatialCardProps {
 }
 
 const ACCENT_CLASSES: Record<AccentVariant, string> = {
-  primary: "border-primary-500/25 hover:border-primary-500/50 bg-gradient-to-b from-primary-500/5 to-transparent",
-  cyan: "border-cyan-500/25 hover:border-cyan-500/50 bg-gradient-to-b from-cyan-500/5 to-transparent",
-  emerald: "border-emerald-500/25 hover:border-emerald-500/50 bg-gradient-to-b from-emerald-500/5 to-transparent",
-  amber: "border-amber-500/25 hover:border-amber-500/50 bg-gradient-to-b from-amber-500/5 to-transparent",
-  none: "border-surface-700/60 hover:border-surface-600/60",
+  primary: "border-primary-500/25 hover:border-primary-500/50 bg-gradient-to-b from-primary-500/10 via-slate-900/90 to-slate-900/80",
+  cyan: "border-cyan-500/25 hover:border-cyan-500/50 bg-gradient-to-b from-cyan-500/10 via-slate-900/90 to-slate-900/80",
+  emerald: "border-emerald-500/25 hover:border-emerald-500/50 bg-gradient-to-b from-emerald-500/10 via-slate-900/90 to-slate-900/80",
+  amber: "border-amber-500/25 hover:border-amber-500/50 bg-gradient-to-b from-amber-500/10 via-slate-900/90 to-slate-900/80",
+  none: "border-slate-800 hover:border-slate-700 bg-slate-900/80",
 };
 
 export const SpatialCard: React.FC<SpatialCardProps> = ({
@@ -69,7 +69,7 @@ export const SpatialCard: React.FC<SpatialCardProps> = ({
   animate = true,
 }) => {
   const base =
-    "relative rounded-2xl border bg-surface-900/60 backdrop-blur-md shadow-xl transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl";
+    "relative rounded-2xl border border-slate-800 bg-slate-900/80 text-white backdrop-blur-md shadow-xl transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl";
 
   if (!animate) {
     return (

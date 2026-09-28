@@ -77,10 +77,9 @@
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
-import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
+import { Loader2, AlertTriangle, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
-import { Skeleton } from '@/components/ui/Skeleton';
 import { getLayer } from '@/registry/mapLayerRegistry';
 
 // ============================================================
@@ -350,31 +349,13 @@ export const MapCanvasStatusOverlay: React.FC<{
         </div>
       )}
 
-      {/* Empty state when no layers visible and not loading */}
+      {/* Unobtrusive non-blocking indicator when no layers are enabled (P0.3: Map remains fully operable) */}
       {isEmpty && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-surface-50/60 dark:bg-surface-950/60 p-6 backdrop-blur-[1px]">
-          <div className="w-full max-w-md rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-6 shadow-xl">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary-500/10 border border-primary-500/20">
-              <Layers className="h-6 w-6 text-primary-500" />
-            </div>
-            <h3 className="mt-4 text-center text-sm font-semibold text-surface-900 dark:text-surface-50">
-              {emptyTitle ?? 'No layers visible'}
-            </h3>
-            <p className="mt-1 text-center text-xs leading-relaxed text-surface-600 dark:text-surface-400">
-              Enable a layer from the left panel to start exploring cadastre, zoning, and land-use overlays. Parcel boundaries and zoning fills will render here with full thematic styling.
-            </p>
-            <div className="mt-4 space-y-2">
-              <Skeleton className="h-9 w-full rounded-xl" />
-              <div className="grid grid-cols-3 gap-2">
-                <Skeleton className="h-20 rounded-xl" />
-                <Skeleton className="h-20 rounded-xl" />
-                <Skeleton className="h-20 rounded-xl" />
-              </div>
-            </div>
-            <p className="mt-3 text-center text-[10px] font-mono uppercase tracking-widest text-surface-500">
-              Cadastre · Zoning · Land use · Infrastructure · Environment · Risk · Transport
-            </p>
-          </div>
+        <div className="pointer-events-auto absolute top-3 right-14 z-hud flex items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-3 py-1.5 shadow-lg backdrop-blur-md">
+          <span className="h-2 w-2 rounded-full bg-amber-500" />
+          <span className="text-xs font-medium text-surface-700 dark:text-surface-300">
+            Basemap view only
+          </span>
         </div>
       )}
     </>

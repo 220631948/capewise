@@ -43,23 +43,25 @@
  */
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { Crosshair, Navigation } from 'lucide-react';
+import { Crosshair, Navigation, RotateCcw } from 'lucide-react';
 
 interface ViewportStatusBarProps {
   className?: string;
   zoom?: number;
   lat?: number;
   lng?: number;
+  onResetLayout?: () => void;
 }
 
 export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({ 
   className,
   zoom = 11.0,
   lat = -33.9249,
-  lng = 18.4241
+  lng = 18.4241,
+  onResetLayout
 }) => {
   return (
-    <div className={cn("h-8 bg-surface-950 border-t border-surface-800 flex items-center px-4 justify-between text-[11px] font-medium text-surface-300 font-mono tracking-tight shrink-0 z-20", className)}>
+    <div className={cn("h-8 bg-surface-950 border-t border-surface-800 flex items-center px-4 justify-between text-[11px] font-medium text-surface-300 font-mono tabular-nums tracking-tight shrink-0 z-hud", className)}>
       <div className="flex items-center gap-4">
         <span className="flex items-center gap-1.5" title="Current Zoom Level">
           <Navigation className="h-3 w-3 text-surface-400" />
@@ -72,6 +74,18 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
       </div>
       
       <div className="flex items-center gap-4 text-surface-400">
+        {onResetLayout && (
+          <button
+            type="button"
+            onClick={onResetLayout}
+            className="flex items-center gap-1.5 transition-colors cursor-pointer text-[10px] font-sans uppercase font-bold text-surface-400 hover:text-primary-400 px-2 py-0.5 rounded border border-surface-800 hover:border-surface-700 bg-surface-900/60"
+            title="Reset workspace panels to default layout"
+            aria-label="Reset Map Layout"
+          >
+            <RotateCcw className="h-2.5 w-2.5" />
+            <span>Reset Layout</span>
+          </button>
+        )}
         <span className="hidden sm:inline-block border-l border-surface-800 pl-4">EPSG:4326 (WGS84)</span>
         <span className="border-l border-surface-800 pl-4 font-sans text-[10px] uppercase font-bold text-surface-500">Cape Town Urban Property Intelligence</span>
       </div>

@@ -98,6 +98,28 @@ export const workspaceLayoutStorage: PanelGroupStorage = {
 };
 
 /**
+ * Resets persisted workspace panel layout from storage and imperatively
+ * resets panels to their default dimensions (Decision F, 2026-09-28).
+ */
+export function resetWorkspaceLayout(
+  sidebarRef?: RefObject<ImperativePanelHandle | null>,
+  layerPanelRef?: RefObject<ImperativePanelHandle | null>,
+  detailDrawerRef?: RefObject<ImperativePanelHandle | null>
+): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem('map-workspace-layout');
+      document.cookie = 'map-workspace-layout=; path=/; max-age=0; SameSite=Lax';
+    } catch {
+      // Storage unavailable fallback
+    }
+  }
+  sidebarRef?.current?.resize(20);
+  layerPanelRef?.current?.resize(18);
+  detailDrawerRef?.current?.collapse();
+}
+
+/**
  * Custom accessible resize handle component styled with Tailwind CSS tokens.
  * Features an enlarged hit-area (w-2.5) with centered visual divider and pill affordance.
  */
@@ -229,11 +251,20 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     if (isDetailOpen && handle.isCollapsed()) {
       handle.expand();
       setDetailCollapsed(false);
+      // Decision E (2026-09-28): On constrained viewports (<1280px),
+      // opening detail drawer auto-collapses layer panel
+      if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+        if (!layerCollapsed) {
+          activeLayerPanelRef.current?.collapse();
+          setLayerCollapsed(true);
+          onToggleLayer?.();
+        }
+      }
     } else if (!isDetailOpen && !handle.isCollapsed()) {
       handle.collapse();
       setDetailCollapsed(true);
     }
-  }, [isDetailOpen, isMounted, isDesktop, activeDetailDrawerRef]);
+  }, [isDetailOpen, isMounted, isDesktop, activeDetailDrawerRef, layerCollapsed, activeLayerPanelRef, onToggleLayer]);
 
   // Synchronize controlled `isSidebarOpen` prop with imperative panel handle
   useEffect(() => {
@@ -259,22 +290,31 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     if (isLayerOpen && handle.isCollapsed()) {
       handle.expand();
       setLayerCollapsed(false);
+      // Decision E (2026-09-28): On constrained viewports (<1280px),
+      // opening layer panel auto-collapses detail drawer
+      if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+        if (!detailCollapsed) {
+          activeDetailDrawerRef.current?.collapse();
+          setDetailCollapsed(true);
+          onToggleDetail?.(false);
+        }
+      }
     } else if (!isLayerOpen && !handle.isCollapsed()) {
       handle.collapse();
       setLayerCollapsed(true);
     }
-  }, [isLayerOpen, isMounted, isDesktop, activeLayerPanelRef]);
+  }, [isLayerOpen, isMounted, isDesktop, activeLayerPanelRef, detailCollapsed, activeDetailDrawerRef, onToggleDetail]);
 
   // SSR / Pre-mount fallback skeleton to eliminate layout shift and hydration mismatches
   if (!isMounted) {
     return (
-      <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}>
+      <div className={cn('flex h-full w-full min-h-0 min-w-0 overflow-hidden bg-surface-50 select-none', className)}>
         {/* Sidebar skeleton */}
         <div className="hidden lg:flex w-64 h-full bg-surface-950 border-r border-surface-900 shrink-0" />
         {/* Layer panel skeleton */}
         <div className="hidden lg:flex w-72 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
         {/* Map canvas placeholder */}
-        <div className="flex-1 h-full bg-surface-100 dark:bg-surface-900" />
+        <div className="flex-1 h-full min-h-0 min-w-0 bg-surface-100 dark:bg-surface-900" />
       </div>
     );
   }
@@ -283,9 +323,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Avoids horizontal resizers; renders fixed slide-over sheets with backdrop overlays
   if (!isDesktop) {
     return (
-      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
+      <div className={cn('relative flex flex-col h-full w-full min-h-0 min-w-0 overflow-hidden bg-surface-50', className)}>
         {/* Primary Map Viewport Canvas */}
-        <div className="flex-1 relative h-full w-full overflow-hidden">
+        <div className="flex-1 relative h-full w-full min-h-0 min-w-0 overflow-hidden">
           {mapViewportContent}
         </div>
 
@@ -341,7 +381,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   return (
     <div
       className={cn(
-        'relative flex h-full w-full overflow-hidden bg-surface-50',
+        'relative flex h-full w-full min-h-0 min-w-0 overflow-hidden bg-surface-50',
         isDraggingHandle && 'select-none',
         className
       )}
@@ -350,7 +390,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         autoSaveId="map-workspace-layout"
         direction="horizontal"
         storage={workspaceLayoutStorage}
-        className="h-full w-full"
+        className="h-full w-full min-h-0 min-w-0"
       >
         {/* PANEL 1: CollapsibleSidebar */}
         <Panel
@@ -413,10 +453,10 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           id="map-viewport"
           order={3}
           minSize={30}
-          className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
+          className="relative h-full flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden bg-surface-100 dark:bg-surface-900"
         >
           {/* Map canvas content */}
-          <div className="relative h-full w-full overflow-hidden">
+          <div className="relative h-full w-full min-h-0 min-w-0 flex flex-col overflow-hidden">
             {mapViewportContent}
 
             {/* Map Interaction Shield during live resize dragging:

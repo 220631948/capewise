@@ -53,7 +53,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Loader2, Camera, MapPin, Maximize2 } from 'lucide-react';
+import { Loader2, Camera, MapPin, Maximize2, Building2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -150,12 +150,25 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
       </AnimatePresence>
 
       {!available && !loading ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-12 h-12 rounded-full bg-surface-200 flex items-center justify-center mb-3">
-             <Camera className="w-6 h-6 text-surface-400" />
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-surface-100 dark:bg-surface-800/60">
+          <div className="w-10 h-10 rounded-full bg-surface-200 dark:bg-surface-700 flex items-center justify-center mb-2">
+             <Camera className="w-5 h-5 text-surface-400" />
           </div>
-          <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
-          <p className="text-xs text-surface-500">No panoramic data collected for this exact coordinate.</p>
+          <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 mb-0.5">Street View Unavailable</h4>
+          <p className="text-[11px] text-surface-500 mb-3 max-w-[220px]">No panoramic imagery collected for this parcel frontage.</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 px-3 text-xs font-semibold text-primary-600 dark:text-primary-400 border-primary-500/30 hover:bg-primary-500/10 flex items-center gap-1.5 cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.dispatchEvent(new CustomEvent('capewise:map:pitch-3d', { detail: { coordinates: [lng, lat] } }));
+            }}
+          >
+            <Building2 className="w-3.5 h-3.5 text-primary-500" />
+            <span>Pitch 3D View (45° Massing)</span>
+          </Button>
         </div>
       ) : available && src ? (
         <>
@@ -196,7 +209,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[999] flex items-center justify-center bg-black/95 backdrop-blur-md p-6 pointer-events-auto cursor-default"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-black/95 backdrop-blur-md p-6 pointer-events-auto cursor-default"
           onClick={() => setExpanded(false)}
         >
           <motion.div 
