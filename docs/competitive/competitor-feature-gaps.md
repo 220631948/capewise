@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/competitor-feature-gaps.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Scores must be calculated transparently with component sub-scores.
  * ============================================================
- */
+ -->
 
 # Competitor Feature Gaps & Prioritization Engine
 

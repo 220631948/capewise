@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/competitive-landscape.md
  * PURPOSE:
@@ -35,7 +35,7 @@
  *   - Ground all competitor assessments in real market capabilities.
  *   - Reference canonical FY2025 CoCT rates and DMS 2015 scheme zoning rules.
  * ============================================================
- */
+ -->
 
 # South Africa & Cape Town Property Intelligence — Competitive Landscape
 

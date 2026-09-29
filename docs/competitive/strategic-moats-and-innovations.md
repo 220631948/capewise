@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/strategic-moats-and-innovations.md
  * PURPOSE:
@@ -29,7 +29,7 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial release for Antigravity Strategic Position Alignment.
  * ============================================================
- */
+ -->
 
 # CapeWise vs. Modern Property Intelligence, GIS & Urban Analytics Platforms
 ## Competitive Gap Analysis, Structural Differentiators, and Moat-Building Innovations

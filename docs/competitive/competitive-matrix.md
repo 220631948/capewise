@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/competitive-matrix.md
  * PURPOSE:
@@ -29,7 +29,7 @@
  * AI AGENT NOTES:
  *   - Strictly adhere to verified market capabilities; avoid strawman claims.
  * ============================================================
- */
+ -->
 
 # South Africa Property Intelligence — Feature & Capability Matrix
 

@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/competitor-workflow-research.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  * AI AGENT NOTES:
  *   - Ground workflow steps in observable public UI patterns and documented product flows.
  * ============================================================
- */
+ -->
 
 # Competitor Workflow Reconstruction & Friction Analysis
 

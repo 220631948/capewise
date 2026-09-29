@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/cape-town-competitors.md
  * PURPOSE:
@@ -32,7 +32,7 @@
  * AI AGENT NOTES:
  *   - Use precise South African legal terminology: SG26, DMS 2015, GV2025 roll.
  * ============================================================
- */
+ -->
 
 # City of Cape Town & Western Cape Competitor Deep Dive
 

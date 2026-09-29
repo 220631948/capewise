@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/competitive-evidence.md
  * PURPOSE:
@@ -34,7 +34,7 @@
  *   - All statutory figures must match official gazettes and canonical coctFY2025().
  *   - Endpoints must match actual production proxy configurations.
  * ============================================================
- */
+ -->
 
 # CapeWise Competitive & Statutory Evidence Catalog
 

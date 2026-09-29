@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/competitive/competitive-watchlist.md
  * PURPOSE:
@@ -33,7 +33,7 @@
  * AI AGENT NOTES:
  *   - Maintain realistic market observations without underestimating incumbents.
  * ============================================================
- */
+ -->
 
 # CapeWise Dynamic Competitive Watchlist & Trigger Matrices
 
