@@ -75,12 +75,23 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode, type RefObject } from 'react';
 import {
-  PanelGroup,
+  Group as PanelGroup,
   Panel,
-  PanelResizeHandle,
-  type ImperativePanelHandle,
-  type PanelGroupStorage,
+  Separator as PanelResizeHandle,
 } from 'react-resizable-panels';
+
+export interface ImperativePanelHandle {
+  collapse: () => void;
+  expand: (size?: number) => void;
+  isCollapsed: () => boolean;
+  getSize: () => number;
+  resize?: (size: number) => void;
+}
+
+export interface PanelGroupStorage {
+  getItem: (name: string) => string | null;
+  setItem: (name: string, value: string) => void;
+}
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
 
@@ -558,7 +569,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 1: Left Discovery Rail */}
           <Panel
             id="left-discovery"
-            order={1}
             minSize={16}
             maxSize={35}
             defaultSize={22}
@@ -602,7 +612,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 2: Map Area (Primary Interactive GIS Canvas) */}
           <Panel
             id="map-viewport"
-            order={2}
             minSize={30}
             className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
           >
@@ -648,7 +657,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 3: Right Context Intelligence Drawer */}
           <Panel
             id="detail-drawer"
-            order={3}
             minSize={20}
             maxSize={45}
             defaultSize={28}
@@ -695,7 +703,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 1: CollapsibleSidebar */}
           <Panel
             id="sidebar"
-            order={1}
             minSize={15}
             maxSize={30}
             defaultSize={20}
@@ -739,7 +746,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 2: LayerPanel (Property Intelligence) */}
           <Panel
             id="layer-panel"
-            order={2}
             minSize={15}
             maxSize={25}
             defaultSize={18}
@@ -783,7 +789,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 3: Map Area (Primary Interactive GIS Canvas) */}
           <Panel
             id="map-viewport"
-            order={3}
             minSize={30}
             className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
           >
@@ -847,7 +852,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 4: RightDetailDrawer */}
           <Panel
             id="detail-drawer"
-            order={4}
             minSize={20}
             maxSize={45}
             defaultSize={30}

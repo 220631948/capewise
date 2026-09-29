@@ -1,23 +1,23 @@
-/**
- * ============================================================
- * FILE: docs/architecture/technical-debt-audit.md
- * PURPOSE:
- *   Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
- *   and Documentation Drift Audit for CapeWise Urban Property Intelligence.
- *
- * RESPONSIBILITIES:
- *   - Quantify performance bottlenecks, bundle sizes, and architectural risks.
- *   - Identify dead code candidates and obsolete root scripts.
- *   - Report documentation drift against live code contracts.
- *   - Categorize accessibility findings by WCAG 2.1 severity.
- *   - Score technical debt using Business Impact × Remediation Effort matrix.
- *   - Deliver actionable Top 10 Debt-Reduction Opportunities.
- * ============================================================
- */
+<!--
+ ============================================================
+ FILE: docs/architecture/technical-debt-audit.md
+ PURPOSE:
+   Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
+   and Documentation Drift Audit for CapeWise Urban Property Intelligence.
+
+ RESPONSIBILITIES:
+   - Quantify performance bottlenecks, bundle sizes, and architectural risks.
+   - Identify dead code candidates and obsolete root scripts.
+   - Report documentation drift against live code contracts.
+   - Categorize accessibility findings by WCAG 2.1 severity.
+   - Score technical debt using Business Impact × Remediation Effort matrix.
+   - Deliver actionable Top 10 Debt-Reduction Opportunities.
+ ============================================================
+-->
 
 # CapeWise Technical Debt & Architecture Audit
 
-**Last Updated:** 2026-09-22  
+**Last Updated:** 2026-09-29
 **Repository:** CapeWise / GeoVerity Urban Property Intelligence Platform  
 **Target Runtime:** Node 22 + React 19 + Vite 6 + Express (Azure App Service / Firebase Hosting)  
 **Audit Scope:** Full codebase scan (`src/`, `server.ts`, `docs/`, `scripts/`, `functions/`)
@@ -31,11 +31,12 @@ This document provides a systematic, data-driven audit of technical debt, dead c
 All findings are evaluated using a standardized **Business Impact (1–5) × Remediation Effort (1–5)** scoring framework to establish the **Top 10 Debt-Reduction Opportunities** and track remediation progress across engineering sprints.
 
 Recent Autonomous Swarm accomplishments integrated into this audit:
+- **P0 Canonical Turf.js Import Refactor**: Eliminated sub-package `@turf/*` imports across 12+ files (`SpatialComputationService.ts`, `ZoningEnvelopeMassingService.ts`, `spatialAnalysisBus.ts`, `UdzTaxService.ts`, `cctOpenDataClient.ts`, etc.) in favor of canonical `@turf/turf` package imports, resolving runtime module errors and restoring 100% pass rate (40/40) on quality regression suites.
+- **P0 `react-resizable-panels` 4.x Migration**: Refactored `WorkspacePanelLayout.tsx` to align with `react-resizable-panels` 4.x exports (`Group`, `Panel`, `Separator`), fixing `vite build` production compilation failures.
 - **P0 Enhanced Search Autocomplete**: Sub-16ms query relevance ranking, synthetic SG26 cadastral parsing, zoning badges, and suburb tags in `OmniSearchPalette.tsx`.
 - **P0 Flood Risk Surface Visibility**: `evaluateFloodAndWaterTableRisk` service engine and `FloodWaterTableRiskCard` wired across `EnvironmentTab.tsx`, `ZoningTab.tsx`, and `RightDetailDrawer.tsx` surfacing statutory 1:50/1:100yr flood line corridors, Cape Flats low-lying stormwater catchment basins, seasonal shallow water table depth alerts (<1.5m), and Finished Floor Level (FFL) civil engineering controls.
 - **P1 Unified Right Context Rail**: `MapRightRail.tsx` consolidated floating GIS agent and market chat overlays into an accessible, tabbed container.
 - **P1 Parcel Statutory Badge Bar**: `ParcelStatutoryBadgeBar.tsx` delivers at-a-glance statutory property metrics (zoning, extent, rates/mo, FAR, height, flood tier).
-- **CI / GitHub Actions Recovery**: Restored workflows from broken `@v7` Dependabot bumps to canonical `@v4` / `@v5` / `@v2` versions.
 
 ---
 
@@ -69,16 +70,16 @@ Analysis of production client assets output:
 
 | Chunk / Asset Name | Size (Uncompressed) | Gzipped Size | Description & Bottleneck Risk |
 | :--- | :--- | :--- | :--- |
-| **`vendor-gis`** | **1,059.55 kB** | 288.72 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
-| **`vendor-firebase`** | **631.54 kB** | 192.81 kB | Firebase Auth & Firestore SDKs. Essential for auth & real-time sync. |
-| **`MapPage`** | **455.53 kB** | 125.18 kB | Main interactive WebGIS container chunk. Lazy-loaded via React Suspense. |
+| **`vendor-gis`** | **1,064.80 kB** | 290.88 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
+| **`vendor-firebase`** | **634.96 kB** | 194.24 kB | Firebase Auth & Firestore SDKs. Essential for auth & real-time sync. |
+| **`MapPage`** | **523.22 kB** | 143.17 kB | Main interactive WebGIS container chunk. Lazy-loaded via React Suspense. |
 | **`es` (pdfmake)** | **433.13 kB** | 180.32 kB | Client PDF generation engine. High priority candidate for dynamic `import()`. |
-| **`vendor-ui`** | **350.40 kB** | 113.70 kB | Radix UI primitives and shared UI widgets. |
-| **`vendor-turf`** | **346.81 kB** | 86.25 kB | Turf.js spatial calculation functions (modular `@turf/*` refactor ongoing). |
-| **`RightDetailDrawer`** | **248.17 kB** | 56.59 kB | Decomposed in Phase 3 into 6 lazy tab components; further optimized in Swarm session. |
+| **`vendor-ui`** | **354.98 kB** | 115.16 kB | Radix UI primitives and shared UI widgets. |
+| **`vendor-turf`** | **371.65 kB** | 95.20 kB | Turf.js canonical spatial calculation functions. |
+| **`RightDetailDrawer`** | **301.54 kB** | 66.83 kB | Decomposed into lazy tab components; further optimized in Swarm session. |
 
 ### B. Express Server Build Size
-*   **`dist/server.cjs`**: **18.7 MB** (32.3 MB sourcemap).
+*   **`dist/server.cjs`**: **20.1 MB** (35.1 MB sourcemap).
 *   **Cause**: `esbuild server.ts --bundle --platform=node` bundles node_modules into a single file without externalizing heavy dependencies or optimizing bundled static resources.
 *   **Target**: Mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size to <2 MB.
 
@@ -111,13 +112,15 @@ Analysis of production client assets output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier | Status |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
-| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
+| **TD-01b**| Refactor `@turf/*` subpackage imports to canonical `@turf/turf` | GIS / Runtime | 5 | 1 | **5** | Quick Win (P0) | **RESOLVED** |
+| **TD-01c**| Migrate `WorkspacePanelLayout.tsx` to `react-resizable-panels` 4.x | Build / UI | 5 | 1 | **5** | Quick Win (P0) | **RESOLVED** |
+| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 20.1 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
 | **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | Documented / In Progress |
 | **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
 | **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-07** | Lazy Load / Code Split Heavy Client PDF Libraries (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
-| **TD-08** | Reduce `@typescript-eslint/no-explicit-any` Warnings (766 Count) | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
+| **TD-08** | Reduce `@typescript-eslint/no-explicit-any` Warnings | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
 | **TD-09** | Optimize Spatial Computations & Viewport Render Debouncing | Performance / GIS | 4 | 3 | **12** | Strategic Project (P2) | In Progress |
 | **TD-10** | Standardize Component Named Exports & Remove Duplicate Exports | Maintainability | 2 | 2 | **4** | Strategic Project (P3) | In Progress |
 
@@ -125,16 +128,16 @@ Analysis of production client assets output:
 
 ## 6. Top 10 Debt-Reduction Opportunities
 
-### Opportunity 1: Replace Node `crypto` in Browser-Targeted Services (COMPLETED)
-*   **Category:** Build / Isomorphic Compatibility
-*   **Impact:** 4 | **Effort:** 1 | **Score:** 4
-*   **Description:** `ReportPreflightService.ts` imported Node's native `crypto` module, triggering Vite externalization warnings during client builds.
-*   **Action Taken:** Implemented `sha256Sync` pure TypeScript isomorphic helper in `src/utils/cryptoUtils.ts` and updated `ReportPreflightService.ts`. Verified 0 build warnings.
+### Opportunity 1: Refactor `@turf/*` Subpackage Imports & `react-resizable-panels` 4.x (COMPLETED)
+*   **Category:** GIS Runtime & Production Build Stability
+*   **Impact:** 5 | **Effort:** 1 | **Score:** 5
+*   **Description:** Subpackage imports (`@turf/helpers`, `@turf/buffer`, etc.) failed at runtime under Node 22 ESM resolution (`ERR_MODULE_NOT_FOUND`). `react-resizable-panels` 1.x exports (`PanelGroup`, `PanelResizeHandle`) failed under Vite build.
+*   **Action Taken:** Standardized all Turf imports on canonical `@turf/turf` across 12+ files; updated `WorkspacePanelLayout.tsx` to use `Group`, `Panel`, `Separator` from `react-resizable-panels` 4.x. Verified `pnpm run build` succeeds and 40/40 quality regression tests pass.
 
 ### Opportunity 2: Optimize Express Server Bundle Size (`dist/server.cjs`)
 *   **Category:** Performance / Server Architecture
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** `dist/server.cjs` is 18.7 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
+*   **Description:** `dist/server.cjs` is 20.1 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
 *   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and container startup overhead.
 
 ### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md`
