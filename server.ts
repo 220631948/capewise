@@ -6813,9 +6813,37 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+      const callerUser = await adminApp.auth().getUser(uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
 
-      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
+      // Validate requested role against allowlist
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (role && !ASSIGNABLE_ROLES.includes(role)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+
+      // Restrict super_admin assignment to super_admin callers
+      if (!isSuper && role === 'super_admin') {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
+      }
+
+      // Determine target role cleanly:
+      // If caller is super_admin, respect requested role (defaulting to tenant_admin)
+      // If caller is non-superadmin:
+      //   - retain existing caller role if present and not standard_user/unset when joining existing,
+      //   - or retain caller's existing non-superadmin role if already established.
+      let targetRole: string = 'tenant_admin';
+      if (isSuper) {
+        targetRole = role || 'tenant_admin';
+      } else {
+        // Non-superadmin caller: retain established role if present; otherwise default based on requested non-superadmin role or tenant_admin
+        const establishedRole = callerRole && ASSIGNABLE_ROLES.includes(callerRole) && callerRole !== 'super_admin' ? callerRole : null;
+        targetRole = establishedRole || (role && role !== 'super_admin' ? role : 'tenant_admin');
+      }
+
+      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId} as Role: ${targetRole}`);
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();

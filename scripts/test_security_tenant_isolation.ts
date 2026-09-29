@@ -97,6 +97,14 @@ async function main() {
   );
 
   assertEqual(
+    'contract/onboard-role-validated-and-restricted',
+    serverCode.includes("app.post('/api/onboard'") &&
+    serverCode.includes("Invalid role: must be standard_user, tenant_admin, or super_admin") &&
+    serverCode.includes("Only super_admin can assign super_admin"),
+    true
+  );
+
+  assertEqual(
     'contract/delete-property-notes-auth-verified',
     serverCode.includes("app.delete('/api/db/property-notes/:noteId'") &&
     serverCode.includes("Unauthorized: Missing ID token"),
