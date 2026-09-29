@@ -92,20 +92,29 @@ export class FifteenMinuteCityService {
       const covered = destinations.filter(d => d.distanceM <= maxDistance);
       const polygon = this.generateIsochronePolygon([lng, lat], maxDistance);
 
+      // PERF OPTIMIZATION (⚡ Bolt): Single-pass category aggregation.
+      // Replaces 12 sequential array `.filter().length` passes per time band with
+      // a single O(N) accumulation loop, eliminating 36 array allocations/iterations per profile.
       const categoryCoverage: Record<DestinationCategory, number> = {
-        school: covered.filter(d => d.category === 'school').length,
-        early_childhood: covered.filter(d => d.category === 'early_childhood').length,
-        clinic: covered.filter(d => d.category === 'clinic').length,
-        hospital: covered.filter(d => d.category === 'hospital').length,
-        library: covered.filter(d => d.category === 'library').length,
-        park_open_space: covered.filter(d => d.category === 'park_open_space').length,
-        sports_facility: covered.filter(d => d.category === 'sports_facility').length,
-        public_transport_stop: covered.filter(d => d.category === 'public_transport_stop').length,
-        employment_hub: covered.filter(d => d.category === 'employment_hub').length,
-        food_grocery: covered.filter(d => d.category === 'food_grocery').length,
-        civic_social_service: covered.filter(d => d.category === 'civic_social_service').length,
-        digital_access_centre: covered.filter(d => d.category === 'digital_access_centre').length,
+        school: 0,
+        early_childhood: 0,
+        clinic: 0,
+        hospital: 0,
+        library: 0,
+        park_open_space: 0,
+        sports_facility: 0,
+        public_transport_stop: 0,
+        employment_hub: 0,
+        food_grocery: 0,
+        civic_social_service: 0,
+        digital_access_centre: 0,
       };
+
+      for (const dest of covered) {
+        if (dest.category in categoryCoverage) {
+          categoryCoverage[dest.category]++;
+        }
+      }
 
       return {
         timeMinutes: minutes,
