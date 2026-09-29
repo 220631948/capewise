@@ -1,3 +1,9 @@
+<!--
+  FILE: docs/gis/map-centric-workflow-audit.md
+  PURPOSE: Map-Centric GIS Workflow Audit & Strategic Roadmap for CapeWise / GeoVerity.
+  RESPONSIBILITIES: Audits Property -> Parcel -> Zoning -> Planning -> Environmental Intelligence flows.
+-->
+
 # Map-Centric GIS Workflow Audit & Strategic Roadmap
 
 > **Document Version:** 1.0.0
@@ -134,49 +140,96 @@ The evaluation covers five sequential flow stages:
 
 ## 3. Capability Matrix & Risk Inventory
 
-| Flow Stage | Current System Capability | GIS Correctness / Data Risk | Analyst Productivity Bottleneck | Risk Severity |
-|---|---|---|---|---|
-| **1. Property Identification** | SG26 key generation with `C016` Cape Town prefix; Algolia fuzzy search; offline cadastre store | Coordinate swap (`[lat, lon]`); allotment Erf number ambiguity across suburbs | Lack of batch ERF search and multi-parcel selection | **Medium** |
-| **2. Parcel Geometry** | Zero-allocation viewport BBox filtering; `turf.kinks` topology check; EPSG:3857/4326 projections | Unclosed polygon rings in legacy WCGP cadastre; non-compliant winding order | Static boundaries; no interactive subdivision or vertex snapping | **Medium** |
-| **3. Zoning Massing** | CoCT DMS 2015 database (SR, GR, GB, MU, GI); statutory GFA caps; MapLibre 3D massing | 3D envelopes extrude raw parcel bounds without applying setbacks; overlay zones ignored | Manual setback offset math required for buildable footprint | **HIGH** |
-| **4. Urban Planning** | MPBL 2015 pre-screening; 0–100 potential score; 1-click District Studio link | 15-min city catchment relies on Euclidean buffers during network timeouts | Proposal form does not pre-populate from statutory DMS envelope | **Medium** |
-| **5. Environmental** | Parallel weather, fire, seismic, transit, and Sentinel-2 STAC/COG NDVI processing | 10m Sentinel-2 pixel scale mismatch on small urban parcels causing edge noise | On-demand EO fetching causes minor drawer load latency | **HIGH** |
+| Flow Stage | Current System Capability | GIS Risk Category | GIS Correctness / Data Risk | Analyst Productivity Bottleneck | Risk Severity |
+|---|---|---|---|---|---|
+| **1. Property Identification** | SG26 key generation with `C016` Cape Town prefix; Algolia fuzzy search; offline cadastre store | **Data / UX** | Coordinate swap (`[lat, lon]`); allotment Erf number ambiguity across suburbs | Lack of batch ERF search and multi-parcel selection | **Medium** |
+| **2. Parcel Geometry** | Zero-allocation viewport BBox filtering; `turf.kinks` topology check; EPSG:3857/4326 projections | **Accuracy** | Unclosed polygon rings in legacy WCGP cadastre; non-compliant winding order | Static boundaries; no interactive subdivision or vertex snapping | **Medium** |
+| **3. Zoning Massing** | CoCT DMS 2015 database (SR, GR, GB, MU, GI); statutory GFA caps; MapLibre 3D massing | **Accuracy / Data** | 3D envelopes extrude raw parcel bounds without applying setbacks; overlay zones ignored | Manual setback offset math required for buildable footprint | **HIGH** |
+| **4. Urban Planning** | MPBL 2015 pre-screening; 0–100 potential score; 1-click District Studio link | **Accuracy / Performance** | 15-min city catchment relies on Euclidean buffers during network timeouts | Proposal form does not pre-populate from statutory DMS envelope | **Medium** |
+| **5. Environmental** | Parallel weather, fire, seismic, transit, and Sentinel-2 STAC/COG NDVI processing | **Accuracy / Performance** | 10m Sentinel-2 pixel scale mismatch on small urban parcels causing edge noise | On-demand EO fetching causes minor drawer load latency | **HIGH** |
 
 ---
 
 ## 4. Top 5 GIS Strategic Enhancements
 
-To address the findings from this audit and elevate CapeWise into the premier GIS spatial intelligence platform for the African continent, we recommend the following top 5 GIS enhancements:
+To address the audit findings and maximize analyst productivity, we recommend five strategic GIS enhancements ranked by Impact × Effort.
 
-```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                          TOP 5 STRATEGIC GIS ENHANCEMENTS                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 1. REAL-TIME SETBACK POLYGON INSET ENGINE FOR 3D MASSING ENVELOPES                      │
-│    • Computes true buildable footprint by applying street/common boundary setbacks     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 2. VALHALLA / PG-ROUTING PEDESTRIAN ISOCHRONE ENGINE                                   │
-│    • Replaces Euclidean buffers with true network-graph walk times                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 3. AUTOMATED DMS OVERLAY ZONING CONFLICT RESOLVER                                      │
-│    • Integrates HPOZ, EMOZ, PT1/PT2 overlay rules directly into bulk calculations      │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 4. MULTI-PARCEL SITE ASSEMBLY & CADASTRAL CONSOLIDATION STUDIO                         │
-│    • Enables multi-erf selection, boundary union dissolve, and aggregate bulk analysis │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 5. HIGH-PRECISION PARCEL RASTER MASKING FOR SENTINEL-2 EO ANALYTICS                    │
-│    • Implements server-side COG polygon clipping to eliminate edge-pixel noise         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+### 4.1 Prioritization & Impact Matrix
+
+| Rank | Strategic Enhancement | Risk Category | Impact | Effort | Priority Score | Measurable User Value |
+|---|---|---|---|---|---|---|
+| **#1** | **Real-Time Setback Polygon Inset Engine for 3D Massing Envelopes** | Accuracy | **High** | **Low-Med** | **9.2 / 10** | 100% 3D statutory spatial accuracy; eliminates 20–45% ground footprint overstatement in commercial massing. |
+| **#2** | **Multi-Parcel Site Assembly & Cadastral Consolidation Studio** | UX / Productivity | **High** | **Medium** | **8.8 / 10** | Reduces multi-parcel site consolidation appraisal time from 2+ hours to under 30 seconds. |
+| **#3** | **Automated DMS Overlay Zoning Conflict Resolver** | Data / Rules | **High** | **Medium** | **8.5 / 10** | Prevents regulatory risk; automatically flags HPOZ/EMOZ height and parking departures during screening. |
+| **#4** | **Valhalla / PG-Routing Pedestrian Isochrone Engine** | Performance / Routing | **Med-High** | **Med-High** | **7.8 / 10** | Eliminates 20–35% walkability score inflation across railway/highway barriers with network-graph walking routes. |
+| **#5** | **High-Precision Parcel Raster Masking for Sentinel-2 EO Analytics** | Accuracy / EO Data | **Med-High** | **High** | **7.2 / 10** | Delivers accurate micro-parcel vegetation canopy and heat-island metrics without edge-pixel road noise. |
+
+---
+
+### 4.2 Detailed Technical Recommendations & Implementation Rationales
 
 ### Enhancement 1: Real-Time Setback Polygon Inset Engine for 3D Massing Envelopes
-- **Category:** GIS Geometry & 3D Visualization Correctness
+- **Rank:** #1 (Highest ROI)
+- **GIS Risk Category:** Accuracy (3D Geometry & Statutory Rights)
+- **Impact & Effort:** High Impact / Low-Medium Effort
 - **Problem:** `createZoningEnvelopeFeature()` currently extrudes the outer parcel boundary polygon. This overstates buildable footprint area because statutory setbacks (e.g. SR1 3.5m street, 1.5m common boundary) are ignored in the 3D model.
-- **Technical Solution:**
-  1. Implement `calculateBuildableSetbackPolygon(geometry, setbacks)` in `ZoningEnvelopeMassingService.ts`.
-  2. Use Turf.js line-offset and polygon buffer operations (negative offset) to compute inner setback rings for street facing vs common boundaries.
+- **Implementation Rationale:**
+  1. Leverage `ZoningEnvelopeMassingService.calculateBuildableFootprint(geometry, zoningCode, areaSqm)` using Turf.js negative polygon buffering (`-(setbackMeters / 1000)`).
+  2. Compute inner buildable polygon footprints and calculate sterilized area (`sterilizedAreaSqm = parcelArea - buildableArea`).
   3. Render dual-layer 3D fill-extrusions: outer semi-transparent parcel boundary + inner solid `#0e98d9` buildable setback envelope.
-- **Expected Impact:** Provides 100% statutory 3D accuracy, enabling property developers to visualize exact buildable footprint constraints immediately.
+- **Measurable User Value:** Eliminates spreadsheet-based setback calculations, offering 100% statutory 3D spatial fidelity and instant visual verification of buildable envelopes for property developers.
+
+---
+
+### Enhancement 2: Multi-Parcel Site Assembly & Cadastral Consolidation Studio
+- **Rank:** #2
+- **GIS Risk Category:** UX Friction & Analyst Productivity
+- **Impact & Effort:** High Impact / Medium Effort
+- **Problem:** Commercial developers and municipal planners frequently assemble multiple adjacent ERF parcels into a single development consolidation site. Currently, analysts must evaluate each parcel independently and manually sum land areas and GFA.
+- **Implementation Rationale:**
+  1. Utilize `mergeParcelGeometries(parcels)` in `siteAssemblyService.ts` backed by `turf.union()` to dissolve adjacent parcel boundary rings into a unified consolidated polygon.
+  2. Compute combined land area, aggregate statutory GFA, consolidated municipal valuation, and projected GDV lift via `calculateScenarioBulk()`.
+  3. Support multi-selection on map canvas via shift-click in `useSpatialSelection.ts`.
+- **Measurable User Value:** Cuts multi-erf deal assembly evaluation time from hours to under 30 seconds and generates signed multi-parcel PDF dossiers.
+
+---
+
+### Enhancement 3: Automated DMS Overlay Zoning Conflict Resolver
+- **Rank:** #3
+- **GIS Risk Category:** Data Quality & Statutory By-Law Rules
+- **Impact & Effort:** High Impact / Medium Effort
+- **Problem:** Overlay zones—such as Heritage Protection Overlays (HPOZ), Environmental Management Overlays (EMOZ), and Scenic Drive Overlays—impose binding restrictions that supersede base zoning rights, but currently require manual analyst lookup.
+- **Implementation Rationale:**
+  1. Query `HeritageService.checkHeritageStatus(lngLat)` and Cloud SQL PostGIS overlay spatial layers (`ST_Intersects`) during parcel inspection.
+  2. Automatically adjust `StatutoryBulkEnvelope` metrics (e.g., applying height caps if HPOZ applies or parking exemptions in PT1/PT2 transit corridors).
+  3. Display visual warning badges (`HPOZ PERMIT MANDATORY`, `PT1 PARKING EXEMPTION`) in `RightDetailDrawer.tsx`.
+- **Measurable User Value:** Eliminates manual cross-referencing against municipal gazettes and flags development hurdles immediately upon parcel click.
+
+---
+
+### Enhancement 4: Valhalla / PG-Routing Pedestrian Isochrone Engine
+- **Rank:** #4
+- **GIS Risk Category:** Spatial Network Analysis & Routing Accuracy
+- **Impact & Effort:** Medium-High Impact / Medium-High Effort
+- **Problem:** `FifteenMinuteCityService.ts` currently uses radial distance buffers when OSM Overpass queries time out. In non-grid urban layouts (e.g. Cape Town bowl, coastal slopes, township layouts), straight-line buffers cross impassable barriers (highways, railway tracks, steep contours).
+- **Implementation Rationale:**
+  1. Integrate a Valhalla routing engine or PostGIS `pgRouting` network graph populated with Western Cape OpenStreetMap footpaths and elevation contours.
+  2. Generate 5-minute, 10-minute, and 15-minute pedestrian isochrones reflecting real walking paths and terrain incline.
+  3. Perform point-in-polygon joins against amenities inside true isochrone polygons.
+- **Measurable User Value:** Provides realistic, barrier-aware 15-minute city walkability scores for urban planning reports.
+
+---
+
+### Enhancement 5: High-Precision Parcel Raster Masking for Sentinel-2 EO Analytics
+- **Rank:** #5
+- **GIS Risk Category:** Earth Observation & Remote Sensing Accuracy
+- **Impact & Effort:** Medium-High Impact / High Effort
+- **Problem:** Copernicus Sentinel-2 imagery (10m resolution) pixel grids do not align with small urban parcel boundaries ($200\text{m}^2 - 500\text{m}^2$). Mixed pixels spanning paved roads or neighboring buildings corrupt NDVI and urban heat resilience calculations.
+- **Implementation Rationale:**
+  1. Implement server-side Cloud Optimized GeoTIFF (COG) raster clipping using parcel polygon vector masks in STAC processing pipelines.
+  2. Compute sub-pixel area-weighted NDVI averages to filter out adjacent pavement pixels.
+  3. Surface confidence indicators (`HIGH_CONFIDENCE` vs `SUB_PIXEL_ESTIMATE`) in `PropertyEarthObservationSummary`.
+- **Measurable User Value:** Delivers trustworthy micro-scale ESG, vegetation vigor, and heat-island metrics for urban ESG reporting.
 
 ---
 
