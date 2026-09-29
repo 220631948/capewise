@@ -34,35 +34,35 @@ All identified vulnerabilities have been classified, documented with file and li
 ### 1. CRITICAL SEVERITY
 
 #### [CRIT-01] Dev-Login Endpoint Exposed Without Production Guard
-- **File Reference:** `server.ts` (lines 718–720)
+- **File Reference:** `server.ts` (lines 770–778)
 - **Description:** `/api/dev-login` and `/api/auth/dev-login` allowed logging in with hardcoded credentials for SuperAdmin (`fdavids0214@gmail.com`) and TenantAdmin (`admin@companya.com`). The route declaration was missing a `process.env.NODE_ENV !== 'production'` check, permitting unauthenticated token generation in production environments.
 - **Impact:** Complete account takeover and arbitrary claim elevation to `super_admin`.
 - **Evidence:** Calling `POST /api/dev-login` with `{ "email": "fdavids0214@gmail.com", "password": "CapeWise_Admin_2026!" }` returned a signed custom token with `super_admin` claims.
 - **Remediation:** Wrapped routes with `if (process.env.NODE_ENV !== 'production')` and added an explicit HTTP 403 fallback handler in production.
 
 #### [CRIT-02] Unauthenticated Administrative Seeding Endpoint
-- **File Reference:** `server.ts` (line 4561)
+- **File Reference:** `server.ts` (lines 4857–4870)
 - **Description:** `POST /api/seed` created or updated default super_admin and tenant_admin user accounts in Firebase Auth and Firestore with newly generated passwords. The handler lacked `verifyIdToken` check and production guards.
 - **Impact:** System-wide user credential overwrite and admin hijacking by unauthenticated external actors.
 - **Evidence:** Sending an unauthenticated `POST /api/seed` request triggered user record mutations in Firebase Admin SDK.
 - **Remediation:** Added `process.env.NODE_ENV === 'production'` block (returns 403) and required valid Bearer ID token with `super_admin` role verification.
 
 #### [CRIT-03] Unauthenticated GeoJSON Layer Processing Mutating Firestore
-- **File Reference:** `server.ts` (line 727)
+- **File Reference:** `server.ts` (lines 779–795)
 - **Description:** `POST /api/process-geojson` updated status and feature metrics in Firestore `imported_geojson/{layerId}` without checking Authorization headers or tenant boundaries.
 - **Impact:** Cross-tenant document mutation and unauthorized modification of GeoJSON layer statuses.
 - **Evidence:** `POST /api/process-geojson` with `{ "layerId": "layer-123", "geojson": { "features": [] } }` updated Firestore documents without an HTTP Authorization header.
 - **Remediation:** Injected `adminApp.auth().verifyIdToken(idToken)` check and verified caller's `tenantId` against the target document's `tenantId`.
 
 #### [CRIT-04] Unauthenticated Tile Recomputation & System Event Injection
-- **File Reference:** `server.ts` (line 770)
+- **File Reference:** `server.ts` (lines 820–835)
 - **Description:** `POST /api/recompute-tiles` accepted arbitrary `tenantId` and `dataCollection` in the request body and inserted `system_events` records into Firestore without authentication.
 - **Impact:** Cross-tenant event spoofing and potential resource exhaustion.
 - **Evidence:** Unauthenticated `POST /api/recompute-tiles` created `system_events` Firestore documents under arbitrary tenant IDs.
 - **Remediation:** Required Bearer token verification and validated caller tenant matching `req.body.tenantId`.
 
 #### [CRIT-05] Unauthenticated Property Notes Deletion Route
-- **File Reference:** `server.ts` (line 5231)
+- **File Reference:** `server.ts` (lines 5525–5535)
 - **Description:** `DELETE /api/db/property-notes/:noteId` executed deletion operations in Firestore (`property_notes`) and Cloud SQL without verifying caller identity or note ownership.
 - **Impact:** Unauthenticated deletion of property notes across tenants.
 - **Evidence:** Sending `DELETE /api/db/property-notes/note-456` without auth headers successfully triggered `deletePropertyNote()`.
@@ -87,7 +87,7 @@ All identified vulnerabilities have been classified, documented with file and li
 - **Remediation:** Enforced `request.resource.data.get('verifiedBy', '') == request.auth.uid` on both create and update operations.
 
 #### [HIGH-03] Unauthenticated Read Access on Property Notes, Observations, and CRM Leads
-- **File Reference:** `server.ts` (lines 5181, 5250, 5300)
+- **File Reference:** `server.ts` (lines 5475, 5544, 5594)
 - **Description:** `GET /api/db/property-notes/:propertyId`, `GET /api/db/field-observations/:propertyId`, and `GET /api/db/property-leads/:propertyId` returned confidential property notes, risk observations, and CRM financial leads without Bearer token verification.
 - **Impact:** Unauthenticated information disclosure of private deal lead contacts, budgets, and field notes.
 - **Evidence:** Unauthenticated GET request to `/api/db/property-leads/prop-789` returned client names and budget figures.
