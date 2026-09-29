@@ -77,7 +77,9 @@ import {
   Activity, 
   ChevronRight,
   Info,
-  Building2
+  Building2,
+  SlidersHorizontal,
+  Filter
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSiteReport } from '@/hooks/useSiteReport';
@@ -142,6 +144,19 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [cadastreRecords, setCadastreRecords] = useState<OfflineParcelMetadata[]>([]);
   const [isSearchingCadastre, setIsSearchingCadastre] = useState<boolean>(false);
+
+  // Local state for interactive controls when props are defaults
+  const [localRadiusKm, setLocalRadiusKm] = useState<number>(searchRadiusKm);
+  const [localZoningMatch, setLocalZoningMatch] = useState<boolean>(filterZoningMatch);
+
+  // Synchronize local control state with prop changes
+  useEffect(() => {
+    setLocalRadiusKm(searchRadiusKm);
+  }, [searchRadiusKm]);
+
+  useEffect(() => {
+    setLocalZoningMatch(filterZoningMatch);
+  }, [filterZoningMatch]);
 
   // Extract and validate subject parcel centroid coordinates (EPSG:4326 [lng, lat])
   const parcelCenter = parcel?.center;
@@ -339,7 +354,10 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
     }
 
     // 3. Search buffer determination: default 1km, relax up to 2km if fewer than 5 candidates
-    const requestedBufferM = Math.min(2000, Math.max(500, (searchRadiusKm || 1) * 1000));
+    const activeRadiusKm = localRadiusKm || 1;
+    const activeZoningMatch = localZoningMatch;
+
+    const requestedBufferM = Math.min(5000, Math.max(500, activeRadiusKm * 1000));
     const candidatesWithinRequestedBuffer = nonSubjectCandidates.filter((c) => c.distanceMeters <= requestedBufferM);
     const effectiveBufferM = (candidatesWithinRequestedBuffer.length < 5 && requestedBufferM < 2000)
       ? 2000
@@ -456,7 +474,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
     // 5. Apply interactive filters before ranking
     const filteredComparables = scoredComparables.filter((comp) => {
-      if (filterZoningMatch && !comp.zoningMatch) return false;
+      if (activeZoningMatch && !comp.zoningMatch) return false;
       if (comp.features.areaDeltaPercent > maxAreaPctDelta) return false;
       if (comp.features.valVariancePercent > maxValPctDelta) return false;
       if (comp.distanceMeter < minDistanceM) return false;
@@ -474,7 +492,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       effectiveBufferKm,
       activeArea: allotment
     };
-  }, [parcel, isValidLocation, lng, lat, cadastreRecords, filterZoningMatch, maxAreaPctDelta, maxValPctDelta, minDistanceM, searchRadiusKm]);
+  }, [parcel, isValidLocation, lng, lat, cadastreRecords, localZoningMatch, maxAreaPctDelta, maxValPctDelta, minDistanceM, localRadiusKm]);
 
   const handleFlyToClick = useCallback((candidate: ComparableResult) => {
     // Dispatch standard spatial event mapped internally to fly to geometry
@@ -565,6 +583,66 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
             <span className="text-cyan-400 font-mono px-1">({lng?.toFixed(4)}°, {lat?.toFixed(4)}°)</span>. 
             Comparables reflect real City of Cape Town cadastre records scored against the active parcel.
           </p>
+        </div>
+
+        {/* Interactive Filter Bar */}
+        <div className="bg-surface-950/60 p-3 rounded-xl border border-surface-800 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-surface-300">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-surface-400">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
+              <span>CMA Parameters</span>
+            </div>
+            <span className="text-[10px] text-surface-400 font-mono">
+              Radius: {localRadiusKm >= 1 ? `${localRadiusKm} km` : `${localRadiusKm * 1000} m`}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {/* Radius selector */}
+            <div className="space-y-1">
+              <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block">Search Radius</span>
+              <div className="grid grid-cols-4 gap-1">
+                {[
+                  { label: '500m', val: 0.5 },
+                  { label: '1 km', val: 1.0 },
+                  { label: '2 km', val: 2.0 },
+                  { label: '5 km', val: 5.0 }
+                ].map(opt => (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => setLocalRadiusKm(opt.val)}
+                    className={cn(
+                      "text-[10px] font-semibold py-1 px-1.5 rounded border transition-all cursor-pointer text-center font-mono",
+                      localRadiusKm === opt.val
+                        ? "bg-cyan-950/80 text-cyan-300 border-cyan-700 shadow-xs"
+                        : "bg-surface-900 text-surface-400 border-surface-800 hover:bg-surface-800"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Zoning match toggle */}
+            <div className="space-y-1">
+              <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block">Zoning Filter</span>
+              <button
+                type="button"
+                onClick={() => setLocalZoningMatch(!localZoningMatch)}
+                className={cn(
+                  "w-full text-[10px] font-semibold py-1 px-2 rounded border flex items-center justify-center gap-1.5 cursor-pointer transition-all font-mono h-7",
+                  localZoningMatch
+                    ? "bg-emerald-950/80 text-emerald-300 border-emerald-700"
+                    : "bg-surface-900 text-surface-400 border-surface-800 hover:bg-surface-800"
+                )}
+              >
+                <Filter className="w-3 h-3" />
+                <span>{localZoningMatch ? `Strict: ${parcel?.zoning || 'Exact Zone'}` : 'All Zonings'}</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Comparable Matrix Scored List */}
