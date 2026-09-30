@@ -72,6 +72,7 @@
  *     layout with WorkspacePanelLayout using react-resizable-panels (autoSaveId="map-workspace-layout");
  *     orchestrates 4 panels (CollapsibleSidebar, Property Intelligence LayerPanel, Map Viewport,
  *     RightDetailDrawer) with local persistence, map drag shielding, and mobile sheet isolation.
+ *   - 2026-09-29 (Swarm P0-B): Wired handleToggleLayer into RightDetailDrawer for deep cross-link layer activation from Floodline and Environmental advisories.
  *   - 2026-09-20: Registered Market Chat as a major overlay (MajorOverlayId 'market-chat') and
  *     wired MapPage to useOverlayRegistry so major overlays drive secondary HUD forceMinimize;
  *     activeMajorOverlay drives DrawToolbar/MapLegend minimization and drawMode syncs to setDrawTool.
@@ -101,6 +102,9 @@
  *   - P1 legacy buffer hidden (not deleted): RadiusResultsPanel and the
  *     legacy radius-buffer source are gated off; context-menu radius entry
  *     routes through ParametricBufferPanel with EPSG:4326 guards
+ *   - 2026-09-29 (Decisions D13, D17, D19): Mounted canvas-relative SpatialActionHUD inside UnifiedMapContainer with 1-click buffer/valuation and + Actions popover menu.
+ *   - 2026-09-29 (Decision D11): Passed handleToggleLayer to RightDetailDrawer for deep floodline layer cross-link.
+ *   - 2026-09-29 (Decision D12): Wired map:massing-mode event listener and camera pitch easeTo (55 deg, 25 deg bearing) for 3D DMS envelope synchronization.
  *   - Router state idempotency: guarded focusErf, savedMapId, and focusDrawing transitions via refs to prevent re-render cascades (React #185)
  *   - 2026-09-03: Added activateLayers and targetCoordinates deep-linking support
  *     in location.state for seamless transitions from Planning Studio (isochrones,
@@ -254,6 +258,7 @@ const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGis
 const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
 const ValuationAppealStudioDrawer = lazy(() => import("@/components/valuation/ValuationAppealStudioDrawer").then(m => ({ default: m.ValuationAppealStudioDrawer })));
+const SpatialActionHUD = lazy(() => import("@/components/map/SpatialActionHUD").then(m => ({ default: m.SpatialActionHUD })));
 const GuidedTour = lazy(() => import("@/components/ui/GuidedTour").then(m => ({ default: m.GuidedTour })));
 const DrawingStyleEditor = lazy(() => import("@/components/map/DrawingStyleEditor").then(m => ({ default: m.DrawingStyleEditor })));
 const AnnotationEditor = lazy(() => import("@/components/annotations/AnnotationEditor").then(m => ({ default: m.AnnotationEditor })));
@@ -800,6 +805,7 @@ export const MapPage = () => {
   }, []);
 
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
+  const [activeMassingMode, setActiveMassingMode] = useState<'estimated' | 'dms2015'>('dms2015');
 
   const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
     setIs3dEnvelopeActive(active);
@@ -820,7 +826,8 @@ export const MapPage = () => {
           erfNumber: selectedErf.erfNumber,
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
           zoning: selectedErf.zoning || 'SR1',
-          geometry: selectedErf.geometry
+          geometry: selectedErf.geometry,
+          envelopeMode: activeMassingMode
         });
         return {
           type: "FeatureCollection" as const,
@@ -840,7 +847,8 @@ export const MapPage = () => {
             id: 'assembled-site',
             areaSqm: combinedAreaSqm,
             zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
-            geometry: mergedGeometry.geometry
+            geometry: mergedGeometry.geometry,
+            envelopeMode: activeMassingMode
           });
           return {
             type: "FeatureCollection" as const,
@@ -853,7 +861,7 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, selectedErf, assembledParcels, envelopeScenario]);
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, selectedErf, assembledParcels, envelopeScenario, activeMassingMode]);
 
   // Drawing state
   const [drawMode, setDrawMode] = useState<DrawMode>("select");
@@ -2213,14 +2221,30 @@ export const MapPage = () => {
       }
     };
 
+    const handleMassingMode = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.mode) {
+        setActiveMassingMode(detail.mode);
+      }
+      if (mapRef.current && detail?.pitch !== undefined) {
+        mapRef.current.easeTo({
+          pitch: detail.pitch,
+          bearing: detail.bearing ?? 25,
+          duration: 800
+        });
+      }
+    };
+
     window.addEventListener('gis:buffer', handleGisBuffer);
     window.addEventListener('gis:highlight', handleGisHighlight);
     window.addEventListener('gis:layers', handleGisLayers);
+    window.addEventListener('map:massing-mode', handleMassingMode);
 
     return () => {
       window.removeEventListener('gis:buffer', handleGisBuffer);
       window.removeEventListener('gis:highlight', handleGisHighlight);
       window.removeEventListener('gis:layers', handleGisLayers);
+      window.removeEventListener('map:massing-mode', handleMassingMode);
     };
   }, []);
 
@@ -6116,6 +6140,42 @@ export const MapPage = () => {
                 </div>
               </div>
             )}
+
+            {/* Canvas-Relative Spatial Action HUD (Decisions D13, D17, D19) */}
+            {selectedErf && !isZenMode && (
+              <Suspense fallback={null}>
+                <SpatialActionHUD
+                  selectedParcel={{
+                    erfNumber: selectedErf.erfNumber || String(selectedErf.id),
+                    suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town',
+                    valuationZar: Number(selectedErf.landValue || selectedErf.valuation || 1450000),
+                    zoningCode: selectedErf.zoning || 'SR1',
+                    extentM2: selectedErf.areaSqm ? Number(selectedErf.areaSqm) : undefined
+                  }}
+                  coordinates={
+                    Array.isArray(selectedErf.center)
+                      ? [selectedErf.center[0], selectedErf.center[1]]
+                      : selectedErf.center
+                        ? [selectedErf.center.lng, selectedErf.center.lat]
+                        : selectedParcelCenter || [viewState.longitude, viewState.latitude]
+                  }
+                  onClose={() => {
+                    setSelectedErf(null);
+                    setDrawerOpen(false);
+                  }}
+                  onOpenSuitability={() => {
+                    setSuitabilityStudioParcel({
+                      erfNumber: selectedErf.erfNumber || String(selectedErf.id),
+                      suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town',
+                      zoningCode: selectedErf.zoning || 'SR1',
+                      extentM2: selectedErf.areaSqm ? Number(selectedErf.areaSqm) : undefined,
+                      valuationZar: Number(selectedErf.landValue || selectedErf.valuation || 1450000)
+                    });
+                    setIsSuitabilityStudioOpen(true);
+                  }}
+                />
+              </Suspense>
+            )}
             </UnifiedMapContainer>
             )}
             </div>
@@ -6805,6 +6865,7 @@ export const MapPage = () => {
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
+                onToggleLayer={handleToggleLayer}
               />
             )}
           </Suspense>

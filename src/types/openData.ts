@@ -82,3 +82,19 @@ export interface OpenDatasetFeaturePayload {
   geometryType: OpenDatasetGeometryType;
   color: string;
 }
+
+export type DatasetHealthStatus = 'HEALTHY' | 'DEGRADED' | 'OFFLINE';
+
+export interface OpenDatasetItemWithHealth extends OpenDatasetItem {
+  health: DatasetHealthStatus;
+  lastChecked?: string;
+  responseTimeMs?: number;
+  healthError?: string;
+}
+
+export interface OpenDataCatalogResponse {
+  datasets: OpenDatasetItemWithHealth[];
+  total: number;
+  healthyCount: number;
+  timestamp: string;
+}

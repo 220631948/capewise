@@ -33,6 +33,8 @@
  * CHANGE NOTES:
  *   - Validation happens server-side; component only handles request/response.
  *   - Invalid addresses surface explicit error feedback.
+ *   - 2026-09-30 (P0 Recovery): Added defensive null-guards and optional chaining
+ *     for verdict and addressData to prevent drawer crash when validation returns partial or error state.
  *
  * AI AGENT NOTES:
  *   - Keep loading/error UI consistent with other map panels.
@@ -74,17 +76,17 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
     }, [address]);
 
     if (loading) return <div className="h-24 animate-pulse bg-surface-50 rounded-xl border border-surface-200" />;
-    if (!result) return null;
+    if (!result || !result.verdict) return null;
 
     const verdict = result.verdict;
-    const addressData = result.address;
+    const addressData = result.address || {};
 
     return (
         <Card className="border-emerald-100 bg-emerald-50/20">
             <CardHeader className="pb-2">
                 <CardTitle className="text-xs font-bold uppercase tracking-widest text-emerald-800 flex items-center justify-between">
                     <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Authority Validation</span>
-                    {verdict.addressComplete ? (
+                    {verdict?.addressComplete ? (
                         <Badge className="bg-emerald-500 text-white border-0 text-[9px] h-4">Complete</Badge>
                     ) : (
                         <Badge variant="outline" className="text-amber-600 border-amber-200 text-[9px] h-4">Partial</Badge>
@@ -96,19 +98,19 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                     <SearchCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
                     <div>
                         <p className="text-[11px] font-bold text-surface-900 leading-none">Standardized Postal Address</p>
-                        <p className="text-[10px] text-surface-500 mt-1">{addressData.formattedAddress}</p>
+                        <p className="text-[10px] text-surface-500 mt-1">{addressData?.formattedAddress || address}</p>
                     </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
                     <div className="bg-surface-50/50 p-2 rounded border border-emerald-100/50">
                         <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Match Level</span>
-                        <span className="text-[10px] font-bold text-surface-700">{verdict.validationGranularity}</span>
+                        <span className="text-[10px] font-bold text-surface-700">{verdict?.validationGranularity || 'PREMISE'}</span>
                     </div>
                     <div className="bg-surface-50/50 p-2 rounded border border-emerald-100/50">
                         <span className="text-[8px] uppercase font-bold text-surface-400 block mb-0.5">Verification</span>
                         <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
-                            {verdict.hasUnconfirmedComponents ? (
+                            {verdict?.hasUnconfirmedComponents ? (
                                 <><AlertTriangle className="w-2.5 h-2.5 text-amber-500" /> Unconfirmed</>
                             ) : (
                                 <><CheckCircle2 className="w-2.5 h-2.5 text-emerald-500" /> Confirmed</>

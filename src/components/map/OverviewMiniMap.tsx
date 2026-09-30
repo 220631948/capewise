@@ -36,13 +36,17 @@
  *   - Extent box derives from the main viewport bbox.
  *   - Accessibility: added aria-label to minimize/maximize button for WCAG AA compliance
  *   - Supports className and style props for responsive dynamic docking without collision.
+ *   - 2026-09-30 (P0 crash guard): Default isOpen=false so the secondary
+ *     MapLibre instance does not mount until the user explicitly expands it;
+ *     prevents dual-WebGL 'overview-viewport-fill' ErrorBoundary crash on
+ *     parcel select (AGENTS.md single-canvas rule).
  *
  * AI AGENT NOTES:
  *   - Debounce extent updates during map pan.
  * ============================================================
  */
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import Map, { Source, Layer } from 'react-map-gl/maplibre';
+import Map, { Source, Layer, MapRef } from 'react-map-gl/maplibre';
 import { Minimize2, Maximize2, Compass } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -69,9 +73,17 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   className,
   style
 }) => {
-  const [isOpen, setIsOpen] = useState(true);
+  // P0 single-canvas guard (2026-09-30): start collapsed so no secondary
+  // WebGL context mounts on /app/map load or parcel select; user can expand.
+  const [isOpen, setIsOpen] = useState(false);
   const [isMiniMapReady, setIsMiniMapReady] = useState(false);
+  const [isStyleLoaded, setIsStyleLoaded] = useState(false);
+  const miniMapRef = useRef<MapRef | null>(null);
   const miniMapStyle = useMemo(() => getMapStyle(mapTheme), [getMapStyle, mapTheme]);
+  
+  useEffect(() => {
+    setIsStyleLoaded(false);
+  }, [miniMapStyle]);
   
   // Resizing state
   const [size, setSize] = useState({ width: 220, height: 180 });
@@ -251,13 +263,22 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       {isOpen && (
         <div className="flex-1 relative bg-surface-100">
           <Map
+            ref={miniMapRef}
             id="overview-mini-canvas"
             latitude={mainViewState.latitude}
             longitude={mainViewState.longitude}
             zoom={miniZoom}
             attributionControl={false}
             mapStyle={miniMapStyle}
-            onLoad={() => setIsMiniMapReady(true)}
+            onLoad={() => {
+              setIsMiniMapReady(true);
+              setIsStyleLoaded(true);
+            }}
+            onStyleData={() => {
+              if (miniMapRef.current?.isStyleLoaded()) {
+                setIsStyleLoaded(true);
+              }
+            }}
             onClick={handleMapClick}
             // Ensure lightweight performance
             interactive={true}
@@ -268,7 +289,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
             keyboard={false}
           >
             {/* Outline of current viewport extent */}
-            {isMiniMapReady && extentGeoJSON && (
+            {isMiniMapReady && isStyleLoaded && extentGeoJSON && (
               <Source id="overview-viewport-src" type="geojson" data={extentGeoJSON}>
                 <Layer
                   id="overview-viewport-fill"

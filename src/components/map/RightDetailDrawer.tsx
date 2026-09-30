@@ -65,6 +65,8 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-09-29 (Decision D15, D16): Displayed CMA confidence tier badges ('High Confidence' | 'Moderate' | 'Advisory Sample') and statistical outlier exclusion counts in the CMA Studio tab.
+ *   - 2026-09-29 (Decision D11): Added Cape Flats Stormwater Catchment Floodline Advisory banner to Overview tab with deep layer cross-link.
  *   - 2026-09-13 (Panel Layout Refactor): Adapted root container to fluid w-full h-full
  *     overflow-hidden for seamless embedding inside react-resizable-panels WorkspacePanelLayout;
  *     added overscroll-contain to inner scroll container to isolate scroll chaining.
@@ -103,6 +105,7 @@
  *   - Memoized valuationResult, stabilized planningRestrictions/transactions with EMPTY_ARRAY, and removed redundant duplicate PriceForecastChart to eliminate Recharts RenderedTicksReporter loop.
  *   - 2026-09-04 Performance: Code-split SiteAssemblyStudio via React.lazy to eliminate initial bundle bloat.
  *   - 2026-09-08 (Decision D-02): Integrated Street View and Nearby Places into dedicated 'Amenities & Street View' tab with on-demand expansion and 44px action buttons in Overview, eliminating drawer canvas obstruction.
+ *   - 2026-09-29 (Swarm P0-B / Decision D11): Mounted Cape Flats Stormwater Catchment Floodline Advisory banner on Overview tab with deep cross-link to Environmental tab and planning_floodlines layer toggle.
  *
  * AI AGENT NOTES:
  *   - Keep feature.geometry in EPSG:4326 [lng, lat] when dispatching
@@ -113,7 +116,7 @@
  */
 import React, { useState, useMemo, Suspense, useCallback } from 'react';
 import { Link } from 'react-router';
-import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale, Sparkles } from 'lucide-react';
+import { X, Info, ShieldCheck, MapPin, Building2, Map, Tag, CircleDollarSign, Plus, MessageSquare, Layers, CircleDashed, Activity, Copy, Check, ClipboardList, Users, Calendar, ArrowRight, ExternalLink, Ruler, Scale, Sparkles, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { Card } from '@/components/ui/Card';
@@ -177,6 +180,7 @@ const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
 
 export type RightDetailDrawerTab =
   | 'overview'
+  | 'intelligence'
   | 'massing3d'
   | 'planning'
   | 'assembly'
@@ -209,6 +213,7 @@ interface RightDetailDrawerProps {
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
+  onToggleLayer?: (layerId: string) => void;
 }
 
 interface DrawerErrorBoundaryProps {
@@ -265,7 +270,8 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
-  onTabChange
+  onTabChange,
+  onToggleLayer
 }) => {
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
@@ -528,6 +534,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
     { id: 'notes' as const, label: 'Annotations' },
   ] : [
     { id: 'overview' as const, label: 'Overview' },
+    { id: 'intelligence' as const, label: 'Property Intelligence' },
     { id: 'massing3d' as const, label: '3D Massing' },
     { id: 'planning' as const, label: 'Planning' },
     ...(assembledParcels.length > 0 ? [{ id: 'assembly' as const, label: `Assembly (${assembledParcels.length})` }] : []),
@@ -858,6 +865,56 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                     + Add Deal
                   </Button>
                 </div>
+
+                {/* Cape Flats Stormwater Catchment Floodline Advisory Banner (P0-B / Decision D11) */}
+                {isLowLyingCatchment && (
+                  <div
+                    className="p-3.5 rounded-xl border border-state-warning/40 bg-state-warning/10 dark:bg-state-warning/15 flex flex-col gap-2.5 shadow-xs animate-in fade-in duration-200"
+                    role="alert"
+                    aria-label="Cape Flats Stormwater Catchment Floodline Advisory"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <div className="p-1.5 rounded-lg bg-state-warning/20 text-state-warning shrink-0 mt-0.5">
+                        <AlertTriangle className="w-4 h-4" />
+                      </div>
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-surface-900 dark:text-surface-100 font-display">
+                            Stormwater Catchment & Floodline Advisory
+                          </span>
+                          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-state-warning/20 text-state-warning border border-state-warning/30">
+                            1:100yr Catchment
+                          </span>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
+                          This parcel intersects the low-lying Cape Flats stormwater retention basin.
+                          Development proposals require Finished Floor Level (FFL) verification with
+                          the CoCT Catchment, Stormwater &amp; River Management branch.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-1 border-t border-state-warning/20 text-[10px] text-surface-500 dark:text-surface-400">
+                      <span className="flex items-center gap-1 font-mono">
+                        <Waves className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                        High Water-Table Risk
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setActiveTab('env');
+                          onToggleLayer?.('planning_floodlines');
+                          window.dispatchEvent(new CustomEvent('gis:layers', { detail: { layers: ['flood'] } }));
+                        }}
+                        className="min-h-[36px] text-[11px] font-bold text-state-warning hover:bg-state-warning/20 border-state-warning/40 px-2.5 py-1 rounded-lg cursor-pointer flex items-center gap-1"
+                      >
+                        Inspect Flood Overlay
+                        <ArrowRight className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
                 {/* === CORE PROPERTY IDENTITY — MAP → DETAIL handoff, deterministic, live-labeled === */}
                 {(() => {
@@ -1503,6 +1560,12 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
               </div>
             )}
 
+            {activeTab === 'intelligence' && feature && (
+              <div id="panel-intelligence" role="tabpanel" aria-label="Property Intelligence Dossier" className="space-y-4 animate-in fade-in">
+                <PropertySpatialContextCard feature={feature} />
+              </div>
+            )}
+
             {activeTab === 'massing3d' && feature && (
               <div id="panel-massing3d" role="tabpanel" aria-label="3D Massing & Statutory Zoning Envelope" className="space-y-4 animate-in fade-in">
                 <Parcel3DMassingCard
@@ -2023,9 +2086,21 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         Comparable Sales & CMA Studio
                       </h3>
                     </div>
-                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                      {filteredComps.length} Comps Found
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={cn(
+                        "text-[10px] font-bold font-mono px-2 py-0.5 rounded-full border",
+                        analysis.confidenceTier === 'high'
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                          : analysis.confidenceTier === 'moderate'
+                            ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/20"
+                            : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
+                      )}>
+                        {analysis.confidenceTier === 'high' ? 'High Confidence' : analysis.confidenceTier === 'moderate' ? 'Moderate' : 'Advisory Sample'}
+                      </span>
+                      <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                        {filteredComps.length} Comps
+                      </span>
+                    </div>
                   </div>
 
                   {/* Interactive Filter Bar */}
@@ -2137,6 +2212,11 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = ({
                         </span>
                         <span className="text-[9px] text-surface-500 dark:text-surface-400 block mt-0.5">
                           Sample size: {filteredComps.length} transactions
+                          {(analysis.outliersExcludedCount > 0 || analysis.iqrTrimmedCount > 0) && (
+                            <span className="text-amber-600 dark:text-amber-400 ml-1 font-mono">
+                              ({analysis.outliersExcludedCount + analysis.iqrTrimmedCount} outliers clamped)
+                            </span>
+                          )}
                         </span>
                       </div>
                     </div>

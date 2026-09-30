@@ -45,7 +45,14 @@
  * ============================================================
  */
 
-import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } from '@/types/openData';
+import type {
+  OpenDatasetItem,
+  OpenDatasetFeaturePayload,
+  OpenDatasetCategory,
+  DatasetHealthStatus,
+  OpenDatasetItemWithHealth,
+  OpenDataCatalogResponse
+} from '@/types/openData';
 import type { Feature } from 'geojson';
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
@@ -568,3 +575,166 @@ export function exportDatasetToCsv(payload: OpenDatasetFeaturePayload): void {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+// ---------------------------------------------------------------------------
+// Health Probing and Catalog Federation
+// ---------------------------------------------------------------------------
+
+const HEALTH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+let lastProbeTimestamp = 0;
+let isProbing = false;
+
+interface CachedHealth {
+  health: DatasetHealthStatus;
+  lastChecked: string;
+  responseTimeMs?: number;
+  healthError?: string;
+}
+
+const datasetHealthCache = new Map<string, CachedHealth>();
+
+/**
+ * Probes an individual ArcGIS service endpoint to assess availability.
+ */
+async function probeDatasetHealth(dataset: OpenDatasetItem): Promise<CachedHealth> {
+  const start = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4000); // 4-second safety timeout
+
+  try {
+    const probeUrl = `${dataset.serviceUrl}/${dataset.layerId}?f=json`;
+    const res = await fetch(probeUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    const duration = Date.now() - start;
+
+    if (!res.ok) {
+      return {
+        health: 'DEGRADED',
+        lastChecked: new Date().toISOString(),
+        responseTimeMs: duration,
+        healthError: `HTTP ${res.status}: ${res.statusText}`
+      };
+    }
+
+    const data = await res.json().catch(() => null);
+    if (!data || data.error) {
+      return {
+        health: 'DEGRADED',
+        lastChecked: new Date().toISOString(),
+        responseTimeMs: duration,
+        healthError: data?.error?.message || 'Invalid layer JSON returned'
+      };
+    }
+
+    return {
+      health: duration > 2500 ? 'DEGRADED' : 'HEALTHY',
+      lastChecked: new Date().toISOString(),
+      responseTimeMs: duration
+    };
+  } catch (err: any) {
+    clearTimeout(timeoutId);
+    const duration = Date.now() - start;
+    const isTimeout = err?.name === 'AbortError' || err?.message?.includes('aborted');
+    return {
+      health: isTimeout ? 'DEGRADED' : 'OFFLINE',
+      lastChecked: new Date().toISOString(),
+      responseTimeMs: duration,
+      healthError: err?.message || 'Connection failed'
+    };
+  }
+}
+
+/**
+ * Asynchronously probes all datasets in batches of 4 to avoid overwhelming upstream endpoints.
+ */
+export async function probeCatalogHealth(): Promise<OpenDataCatalogResponse> {
+  if (isProbing) {
+    return getCachedCatalog();
+  }
+
+  isProbing = true;
+  lastProbeTimestamp = Date.now();
+
+  try {
+    const batchSize = 4;
+    for (let i = 0; i < CURATED_OPEN_DATASETS.length; i += batchSize) {
+      const batch = CURATED_OPEN_DATASETS.slice(i, i + batchSize);
+      await Promise.allSettled(
+        batch.map(async (dataset) => {
+          const health = await probeDatasetHealth(dataset);
+          datasetHealthCache.set(dataset.id, health);
+        })
+      );
+    }
+  } finally {
+    isProbing = false;
+  }
+
+  return getCachedCatalog();
+}
+
+/**
+ * Returns the cached catalog immediately with optimistic default health.
+ */
+function getCachedCatalog(): OpenDataCatalogResponse {
+  const datasets: OpenDatasetItemWithHealth[] = CURATED_OPEN_DATASETS.map((dataset) => {
+    const cached = datasetHealthCache.get(dataset.id);
+    return {
+      ...dataset,
+      health: cached?.health || 'HEALTHY',
+      lastChecked: cached?.lastChecked || new Date().toISOString(),
+      responseTimeMs: cached?.responseTimeMs,
+      healthError: cached?.healthError
+    };
+  });
+
+  const healthyCount = datasets.filter((d) => d.health === 'HEALTHY').length;
+
+  return {
+    datasets,
+    total: datasets.length,
+    healthyCount,
+    timestamp: new Date().toISOString()
+  };
+}
+
+/**
+ * Returns catalog with health.
+ * Non-blocking: returns cached/optimistic immediately, triggers background probe if TTL expired.
+ */
+export async function getCatalogWithHealth(): Promise<OpenDataCatalogResponse> {
+  const now = Date.now();
+  const needsRefresh = now - lastProbeTimestamp > HEALTH_CACHE_TTL_MS;
+
+  if (needsRefresh && !isProbing) {
+    // Non-blocking trigger: let the promise run in background
+    void probeCatalogHealth().catch((err) => {
+      console.warn('[OpenDataCatalogService] Background catalog health probe error:', err);
+    });
+  }
+
+  return getCachedCatalog();
+}
+
+/**
+ * Force an immediate upstream health refresh for all datasets.
+ */
+export async function refreshCatalogHealth(): Promise<OpenDataCatalogResponse> {
+  return probeCatalogHealth();
+}
+
+export const openDataCatalogService = {
+  CURATED_OPEN_DATASETS,
+  getOpenDatasetById,
+  queryOpenDatasetGeoJson,
+  searchLiveArcGisHub,
+  exportDatasetToGeoJson,
+  exportDatasetToCsv,
+  getCatalogWithHealth,
+  refreshCatalogHealth,
+  probeCatalogHealth
+};

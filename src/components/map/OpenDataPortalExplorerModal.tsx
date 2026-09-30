@@ -78,7 +78,13 @@ import {
   Satellite,
   FileCode
 } from 'lucide-react';
-import type { OpenDatasetItem, OpenDatasetCategory, OpenDatasetFeaturePayload } from '@/types/openData';
+import type {
+  OpenDatasetItem,
+  OpenDatasetCategory,
+  OpenDatasetFeaturePayload,
+  OpenDatasetItemWithHealth,
+  OpenDataCatalogResponse
+} from '@/types/openData';
 import type { DiscoveredGeospatialLayer, ProviderHealthStatus } from '@/types/geospatialProvider';
 import {
   CURATED_OPEN_DATASETS,
@@ -133,6 +139,36 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [eeLayers, setEeLayers] = useState<DiscoveredGeospatialLayer[]>([]);
   const [isLoadingEe, setIsLoadingEe] = useState(false);
 
+  // Live Catalog and Health State
+  const [curatedList, setCuratedList] = useState<OpenDatasetItemWithHealth[]>(() =>
+    CURATED_OPEN_DATASETS.map((d) => ({ ...d, health: 'HEALTHY' as const }))
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let isCurrent = true;
+
+    async function loadLiveCatalog() {
+      try {
+        const res = await fetch('/api/spatial/catalog');
+        if (res.ok) {
+          const data: OpenDataCatalogResponse = await res.json();
+          if (isCurrent && data.datasets && Array.isArray(data.datasets)) {
+            setCuratedList(data.datasets);
+          }
+        }
+      } catch (err) {
+        console.warn('[OpenDataPortalExplorer] Live catalog fetch failed, keeping local fallback:', err);
+      }
+    }
+
+    void loadLiveCatalog();
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOpen]);
+
   // Custom Feed state
   const [customFeedUrl, setCustomFeedUrl] = useState('');
   const [customFeedTitle, setCustomFeedTitle] = useState('');
@@ -154,7 +190,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Filter curated datasets
   const filteredCurated = useMemo(() => {
-    return CURATED_OPEN_DATASETS.filter(item => {
+    return curatedList.filter(item => {
       const matchesCategory = selectedCategory === 'all' || item.category === selectedCategory;
       const q = searchQuery.toLowerCase().trim();
       const matchesQuery =
@@ -164,7 +200,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         item.tags.some(t => t.toLowerCase().includes(q));
       return matchesCategory && matchesQuery;
     });
-  }, [selectedCategory, searchQuery]);
+  }, [curatedList, selectedCategory, searchQuery]);
 
   // Execute live ArcGIS search when tab is active and query changes
   const executeLiveSearch = useCallback(async (query: string) => {
@@ -234,6 +270,15 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
       if (onAddDatasetToMap) {
         onAddDatasetToMap(dataset, payload);
+      }
+
+      const itemHealth = (dataset as any).health;
+      if (itemHealth === 'DEGRADED' || itemHealth === 'OFFLINE') {
+        toast({
+          variant: 'warning',
+          title: `Upstream Feed ${itemHealth}`,
+          description: `Note: The upstream service for "${dataset.title}" is currently ${itemHealth.toLowerCase()}. Layer features may load intermittently or partially.`
+        });
       }
 
       toast({
@@ -582,9 +627,36 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                                   {item.title}
                                 </h3>
                               </div>
-                              <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
-                                {item.geometryType.toUpperCase()}
-                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {item.health && (
+                                  <span
+                                    className={cn(
+                                      'text-[9px] font-mono px-1.5 py-0.5 rounded flex items-center gap-1 border',
+                                      item.health === 'HEALTHY'
+                                        ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800/60'
+                                        : item.health === 'DEGRADED'
+                                        ? 'bg-amber-950/60 text-amber-400 border-amber-800/60'
+                                        : 'bg-rose-950/60 text-rose-400 border-rose-800/60'
+                                    )}
+                                    title={`Upstream health: ${item.health}`}
+                                  >
+                                    <span
+                                      className={cn(
+                                        'w-1.5 h-1.5 rounded-full',
+                                        item.health === 'HEALTHY'
+                                          ? 'bg-emerald-400'
+                                          : item.health === 'DEGRADED'
+                                          ? 'bg-amber-400'
+                                          : 'bg-rose-400'
+                                      )}
+                                    />
+                                    {item.health}
+                                  </span>
+                                )}
+                                <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
+                                  {item.geometryType.toUpperCase()}
+                                </span>
+                              </div>
                             </div>
 
                             <p className="text-xs text-surface-400 line-clamp-2 mb-3">

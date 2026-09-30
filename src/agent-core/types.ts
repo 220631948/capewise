@@ -80,7 +80,8 @@ export type AgentIntent =
 export type AgentBadge =
   | 'budget-limited'
   | 'partial'
-  | 'general-knowledge';
+  | 'general-knowledge'
+  | 'relaxed-constraint';
 
 export interface EvidenceItem {
   id: string;

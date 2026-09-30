@@ -41,7 +41,8 @@
  * ============================================================
  */
 import React, { useEffect, useState } from 'react';
-import { Map, Map3D, useMap } from '@vis.gl/react-google-maps';
+import { APIProvider, Map, Map3D, useMap } from '@vis.gl/react-google-maps';
+import { AlertTriangle } from 'lucide-react';
 import { isWebGL2Available } from '@/utils/webgl';
 
 export interface CoreMapViewerProps {
@@ -57,9 +58,10 @@ export interface CoreMapViewerProps {
   geoJsonData?: any; // To accept dynamic GeoJSON layers
 }
 
-export function CoreMapViewer({ mapState, onMapStateChange, geoJsonData }: CoreMapViewerProps) {
+const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || '';
+
+function InnerCoreMapViewer({ mapState, onMapStateChange, geoJsonData, webglAvailable }: CoreMapViewerProps & { webglAvailable: boolean }) {
   const map = useMap();
-  const [webglAvailable] = useState(() => isWebGL2Available());
 
   useEffect(() => {
     if (map && geoJsonData) {
@@ -122,5 +124,44 @@ export function CoreMapViewer({ mapState, onMapStateChange, geoJsonData }: CoreM
         });
       }}
     />
+  );
+}
+
+export function CoreMapViewer({ mapState, onMapStateChange, geoJsonData }: CoreMapViewerProps) {
+  const [webglAvailable] = useState(() => isWebGL2Available());
+
+  if (!GOOGLE_MAPS_API_KEY) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center bg-surface-950/90 backdrop-blur-md p-6 z-20 text-white">
+        <div className="text-center max-w-md bg-surface-900 border border-surface-800 p-8 rounded-2xl shadow-2xl">
+          <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
+            <AlertTriangle className="h-5 w-5" />
+          </div>
+          <h3 className="text-sm font-bold text-white mb-2">Google Maps Platform Key Required</h3>
+          <p className="text-[11px] text-surface-400 mb-6 leading-relaxed">
+            Photorealistic Google 3D mode requires a configured <code className="text-amber-400 font-mono">VITE_GOOGLE_MAPS_PLATFORM_KEY</code>.
+            Toggle 3D mode off in the Layer Panel or use MapLibre statutory 3D massing envelopes.
+          </p>
+          <button
+            type="button"
+            onClick={() => onMapStateChange({ ...mapState, is3D: false })}
+            className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold rounded-xl transition-colors shadow-lg"
+          >
+            Return to Standard 2D/3D Map
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <APIProvider apiKey={GOOGLE_MAPS_API_KEY}>
+      <InnerCoreMapViewer
+        mapState={mapState}
+        onMapStateChange={onMapStateChange}
+        geoJsonData={geoJsonData}
+        webglAvailable={webglAvailable}
+      />
+    </APIProvider>
   );
 }

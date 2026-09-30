@@ -42,6 +42,7 @@
  *   - 2026-09-04 BACKEND/SECURITY: input validation (category/geometry/
  *     length/coordinate/attachment caps), PII stripping, per-tenant rate
  *     throttle, new submissions default to pending_review.
+ *   - 2026-09-29: Added word boundary (\b) to phone redaction regex to prevent false-positive masking on numeric IDs and timestamps.
  *   - 2026-09-04 contract-alignment: category allowlist reconciled to the
  *     CivicFeedbackCategory union (8 members); geometry accepts LineString
  *     (legacy Route alias retained).
@@ -87,7 +88,7 @@ function stripPii(s: string): string {
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted submission text
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
-    .replace(/(\+?27|0)\s?\d{2}[\s-]?\d{3}[\s-]?\d{4}/g, '[redacted-phone]');
+    .replace(/\b(\+?27|0)\s?\d{2}[\s-]?\d{3}[\s-]?\d{4}\b/g, '[redacted-phone]');
 }
 
 function validateSubmissionData(data: any): void {

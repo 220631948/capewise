@@ -43,6 +43,7 @@
  *     mounted under the map; loading/error status overlays.
  *
  * CHANGE NOTES:
+ *   - 2026-09-29 (Task A2 / SDD Task 2): Removed intrusive center-canvas floating schema warning banner; demoted to console.warn to preserve clean map viewport visibility.
  *   - 2026-09: Thematic zoning fills now centralized via ThematicStyles;
  *     single_residential / general_business / mixed_land_use etc. use
  *     solid palette colors with capped opacities so overlapping fills
@@ -62,7 +63,7 @@
 import React, { useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
-import { AlertCircle, ShieldAlert, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
 
@@ -91,6 +92,12 @@ export const ActiveVectorLayer: React.FC<{
       validate(data.features, layerId);
     }
   }, [data, validate, useVectorTiles, layerId]);
+
+  useEffect(() => {
+    if (validationResult && !validationResult.isValid && !loading) {
+      console.warn(`[ActiveVectorLayer] Schema missing fields for layer ${layerId}:`, validationResult.missingFields);
+    }
+  }, [validationResult, loading, layerId]);
 
   const validFeatures = useMemo(() => {
     if (!data?.features) return [];
@@ -231,12 +238,6 @@ export const ActiveVectorLayer: React.FC<{
 
   return (
     <>
-      {validationResult && !validationResult.isValid && !loading && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 bg-amber-50 border border-amber-200 px-4 py-2 rounded-lg shadow-lg z-overlay text-sm font-medium text-amber-800 flex items-center gap-2 max-w-md">
-          <ShieldAlert className="w-5 h-5 text-amber-500 shrink-0" />
-          <span className="truncate">Schema Missing: {validationResult.missingFields.join(', ')}</span>
-        </div>
-      )}
       {isPolygon ? (
         <Source id={`src-${layerId}`} type="geojson" data={processedData}>
           <Layer

@@ -29,6 +29,7 @@
  *     Compiled token set consumed by all components
  *
  * CHANGE NOTES:
+ *   - 2026-09-29: Added html, body overflow-x: hidden to prevent mobile horizontal rubber-banding during panel slides and touch gestures.
  *   - primary-500 = #0e98d9 is the canonical blue; indigo aliases to the primary scale
  *   - Archived dead theme files (src/theme/colors.ts, capeTownPalette.ts) must not be restored
  *   - Only shades 50-950 are valid; non-standard shades silently no-op
@@ -136,6 +137,11 @@
 
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
+}
+
+html,
+body {
+  overflow-x: hidden;
 }
 
 /* Crafted Map Components */

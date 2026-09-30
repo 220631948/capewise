@@ -150,6 +150,79 @@ export class AgentEngine {
               });
             }
           }
+
+          // Relaxed-constraint fallback for spatial intersections returning 0 matches
+          if (
+            ok &&
+            toolName === 'spatial_intersection' &&
+            result &&
+            !badges.includes('relaxed-constraint')
+          ) {
+            const summaryPayload = result.content.find((c) => c.type === 'json')?.data as Record<string, unknown> | undefined;
+            if (summaryPayload && (summaryPayload.matched === 0 || summaryPayload.matchedParcels === 0)) {
+              const bufferStepResult = stepResults.find((s) => s.toolName === 'spatial_buffer' && s.ok);
+              if (bufferStepResult && bufferStepResult.result) {
+                const bufferStepPlan = planned.steps.find((s) => s.stepId === bufferStepResult.stepId);
+                const bufferInput = bufferStepPlan?.input as Record<string, unknown> | undefined;
+                const originalRadius = Number(bufferInput?.radiusMeters || 500);
+                const relaxedRadius = Math.min(originalRadius * 2, 2000);
+
+                try {
+                  const bufferTool = findTool(this.registry, 'spatial_buffer');
+                  const relaxedBufferResult = await bufferTool.handler(
+                    {
+                      center: bufferInput?.center,
+                      radiusMeters: relaxedRadius,
+                    },
+                    { ...ctx, traceId }
+                  );
+
+                  // Update buffer step result in place so subsequent references resolve to relaxed buffer
+                  bufferStepResult.result = relaxedBufferResult;
+
+                  // Retry spatial intersection with the relaxed buffer
+                  const reResolvedInput = this.resolveInput(step, stepResults) as Record<string, unknown>;
+                  const relaxedIntersectionResult = await tool.handler(
+                    reResolvedInput,
+                    { ...ctx, traceId }
+                  );
+
+                  const relaxedSummary = relaxedIntersectionResult.content.find((c) => c.type === 'json')?.data as Record<string, unknown> | undefined;
+                  const matchedCount = Number(relaxedSummary?.matched ?? relaxedSummary?.matchedParcels ?? 0);
+                  if (matchedCount > 0) {
+                    badges.push('relaxed-constraint');
+                    result = relaxedIntersectionResult;
+
+                    const relaxEvidence: EvidenceItem = {
+                      id: `${traceId}:relaxation`,
+                      source: 'agent-core:planner',
+                      sourceUrl: '',
+                      toolName: 'spatial_intersection',
+                      capturedAt: this.deps.now().toISOString(),
+                      geometryType: 'polygon',
+                      confidence: 'high',
+                      tier: 0,
+                      assertions: [
+                        `Initial ${originalRadius}m query yielded 0 intersecting parcels; autonomously relaxed buffer to ${relaxedRadius}m (${matchedCount} matches found).`,
+                      ],
+                    };
+
+                    collectedEvidence.push(relaxEvidence);
+                    await onEvent?.({
+                      type: 'evidence_captured',
+                      runId,
+                      stepId: step.stepId,
+                      evidence: relaxEvidence,
+                      timestamp: this.deps.now().toISOString(),
+                    });
+                  }
+                } catch (relaxErr) {
+                  // Fall-soft: keep original 0-match result if relaxation throws
+                  console.warn('[AgentEngine] Constraint relaxation error:', relaxErr);
+                }
+              }
+            }
+          }
         } catch (err) {
           error = err instanceof Error ? err.message : String(err);
           badges.push('partial');
@@ -274,6 +347,9 @@ export class AgentEngine {
       const text = s.result?.content.find((c) => c.type === 'text');
       return text && text.type === 'text' ? text.text : `${s.toolName} completed`;
     });
+    if (badges.includes('relaxed-constraint')) {
+      lines.push('Note: Initial spatial catchment yielded 0 matching parcels; search radius was autonomously expanded to locate intersecting features.');
+    }
     const badgeSuffix =
       badges.length > 0 ? ` [${[...new Set(badges)].join(', ')}]` : '';
     return lines.join('\n') + badgeSuffix;

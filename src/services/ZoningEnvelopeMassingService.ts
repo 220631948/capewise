@@ -146,6 +146,7 @@ export interface StatutoryBulkEnvelope {
 export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   id: string;
   erfNumber?: string;
+  envelopeMode?: 'estimated' | 'dms2015';
   height: number; // MapLibre fill-extrusion-height
   baseHeight: number; // MapLibre fill-extrusion-base
   color: string; // MapLibre fill-extrusion-color (#0e98d9)
@@ -866,6 +867,7 @@ export interface ParcelEnvelopeInput {
   zoning?: string;
   geometry: unknown;
   heightOption?: 'wallPlate' | 'roof';
+  envelopeMode?: 'estimated' | 'dms2015';
 }
 
 /**
@@ -883,6 +885,10 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
   });
 
   const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
+  const isEstimated = parcel.envelopeMode === 'estimated';
+  const effectiveHeight = isEstimated
+    ? Math.max(3, (bulk.estimatedStoreys || 1) * 3)
+    : bulk.maxPermissibleHeightMeters;
 
   return {
     type: 'Feature',
@@ -891,11 +897,12 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
       ...bulk,
       id,
       erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
-      height: bulk.maxPermissibleHeightMeters,
+      envelopeMode: parcel.envelopeMode || 'dms2015',
+      height: effectiveHeight,
       baseHeight: 0,
-      color: '#0e98d9', // Brand primary-500 cyan-blue styling
-      opacity: 0.45,
-      edgeColor: '#0284c7', // Darker cyan outline for crisp edge highlight
+      color: isEstimated ? '#0284c7' : '#0e98d9',
+      opacity: isEstimated ? 0.55 : 0.45,
+      edgeColor: isEstimated ? '#0369a1' : '#0284c7',
       edgeWidth: 2.5,
     },
   };

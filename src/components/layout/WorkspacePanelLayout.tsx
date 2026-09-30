@@ -46,6 +46,8 @@
  *     slide-over sheets on mobile/tablet.
  *
  * CHANGE NOTES:
+ *   - 2026-09-29 (Decisions D10, D18): Integrated Vaul Modal Bottom Sheet on mobile viewports (<768px)
+ *     with snap points [0.4, 0.75, 0.95], strict handle-only drag zone, and overscroll-contain.
  *   - 2026-09-13: Initial implementation of react-resizable-panels layout system
  *     per specification with autoSaveId="map-workspace-layout", hybrid storage
  *     adapter, MapLibre pointer shield, and WCAG AA accessible resize handles.
@@ -65,6 +67,7 @@ import {
   type ImperativePanelHandle,
   type PanelGroupStorage,
 } from 'react-resizable-panels';
+import { Drawer as VaulDrawer } from 'vaul';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
 
@@ -209,8 +212,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Client-only mount guard to eliminate SSR hydration mismatches (Option B)
   const [isMounted, setIsMounted] = useState(false);
 
-  // Responsive breakpoint tracking (desktop: >=1024px; mobile/tablet: <1024px)
+  // Responsive breakpoint tracking (desktop: >=1024px; tablet: 768px-1023px; mobile: <768px)
   const [isDesktop, setIsDesktop] = useState(true);
+  const [isNarrowMobile, setIsNarrowMobile] = useState(false);
 
   // Active dragging state across any resize handle (used to shield map canvas)
   const [isDraggingHandle, setIsDraggingHandle] = useState(false);
@@ -231,15 +235,20 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
   useEffect(() => {
     setIsMounted(true);
-    const mediaQuery = window.matchMedia('(min-width: 1024px)');
-    setIsDesktop(mediaQuery.matches);
+    const desktopMq = window.matchMedia('(min-width: 1024px)');
+    const mobileMq = window.matchMedia('(max-width: 767px)');
+    setIsDesktop(desktopMq.matches);
+    setIsNarrowMobile(mobileMq.matches);
 
-    const handleMediaChange = (e: MediaQueryListEvent) => {
-      setIsDesktop(e.matches);
+    const handleDesktopChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    const handleMobileChange = (e: MediaQueryListEvent) => setIsNarrowMobile(e.matches);
+
+    desktopMq.addEventListener('change', handleDesktopChange);
+    mobileMq.addEventListener('change', handleMobileChange);
+    return () => {
+      desktopMq.removeEventListener('change', handleDesktopChange);
+      mobileMq.removeEventListener('change', handleMobileChange);
     };
-
-    mediaQuery.addEventListener('change', handleMediaChange);
-    return () => mediaQuery.removeEventListener('change', handleMediaChange);
   }, []);
 
   // Synchronize controlled `isDetailOpen` prop with imperative panel handle
@@ -358,20 +367,52 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           </div>
         )}
 
-        {/* Right Detail Drawer Slide-over Sheet */}
+        {/* Right Detail Drawer Sheet (Decisions D10, D18) */}
         {isDetailOpen && (
-          <div className="fixed inset-0 z-50 flex">
-            <div
-              className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
-              onClick={() => onToggleDetail?.(false)}
-              aria-hidden="true"
-            />
-            <div className="relative ml-auto flex flex-col h-full w-full sm:max-w-md bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
-              <div className="flex-1 overflow-y-auto overscroll-contain">
-                {detailDrawerContent}
+          isNarrowMobile ? (
+            <VaulDrawer.Root
+              open={isDetailOpen}
+              onOpenChange={(open) => onToggleDetail?.(open)}
+              snapPoints={[0.4, 0.75, 0.95]}
+              handleOnly={true}
+            >
+              <VaulDrawer.Portal>
+                <VaulDrawer.Overlay
+                  className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs z-50 transition-opacity"
+                  onClick={() => onToggleDetail?.(false)}
+                />
+                <VaulDrawer.Content
+                  className="fixed bottom-0 left-0 right-0 z-50 flex flex-col bg-surface-50 dark:bg-surface-950 rounded-t-[20px] max-h-[96vh] border-t border-surface-200 dark:border-surface-800 shadow-2xl focus:outline-none"
+                  aria-describedby={undefined}
+                >
+                  <VaulDrawer.Title className="sr-only">Property Intelligence Details</VaulDrawer.Title>
+                  {/* Handle-only drag zone (Decision D10, D18) */}
+                  <div
+                    className="w-full flex items-center justify-center pt-3 pb-2 cursor-grab active:cursor-grabbing shrink-0"
+                    data-vaul-handle
+                  >
+                    <div className="w-12 h-1.5 bg-surface-300 dark:bg-surface-700 rounded-full" />
+                  </div>
+                  <div className="flex-1 overflow-y-auto overscroll-contain">
+                    {detailDrawerContent}
+                  </div>
+                </VaulDrawer.Content>
+              </VaulDrawer.Portal>
+            </VaulDrawer.Root>
+          ) : (
+            <div className="fixed inset-0 z-50 flex">
+              <div
+                className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
+                onClick={() => onToggleDetail?.(false)}
+                aria-hidden="true"
+              />
+              <div className="relative ml-auto flex flex-col h-full w-full sm:max-w-md bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
+                <div className="flex-1 overflow-y-auto overscroll-contain">
+                  {detailDrawerContent}
+                </div>
               </div>
             </div>
-          </div>
+          )
         )}
       </div>
     );

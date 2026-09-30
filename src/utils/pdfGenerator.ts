@@ -420,10 +420,18 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
     color: colorBorder,
   });
 
-  page.drawText('CapeWise GIS Platform — City of Cape Town Urban Property Intelligence Record', {
+  page.drawText('ADVISORY PROPERTY INTELLIGENCE — NOT AN OFFICIAL MUNICIPAL ZONING CERTIFICATE', {
     x: margin,
-    y: 25,
-    size: 7.5,
+    y: 28,
+    size: 7,
+    font: fontHelveticaBold,
+    color: rgb(0.7, 0.2, 0.2),
+  });
+
+  page.drawText('CapeWise GIS Platform · Assembled from CoCT Open Data, MPRA Valuations & Open-Meteo · Advisory only', {
+    x: margin,
+    y: 17,
+    size: 6.5,
     font: fontHelvetica,
     color: colorTextMuted,
   });

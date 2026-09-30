@@ -195,6 +195,12 @@ import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
+import {
+  openDataCatalogService,
+  CURATED_OPEN_DATASETS,
+  getOpenDatasetById,
+  queryOpenDatasetGeoJson,
+} from './src/services/openDataCatalogService.ts';
 import { resolveWardDemographics } from './src/data/wardDemographics.ts';
 import {
   CATEGORY_PLACE_TYPES,
@@ -3202,6 +3208,94 @@ Your answers MUST adhere to the following rules:
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
       return res.status(500).json({
         error: err.message || "Failed to assemble spatial property dossier"
+      });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // OPEN DATA CATALOG & SPATIAL FEDERATION (GEV Integration)
+  // -------------------------------------------------------------------------
+
+  app.get('/api/spatial/catalog', async (_req, res) => {
+    try {
+      const catalog = await openDataCatalogService.getCatalogWithHealth();
+      res.setHeader('Cache-Control', 'public, max-age=300'); // 5-minute client cache
+      res.setHeader('x-capewise-provenance', 'city-of-cape-town-odp');
+      return res.json(catalog);
+    } catch (err: any) {
+      console.error('[SPATIAL-CATALOG] Error loading catalog:', err);
+      return res.status(500).json({ error: err.message || 'Failed to load spatial catalog' });
+    }
+  });
+
+  app.post('/api/spatial/catalog/refresh', adminRequireRole(['super_admin']), async (_req, res) => {
+    try {
+      const catalog = await openDataCatalogService.refreshCatalogHealth();
+      return res.json({
+        success: true,
+        message: 'Spatial catalog health check refreshed successfully',
+        catalog
+      });
+    } catch (err: any) {
+      console.error('[SPATIAL-CATALOG-REFRESH] Error refreshing health:', err);
+      return res.status(500).json({ error: err.message || 'Failed to refresh spatial catalog health' });
+    }
+  });
+
+  app.post('/api/spatial/features', mapsLimiter, async (req, res) => {
+    try {
+      const { datasetId, bbox, where, limit } = req.body || {};
+
+      if (!datasetId || typeof datasetId !== 'string') {
+        return res.status(400).json({ error: 'Missing required field: datasetId' });
+      }
+
+      const dataset = getOpenDatasetById(datasetId);
+      if (!dataset) {
+        return res.status(404).json({ error: `Dataset ${datasetId} not found in open data catalog` });
+      }
+
+      let parsedBbox: [number, number, number, number] | undefined = undefined;
+      if (bbox) {
+        if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every((n: any) => typeof n === 'number' && Number.isFinite(n))) {
+          return res.status(400).json({ error: 'Invalid bbox. Expected [minLng, minLat, maxLng, maxLat] with finite numbers.' });
+        }
+        const [minLng, minLat, maxLng, maxLat] = bbox;
+        if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90 || minLng > maxLng || minLat > maxLat) {
+          return res.status(400).json({ error: `Invalid bbox bounds: [${minLng}, ${minLat}, ${maxLng}, ${maxLat}]` });
+        }
+        if (Math.abs(minLng) < 0.001 && Math.abs(maxLng) < 0.001 && Math.abs(minLat) < 0.001 && Math.abs(maxLat) < 0.001) {
+          return res.status(400).json({ error: 'SpatialThresholdFailure: Null-Island bbox strictly rejected.' });
+        }
+        parsedBbox = [minLng, minLat, maxLng, maxLat];
+      }
+
+      // Hard safety cap: max 2,000 features
+      const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 2000);
+
+      // Sanitize where clause
+      let safeWhere = '1=1';
+      if (where && typeof where === 'string') {
+        const clean = where.trim();
+        if (/;|\b(DROP|DELETE|UPDATE|INSERT|EXEC|SHUTDOWN|ALTER)\b/i.test(clean)) {
+          return res.status(400).json({ error: 'Invalid where clause filter' });
+        }
+        safeWhere = clean;
+      }
+
+      const payload = await queryOpenDatasetGeoJson(dataset, {
+        limit: safeLimit,
+        bbox: parsedBbox,
+        where: safeWhere
+      });
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('x-capewise-provenance', dataset.attribution);
+      return res.json(payload);
+    } catch (err: any) {
+      console.error('[SPATIAL-FEATURES] Query error:', err);
+      return res.status(500).json({
+        error: err.message || 'Failed to query spatial features'
       });
     }
   });

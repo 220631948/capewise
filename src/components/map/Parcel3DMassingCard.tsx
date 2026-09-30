@@ -43,6 +43,7 @@
  *     Interactive 3D Massing card with statutory figures and status badges
  *
  * CHANGE NOTES:
+ *   - 2026-09-29 (Swarm P1-A / Decision D12): Added Envelope Massing Mode switcher ('estimated' vs 'dms2015') with 44px touch buttons, map:massing-mode camera pitch sync (55° tilt), and dynamic Metric 1 height display.
  *   - 2026-09-10: Created for 3D Massing & Statutory Zoning Envelope visualizer
  *
  * AI AGENT NOTES:
@@ -69,6 +70,7 @@ import {
   getDmsZoningParams,
   DMS_STATUTORY_DISCLAIMER
 } from '@/services/ZoningEnvelopeMassingService';
+import { cn } from '@/lib/utils';
 
 interface Parcel3DMassingCardProps {
   feature: ErfRecord;
@@ -84,6 +86,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   className = ''
 }) => {
   const [heightMode, setHeightMode] = useState<'wallPlate' | 'roof'>('wallPlate');
+  const [viewMode, setViewMode] = useState<'estimated' | 'dms2015'>('estimated');
 
   // Extract parcel area safely
   const parcelAreaSqm = useMemo(() => {
@@ -159,6 +162,69 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         </div>
       </div>
 
+      {/* 3D Massing Mode Switcher: Current Footprint Estimate vs DMS 2015 Permitted Max (P1-A / Decision D12) */}
+      <div className="p-3 bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+            <Maximize2 className="w-3.5 h-3.5 text-primary-500" />
+            Envelope Massing Mode
+          </span>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-800 text-surface-600 dark:text-surface-400">
+            {viewMode === 'estimated' ? 'Built Footprint' : 'DMS 2015 Statutory Ceiling'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-surface-200/80 dark:bg-surface-800/80 rounded-lg">
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('estimated');
+              window.dispatchEvent(new CustomEvent('map:massing-mode', {
+                detail: {
+                  mode: 'estimated',
+                  height: bulkEnvelope.estimatedStoreys * 3.0,
+                  pitch: 45,
+                  bearing: 0
+                }
+              }));
+            }}
+            className={cn(
+              "min-h-[44px] py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+              viewMode === 'estimated'
+                ? "bg-white dark:bg-surface-700 text-primary-700 dark:text-primary-300 shadow-xs border border-surface-200 dark:border-surface-600"
+                : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
+            )}
+            aria-pressed={viewMode === 'estimated'}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>Current Estimate</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('dms2015');
+              window.dispatchEvent(new CustomEvent('map:massing-mode', {
+                detail: {
+                  mode: 'dms2015',
+                  height: heightMode === 'roof' ? bulkEnvelope.maxPermissibleHeightRoofMeters : bulkEnvelope.maxPermissibleHeightMeters,
+                  pitch: 55,
+                  bearing: 25
+                }
+              }));
+            }}
+            className={cn(
+              "min-h-[44px] py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+              viewMode === 'dms2015'
+                ? "bg-primary-600 text-white shadow-xs border border-primary-700"
+                : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
+            )}
+            aria-pressed={viewMode === 'dms2015'}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span>DMS 2015 Max ({baseZoneParams.maxPermissibleHeightMeters}m)</span>
+          </button>
+        </div>
+      </div>
+
       {/* Height Mode Switcher */}
       <div className="flex items-center justify-between p-2 bg-surface-100 dark:bg-surface-900 rounded-lg text-xs">
         <span className="text-surface-600 dark:text-surface-400 font-medium">Height Metric:</span>
@@ -193,20 +259,28 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         {/* Metric 1: Building Height */}
         <div className="p-3 bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl shadow-2xs">
           <div className="flex items-center justify-between text-surface-500 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Permissible Height</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">
+              {viewMode === 'estimated' ? 'Estimated Height' : 'Permissible Height'}
+            </span>
             <Building2 className="h-4 w-4 text-primary-600" />
           </div>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl font-extrabold text-surface-900 dark:text-white font-mono">
-              {heightMode === 'roof'
-                ? bulkEnvelope.maxPermissibleHeightRoofMeters.toFixed(1)
-                : bulkEnvelope.maxPermissibleHeightMeters.toFixed(1)}
+              {viewMode === 'estimated'
+                ? (bulkEnvelope.estimatedStoreys * 3.0).toFixed(1)
+                : (heightMode === 'roof'
+                    ? bulkEnvelope.maxPermissibleHeightRoofMeters.toFixed(1)
+                    : bulkEnvelope.maxPermissibleHeightMeters.toFixed(1))}
               m
             </span>
           </div>
           <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
             <CheckCircle2 className="h-3 w-3" />
-            <span>~{bulkEnvelope.estimatedStoreys} Storeys Estimated</span>
+            <span>
+              {viewMode === 'estimated'
+                ? `~${bulkEnvelope.estimatedStoreys} Storeys Estimated`
+                : `${baseZoneParams.code} Statutory Ceiling`}
+            </span>
           </p>
         </div>
 

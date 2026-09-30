@@ -57,7 +57,7 @@
  *   - isLocal replaced with import.meta.env.DEV in lib/algolia; index aligned to properties_index
  *   - tenantId filter enforced via buildAlgoliaFilters on every Algolia request
  *   - EPSG guards reject Null Island & out-of-range before render/selection
- *   - No API key exposure; failures toast silently
+ *   - 2026-09-29 (Swarm P0): Implemented WAI-ARIA 1.2 Combobox pattern (role=combobox/listbox/option, aria-expanded, aria-activedescendant), Cadastre-First Hybrid Ranking, and click-to-copy SG26 monospace badge with clipboard confirmation.
  *   - 2026-09-04: Aligned button accessible name with visible text (⌘K) to satisfy WCAG 2.5.3.
  *   - 2026-09-05 a11y: header trigger pill carries an explicit aria-label
  *     containing the visible text (programmatic name for AT + e2e control hook).
@@ -86,7 +86,9 @@ import {
   MicOff,
   Building,
   Compass,
-  ArrowRight
+  ArrowRight,
+  Copy,
+  Check
 } from 'lucide-react';
 import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters } from '@/lib/algolia';
 import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
@@ -139,6 +141,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isListening, setIsListening] = useState(false);
+  const [copiedSg, setCopiedSg] = useState<string | null>(null);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -802,6 +805,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 ref={inputRef}
                 id={searchInputId}
                 type="text"
+                role="combobox"
+                aria-expanded={isOpen && (combinedAddressResults.length > 0 || matchingLayers.length > 0)}
+                aria-autocomplete="list"
+                aria-controls="omnisearch-results-list"
+                aria-activedescendant={
+                  combinedAddressResults[selectedIndex]
+                    ? `omni-hit-${combinedAddressResults[selectedIndex].objectID || combinedAddressResults[selectedIndex].id || selectedIndex}`
+                    : undefined
+                }
                 value={query}
                 aria-label="Search address, erf, AI spatial query, or layers"
                 onChange={(e) => setQuery(e.target.value)}
@@ -1047,7 +1059,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
               {/* Address / Erf + Places Parcel Hits — unified Algolia → Google → Erf */}
               {(filterMode === 'address' || filterMode === 'places' || filterMode === 'all') && combinedAddressResults.length > 0 && (
-                <div className="space-y-1 p-2">
+                <div
+                  id="omnisearch-results-list"
+                  role="listbox"
+                  aria-label="Search results"
+                  className="space-y-1 p-2"
+                >
                   <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1">
                     <MapPin className="w-3.5 h-3.5 text-primary-500" />
                     {filterMode === 'places' ? `Google Places (${googleResults.length})` : `Parcels & Places (${combinedAddressResults.length})`}
@@ -1061,6 +1078,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     return (
                       <div
                         key={hit.objectID || hit.id || idx}
+                        id={`omni-hit-${hit.objectID || hit.id || idx}`}
+                        role="option"
+                        aria-selected={selectedIndex === idx}
                         onClick={() => handleSelectHit(hit)}
                         className={cn(
                           "flex items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group",
@@ -1077,8 +1097,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 {hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || `Parcel ${hit.objectID || hit.id}`)}
                               </span>
                               {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-semibold flex items-center gap-0.5 shrink-0">
-                                  ⚡ Instant
+                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-semibold flex items-center gap-0.5 shrink-0" title="Instant verified cadastre from local offline index">
+                                  ⚡ Verified SG
                                 </span>
                               )}
                               {hit._isGooglePlace && (
@@ -1095,9 +1115,27 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                               {sg26 && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/50 dark:bg-surface-800/50 text-surface-500 dark:text-surface-400 border border-surface-300/30 dark:border-surface-700/30 shrink-0 truncate max-w-[130px]" title={`Surveyor-General Key: ${sg26}`}>
-                                  SG: {sg26.length > 14 ? `${sg26.substring(0, 12)}…` : sg26}
-                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    navigator.clipboard.writeText(sg26);
+                                    setCopiedSg(sg26);
+                                    setTimeout(() => setCopiedSg(null), 2000);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/60 dark:bg-surface-800/60 text-surface-600 dark:text-surface-300 border border-surface-300/40 dark:border-surface-700/40 hover:bg-surface-300/50 dark:hover:bg-surface-700/50 transition-colors shrink-0 max-w-[150px] cursor-pointer"
+                                  title={`Surveyor-General Key: ${sg26} (Click to copy)`}
+                                  aria-label={`Copy Surveyor-General key ${sg26}`}
+                                >
+                                  {copiedSg === sg26 ? (
+                                    <Check className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
+                                  ) : (
+                                    <Copy className="w-2.5 h-2.5 text-surface-400 shrink-0" />
+                                  )}
+                                  <span className="truncate">
+                                    SG: {sg26.length > 14 ? `${sg26.substring(0, 12)}…` : sg26}
+                                  </span>
+                                </button>
                               )}
                               {isLowLying && (
                                 <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20 shrink-0" title="Low-lying stormwater retention basin">

@@ -61,6 +61,9 @@
  *     buffer FeatureCollections.
  *
  * CHANGE NOTES:
+ *   - 2026-09-29 (Decision D16): Upgraded filterComparableSales with dual-stage outlier filtering
+ *     (nominal <R50k rejection + Tukey's 1.5x IQR trimming for n>=5) and statistical confidence tiers
+ *     ('high' | 'moderate' | 'advisory').
  *   - 2026-09-11: Added filterComparableSales static method powering interactive CMA Studio.
  *   - calculateValuation and computeValuationMatrix differ in rebate
  *     semantics: the former applies band.rebatePercent, the latter a fixed
@@ -696,7 +699,8 @@ export class SpatialComputationService {
 
   /**
    * Filters candidate comparable sales by search radius, zoning strictness, and sale recency,
-   * returning the filtered subset along with benchmark price/m² and valuation variance stats.
+   * applying nominal transfer outlier rejection (< R50k) and Tukey's 1.5x IQR price/m² trimming,
+   * returning the filtered subset along with benchmark price/m², valuation variance, and confidence tiers.
    */
   static filterComparableSales<T extends CmaCandidate>(
     candidates: T[],
@@ -704,12 +708,51 @@ export class SpatialComputationService {
     subject?: { areaSqm: number; valuationZar: number }
   ): CmaAnalysisResult<T> {
     const { radiusKm = 2.0, strictZoning = false, maxMonths = 24 } = options;
-    const filtered = candidates.filter(comp => {
+
+    let outliersExcludedCount = 0;
+    let iqrTrimmedCount = 0;
+
+    // Stage 1: Radius, zoning, recency, and nominal transfer filtering (< R50,000 / intra-family transfers)
+    let filtered = candidates.filter(comp => {
       if (typeof comp.distanceKm === 'number' && comp.distanceKm > radiusKm) return false;
       if (strictZoning && !comp.zoningMatch) return false;
       if (typeof comp.monthsAgo === 'number' && comp.monthsAgo > maxMonths) return false;
+
+      // Filter nominal transfers (< R50k)
+      const val = typeof comp.valuation === 'number'
+        ? comp.valuation
+        : (typeof (comp as any).price === 'number' ? (comp as any).price : null);
+      if (val !== null && val > 0 && val < 50000) {
+        outliersExcludedCount++;
+        return false;
+      }
       return true;
     });
+
+    // Stage 2: Tukey's 1.5x IQR outlier trimming on pricePerM2 when sample size >= 5
+    if (filtered.length >= 5) {
+      const validPrices = filtered
+        .map(c => c.pricePerM2 || 0)
+        .filter(p => p > 0)
+        .sort((a, b) => a - b);
+
+      if (validPrices.length >= 5) {
+        const q1Index = Math.floor(validPrices.length * 0.25);
+        const q3Index = Math.floor(validPrices.length * 0.75);
+        const q1 = validPrices[q1Index];
+        const q3 = validPrices[q3Index];
+        const iqr = q3 - q1;
+        const lowerBound = Math.max(0, q1 - 1.5 * iqr);
+        const upperBound = q3 + 1.5 * iqr;
+
+        const beforeCount = filtered.length;
+        filtered = filtered.filter(c => {
+          const p = c.pricePerM2 || 0;
+          return p >= lowerBound && p <= upperBound;
+        });
+        iqrTrimmedCount = beforeCount - filtered.length;
+      }
+    }
 
     filtered.sort((a, b) => (b.score || 0) - (a.score || 0));
 
@@ -724,12 +767,19 @@ export class SpatialComputationService {
       ? Math.round(((avgPricePerM2 - subjectPricePerM2) / subjectPricePerM2) * 100)
       : 0;
 
+    const sampleSize = filtered.length;
+    const confidenceTier: 'high' | 'moderate' | 'advisory' =
+      sampleSize >= 5 ? 'high' : sampleSize >= 3 ? 'moderate' : 'advisory';
+
     return {
       filtered,
       avgPricePerM2,
       subjectPricePerM2,
       valuationVariancePercent,
-      sampleSize: filtered.length
+      sampleSize,
+      confidenceTier,
+      outliersExcludedCount,
+      iqrTrimmedCount
     };
   }
 
