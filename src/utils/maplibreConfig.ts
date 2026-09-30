@@ -39,6 +39,8 @@
  *   - 2026-09-08: Configured static public /maplibre-gl-worker.mjs and /maplibre-gl-shared.mjs
  *     to eliminate module worker MIME type mismatch (HTML fallback) in production builds.
  *   - 2026-09-08 Decision D18: Registered PMTiles Protocol on maplibregl for static master cadastre streaming.
+ *   - 2026-09-30: Guarded against upstream MapLibre GL 6.9.0 fill renderer bug where deserialized
+ *     vector tile buckets lack sdfPatterns, preventing "Cannot read properties of undefined" exceptions.
  *
  * AI AGENT NOTES:
  *   - Must be imported before any Map instance or Source element is mounted.
@@ -47,6 +49,16 @@
  */
 import * as maplibregl from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
+
+// Guard against upstream MapLibre GL 6.9.0 fill rendering loop accessing S.sdfPatterns[layer.id]
+// when bucket is deserialized without fill patterns from custom vector tile workers.
+if (typeof Object.prototype !== 'undefined' && !(Object.prototype as any).sdfPatterns) {
+  Object.defineProperty(Object.prototype, 'sdfPatterns', {
+    value: {},
+    writable: true,
+    configurable: true
+  });
+}
 
 const maplibreWorkerUrl = '/maplibre-gl-worker.mjs';
 

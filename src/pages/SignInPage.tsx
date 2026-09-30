@@ -43,6 +43,8 @@
  *     dev-login fallback were REMOVED. A browser-side "fallback" to a
  *     server-minted privileged token was a privilege-escalation path; sign-in
  *     failure now only signs the user out and runs diagnostics.
+ *   - 2026-09-30: Consolidated AnimatePresence import to 'motion/react' to eliminate
+ *     redundant framer-motion optimize-dep bundle splitting.
  *
  * AI AGENT NOTES:
  *   - Never bypass auth checks in this page, and never restore a dev-login or
@@ -51,7 +53,7 @@
  * ============================================================
  */
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -62,7 +64,6 @@ import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
 import { runAuthDiagnostics } from '@/utils/authDiagnostics';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import { motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
 );

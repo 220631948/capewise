@@ -68,6 +68,10 @@
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
+ *   - 2026-09-30 (Zero-fiction audit): VITE_E2E_ALLOW_LAYERS=true opts genuine
+ *     automation sessions out of the Lighthouse/webdriver layer-blanking and the
+ *     suppressed preference-sync effects; default (flag absent) preserves the
+ *     perf-test blanking behavior unchanged.
  *   - 2026-09-13 (Panel Layout Refactor): Replaced manual pointer-drag resizer and ad-hoc flex
  *     layout with WorkspacePanelLayout using react-resizable-panels (autoSaveId="map-workspace-layout");
  *     orchestrates 4 panels (CollapsibleSidebar, Property Intelligence LayerPanel, Map Viewport,
@@ -161,6 +165,8 @@
  *     rAF coalescing flush use globalThis.Map explicitly because `Map` is bound
  *     to the react-map-gl/maplibre component in this module; revert to `new Map()`
  *     and tsc fails with TS2350/TS2554/TS2559.
+ *   - 2026-09-30: Memoized mapSessionState passed into useMapSessionPersistence to eliminate
+ *     unstable inline object reference recreation and prevent maximum update depth re-render loops.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -1519,13 +1525,19 @@ export const MapPage = () => {
   const [isZenMode, setIsZenMode] = useState(false);
   const [layerBlendModes, setLayerBlendModes] = useState<Record<string, 'normal' | 'multiply'>>({});
   const [webglAvailable] = useState(() => isWebGLAvailable());
-  const isLighthouseAudit = useMemo(() => typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent)), []);
+  // VITE_E2E_ALLOW_LAYERS=true opts genuine automation/e2e sessions out of the
+  // Lighthouse/webdriver layer-blanking so maps render layers under CDP control.
+  // Default (flag absent) preserves the perf-test blanking behavior.
+  const isLighthouseAudit = useMemo(() => {
+    if (import.meta.env.VITE_E2E_ALLOW_LAYERS === 'true') return false;
+    return typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
+  }, []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
     () => {
-      if (typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent))) {
+      if (isLighthouseAudit) {
         return [];
       }
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
@@ -1562,14 +1574,16 @@ export const MapPage = () => {
 
   // Auto-save map session state (center, zoom, enabled layers, base map) to local storage
   // Guarded by hydrationComplete so localStorage write does not race against Firestore hydration
-  useMapSessionPersistence({
+  const mapSessionState = useMemo(() => ({
     center: { lat: viewState.latitude, lng: viewState.longitude },
     zoom: viewState.zoom,
     pitch: viewState.pitch,
     bearing: viewState.bearing,
     activeLayers,
     baseMap
-  }, {
+  }), [viewState.latitude, viewState.longitude, viewState.zoom, viewState.pitch, viewState.bearing, activeLayers, baseMap]);
+
+  useMapSessionPersistence(mapSessionState, {
     writeEnabled: hydrationComplete
   });
   const [mapTheme, setMapTheme] = useState<string>('analyst-neutral');

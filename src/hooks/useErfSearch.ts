@@ -54,10 +54,31 @@
  *   - Enhanced searchSuggestions with CADASTRE_PARCELS_STORE lookup and robust
  *     TAG_VALUE/Town_name/address fallback mapping without undefined strings.
  *   - Added CADASTRE_PARCELS_STORE fixture resolution in fetchErfDetails for wcgp- IDs.
+ *   - 2026-09-27: Removed fabricated values from the two live CCT mapping blocks.
+ *     searchByErfNumber no longer falls back to 'Unknown' for a missing erf, no
+ *     longer renders SUB_CNCL_NMBR (a subcouncil identifier) as the allotment
+ *     area, and now builds the address as ADR_NO + ADR_NO_SFX + STR_NAME +
+ *     LU_STR_NAME_TYPE + OFC_SBRB_NAME — the previous builder dropped the house
+ *     number entirely and ordered the street type before the street name. Both
+ *     blocks now read the connector's __source / __liveStatus stamps and set
+ *     status 'live' only for 'coc-live'. Area comes from Shape__Area via
+ *     areaSqm with a formatted label, never from a suburb name.
+ *     searchSuggestions no longer uses OBJECTID as an erf fallback (OBJECTID is
+ *     a row id, not an erf number) and no longer calls formatSyntheticSg26 for a
+ *     live CoCT row lacking SG26_CODE; a genuine 26-char code is passed through
+ *     and the field is omitted otherwise. formatSyntheticSg26 remains in use on
+ *     the Tier-2 demo paths (lines ~387, ~465) where the row is labelled demo.
  *
  * AI AGENT NOTES:
  *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
  *   - Do NOT re-declare ErfRecord inline — import ParcelRecord from domain.ts.
+ *   - Only connector __source === 'coc-live' may map to status 'live'. A
+ *     'tier2-fixture', 'none', or 'unreachable-*' source must surface as 'demo'
+ *     and keep liveStatus so the UI can explain the downgrade.
+ *   - Never synthesize an SG26_CODE for a live row: it is a statutory join key
+ *     that cannot join to Zoning and may collide with a real parcel.
+ *   - SUB_CNCL_NMBR is a subcouncil id, Town_name/OFC_SBRB_NAME are suburbs.
+ *     Neither is an area. Only Shape__Area is area.
  * ============================================================
  */
 import { getDocs, getDoc } from '@/lib/safeFirestore';
@@ -277,37 +298,69 @@ export function useErfSearch() {
 
     try {
        // Prioritize live open data layer search
-       const liveData = await searchCCTParcels(erfNumber);
-       if (liveData && liveData.features) {
-          const parsed = (liveData.features.map((f: any) => {
-             const props = f.properties;
-             let lat = 0, lng = 0;
-             const centroid = f.geometry ? turf.centroid(f) : null;
-             if (centroid) {
-               lng = centroid.geometry.coordinates[0];
-               lat = centroid.geometry.coordinates[1];
-             } else if (f.geometry?.type === 'Polygon') {
-               lng = f.geometry.coordinates[0][0][0];
-               lat = f.geometry.coordinates[0][0][1];
-             }
-             // EPSG:4326 guard — reject Null Island / out-of-range before emitting
-             const valid = toValidGeoPoint(lng, lat);
-             if (!valid) return null;
-             return {
-                id: `cct-${props.OBJECTID}`,
-                erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
-                allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
-                address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}` : null,
-                center: valid,
-                status: 'live',
-                zoning: props.ZONING || 'Not available from source',
-                geometry: f.geometry,
-                parcelFeature: f
+        const liveData: any = await searchCCTParcels(erfNumber);
+        if (liveData && liveData.features) {
+           // P0 TRUST: never label fixture-derived rows as live. searchCCTParcels
+           // stamps __source with the provenance of whatever it actually returned,
+           // and __liveStatus distinguishes a genuine registry no-match from an
+           // unreachable registry. Only 'coc-live' may become status 'live'.
+           const isLive = liveData.__source === 'coc-live';
+           const liveStatus = liveData.__liveStatus ?? null;
+           const parsed = (liveData.features.map((f: any) => {
+              const props = f.properties;
+              let lat = 0, lng = 0;
+              const centroid = f.geometry ? turf.centroid(f) : null;
+              if (centroid) {
+                lng = centroid.geometry.coordinates[0];
+                lat = centroid.geometry.coordinates[1];
+              } else if (f.geometry?.type === 'Polygon') {
+                lng = f.geometry.coordinates[0][0][0];
+                lat = f.geometry.coordinates[0][0][1];
+              }
+              // EPSG:4326 guard — reject Null Island / out-of-range before emitting
+              const valid = toValidGeoPoint(lng, lat);
+              if (!valid) return null;
+              // CoCT Property area lives ONLY in the Shape__Area measure field.
+              // SUB_CNCL_NMBR is a subcouncil identifier and must never be shown
+              // as an allotment area.
+              const shapeArea = Number(props.Shape__Area);
+              const hasArea = Number.isFinite(shapeArea) && shapeArea > 0;
+              // Canonical address = ADR_NO + ADR_NO_SFX + STR_NAME +
+              // LU_STR_NAME_TYPE + suburb. The house number is mandatory; the
+              // previous builder omitted ADR_NO entirely and put the street type
+              // before the street name.
+              const houseNo = String(props.ADR_NO ?? '').trim();
+              const houseSuffix = String(props.ADR_NO_SFX ?? '').trim();
+              const number = houseNo ? `${houseNo}${houseSuffix}` : '';
+              const liveAddress = props.STR_NAME
+                ? [[number, props.STR_NAME, props.LU_STR_NAME_TYPE].filter(Boolean).join(' '), props.OFC_SBRB_NAME]
+                    .filter(Boolean).join(', ')
+                : null;
+              const demoAddress = props.ADRS_STRT_NAME
+                ? [props.ADRS_STRT_NO, props.ADRS_STRT_NAME, props.ADRS_SBRB].filter(Boolean).join(' ')
+                : null;
+              return {
+                 id: `cct-${props.OBJECTID}`,
+                 // PRTY_NMBR is the canonical erf field. No 'Unknown' sentinel:
+                 // a missing erf must surface as absent, not as a fake value.
+                 erfNumber: props.PRTY_NMBR ?? props.SG26_CODE ?? null,
+                 allotmentArea: hasArea ? `${Math.round(shapeArea).toLocaleString('en-ZA')} m²` : 'Area not available',
+                 suburb: props.OFC_SBRB_NAME || null,
+                 // Never surface __source: 'coc-live' when the registry was
+                 // unreachable and we are showing a demo row.
+                 status: isLive ? 'live' : 'demo',
+                 liveStatus,
+                 address: liveAddress || demoAddress,
+                 center: valid,
+                 ...(hasArea ? { areaSqm: shapeArea } : {}),
+                 zoning: props.ZONING || 'Not available from source',
+                 geometry: f.geometry,
+                 parcelFeature: f
              };
           }).filter(Boolean) as ErfRecord[]);
-          setResults(parsed);
-          return;
-       }
+           setResults(parsed);
+           return;
+        }
 
       // Fallback to local FB if needed
       let q = query(
@@ -466,6 +519,11 @@ export function useErfSearch() {
       try {
         const liveData = await searchCCTParcels(searchTerm);
         if (liveData && liveData.features) {
+          // P0 TRUST: the connector stamps the provenance of whatever it actually
+          // returned. `tier2-fixture` means the live registry did not answer and a
+          // demo parcel is standing in; `none` means a genuine registry no-match.
+          const cctSource = (liveData as { __source?: string }).__source ?? 'none';
+          const cctLiveStatus = (liveData as { __liveStatus?: string }).__liveStatus ?? null;
           const cctParsed = (liveData.features.map((f: any) => {
             const props = f.properties;
             let lat = 0, lng = 0;
@@ -496,32 +554,46 @@ export function useErfSearch() {
             } else if (props.address) {
               formattedAddress = props.address;
             } else if (props.STR_NAME) {
-              const num = props.ADR_NO ? `${props.ADR_NO} ` : '';
+              // ADR_NO_SFX is blank-padded as a single space in the live register
+              // and only holds a real value for letter suffixes (e.g. "22A"). Trim
+              // it, or every address renders with a doubled space.
+              const sfx = String(props.ADR_NO_SFX ?? '').trim();
+              const num = props.ADR_NO ? `${props.ADR_NO}${sfx} ` : '';
               const type = props.LU_STR_NAME_TYPE ? ` ${props.LU_STR_NAME_TYPE}` : '';
               const suburb = props.OFC_SBRB_NAME ? `, ${props.OFC_SBRB_NAME}` : '';
               formattedAddress = `${num}${props.STR_NAME}${type}${suburb}`.trim();
             }
 
-            const fallbackErf = erfQueryMatch?.erfNum || (props.OBJECTID ? String(props.OBJECTID) : 'Unknown');
-            const erfNumber = props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || fallbackErf;
-            const suburbName = props.ADRS_SBRB || props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || 'Cape Town';
+            // OBJECTID is a database row id, NOT an erf number. The previous
+            // `fallbackErf` silently presented it as one.
+            const erfNumber = props.PRTY_NMBR ?? props.erf_number ?? erfQueryMatch?.erfNum ?? null;
+            const suburbName = props.OFC_SBRB_NAME || props.ADRS_SBRB || props.Town_name || props.ALLOTMENT_AREA || 'Cape Town';
 
+            // P0 TRUST: SG26_CODE is a statutory cadastral join key. A fabricated
+            // one cannot join to the Zoning layer and risks colliding with a real
+            // parcel key, so pass through only a genuine 26-char SG26 code.
             const rawSg26 = props.SG26_CODE;
-            const isValidSg26 = typeof rawSg26 === 'string' && rawSg26.length === 26;
-            const cctSg26 = isValidSg26
-              ? rawSg26
-              : (erfNumber && erfNumber !== 'Unknown' ? formatSyntheticSg26(erfNumber, suburbName) : undefined);
+            const cctSg26 = typeof rawSg26 === 'string' && rawSg26.length === 26 ? rawSg26 : undefined;
+
+            const shapeArea = Number(props.Shape__Area);
+            const hasArea = Number.isFinite(shapeArea) && shapeArea > 0;
 
             return {
               id: `cct-${props.OBJECTID}`,
               erfNumber,
-              allotmentArea: props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town',
+              // Area is the Shape__Area measure field only; Town_name/OFC_SBRB_NAME
+              // are suburb names, not areas.
+              allotmentArea: hasArea ? `${Math.round(shapeArea).toLocaleString('en-ZA')} m²` : 'Area not available',
+              ...(hasArea ? { areaSqm: shapeArea } : {}),
               suburb: suburbName,
               address: formattedAddress,
               center: valid,
-              status: 'live',
+              // Respect the connector's provenance stamp. A tier2-fixture or
+              // unreachable-registry row must never read as 'live'.
+              status: cctSource === 'coc-live' ? 'live' : 'demo',
+              liveStatus: cctLiveStatus,
               zoning: props.ZONING || props.zoning || 'Not available from source',
-              sg26Code: cctSg26,
+              ...(cctSg26 ? { sg26Code: cctSg26 } : {}),
               properties: props,
               geometry: f.geometry,
               parcelFeature: f

@@ -15,7 +15,8 @@
   *     same live endpoints via ?upstream=parcels|zoning.
  *   - Reproject South African Lo19/Lo27 (EPSG:2048 / EPSG:2052) coordinates to standard WGS84 (EPSG:4326).
  *   - Enforce Null-Island [0,0] coordinate rejection across all geometries and query results.
- *   - Calibrate primary test fixture: 5 Retreat Road, Cafda Village, Cape Town (SR1 / DMS 2015, R1,450,000).
+ *   - Stamp explicit provenance on every search result so authoritative registry
+ *     rows can never be confused with Tier-2 demo stand-ins.
  *   - Eliminate false 'cct-server-offline' event emissions on successful Tier 1 / Tier 2 resolutions.
  *
  * ARCHITECTURE ROLE:
@@ -25,6 +26,10 @@
  * KEY ELEMENTS:
  *   - LruCache (Tier 1 memory cache)
  *   - CADASTRE_PARCELS_STORE (Tier 2 indexed store)
+ *   - COCT_LIVE_OUT_FIELDS (single authority for live outFields; no valuation fields)
+ *   - buildCoctSearchWhere / escapeSqlLiteral (exact ERF equality, escaped address tokens)
+ *   - resolveCctErfNumber / resolveCctAreaM2 / resolveCctAreaLabel / formatCctAddress
+ *   - isAuthoritativeMapFeature (rejects demo/fixture/mock map features)
  *   - reprojectLoToWgs84 / normalizeGeoJSON / sanitizeCoordinates
  *   - queryCCTParcelsByCoords, queryCCTZoningByCoords, queryCCTParcelById, searchCCTParcels
  *   - getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
@@ -61,12 +66,63 @@
  *     allotmentArea corrected to use Shape__Area (m²) not OFC_SBRB_NAME.
  *     suburb added as separate field. provenance sourceId corrected to
  *     'cct-property-featureserver'.
+ *   - 2026-09-27: Authoritative-provenance hardening on the standard_user
+ *     map path. searchCCTParcels now stamps __source ('coc-live' |
+ *     'tier2-fixture' | 'none') plus __liveStatus ('matched' | 'no-match' |
+ *     'unreachable-timeout' | 'unreachable-error') so a genuine registry
+ *     no-match is never conflated with network failure. Added
+ *     COCT_LIVE_OUT_FIELDS as the single outFields authority. Bare numeric
+ *     terms now resolve by PRTY_NMBR/SG26_CODE EQUALITY (not LIKE), fixing
+ *     '1029' matching 10290; address parsing escapes each token separately
+ *     and caps area tokens at MAX_AREA_TOKENS. Live normalisation moved to the
+ *     shared resolveCctErfNumber / resolveCctAreaM2 / resolveCctAreaLabel /
+ *     formatCctAddress helpers, which return null / 'Area not available' rather
+ *     than inventing an erf, area, or address. getLiveErfRecordById no longer
+ *     calls getDynamicFallbackRecord: a missing feature or a failed fetch now
+ *     returns null. getLiveErfRecord's mapFeature branch routes known
+ *     demo/fixture/mock features to status 'demo' with demo-unverified
+ *     provenance via isAuthoritativeMapFeature. Removed the SR1/Residential and
+ *     unknown-area defaults from the authoritative branch. Restored the
+ *     COCT_SEARCH_TIMEOUT_MS declaration (5s) after it was referenced but
+ *     missing. NOTE: a genuine live 'no-match' still falls through to a Tier-2
+ *     fixture row — that substitution remains deliberate but must stay visibly
+ *     labelled; do not promote it to status 'live'.
+ *   - 2026-09-27 (search-shape fixes, all verified against the live service):
+ *     (a) STR_NAME holds the street NAME only ("RETREAT"); the type lives in
+ *         LU_STR_NAME_TYPE ("Road"). The type token was previously folded into
+ *         the STR_NAME LIKE pattern, so UPPER(STR_NAME) LIKE '%RETREAT ROAD%'
+ *         matched 0 rows and EVERY normal typed address silently returned
+ *         nothing and fell through to a fixture. Type is now matched as
+ *         UPPER(LU_STR_NAME_TYPE) = '<TYPE>'. Verified: '22A Aquila Way, Ocean
+ *         View' now resolves to exactly erf 317 (was 0 rows).
+ *     (b) ADR_NO LIKE '<n>%' was dropped; it matched 50/51/52 for "5", the same
+ *         false-positive shape proven harmful on PRTY_NMBR. The number is now
+ *         matched by equality and the alpha suffix separately
+ *         (ADR_NO = '22' AND UPPER(ADR_NO_SFX) = 'A'). ADR_NO is numeric and
+ *         quoted-string equality is accepted by the server (verified).
+ *     (c) ERF_TOKEN now accepts the compound statutory ids that actually exist
+ *         in the register ('81889-RE', 'CA948-13'), not just bare digits, which
+ *         otherwise fell through to free-text and returned unrelated parcels. A
+ *         bare letter suffix ('5A') is deliberately NOT an Erf: it is ambiguous
+ *         with a house number.
+ *     (d) Result cap is a named COCT_SEARCH_RESULT_CAP and a full page is
+ *         stamped __truncated, because it means "ambiguous", not "all matches".
+ *         Verified: PRTY_NMBR='1029' matches 48 parcels city-wide, so a bare
+ *         Erf alone must never be presented as one authoritative parcel.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
  *   - Zero widget/banner collisions; preserve right-hand-rule GeoJSON ring orientation
  *   - Never present synthetic-fixture/demo-unverified records as production;
  *     surface DEMO badge in UI (DealsPage, ComparableSalesPanel, ValuationExplainPanel).
+ *   - Only __source === 'coc-live' may become status 'live'. 'tier2-fixture',
+ *     'none', and any 'unreachable-*' status must map to 'demo'/'not-available'.
+ *   - The CoCT Property FeatureServer publishes no valuation fields. Do not
+ *     re-add VALUATION/MARKET_VALUATION, and never synthesize a rate factor:
+ *     delegate to coctFY2025() in SpatialComputationService (AGENTS.md §5).
+ *   - SUB_CNCL_NMBR is a subcouncil identifier, never an allotment area. Only
+ *     Shape__Area is area. SG26_CODE is a statutory join key: pass through a
+ *     genuine 26-char value, never format a synthetic one for a live record.
  * ============================================================
  */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
@@ -427,7 +483,11 @@ export const CCT_OPEN_DATA_CONFIG = {
   openDataPortalQueryUrl: 'https://opendata.arcgis.com/api/v3/datasets',
 };
 
-async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
+async function proxiedFetch(
+  url: string,
+  options: RequestInit = {},
+  { throwOnError = false }: { throwOnError?: boolean } = {}
+): Promise<any> {
   const origin = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
   let targetUrl: string;
   if (url.startsWith('/')) {
@@ -440,7 +500,13 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
 
   try {
     return await fetchJson(targetUrl, options);
-  } catch {
+  } catch (error) {
+    // Silent degradation is only safe for callers that treat "no data" and
+    // "request failed" as the same thing. Search callers must NOT cache a failure
+    // as an empty result, so they opt into strict mode and handle the throw.
+    if (throwOnError) {
+      throw error;
+    }
     return { type: "FeatureCollection", features: [] };
   }
 }
@@ -532,23 +598,255 @@ export async function queryCCTParcelById(objectId: string) {
   }
 }
 
+/**
+ * Real fields published by the CoCT "Property" FeatureServer (AGENTS.md section 12,
+ * verified live). Anything not on this list is rejected by the server, so this is the
+ * single authority for `outFields` on the parcels layer. NOTE: the layer publishes NO
+ * valuation fields — never request or synthesize them (AGENTS.md section 12 P0 rule).
+ */
+export const COCT_LIVE_OUT_FIELDS = [
+  'OBJECTID',
+  'SG26_CODE',
+  'SL_LAND_PRCL_KEY',
+  'ADR_NO',
+  'ADR_NO_SFX',
+  'STR_NAME',
+  'LU_STR_NAME_TYPE',
+  'OFC_SBRB_NAME',
+  'ALT_NAME',
+  'WARD_NAME',
+  'LU_LGL_STS_DSCR',
+  'PRTY_NMBR',
+  'ZONING',
+  'SUB_CNCL_NMBR',
+  'Shape__Area',
+  'Shape__Length',
+].join(',');
+
+/** Text fields that can legitimately hold a free-text place/street/ward hit. */
+const COCT_TEXT_MATCH_FIELDS = ['STR_NAME', 'OFC_SBRB_NAME', 'ALT_NAME', 'WARD_NAME'] as const;
+
+/** Street-type words used to split "<number> <street> <type>, <suburb>" queries. */
+const STREET_TYPE_TOKENS = new Set([
+  'STREET', 'ROAD', 'AVENUE', 'AVENUE', 'LANE', 'CLOSE', 'CRESCENT', 'CRESENT', 'DRIVE',
+  'WAY', 'PLACE', 'TERRACE', 'TERRACE', 'PARADE', 'BYPASS', 'SQUARE', 'COURT', 'CIRCLE',
+  'STRAND', 'DALE', 'HILL', 'MEADOW', 'GROVE', 'LOOP', 'ROAD', 'WALK', 'GARDEN', 'GARDENS',
+  'STATION', 'BUILDING', 'FLATS', 'HOTEL', 'HOUSE', 'HALL', 'CHURCH', 'SCHOOL', 'COLLEGE',
+  'LIBRARY', 'MARKET', 'MALL', 'CENTRE', 'CENTER', 'UNIVERSITY', 'STADIUM', 'ARENA',
+  'THEATRE', 'THEATER', 'MUSEUM', 'HOSTEL', 'LODGE', 'YARD', 'BAY', 'POINT', 'VALLEY',
+  'PLAIN', 'RIDGE', 'LINE', 'PORT', 'DOCK', 'HARBOUR', 'HARBOR', 'MINE', 'PLANT', 'WORKS',
+  'FARM', 'ESTATE', 'KLOOF', 'STEENBERG', 'NAGEL', 'KOEKOE', 'OUTENIJKRAAL',
+]);
+
+const MAX_SEARCH_TERM_LENGTH = 120;
+const MAX_AREA_TOKENS = 3;
+/** Hard ceiling on a live registry round-trip. 5s matches the AGENTS.md proxy contract. */
+const COCT_SEARCH_TIMEOUT_MS = 5000;
+/**
+ * How many live features a single search will return.
+ *
+ * This is a payload cap, NOT a claim about how many parcels matched. Erf numbers
+ * are not unique city-wide (a bare "1029" resolves to 48 real parcels, verified
+ * 2026-09-27), so a full page is ambiguous rather than exhaustive and the result
+ * is stamped `__truncated` to say so.
+ */
+const COCT_SEARCH_RESULT_CAP = 10;
+
+/**
+ * Recognises a bare Erf/ident token for EQUALITY lookup.
+ *
+ * Pure digits are the common case ("1029"). The live register also carries
+ * compound statutory ids, verified 2026-09-27: "81889-RE", "23325-RE", "5457-RE",
+ * "18-RE", "CA948-13", "CA948-12". Those must be matched by equality or they fall
+ * through to free-text address parsing and return unrelated parcels.
+ *
+ * A bare letter suffix ("5A") is deliberately NOT treated as an Erf: it is
+ * indistinguishable from a house number, and guessing would silently change a
+ * street search into an Erf lookup.
+ */
+const ERF_TOKEN = /^\d+$|^(?=[A-Z0-9-]*\d)[A-Z0-9]+-[A-Z0-9]+$/;
+
+function escapeSqlLiteral(value: string): string {
+  return value.replace(/'/g, "''");
+}
+
+/**
+ * Builds a CoCT-safe `where` clause for the Property FeatureServer.
+ *
+ * Contracts enforced here (all learned the hard way from the live service):
+ *  - The server rejects a request with no `where` clause ("No where clause
+ *    specified."), so every clause is anchored on `1=1`.
+ *  - A bare numeric term is an Erf: match `PRTY_NMBR` (or the SG26 cadastral key)
+ *    for EQUALITY, never LIKE. Equality is what keeps "1029" from matching 10290.
+ *  - A free-text term is an address. It is split into house number / letter suffix /
+ *    street name / street type / area, and the clauses are ANDed. Broad OR-over-tokens
+ *    matching is deliberately avoided: it returns unrelated parcels that share a common
+ *    word (e.g. "ROAD"), which is how wrong-Erf results get presented as live.
+ *  - `STR_NAME` holds the street NAME only ("RETREAT"). The type is a separate field,
+ *    `LU_STR_NAME_TYPE` ("Road"), so the type token must be matched there and must NOT
+ *    be folded into the STR_NAME pattern: `STR_NAME LIKE '%RETREAT ROAD%'` matches
+ *    nothing, which silently emptied every typed-address query.
+ *  - `ADR_NO` is numeric and is matched by equality, never LIKE ("5" would otherwise
+ *    match 50/51/52). `ADR_NO_SFX` stores absence as a single space, so suffix tests
+ *    compare against the trimmed token and `TRIM(...)` is never used (HTTP 400).
+ *  - `SUB_CNCL_NMBR` is a subcouncil NUMBER, not free text and not an area size. It
+ *    is never used as a LIKE target and never presented as an allotment area.
+ */
+export function buildCoctSearchWhere(term: string): string {
+  const raw = (term || '').trim().slice(0, MAX_SEARCH_TERM_LENGTH);
+  if (!raw) {
+    return '1=1 AND 1=0';
+  }
+
+  // Bare Erf/statutory id -> equality lookup. See ERF_TOKEN for why this is not
+  // simply /^\d+$/, and why equality (never LIKE) is mandatory: verified live,
+  // PRTY_NMBR LIKE '102%' matches 102, 1020, 1021, 1022, 1023, 1024, 1025...
+  if (ERF_TOKEN.test(raw.toUpperCase())) {
+    const erf = escapeSqlLiteral(raw.toUpperCase());
+    return `1=1 AND (PRTY_NMBR = '${erf}' OR SG26_CODE = '${erf}')`;
+  }
+
+  const normalized = raw.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  if (!normalized) {
+    return '1=1 AND 1=0';
+  }
+
+  // Split off a leading house number (e.g. "5", "5A", "5-7").
+  const numberMatch = normalized.match(/^(\d+[A-Z]?(?:\s*-\s*\d+[A-Z]?)?)\s+(.*)$/);
+  const streetNo = numberMatch ? numberMatch[1].replace(/\s+/g, '') : '';
+  const remainder = numberMatch ? numberMatch[2].trim() : normalized;
+
+  const words = remainder.split(' ').filter(Boolean);
+  const typeIndex = words.findIndex(w => STREET_TYPE_TOKENS.has(w));
+
+  // STR_NAME holds the street NAME only ("RETREAT"); the type is a separate field
+  // (LU_STR_NAME_TYPE = "Road"). Verified live 2026-09-27:
+  //   UPPER(STR_NAME) LIKE '%RETREAT ROAD%'  -> 0 rows
+  //   UPPER(STR_NAME) = 'RETREAT' AND UPPER(LU_STR_NAME_TYPE) = 'ROAD' -> rows
+  // So the type token must be excluded from the STR_NAME pattern, or every
+  // normal typed address silently returns nothing and falls back to a fixture.
+  // With no type token, the first word is treated as the street/place name.
+  const typeToken = typeIndex >= 0 ? words[typeIndex] : '';
+  const streetWords = typeIndex >= 0 ? words.slice(0, typeIndex) : words.slice(0, 1);
+  const areaWords = typeIndex >= 0 ? words.slice(typeIndex + 1) : words.slice(1);
+
+  const clauses: string[] = [];
+
+  if (streetNo) {
+    // ADR_NO is a NUMBER and ADR_NO_SFX is a separate string holding the alpha
+    // suffix (blank-padded as a single space when absent). Split the two: "5A"
+    // must match ADR_NO=5 AND SFX='A', and a bare "5" must match ONLY ADR_NO=5.
+    //
+    // A prefix LIKE here (ADR_NO LIKE '5%') would also return 50, 51, 52, 500...
+    // That is the same false-positive shape proven harmful on PRTY_NMBR
+    // (LIKE '102%' matched 102..1029) and it is how a search for one house
+    // returns a different, live-looking parcel.
+    const houseMatch = streetNo.match(/^(\d+)([A-Z0-9]*)$/);
+    const houseNo = escapeSqlLiteral(houseMatch ? houseMatch[1] : streetNo);
+    const houseSuffix = houseMatch ? houseMatch[2] : '';
+    if (houseSuffix) {
+      clauses.push(`(ADR_NO = '${houseNo}' AND UPPER(ADR_NO_SFX) = '${escapeSqlLiteral(houseSuffix)}')`);
+    } else {
+      clauses.push(`ADR_NO = '${houseNo}'`);
+    }
+  }
+
+  if (streetWords.length > 0) {
+    const street = escapeSqlLiteral(streetWords.join(' '));
+    clauses.push(`UPPER(STR_NAME) LIKE '%${street}%'`);
+  }
+
+  if (typeToken) {
+    // LU_STR_NAME_TYPE is title case ("Road", "Way"), so compare uppercased.
+    // Equality is safe here: it is an enum-like token from a fixed vocabulary.
+    clauses.push(`UPPER(LU_STR_NAME_TYPE) = '${escapeSqlLiteral(typeToken)}'`);
+  }
+
+  if (areaWords.length > 0) {
+    const area = escapeSqlLiteral(areaWords.slice(0, MAX_AREA_TOKENS).join(' '));
+    clauses.push(`(${COCT_TEXT_MATCH_FIELDS.map(f => `UPPER(${f}) LIKE '%${area}%'`).join(' OR ')})`);
+  } else if (!streetNo && !streetWords.length) {
+    // Defensive: nothing usable to match on.
+    return '1=1 AND 1=0';
+  }
+
+  // No street number and no street-type token means the query is a suburb/ward name
+  // on its own (e.g. "Cafda Village"); match it against the free-text fields.
+  if (!streetNo && typeIndex < 0) {
+    const place = escapeSqlLiteral(normalized);
+    return `1=1 AND (${COCT_TEXT_MATCH_FIELDS.map(f => `UPPER(${f}) LIKE '%${place}%'`).join(' OR ')})`;
+  }
+
+  return `1=1 AND (${clauses.join(' AND ')})`;
+}
+
+/**
+ * Searches CoCT open data. The live FeatureServer is always attempted FIRST; the
+ * bundled Tier-2 fixture store is only a labelled demo fallback. Callers must read
+ * `__source` and must never present a `tier2-fixture` result as a live record.
+ */
 export async function searchCCTParcels(searchTerm: string) {
   const cleanTerm = searchTerm.trim();
   const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(
+    buildCoctSearchWhere(cleanTerm)
+  )}&outFields=${encodeURIComponent(COCT_LIVE_OUT_FIELDS)}&outSR=4326&returnGeometry=true&resultRecordCount=${COCT_SEARCH_RESULT_CAP}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), COCT_SEARCH_TIMEOUT_MS);
+  // P0 TRUST: strict mode. The legacy non-strict proxiedFetch returned an empty
+  // FeatureCollection on ANY failure, which is indistinguishable from "the CoCT
+  // registry genuinely has no match for this erf". Those are different facts and
+  // collapsing them is how an unreachable registry looks like an authoritative
+  // empty. `liveFailure` records which of the two actually happened.
+  let liveFailure: 'timeout' | 'error' | null = null;
+  try {
+    const data = await proxiedFetch(url, { signal: controller.signal }, { throwOnError: true });
+    const normalized = normalizeGeoJSON(data);
+    if (normalized && Array.isArray(normalized.features) && normalized.features.length > 0) {
+      normalized.__source = 'coc-live';
+      normalized.__liveStatus = 'matched';
+      // Erf numbers are not unique city-wide, so a full page means "ambiguous",
+      // not "these are all the matches". Record the truth so the UI can ask the
+      // user to refine with a suburb instead of implying an exhaustive answer.
+      normalized.__resultCount = normalized.features.length;
+      normalized.__truncated = normalized.features.length >= COCT_SEARCH_RESULT_CAP;
+      geoJsonQueryCache.set(cacheKey, normalized);
+      return normalized;
+    }
+    // A real round-trip that completed and genuinely found nothing.
+    const noMatch = { type: "FeatureCollection", __source: 'none', __liveStatus: 'no-match', features: [] };
+    geoJsonQueryCache.set(cacheKey, noMatch);
+    return noMatch;
+  } catch (err) {
+    const e = err as Error;
+    liveFailure = e?.name === 'AbortError' ? 'timeout' : 'error';
+    if (liveFailure === 'error') {
+      console.warn('[CoCT search] live FeatureServer query failed, falling back to demo store:', e?.message);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  // The live path produced no authoritative match. A demo store hit is still
+  // returned, but it stays explicitly labelled `tier2-fixture` and is mapped to
+  // status 'demo' by consumers, so it can never be read as a live record.
   const tier2Hit = findTier2ParcelByQuery(cleanTerm);
   if (tier2Hit) {
     const res = {
       type: "FeatureCollection",
+      __source: 'tier2-fixture',
+      __liveStatus: liveFailure ? `unreachable-${liveFailure}` : 'no-match',
       features: [{
         type: "Feature",
         id: tier2Hit.objectId,
         geometry: { type: "Polygon", coordinates: tier2Hit.coordinates },
         properties: {
           OBJECTID: tier2Hit.objectId,
-          TAG_VALUE: tier2Hit.erfNumber,
+          PRTY_NMBR: tier2Hit.erfNumber,
           Town_name: tier2Hit.suburb,
           MUNICNAME: tier2Hit.municipality,
           ZONING: tier2Hit.zoningDescription,
@@ -560,24 +858,9 @@ export async function searchCCTParcels(searchTerm: string) {
     return res;
   }
 
-  const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${cleanTerm.toUpperCase()}%' OR Town_name LIKE '${cleanTerm.toUpperCase()}%'`;
-  if (isNumeric) {
-    where = `TAG_VALUE = '${cleanTerm}'`;
-  } else {
-    where = `Town_name LIKE '${cleanTerm.toUpperCase()}%' OR MUNICNAME LIKE '${cleanTerm.toUpperCase()}%'`;
-  }
-  
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=*&returnGeometry=true&resultRecordCount=10`;
-  
-  try {
-    const data = await proxiedFetch(url);
-    const normalized = normalizeGeoJSON(data);
-    geoJsonQueryCache.set(cacheKey, normalized);
-    return normalized;
-  } catch {
-    return { type: "FeatureCollection", features: [] };
-  }
+  const empty = { type: "FeatureCollection", __source: 'none', __liveStatus: liveFailure ? `unreachable-${liveFailure}` : 'no-match', features: [] };
+  geoJsonQueryCache.set(cacheKey, empty);
+  return empty;
 }
 
 export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: string) {
@@ -707,6 +990,100 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
   };
 }
 
+// ============================================================
+// CoCT LIVE RECORD NORMALISATION (single source of truth)
+// ============================================================
+// These helpers exist so that getLiveErfRecord, getLiveErfRecordById and any
+// future consumer derive live fields the SAME way. The three erf entry points
+// previously each carried their own copy of the address/area/valuation
+// expressions, which is how invented defaults (2100000, 'SR1', 'Western Cape',
+// Town_name-as-area) drifted into the live-labelled path three separate times.
+
+/** Numeric erf from the canonical CoCT Property field. Never invents a value. */
+function resolveCctErfNumber(props: any): string | null {
+  const erf = props?.PRTY_NMBR ?? props?.prtyNmbr;
+  if (erf !== undefined && erf !== null && String(erf).trim() !== '') return String(erf).trim();
+  // SG26_CODE is the statutory parcel join key and is a legitimate identifier,
+  // but it is NOT a substitute for PRTY_NMBR when both are absent.
+  const sg26 = props?.SG26_CODE;
+  if (sg26 !== undefined && sg26 !== null && String(sg26).trim() !== '') return String(sg26).trim();
+  return null;
+}
+
+/**
+ * Allotment area in m² from the FeatureServer's own Shape__Area measure field.
+ * CoCT Property exposes no free-text area column; OFC_SBRB_NAME is a SUBURB and
+ * SUB_CNCL_NMBR is a SUBCOUNCIAL identifier, so neither may be rendered as area.
+ */
+function resolveCctAreaM2(props: any): number | null {
+  const raw = props?.Shape__Area;
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function resolveCctAreaLabel(props: any): string {
+  const m2 = resolveCctAreaM2(props);
+  return m2 === null ? 'Area not available' : `${Math.round(m2).toLocaleString('en-ZA')} m²`;
+}
+
+/** Canonical CoCT address: ADR_NO + ADR_NO_SFX + STR_NAME + LU_STR_NAME_TYPE + suburb. */
+function formatCctAddress(props: any): string | null {
+  const street = props?.STR_NAME;
+  if (street) {
+    const houseNo = String(props?.ADR_NO ?? '').trim();
+    const houseSuffix = String(props?.ADR_NO_SFX ?? '').trim();
+    const number = houseNo ? `${houseNo}${houseSuffix}` : '';
+    const streetType = String(props?.LU_STR_NAME_TYPE ?? '').trim();
+    const line = [number, street, streetType].filter(Boolean).join(' ');
+    const suburb = props?.OFC_SBRB_NAME || props?.ALT_NAME;
+    return [line, suburb].filter(Boolean).join(', ') || null;
+  }
+  // Legacy shibboleth field pair used by some upstream rows.
+  if (props?.ADRS_STRT_NAME) {
+    const line = [props?.ADRS_STRT_NO, props.ADRS_STRT_NAME].filter(Boolean).join(' ').trim();
+    const suburb = props?.ADRS_SBRB;
+    return [line, suburb].filter(Boolean).join(', ') || null;
+  }
+  return null;
+}
+
+const SYNTHETIC_LAYER_HINTS = ['demo', 'fixture', 'mock', 'synthetic', 'sample', 'demo-'];
+const SYNTHETIC_PROVENANCE_HINTS = ['synthetic', 'demo', 'fixture', 'unverified'];
+
+/**
+ * Decides whether a clicked map feature may be presented as an authoritative
+ * City of Cape Town record. A feature qualifies only when it came from a
+ * cadastral source layer AND carries the canonical CoCT Property key set.
+ * Anything from a demo/fixture/mock layer, or carrying its own demo provenance,
+ * is refused so it can be labelled `demo` instead of `live`.
+ */
+function isAuthoritativeMapFeature(feature: any): boolean {
+  if (!feature || typeof feature !== 'object') return false;
+
+  const layerHaystack = [
+    String(feature.layer?.id ?? ''),
+    String(feature.layer?.source ?? ''),
+    String(feature.source ?? ''),
+    String(feature.sourceLayer ?? ''),
+  ].join(' ').toLowerCase();
+  if (SYNTHETIC_LAYER_HINTS.some(hint => layerHaystack.includes(hint))) return false;
+
+  const props = feature.properties ?? {};
+  const provenance = props.provenance ?? {};
+  const provenanceHaystack = [
+    String(provenance.sourceId ?? ''),
+    String(provenance.verificationStatus ?? ''),
+    String(props.verificationStatus ?? ''),
+    String(props.MOCK_ID ?? ''),
+  ].join(' ').toLowerCase();
+  if (SYNTHETIC_PROVENANCE_HINTS.some(hint => provenanceHaystack.includes(hint))) return false;
+
+  // Canonical CoCT Property shape: an OBJECTID plus at least one statutory key.
+  const hasObjectId = props.OBJECTID !== undefined && props.OBJECTID !== null;
+  const hasCadastralKey = props.PRTY_NMBR !== undefined || props.SG26_CODE !== undefined;
+  return hasObjectId && hasCadastralKey;
+}
+
 export async function getLiveErfRecordById(objectId: string): Promise<any | null> {
   const cacheKey = `live_erf_id_${objectId}`;
   const cached = erfRecordCache.get(cacheKey);
@@ -742,24 +1119,31 @@ export async function getLiveErfRecordById(objectId: string): Promise<any | null
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
-        erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Town_name || props.MUNICNAME || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || 'Western Cape',
+        erfNumber: resolveCctErfNumber(props),
+        // Area is the FeatureServer's own measure field, never a suburb name.
+        allotmentArea: resolveCctAreaLabel(props),
+        allotmentAreaM2: resolveCctAreaM2(props),
+        suburb: props.OFC_SBRB_NAME || null,
         municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
-                 props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
+        address: formatCctAddress(props),
         center: { lat, lng },
         status: 'live',
-        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || 'Single Residential 1 (SR1)',
-        zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
+        // Zoning is a registry fact or it is absent. SR1 is NOT a safe default.
+        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || null,
+        zoningCategory: zoningProps?.CAT_DESC || zoningProps?.INT_ZONE_DESC || null,
         zoningScheme: 'DMS 2015',
-        marketValuation: props.MARKET_VALUATION || props.VALUATION || 2100000,
+        // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12, P0 rule).
+        // The previous `|| 2100000` fabricated an R2.1M market value on a record
+        // stamped `status: 'live'` / `verified-source-record`. It must stay null
+        // so the drawer renders "Valuation data not in public register".
+        marketValuation: null,
         geometry: feature.geometry,
         parcelFeature: feature,
         zoningFeature: zoningFeature,
         properties: props,
         provenance: {
-           sourceId: 'wcgp-sg-cadastre',
-           sourceName: 'Western Cape SG Cadastre (Erven)',
+           sourceId: 'cct-property-featureserver',
+           sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
            recordId: props.OBJECTID?.toString(),
            geometryType: feature.geometry?.type || 'Polygon',
            fetchedAt: new Date().toISOString(),
@@ -770,16 +1154,19 @@ export async function getLiveErfRecordById(objectId: string): Promise<any | null
       };
       erfRecordCache.set(cacheKey, record);
       return record;
-    } else {
-      const fallback = getDynamicFallbackRecord(18.4241, -33.9249, objectId);
-      erfRecordCache.set(cacheKey, fallback);
-      return fallback;
     }
-  } catch {
-    const fallback = getDynamicFallbackRecord(18.4241, -33.9249, objectId);
-    erfRecordCache.set(cacheKey, fallback);
-    return fallback;
+  } catch (err) {
+    console.warn('[CoCT erf-by-id] authoritative lookup failed:', (err as Error)?.message);
   }
+
+  // P0 TRUST: the previous behaviour here called
+  // getDynamicFallbackRecord(18.4241, -33.9249, objectId) — which fabricates a
+  // RANDOM erf number, a hardcoded CBD address and an invented valuation, then
+  // parks it in a function literally named `getLive*`. A standard_user clicking
+  // an unknown object id would be shown a made-up property. There is no
+  // synthetic fallback in the live path: return null and let the UI say
+  // "not found in the public register".
+  return null;
 }
 
 export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: any): Promise<any | null> {
@@ -817,17 +1204,19 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
-        erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
+        erfNumber: resolveCctErfNumber(props),
         // allotmentArea = actual erf area in m² from FeatureServer geometry field; suburb stored separately
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        allotmentArea: resolveCctAreaLabel(props),
+        allotmentAreaM2: resolveCctAreaM2(props),
         suburb: props.OFC_SBRB_NAME || null,
         municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
-                 props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
+        address: formatCctAddress(props),
         center: { lat: queryLat, lng: queryLng },
         status: 'live',
         zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || null,
-        zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
+        // A zoning category is a registry fact. 'Residential' was a silent guess
+        // that classified every unresolved parcel as residential.
+        zoningCategory: zoningProps?.CAT_DESC || zoningProps?.INT_ZONE_DESC || null,
         zoningScheme: 'DMS 2015',
         // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
         // Do NOT set a hardcoded fallback. RightDetailDrawer must show 'Valuation data not in public register'.
@@ -851,18 +1240,28 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       return record;
     } else if (mapFeature) {
       const props = mapFeature.properties;
+      // P0 TRUST: the old code stamped `status: 'live'` +
+      // `verificationStatus: 'verified-source-record'` on ANY clicked feature,
+      // including bundled fixture parcels, demo layers and user drawings. Only a
+      // feature that actually came from the CoCT Property FeatureServer may be
+      // labelled authoritative.
+      const authoritative = isAuthoritativeMapFeature(mapFeature);
+      const rawObjectId = props.OBJECTID ?? props.id;
       const record = {
-        id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).substr(2, 9)}`,
-        objectId: props.OBJECTID || 1000,
-        erfNumber: props.TAG_VALUE || props.erf_number || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        id: authoritative
+          ? `wcgp-${rawObjectId}`
+          : `unresolved-${props.layer?.id ?? 'feature'}-${resolveCctErfNumber(props) ?? 'no-erf'}`,
+        objectId: authoritative ? (rawObjectId ?? null) : null,
+        erfNumber: resolveCctErfNumber(props),
+        allotmentArea: resolveCctAreaLabel(props),
+        allotmentAreaM2: resolveCctAreaM2(props),
         suburb: props.OFC_SBRB_NAME || null,
         municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.address || (props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : null),
+        address: formatCctAddress(props),
         center: { lat: queryLat, lng: queryLng },
-        status: 'live',
+        status: authoritative ? 'live' : 'demo',
         zoning: props.INT_ZONE_DESC || props.CODE_DESC || props.zoning || props.ZONING || null,
-        zoningCategory: props.CAT_DESC || props.zoning || 'Residential',
+        zoningCategory: props.CAT_DESC || props.zoning || null,
         zoningScheme: 'DMS 2015',
         // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
         marketValuation: null,
@@ -870,15 +1269,24 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
         parcelFeature: mapFeature,
         zoningFeature: null,
         properties: props,
-        provenance: {
+        provenance: authoritative ? {
            sourceId: mapFeature.layer?.id || 'cct-property-featureserver',
            sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
-           recordId: (props.OBJECTID || props.id)?.toString() || 'unknown',
+           recordId: rawObjectId?.toString() || 'unknown',
            geometryType: mapFeature.geometry?.type || 'Polygon',
            fetchedAt: new Date().toISOString(),
            verifiedAt: new Date().toISOString(),
            verificationStatus: 'verified-source-record',
            displayMode: 'source-geometry'
+        } : {
+           sourceId: mapFeature.layer?.id || 'unknown-layer',
+           sourceName: mapFeature.layer?.sourceName || 'Unverified map layer — NOT a municipal source',
+           recordId: resolveCctErfNumber(props) ?? 'unknown',
+           geometryType: mapFeature.geometry?.type || 'Point',
+           fetchedAt: new Date().toISOString(),
+           verifiedAt: null,
+           verificationStatus: 'demo-unverified',
+           displayMode: 'demo-geometry'
         }
       };
       erfRecordCache.set(cacheKey, record);

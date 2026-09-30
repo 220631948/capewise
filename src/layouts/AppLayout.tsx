@@ -51,6 +51,8 @@
  *     is preserved via the App.tsx route-split (AppLayout itself stays lazy).
  *   - 2026-09-07: Added global ThemeToggle (1-click 44x44px light/dark switcher)
  *     to the top navigation action bar.
+ *   - 2026-09-30 (Bug Fix): Hoisted sidebarCollapsed hook before conditional isAuthReady
+ *     guard to adhere strictly to React Rules of Hooks and prevent hook order mismatch.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -89,6 +91,7 @@ export const AppLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const { isImpersonating, stopImpersonation } = useImpersonation();
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
@@ -127,9 +130,6 @@ export const AppLayout = () => {
     statusColorDot = 'bg-sky-400 animate-pulse';
   }
 
-  // Collapsed Sidebar state (Jakob's Law)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
