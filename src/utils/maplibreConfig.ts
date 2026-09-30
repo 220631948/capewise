@@ -39,26 +39,28 @@
  *   - 2026-09-08: Configured static public /maplibre-gl-worker.mjs and /maplibre-gl-shared.mjs
  *     to eliminate module worker MIME type mismatch (HTML fallback) in production builds.
  *   - 2026-09-08 Decision D18: Registered PMTiles Protocol on maplibregl for static master cadastre streaming.
- *   - 2026-09-30: Guarded against upstream MapLibre GL 6.9.0 fill renderer bug where deserialized
- *     vector tile buckets lack sdfPatterns, preventing "Cannot read properties of undefined" exceptions.
+ *   - 2026-09-30: Removed a global Object.prototype mutation that patched
+ *     `sdfPatterns`. Root cause was worker/main-thread VERSION SKEW, not a
+ *     MapLibre renderer bug: public/maplibre-gl-{worker,shared}.mjs were a
+ *     stale build whose FillBucket never set `sdfPatterns`, while the 6.9.0
+ *     main-thread fill renderer reads `bucket.sdfPatterns[layer.id]`. The static
+ *     worker pair is now byte-identical to the installed maplibre-gl dist.
+ *   - 2026-09-30: Never mutate Object.prototype to work around a library error.
+ *     It is app-wide prototype pollution (breaks `'x' in obj` feature detection
+ *     and is flagged by CodeQL/SonarQube), and it masks the real fault.
  *
  * AI AGENT NOTES:
  *   - Must be imported before any Map instance or Source element is mounted.
+ *   - public/maplibre-gl-worker.mjs and public/maplibre-gl-shared.mjs MUST stay
+ *     byte-identical to node_modules/maplibre-gl/dist of the SAME version. The
+ *     worker imports "./maplibre-gl-shared.mjs" relatively, so the pair ships
+ *     together; after any maplibre-gl bump re-copy BOTH files. Symptom of skew is
+ *     "Cannot read properties of undefined" from draw_fill.ts:146.
  *   - AGENTS.md §10 documentation header strictly maintained.
  * ============================================================
  */
 import * as maplibregl from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
-
-// Guard against upstream MapLibre GL 6.9.0 fill rendering loop accessing S.sdfPatterns[layer.id]
-// when bucket is deserialized without fill patterns from custom vector tile workers.
-if (typeof Object.prototype !== 'undefined' && !(Object.prototype as any).sdfPatterns) {
-  Object.defineProperty(Object.prototype, 'sdfPatterns', {
-    value: {},
-    writable: true,
-    configurable: true
-  });
-}
 
 const maplibreWorkerUrl = '/maplibre-gl-worker.mjs';
 
