@@ -167,49 +167,84 @@ export function filterAndRankComparables(
 
   const now = new Date();
 
-  // 1. Filter sales based on spatial, recency, zoning, and valid numbers
-  const filtered = sales.filter((s) => {
-    if (!s.price || s.price <= 0 || !s.areaSqm || s.areaSqm <= 0) return false;
+  // PERF OPTIMIZATION (⚡ Bolt): Fast predicate pre-filtering & hoisted Turf point.
+  // 1. Hoist reference point creation outside loop to eliminate garbage collection overhead.
+  const hasValidSubjectCoords =
+    parcelCoordinates &&
+    parcelCoordinates[0] !== 0 &&
+    parcelCoordinates[1] !== 0;
+  const fromPoint = hasValidSubjectCoords ? turf.point(parcelCoordinates) : null;
 
-    // Calculate/verify distance meter
-    let distance = s.distanceMeter;
-    if (
-      parcelCoordinates &&
-      s.coordinates &&
-      parcelCoordinates[0] !== 0 &&
-      parcelCoordinates[1] !== 0 &&
-      s.coordinates[0] !== 0 &&
-      s.coordinates[1] !== 0
-    ) {
-      const from = turf.point(parcelCoordinates);
-      const to = turf.point(s.coordinates);
-      distance = Math.round(turf.distance(from, to, { units: 'meters' }));
+  // 2. Compute latitude-exact cosine bounding box (AABB) delta thresholds for fast rejection before turf.distance.
+  const radMeters = defaultOptions.radiusMeters;
+  const latDeltaDeg = radMeters / 111000;
+  const cosLat = hasValidSubjectCoords
+    ? Math.max(0.1, Math.cos((parcelCoordinates[1] * Math.PI) / 180))
+    : 1;
+  const lngDeltaDeg = radMeters / (111000 * cosLat);
+
+  const targetZoningClean = zoning ? zoning.trim().toUpperCase() : null;
+
+  // 3. Filter sales using cheap predicate ordering (price/area -> zoning -> recency -> AABB -> exact Turf distance).
+  const filtered: ComparableSale[] = [];
+
+  for (let i = 0; i < sales.length; i++) {
+    const s = sales[i];
+
+    // Cheap numerical check
+    if (!s.price || s.price <= 0 || !s.areaSqm || s.areaSqm <= 0) continue;
+
+    // Cheap zoning check
+    if (defaultOptions.sameZoningOnly && targetZoningClean && s.zoning) {
+      const saleZoning = s.zoning.trim().toUpperCase();
+      if (
+        targetZoningClean !== saleZoning &&
+        !saleZoning.startsWith(targetZoningClean) &&
+        !targetZoningClean.startsWith(saleZoning)
+      ) {
+        continue;
+      }
     }
 
-    if (distance > defaultOptions.radiusMeters) return false;
-
-    // Recency filter
+    // Cheap recency check
     if (defaultOptions.maxRecencyMonths !== null && s.date) {
       const saleDate = new Date(s.date);
       if (!isNaN(saleDate.getTime())) {
         const monthsDiff =
           (now.getFullYear() - saleDate.getFullYear()) * 12 +
           (now.getMonth() - saleDate.getMonth());
-        if (monthsDiff > defaultOptions.maxRecencyMonths) return false;
+        if (monthsDiff > defaultOptions.maxRecencyMonths) continue;
       }
     }
 
-    // Zoning filter
-    if (defaultOptions.sameZoningOnly && zoning && s.zoning) {
-      const targetZoning = zoning.trim().toUpperCase();
-      const saleZoning = s.zoning.trim().toUpperCase();
-      if (targetZoning !== saleZoning && !saleZoning.startsWith(targetZoning) && !targetZoning.startsWith(saleZoning)) {
-        return false;
-      }
+    // Spatial distance check with fast AABB pre-filter & hoisted Turf point
+    let distance = s.distanceMeter;
+    let distanceCalculated = false;
+
+    if (
+      fromPoint &&
+      s.coordinates &&
+      s.coordinates[0] !== 0 &&
+      s.coordinates[1] !== 0
+    ) {
+      // Fast AABB bounding box delta guard before expensive geodesic computation
+      const dLat = Math.abs(s.coordinates[1] - parcelCoordinates![1]);
+      if (dLat > latDeltaDeg) continue;
+
+      const dLng = Math.abs(s.coordinates[0] - parcelCoordinates![0]);
+      if (dLng > lngDeltaDeg) continue;
+
+      // Geodesic distance calculation using hoisted fromPoint
+      const toPoint = turf.point(s.coordinates);
+      distance = Math.round(turf.distance(fromPoint, toPoint, { units: 'meters' }));
+      distanceCalculated = true;
     }
 
-    return true;
-  });
+    if (distance > defaultOptions.radiusMeters) continue;
+
+    // Include sale, creating a updated copy if distance was recomputed to avoid mutating input
+    filtered.push(distanceCalculated ? { ...s, distanceMeter: distance } : s);
+  }
 
   // Sort by distance meter ascending
   filtered.sort((a, b) => a.distanceMeter - b.distanceMeter);
