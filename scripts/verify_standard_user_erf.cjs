@@ -93,7 +93,10 @@ async function runAudit() {
   try {
     console.log(`1. Navigating to ${BASE_URL}/app/map...`);
     await page.goto(`${BASE_URL}/app/map`, { waitUntil: 'domcontentloaded', timeout: 25000 });
-    await page.waitForTimeout(4000);
+    
+    // Explicitly wait for MapLibre WebGL canvas to mount
+    await page.waitForSelector('canvas.maplibregl-canvas, canvas', { timeout: 15000 });
+    await page.waitForTimeout(1000);
 
     // 1. Invariant: Single WebGL canvas cardinality
     const canvases = await page.$$('canvas.maplibregl-canvas, canvas');
