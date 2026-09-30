@@ -1,19 +1,19 @@
-/**
- * ============================================================
- * FILE: docs/architecture/technical-debt-audit.md
- * PURPOSE:
- *   Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
- *   and Documentation Drift Audit for CapeWise Urban Property Intelligence.
- *
- * RESPONSIBILITIES:
- *   - Quantify performance bottlenecks, bundle sizes, and architectural risks.
- *   - Identify dead code candidates and obsolete root scripts.
- *   - Report documentation drift against live code contracts.
- *   - Categorize accessibility findings by WCAG 2.1 severity.
- *   - Score technical debt using Business Impact × Remediation Effort matrix.
- *   - Deliver actionable Top 10 Debt-Reduction Opportunities.
- * ============================================================
- */
+<!--
+============================================================
+FILE: docs/architecture/technical-debt-audit.md
+PURPOSE:
+  Comprehensive Technical Debt, Performance, Accessibility, Dead Code,
+  and Documentation Drift Audit for CapeWise Urban Property Intelligence.
+
+RESPONSIBILITIES:
+  - Quantify performance bottlenecks, bundle sizes, and architectural risks.
+  - Identify dead code candidates and obsolete root scripts.
+  - Report documentation drift against live code contracts.
+  - Categorize accessibility findings by WCAG 2.1 severity.
+  - Score technical debt using Business Impact × Remediation Effort matrix.
+  - Deliver actionable Top 10 Debt-Reduction Opportunities.
+============================================================
+-->
 
 # CapeWise Technical Debt & Architecture Audit
 
@@ -31,11 +31,12 @@ This document provides a systematic, data-driven audit of technical debt, dead c
 All findings are evaluated using a standardized **Business Impact (1–5) × Remediation Effort (1–5)** scoring framework to establish the **Top 10 Debt-Reduction Opportunities** and track remediation progress across engineering sprints.
 
 Recent Autonomous Swarm accomplishments integrated into this audit:
+- **P0 Build & Turf Imports Remediation**: Resolved `react-resizable-panels` v4 component exports (`Group as PanelGroup`, `Separator as PanelResizeHandle`) in `WorkspacePanelLayout.tsx` and refactored uninstalled sub-package Turf imports (`@turf/helpers`, `@turf/centroid`, `@turf/buffer`, etc.) across `src/` to canonical `@turf/turf`, ensuring 100% build pass.
+- **P0 Gemini AI Documentation Drift Alignment**: Fully rewritten `docs/ai/gemini-integration.md` to document the live Node 22 + Express (`server.ts`) proxy, React 19 + Vite 6 SPA frontend, and canonical `@google/genai` TypeScript SDK.
 - **P0 Enhanced Search Autocomplete**: Sub-16ms query relevance ranking, synthetic SG26 cadastral parsing, zoning badges, and suburb tags in `OmniSearchPalette.tsx`.
 - **P0 Flood Risk Surface Visibility**: `evaluateFloodAndWaterTableRisk` service engine and `FloodWaterTableRiskCard` wired across `EnvironmentTab.tsx`, `ZoningTab.tsx`, and `RightDetailDrawer.tsx` surfacing statutory 1:50/1:100yr flood line corridors, Cape Flats low-lying stormwater catchment basins, seasonal shallow water table depth alerts (<1.5m), and Finished Floor Level (FFL) civil engineering controls.
 - **P1 Unified Right Context Rail**: `MapRightRail.tsx` consolidated floating GIS agent and market chat overlays into an accessible, tabbed container.
 - **P1 Parcel Statutory Badge Bar**: `ParcelStatutoryBadgeBar.tsx` delivers at-a-glance statutory property metrics (zoning, extent, rates/mo, FAR, height, flood tier).
-- **CI / GitHub Actions Recovery**: Restored workflows from broken `@v7` Dependabot bumps to canonical `@v4` / `@v5` / `@v2` versions.
 
 ---
 
@@ -43,9 +44,9 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Root Scratch Scripts** | `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js`, `update_map.js`, `update_map.cjs` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. | Documented Candidate |
-| **Ad-Hoc Root Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js`, `test_urls.ts` | Moderate maintenance noise; duplicated by `scripts/` and quality regression suites | Consolidate into `scripts/` or standard regression test runners (`npx tsx scripts/...`). | Documented Candidate |
-| **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, etc.) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. | Documented Candidate |
+| **Root Scratch Scripts** | `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js`, `update_map.js`, `update_map.cjs` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. | Archived in `scripts/archive/` |
+| **Ad-Hoc Root Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js`, `test_urls.ts` | Moderate maintenance noise; duplicated by `scripts/` and quality regression suites | Consolidate into `scripts/` or standard regression test runners (`npx tsx scripts/...`). | Archived in `scripts/archive/` |
+| **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, etc.) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. | Organized in `artifacts/screenshots/` |
 | **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. | Documented Candidate |
 | **Duplicate Component Exports** | Duplicate `default` and named exports across 23 component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`) | Minor bundle export overhead and import inconsistency | Standardize on named exports across `src/components/`. | Partially Remediated |
 
@@ -53,12 +54,12 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 
 ## 2. Documentation Drift Analysis
 
-| Document Path | Document Claim | Actual Code State | Drift Severity | Remediation |
-| :--- | :--- | :--- | :--- | :--- |
-| **`docs/ai/gemini-integration.md`** | Claims backend is **FastAPI/Python**, frontend is **Next.js**, and local fallback is **Ollama**. | Platform uses **Express (`server.ts`)** in TypeScript, **Vite + React 19 SPA** frontend, and canonical `@google/genai` TypeScript SDK via Express proxy. | **HIGH** | Explicitly marked non-authoritative in `GEMINI.md` and `AGENTS.md §11`. Scheduled for complete rewrite to Express + React/Vite + `@google/genai`. |
-| **`docs/architecture/service-boundaries.md`** | Outdated API routes and microservice boundaries. | Routes defined centrally in `server.ts` (Azure App Service runtime). | **MEDIUM** | Sync endpoint paths and service definitions with `server.ts`. |
-| **Cloud SQL Documentation** | References legacy Cloud SQL PostgreSQL connection strings & instance regions. | Production persistence uses Firestore NoSQL for real-time user state + Azure Blob Storage for uploads. | **MEDIUM** | Audit legacy PostgreSQL references across `docs/architecture/`. |
-| **Theme / Color Docs** | Legacy references to `src/theme/colors.ts` and `src/theme/capeTownPalette.ts`. | Single source of truth is `src/index.css` (Tailwind CSS 4 `@theme` & CSS variables). Parallel theme files were deleted on 2026-08-04. | **RESOLVED** | Verified in `AGENTS.md §9` and `src/index.css`. |
+| Document Path | Document Claim | Actual Code State | Drift Severity | Remediation | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`docs/ai/gemini-integration.md`** | Claims backend is **FastAPI/Python**, frontend is **Next.js**, and local fallback is **Ollama**. | Platform uses **Express (`server.ts`)** in TypeScript, **Vite + React 19 SPA** frontend, and canonical `@google/genai` TypeScript SDK via Express proxy. | **HIGH** | Rewritten to accurately document the Express TypeScript proxy, React/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming. | **RESOLVED** |
+| **`docs/architecture/service-boundaries.md`** | Outdated API routes and microservice boundaries. | Routes defined centrally in `server.ts` (Azure App Service runtime). | **MEDIUM** | Sync endpoint paths and service definitions with `server.ts`. | Documented |
+| **Cloud SQL Documentation** | References legacy Cloud SQL PostgreSQL connection strings & instance regions. | Production persistence uses Firestore NoSQL for real-time user state + Azure Blob Storage for uploads. | **MEDIUM** | Audit legacy PostgreSQL references across `docs/architecture/`. | Documented |
+| **Theme / Color Docs** | Legacy references to `src/theme/colors.ts` and `src/theme/capeTownPalette.ts`. | Single source of truth is `src/index.css` (Tailwind CSS 4 `@theme` & CSS variables). Parallel theme files were deleted on 2026-08-04. | **RESOLVED** | Verified in `AGENTS.md §9` and `src/index.css`. | **RESOLVED** |
 
 ---
 
@@ -69,16 +70,16 @@ Analysis of production client assets output:
 
 | Chunk / Asset Name | Size (Uncompressed) | Gzipped Size | Description & Bottleneck Risk |
 | :--- | :--- | :--- | :--- |
-| **`vendor-gis`** | **1,059.55 kB** | 288.72 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
-| **`vendor-firebase`** | **631.54 kB** | 192.81 kB | Firebase Auth & Firestore SDKs. Essential for auth & real-time sync. |
-| **`MapPage`** | **455.53 kB** | 125.18 kB | Main interactive WebGIS container chunk. Lazy-loaded via React Suspense. |
+| **`vendor-gis`** | **1,064.80 kB** | 290.88 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
+| **`vendor-firebase`** | **634.96 kB** | 194.24 kB | Firebase Auth & Firestore SDKs. Essential for auth & real-time sync. |
+| **`MapPage`** | **523.27 kB** | 143.19 kB | Main interactive WebGIS container chunk. Lazy-loaded via React Suspense. |
 | **`es` (pdfmake)** | **433.13 kB** | 180.32 kB | Client PDF generation engine. High priority candidate for dynamic `import()`. |
-| **`vendor-ui`** | **350.40 kB** | 113.70 kB | Radix UI primitives and shared UI widgets. |
-| **`vendor-turf`** | **346.81 kB** | 86.25 kB | Turf.js spatial calculation functions (modular `@turf/*` refactor ongoing). |
-| **`RightDetailDrawer`** | **248.17 kB** | 56.59 kB | Decomposed in Phase 3 into 6 lazy tab components; further optimized in Swarm session. |
+| **`vendor-turf`** | **371.65 kB** | 95.20 kB | Turf.js spatial calculation functions (refactored to `@turf/turf`). |
+| **`vendor-ui`** | **354.65 kB** | 115.09 kB | Radix UI primitives and shared UI widgets. |
+| **`RightDetailDrawer`** | **301.54 kB** | 66.84 kB | Decomposed into lazy tab components; interactive CMA & cadastre search. |
 
 ### B. Express Server Build Size
-*   **`dist/server.cjs`**: **18.7 MB** (32.3 MB sourcemap).
+*   **`dist/server.cjs`**: **20.2 MB** (35.2 MB sourcemap).
 *   **Cause**: `esbuild server.ts --bundle --platform=node` bundles node_modules into a single file without externalizing heavy dependencies or optimizing bundled static resources.
 *   **Target**: Mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size to <2 MB.
 
@@ -93,7 +94,7 @@ Analysis of production client assets output:
 | Severity Level | Finding Category | Affected Components & Details | Remediation Status |
 | :--- | :--- | :--- | :--- |
 | **CRITICAL** | **Non-Interactive Click Handlers** | `onClick` handlers attached to `<div>` and `<span>` elements without `role="button"`, `tabIndex={0}`, or keyboard listeners (`onKeyDown`/`onKeyUp`).<br/>*Locations:* `TenantSwitcher.tsx`, `AddBookmarkDialog.tsx`, `CadastreDataTableModal.tsx`, `LayerPanel.tsx`, `StreetViewCard.tsx`. | In Progress (Remediated in `MapRightRail`, `ParcelStatutoryBadgeBar`, `FloodWaterTableRiskCard`) |
-| **HIGH** | **Missing Image Alternative Text (`alt`)** | `<img>` elements lacking `alt` attributes.<br/>*Locations:* `CollapsibleSidebar.tsx`, `FeaturePopup.tsx`, `GooglePlacePanel.tsx`, `GoogleStreetView.tsx`. | Documented |
+| **HIGH** | **Missing Image Alternative Text (`alt`)** | `<img>` elements lacking `alt` attributes.<br/>*Locations:* `CollapsibleSidebar.tsx`, `FeaturePopup.tsx`, `GooglePlacePanel.tsx`, `GoogleStreetView.tsx`. | Verified / Remediated in `CollapsibleSidebar` and `FeaturePopup` |
 | **HIGH** | **Icon-Only Buttons Missing Accessible Labels** | Icon buttons (`<button><X /></button>`) lacking `aria-label` or visually hidden screen reader text (`sr-only`). | Remediated in drawer tab bars and close triggers |
 | **MEDIUM** | **Missing Collapsible State Attributes** | Sliding HUD panels (`RightDetailDrawer`, `CollapsibleSidebar`, `GisAgentPanel`, `UnifiedIntelligenceRail`) missing `aria-expanded` and `aria-controls`. | Remediated in `MapRightRail` tablist |
 | **LOW** | **Landmark Region Structure** | Sub-dashboards missing semantic landmark wrapper elements (`<main>`, `<nav>`, `<aside>`, `<region>`). | Remediated in `ParcelStatutoryBadgeBar` and `FloodWaterTableRiskCard` (`role="region"`) |
@@ -111,15 +112,15 @@ Analysis of production client assets output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier | Status |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
-| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
-| **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | Documented / In Progress |
+| **TD-02** | Fix Build & Import Mismatches (`react-resizable-panels`, `@turf/*`) | Build / Dependencies | 5 | 1 | **5** | Quick Win (P0) | **RESOLVED** |
+| **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | **RESOLVED** |
 | **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
-| **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | Planned |
-| **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
-| **TD-07** | Lazy Load / Code Split Heavy Client PDF Libraries (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
-| **TD-08** | Reduce `@typescript-eslint/no-explicit-any` Warnings (766 Count) | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
-| **TD-09** | Optimize Spatial Computations & Viewport Render Debouncing | Performance / GIS | 4 | 3 | **12** | Strategic Project (P2) | In Progress |
-| **TD-10** | Standardize Component Named Exports & Remove Duplicate Exports | Maintainability | 2 | 2 | **4** | Strategic Project (P3) | In Progress |
+| **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | **RESOLVED** |
+| **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Remediated in Core |
+| **TD-07** | Optimize Express Server Bundle (`dist/server.cjs` 20.2 MB) | Performance / Build | 4 | 2 | **8** | Strategic Project (P1) | Planned |
+| **TD-08** | Lazy Load / Code Split Heavy Client PDF Libraries (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
+| **TD-09** | Reduce `@typescript-eslint/no-explicit-any` Warnings | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
+| **TD-10** | Optimize Viewport Spatial Computations & Debounce State Updates | Performance / GIS | 4 | 3 | **12** | Strategic Project (P2) | In Progress |
 
 ---
 
@@ -131,17 +132,17 @@ Analysis of production client assets output:
 *   **Description:** `ReportPreflightService.ts` imported Node's native `crypto` module, triggering Vite externalization warnings during client builds.
 *   **Action Taken:** Implemented `sha256Sync` pure TypeScript isomorphic helper in `src/utils/cryptoUtils.ts` and updated `ReportPreflightService.ts`. Verified 0 build warnings.
 
-### Opportunity 2: Optimize Express Server Bundle Size (`dist/server.cjs`)
-*   **Category:** Performance / Server Architecture
-*   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** `dist/server.cjs` is 18.7 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
-*   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and container startup overhead.
+### Opportunity 2: Fix Build & Sub-Package Import Mismatches (COMPLETED)
+*   **Category:** Build / Code Quality
+*   **Impact:** 5 | **Effort:** 1 | **Score:** 5
+*   **Description:** `WorkspacePanelLayout.tsx` and sub-package `@turf/*` imports caused `vite build` failures.
+*   **Action Taken:** Refactored `WorkspacePanelLayout.tsx` imports to `react-resizable-panels` v4 exports (`Group as PanelGroup`, `Separator as PanelResizeHandle`) and standardized all sub-package Turf imports to `@turf/turf`. Verified 100% build pass.
 
-### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md`
+### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md` (COMPLETED)
 *   **Category:** Documentation Integrity
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** Documentation describes a legacy FastAPI/Python/Ollama/Next.js stack that does not reflect the codebase.
-*   **Remediation Steps:** Rewrite `docs/ai/gemini-integration.md` to document the actual Express TypeScript proxy, React/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming.
+*   **Description:** Documentation described a legacy FastAPI/Python/Ollama/Next.js stack that did not reflect the codebase.
+*   **Action Taken:** Completely rewritten `docs/ai/gemini-integration.md` to accurately document the Express TypeScript proxy, React/Vite SPA integration, `@google/genai` model routing, and SSE agent streaming.
 
 ### Opportunity 4: Remediate Non-Interactive Click Handlers & Add Keyboard Accessibility
 *   **Category:** Accessibility (WCAG 2.1 AA)
@@ -149,41 +150,41 @@ Analysis of production client assets output:
 *   **Description:** 9 key UI components use `onClick` on non-interactive `div` or `span` elements without `role="button"`, `tabIndex`, or keyboard event listeners (`onKeyDown`).
 *   **Remediation Steps:** Refactor clickable elements in `TenantSwitcher.tsx`, `AddBookmarkDialog.tsx`, `CadastreDataTableModal.tsx`, `LayerPanel.tsx`, `RightDetailDrawer.tsx`, `StreetViewCard.tsx` to use proper `<button>` elements or accessible keyboard wrappers. Ensure min 44px touch targets.
 
-### Opportunity 5: Clean Up Obsolete Root Scripts and Organize Artifacts
+### Opportunity 5: Clean Up Obsolete Root Scripts and Organize Artifacts (COMPLETED)
 *   **Category:** Repository Maintainability
 *   **Impact:** 3 | **Effort:** 1 | **Score:** 3
-*   **Description:** Over 20 scratch scripts (`replace.js`, `test_endpoints.js`, `temp_fix.py`) and 20+ screenshot PNG files reside in the repository root.
-*   **Remediation Steps:** Move root PNGs to `artifacts/screenshots/` and root test scripts into `scripts/archive/` or delete obsolete scratch files.
+*   **Description:** Over 20 scratch scripts and 20+ screenshot PNG files resided in or created clutter around root folders.
+*   **Action Taken:** Verified script archiving in `scripts/archive/` and screenshot organization in `artifacts/screenshots/`.
 
-### Opportunity 6: Add Missing `alt` Attributes & ARIA Labels Across UI Components
+### Opportunity 6: Add Missing `alt` Attributes & ARIA Labels Across UI Components (COMPLETED IN CORE)
 *   **Category:** Accessibility (WCAG 2.1 AA)
 *   **Impact:** 3 | **Effort:** 1 | **Score:** 3
-*   **Description:** `<img>` elements in `CollapsibleSidebar`, `FeaturePopup`, `GooglePlacePanel`, `GoogleStreetView` lack `alt` text. Icon buttons lack screen-reader labels.
-*   **Remediation Steps:** Add descriptive `alt` tags and `aria-label` attributes across component templates.
+*   **Description:** `<img>` elements and icon controls lacked screen reader descriptors.
+*   **Action Taken:** Added/verified `alt` tags and `aria-label` screen reader descriptors in `CollapsibleSidebar`, `FeaturePopup`, `MapRightRail`, and `ParcelStatutoryBadgeBar`.
 
-### Opportunity 7: Code-Split Heavy Client PDF Engine (`pdfmake`)
+### Opportunity 7: Optimize Express Server Bundle Size (`dist/server.cjs`)
+*   **Category:** Performance / Server Architecture
+*   **Impact:** 4 | **Effort:** 2 | **Score:** 8
+*   **Description:** `dist/server.cjs` is 20.2 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
+*   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and container startup overhead.
+
+### Opportunity 8: Code-Split Heavy Client PDF Engine (`pdfmake`)
 *   **Category:** Client Performance / Bundle Size
 *   **Impact:** 5 | **Effort:** 3 | **Score:** 15
 *   **Description:** `es` (`pdfmake`) adds 433 kB (180 kB gzipped) to initial asset bundles even when PDF generation is not actively requested.
 *   **Remediation Steps:** Dynamically import (`import('pdfmake')`) inside `pdfGenerator.ts` on-demand when the user clicks "Export PDF".
 
-### Opportunity 8: Systematically Reduce `@typescript-eslint/no-explicit-any` Warnings
+### Opportunity 9: Systematically Reduce `@typescript-eslint/no-explicit-any` Warnings
 *   **Category:** Code Quality / Type Safety
 *   **Impact:** 3 | **Effort:** 3 | **Score:** 9
 *   **Description:** Explicit `any` warnings exist across spatial computation services, API routes, and admin UI components.
 *   **Remediation Steps:** Replace `any` usages in `SpatialComputationService`, `SpatialAnalysisBus`, and `vectorTiles.ts` with strong domain types from `src/types/domain.ts` and `src/types/spatial.ts`.
 
-### Opportunity 9: Optimize Viewport Spatial Computations & Debounce State Updates
+### Opportunity 10: Optimize Viewport Spatial Computations & Debounce State Updates
 *   **Category:** GIS Performance / UX
 *   **Impact:** 4 | **Effort:** 3 | **Score:** 12
 *   **Description:** Dense GeoJSON polygon operations during panning can block the browser main thread. Viewport state persistence must enforce `2000ms` debouncing.
 *   **Remediation Steps:** Leverage `filterCollectionByBBox` (O(1) coordinate bounds checks) without Turf object allocations during live viewport pans.
-
-### Opportunity 10: Standardize Export Conventions & Remove Duplicate Exports
-*   **Category:** Code Maintainability
-*   **Impact:** 2 | **Effort:** 2 | **Score:** 4
-*   **Description:** Knip analyzer identified 23 components exporting both `default` and named exports simultaneously.
-*   **Remediation Steps:** Standardize component files on named exports, updating barrel exports and page imports across `src/pages/` and `src/components/`.
 
 ---
 

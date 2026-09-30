@@ -52,9 +52,7 @@ import { Settings, Ruler, Footprints, Car, X } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-// Modular @turf imports (tree-shaken). Uses point(Feature) + buffer(Feature, km, opts).
-import { point } from '@turf/helpers';
-import { buffer } from '@turf/buffer';
+import { point, buffer } from '@turf/turf';
 
 const turf = {
   point,
