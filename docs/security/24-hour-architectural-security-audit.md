@@ -123,6 +123,27 @@ All identified vulnerabilities have been classified, documented with file and li
 
 ---
 
+### 5. ARCHITECTURAL & MODULE RESOLUTION REMEDIATIONS
+
+#### [ARCH-01] Sub-package Turf Import Path Module Resolution Errors
+- **File References:**
+  - `src/services/SpatialComputationService.ts`
+  - `src/services/spatialAnalysisBus.ts`
+  - `src/services/tax/UdzTaxService.ts`
+  - `src/services/ZoningEnvelopeMassingService.ts`
+  - `src/services/planning/HeritageService.ts`
+  - `src/services/siteAssemblyService.ts`
+  - `src/source_connectors/cctOpenDataClient.ts`
+  - `src/components/map/analysis/BufferAnalysisTool.tsx`
+  - `src/hooks/useSpatialSelection.ts`
+  - `src/hooks/useProjectHeatmap.ts`
+  - `src/hooks/useErfSearch.ts`
+- **Description:** Sub-package Turf imports (e.g., `from '@turf/helpers'`, `from '@turf/centroid'`, `from '@turf/distance'`) caused `ERR_MODULE_NOT_FOUND` resolution errors in Node.js/tsx runtime environments due to missing uninstalled sub-package entries in package.json.
+- **Impact:** Runtime test failures and build instability in spatial analysis modules.
+- **Remediation:** Refactored all sub-package Turf imports across services, connectors, tools, and hooks to import directly from the root canonical `@turf/turf` package.
+
+---
+
 ## Verification & Automated Test Results
 
 The resolution was validated using both contract-based and unit-level automated security tests:
@@ -158,7 +179,7 @@ pnpm exec tsx src/services/planning/capewise-quality.regression.test.ts
 ```
 **Output:**
 ```
-SUMMARY passed=35 failed=0
+SUMMARY passed=40 failed=0
 ```
 
 ---
