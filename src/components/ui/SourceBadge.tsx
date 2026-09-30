@@ -53,7 +53,12 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
   
   if (source.isPublic && !isPending) {
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-emerald-500/15 text-emerald-400 border-emerald-500/30 shadow-sm", className)} title="Authoritative Public Source">
+      <span
+        role="status"
+        aria-label="Source status: Authoritative Public Source"
+        className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 shadow-sm", className)}
+        title="Authoritative Public Source"
+      >
         {showIcon && <Shield className="h-3 w-3" />}
         Public Auth
       </span>
@@ -62,7 +67,12 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
 
   if (isPending) {
     return (
-      <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-amber-500/15 text-amber-400 border-amber-500/30", className)} title="Pending System Integration">
+      <span
+        role="status"
+        aria-label="Source status: Pending System Integration"
+        className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30", className)}
+        title="Pending System Integration"
+      >
         {showIcon && <ShieldAlert className="h-3 w-3" />}
         Pending
       </span>
@@ -70,7 +80,12 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
   }
 
   return (
-    <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-cyan-500/15 text-cyan-400 border-cyan-500/30", className)} title="Contextual Source">
+    <span
+      role="status"
+      aria-label="Source status: Contextual Source"
+      className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border-cyan-500/30", className)}
+      title="Contextual Source"
+    >
       {showIcon && <Server className="h-3 w-3" />}
       Contextual
     </span>
@@ -78,7 +93,12 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
 };
 
 export const PlaceholderSourceBadge: React.FC<{ className?: string }> = ({ className }) => (
-  <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-amber-500/15 text-amber-400 border-amber-500/30", className)} title="Not Live">
+  <span
+    role="status"
+    aria-label="Source status: Placeholder (Not Live)"
+    className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30", className)}
+    title="Not Live"
+  >
     <ShieldAlert className="h-3 w-3" />
     Placeholder
   </span>
@@ -130,6 +150,8 @@ export const ProvenanceBadge: React.FC<ProvenanceBadgeProps> = ({
 
   return (
     <span
+      role="status"
+      aria-label={`Provenance status: ${config.label}`}
       className={cn(
         "inline-flex items-center gap-1 text-[9px] uppercase font-bold font-mono tracking-wider px-2 py-0.5 rounded border shadow-xs transition-colors",
         config.bg,
