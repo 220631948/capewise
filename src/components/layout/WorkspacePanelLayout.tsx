@@ -75,11 +75,11 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode, type RefObject } from 'react';
 import {
-  PanelGroup,
+  Group as PanelGroup,
   Panel,
-  PanelResizeHandle,
-  type ImperativePanelHandle,
-  type PanelGroupStorage,
+  Separator as PanelResizeHandle,
+  type PanelImperativeHandle as ImperativePanelHandle,
+  type LayoutStorage as PanelGroupStorage,
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
@@ -549,10 +549,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       {leftPanelContent ? (
         /* TRI-PANEL SPATIAL WORKBENCH (Phase 4 Evolution) */
         <PanelGroup
-          autoSaveId="map-workbench-3panel-v1"
-          direction="horizontal"
-          storage={workspaceLayoutStorage}
-          onLayout={handleLayoutChange}
+          id="map-workbench-3panel-v1"
+          orientation="horizontal"
+          onLayoutChange={handleLayoutChange}
           className="h-full w-full"
         >
           {/* PANEL 1: Left Discovery Rail */}
@@ -686,10 +685,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       ) : (
         /* LEGACY 4-PANEL LAYOUT (Fallback) */
         <PanelGroup
-          autoSaveId="map-workspace-layout"
-          direction="horizontal"
-          storage={workspaceLayoutStorage}
-          onLayout={handleLayoutChange}
+          id="map-workspace-layout"
+          orientation="horizontal"
+          onLayoutChange={handleLayoutChange}
           className="h-full w-full"
         >
           {/* PANEL 1: CollapsibleSidebar */}
