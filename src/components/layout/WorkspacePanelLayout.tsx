@@ -561,15 +561,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeLeftPanelRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setLeftCollapsed(true);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setLeftCollapsed(false);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              setLeftCollapsed(size.asPercentage === 0);
               triggerMapResize();
             }}
             className={cn(
@@ -647,17 +640,10 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setDetailCollapsed(true);
-              onToggleDetail?.(false);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setDetailCollapsed(false);
-              onToggleDetail?.(true);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              const collapsed = size.asPercentage === 0;
+              setDetailCollapsed(collapsed);
+              if (collapsed) onToggleDetail?.(false);
               triggerMapResize();
             }}
             className={cn(
@@ -692,15 +678,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeSidebarRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setSidebarCollapsed(true);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setSidebarCollapsed(false);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              setSidebarCollapsed(size.asPercentage === 0);
               triggerMapResize();
             }}
             className={cn(
@@ -734,15 +713,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeLayerPanelRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setLayerCollapsed(true);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setLayerCollapsed(false);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              setLayerCollapsed(size.asPercentage === 0);
               triggerMapResize();
             }}
             className={cn(
@@ -838,17 +810,10 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setDetailCollapsed(true);
-              onToggleDetail?.(false);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setDetailCollapsed(false);
-              onToggleDetail?.(true);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              const collapsed = size.asPercentage === 0;
+              setDetailCollapsed(collapsed);
+              if (collapsed) onToggleDetail?.(false);
               triggerMapResize();
             }}
             className={cn(
