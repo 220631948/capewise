@@ -123,6 +123,22 @@ All identified vulnerabilities have been classified, documented with file and li
 
 ---
 
+### 5. ARCHITECTURAL & TYPE SYSTEM REGRESSIONS
+
+#### [ARCH-01] Uninstalled Sub-Package Imports Breaks Turf.js Module Resolution
+- **File References:** `src/services/SpatialComputationService.ts`, `src/services/ZoningEnvelopeMassingService.ts`, `src/services/HeritageService.ts`, `src/services/siteAssemblyService.ts`, `src/services/spatialAnalysisBus.ts`, `src/services/tax/UdzTaxService.ts`, `src/source_connectors/cctOpenDataClient.ts`, `src/hooks/useSpatialSelection.ts`, `src/hooks/useProjectHeatmap.ts`, `src/hooks/useErfSearch.ts`, `src/components/map/analysis/BufferAnalysisTool.tsx`, `src/components/landing/SandboxPanel.tsx`, `src/components/landing/LandingMiniMap.tsx`
+- **Description:** Direct imports from uninstalled `@turf/` subpackages (e.g. `@turf/helpers`, `@turf/bbox`, `@turf/centroid`, `@turf/buffer`) caused `ERR_MODULE_NOT_FOUND` runtime crashes in Node/tsx ESM execution.
+- **Impact:** Quality regression test suite execution failure and broken type checking.
+- **Remediation:** Standardized all Turf.js imports across the codebase to export directly from canonical `@turf/turf`.
+
+#### [ARCH-02] React-Resizable-Panels v4 API Breaking Export Mismatch
+- **File Reference:** `src/components/layout/WorkspacePanelLayout.tsx`
+- **Description:** `WorkspacePanelLayout.tsx` imported legacy `PanelGroup` and `PanelResizeHandle` named exports, which were changed in `react-resizable-panels` 4.x to `Group` and `Separator`.
+- **Impact:** Production Vite build failure (`MISSING_EXPORT`).
+- **Remediation:** Updated imports to alias `Group as PanelGroup`, `Separator as PanelResizeHandle`, and corresponding types (`PanelImperativeHandle`, `LayoutStorage`).
+
+---
+
 ## Verification & Automated Test Results
 
 The resolution was validated using both contract-based and unit-level automated security tests:
@@ -158,7 +174,17 @@ pnpm exec tsx src/services/planning/capewise-quality.regression.test.ts
 ```
 **Output:**
 ```
-SUMMARY passed=35 failed=0
+SUMMARY passed=40 failed=0
+```
+
+```bash
+pnpm run build
+```
+**Output:**
+```
+✓ built in 3.94s
+  dist/server.cjs      20.2mb
+⚡ Done in 1838ms
 ```
 
 ---

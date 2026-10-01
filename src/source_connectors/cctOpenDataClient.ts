@@ -75,11 +75,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import { point } from '@turf/helpers';
-import buffer from '@turf/buffer';
-import centroid from '@turf/centroid';
-import rewind from '@turf/rewind';
-import cleanCoords from '@turf/clean-coords';
+import {
+  point,
+  buffer,
+  centroid,
+  rewind,
+  cleanCoords
+} from '@turf/turf';
 
 const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
