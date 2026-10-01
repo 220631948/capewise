@@ -74,6 +74,8 @@ export interface OfflineParcelMetadata {
   hasGeometry: boolean;
   shardKey: string;
   normalizedTokens: string[];
+  addressNorm?: string;
+  suburbNorm?: string;
   provenance: 'offline_cadastre';
   isOffline: true;
 }
@@ -199,11 +201,18 @@ export function normalizeWord(word: string): string {
   return STREET_SYNONYMS[clean] || clean;
 }
 
+const NORM_STREET_CACHE_LIMIT = 1000;
+const normStreetCache = new Map<string, string>();
+
 /**
  * Normalizes full street address or text query with street synonyms.
+ * Uses a bounded Map cache to avoid redundant regex replace, split, map, and join allocations.
  */
 export function normalizeStreetName(text: string): string {
   if (!text) return '';
+  const cached = normStreetCache.get(text);
+  if (cached !== undefined) return cached;
+
   const tokens = text
     .toLowerCase()
     .replace(/[,.#/\\-]/g, ' ')
@@ -211,7 +220,14 @@ export function normalizeStreetName(text: string): string {
     .filter(Boolean)
     .map(normalizeWord)
     .filter(Boolean);
-  return tokens.join(' ');
+  const result = tokens.join(' ');
+
+  if (normStreetCache.size >= NORM_STREET_CACHE_LIMIT) {
+    const firstKey = normStreetCache.keys().next().value;
+    if (firstKey !== undefined) normStreetCache.delete(firstKey);
+  }
+  normStreetCache.set(text, result);
+  return result;
 }
 
 /**
@@ -370,6 +386,8 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
     hasGeometry: hasGeom,
     shardKey,
     normalizedTokens: allTokens,
+    addressNorm: normalizeStreetName(input.address),
+    suburbNorm: normalizeStreetName(input.suburb),
     provenance: 'offline_cadastre',
     isOffline: true,
   };
@@ -564,8 +582,9 @@ export async function searchOfflineCadastre(
     }
 
     // 2. STREET ADDRESS MATCH (with synonym normalization)
-    const recordAddressNorm = normalizeStreetName(record.address);
-    const recordSuburbNorm = normalizeStreetName(record.suburb);
+    // Pre-computed O(1) metadata access prevents thousands of regex & array allocations per candidate
+    const recordAddressNorm = record.addressNorm || normalizeStreetName(record.address);
+    const recordSuburbNorm = record.suburbNorm || normalizeStreetName(record.suburb);
 
     if (recordAddressNorm.includes(normalizedQueryString) && normalizedQueryString.length >= 2) {
       score += 3000;
