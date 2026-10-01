@@ -47,6 +47,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-29: Added confidenceTier ('high' | 'moderate' | 'advisory'), outliersExcludedCount, and iqrTrimmedCount to CmaAnalysisResult (Decision D16).
+ *   - 2026-09-15: Migrated HeatmapMode to spatial contract.
  *   - 2026-09-11: Added CmaFilterOptions, CmaCandidate, and CmaAnalysisResult contracts.
  *   - 2026-08-27: Initial spatial contract extraction from
  *     LandingMiniMap and LiveMvpGisCard sandbox code
@@ -346,3 +347,9 @@ export interface CmaAnalysisResult<T extends CmaCandidate = CmaCandidate> {
 // ============================================================
 
 export type UnifiedBaseStyle = 'satellite' | 'roadmap' | 'hybrid' | 'terrain' | 'none' | 'dark' | 'streets' | 'outdoor' | 'navigation' | 'mapbox' | string;
+
+// ============================================================
+// Heatmap overlay mode
+// ============================================================
+
+export type HeatmapMode = 'none' | 'valuation' | 'price_sqm' | 'zoning_density';

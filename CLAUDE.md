@@ -1,55 +1,81 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+@AGENTS.md
+
+Guidance for Claude Code in this repo. The shared handbook above loads through the import (docs: never loaded twice under either Project-instructions setting). On conflict, this file wins.
 
 ## Commands
 
-- **Start Dev Server (Full Stack)**: `npm run dev` (Starts frontend and server.ts proxy)
-- **Start Production Backend**: `npm run start`
-- **Build Frontend & Server**: `npm run build`
-- **Lint & Typecheck**: `npm run lint` (`eslint` and `tsc --noEmit`)
-- **Clean Dist**: `npm run clean`
-- **Seed Database**: `npm run seed`
-- **Run Single Test File**: `npx tsx <path-to-test>.ts` or `node <path-to-test>.js` (No unified test framework; tests are individual script files like `test-express.js`, `test_endpoints.js`, etc.)
+- **Dev (full stack)**: `npm run dev` (`tsx server.ts`)
+- **Prod backend**: `npm run start` (`node dist/server.cjs`; build first)
+- **Build**: `npm run build` (`vite build` + esbuild `server.ts` → `dist/server.cjs`)
+- **Lint & typecheck**: `npm run lint` (`eslint src/ && tsc --noEmit`) — run before every push/merge
+- **Security scan**: `npm run security:scan` (`gitleaks detect --verbose --redact`)
+- **Staged protect**: `npm run security:protect` (`gitleaks protect --staged --verbose --redact`)
+- **Configure hooks**: `npm run prepare` (`git config core.hooksPath .githooks`)
+- **Clean**: `npm run clean` (`rm -rf dist`)
+- **Seed**: `npm run seed`
+- **Smoke**: `npm run smoke`
+- **Single test**: `npx tsx <path-to-test>.ts` — no unified framework (see `.claude/rules/testing.md`)
 
-## Architecture & Integration
+## Stack
 
-- **Frontend**: React 19, Tailwind CSS v4, React Router 7. Page views are lazy-loaded. Uses `@vis.gl/react-google-maps` and `maplibre-gl` for map renders.
-- **Backend / Proxy**: Express (`server.ts`) acting as proxy for all external Google Maps, Street View, Google Places, and Gemini API requests to secure private keys.
-- **Database Layer**: Dual-architecture:
-  - **Firestore**: User preferences, map states (`userPreferences/{uid}`), and applet config. Safe client wrapper at `src/lib/firebase.ts`.
-  - **PostgreSQL / Cloud SQL**: Relational user/tenant metadata via Drizzle ORM (`src/db`).
-- **Spatial Processing**: EPSG:4326 (WGS84 `[lng, lat]`) coordinates for database storage, APIs, and Turf.js calculations. EPSG:3857 (Spherical Mercator) is only used for client-side viewport rendering.
-- **Spatial Agent Core**: Pure TypeScript engine under `src/agent-core/` running inside `server.ts` (`POST /api/agent/run` and SSE `/api/agent/stream`), using a 4-phase loop (plan, execute, observe, reflect), 9 validated tools (including Overpass OSM query and Nominatim geocoder), and a Dual-Mode Planner.
-- **Earth Observation & Vector Tiling**: STAC-first Sentinel-2 10m COG raster sampling; Hybrid vector tiling using PMTiles for static cadastre and `geojson-vt` for dynamic agent overlays.
-- **Outbound MCP Server**: Dual-transport `capewise-mcp` via remote SSE/HTTP (`/api/mcp/sse`) and local stdio CLI (`bin/capewise-mcp.ts`).
-- **AI Integrations**: Gemini API (via server proxy) using `@google/genai` SDK. Defaults to `gemini-2.5-flash` for geocoding and simple commentary, `gemini-2.5-pro` for audits, and `gemini-3.1-pro-preview` with high thinking level for feasibility queries.
+- Vite 8 + React 19 + TypeScript (~5.8) + Tailwind CSS v4 + React Router 7
+- Express `server.ts` (API proxy + agent loop); Drizzle ORM (`src/db/`) for Postgres metadata; Firestore for prefs/config
+- Turf.js + MapLibre GL + `@vis.gl/react-google-maps`; PMTiles + `geojson-vt` tiling; `capewise-mcp` outbound MCP (SSE + stdio)
 
-## Mandatory File Documentation Headers (MUST for every edit/create)
+## Architecture notes
 
-**Every source file you create or edit MUST carry a detailed `FILE:` documentation header block as its first code comment.** This is a hard rule — see **AGENTS.md §10** for the exact skeleton and full rules. Summary:
+- SPA (`dist/`) + Express API; live SPA routes `/api/*` to Azure via `VITE_API_BASE_URL` interceptor (`src/main.tsx`)
+- Agent engine: pure TS in `src/agent-core/`, per-request `createEngine`, `MAX_STEPS = 8`, `$step` refs fail fast
+- Keys stay server-side: browser never calls Google/Gemini directly; uploads go direct-to-Azure-Blob via SAS (`POST /api/storage/azure/sas`)
+- Detail: AGENTS.md §§8/12/13/17; path-scoped rules in `.claude/rules/`
 
-- **On create**: the header is part of the first commit. Never commit a new source file without its header.
-- **On edit**: update the affected header sections (`PURPOSE`, `KEY ELEMENTS`, `DEPENDENCIES`, `DATA FLOW`, `CHANGE NOTES`, `AI AGENT NOTES`) so the header stays truthful. Never leave a stale header behind.
-- **Missing header?** Adding it is a required part of the edit, not optional cleanup.
-- **Skeleton must match exactly**: `FILE:` / `PURPOSE:` / `RESPONSIBILITIES:` / `ARCHITECTURE ROLE:` / `KEY ELEMENTS:` / `DEPENDENCIES:` / `DATA FLOW:` / `CHANGE NOTES:` / `AI AGENT NOTES:` with `* ============` borders, ~35–60 lines (25–45 for types/config, 20–35 for scratch/test).
-- **Prepend-only**: never modify existing code as part of a doc-header change. Keep `/// <reference>`, `// @ts-`, shebang, `"use strict";` at the very top and insert the header after them.
-- **Never document**: `functions/lib/*.js`, `node_modules/`, `dist/`.
-- **Verify**: read the first 12 lines after editing; `git diff -- <file>` must show additions only.
-- **Reference**: `src/components/ui/Button.tsx`.
+## Repo-wide rules
 
-## Git Workflow & Interactive Grilling Protocols
+- Never hardcode CoCT valuation rates in UI/export/wrappers — use `coctFY2025()` (P0 TRUST rule, AGENTS.md §5)
+- Coordinates are WGS84 `[lng, lat]` (EPSG:4326) in storage/APIs/Turf; EPSG:3857 viewport-render only; reject `[0,0]` (AGENTS.md §2)
+- Every created/edited source file keeps a truthful `FILE:` header (skeleton: AGENTS.md §10; ref `src/components/ui/Button.tsx`)
+- No raw `alert()`; no raw hex/`indigo-*` (use `primary-*`); surfaces use `surface-*` only (AGENTS.md §9)
+- `npx eslint --quiet "src/"` clean before builds — unused imports are failures
+- Zero secrets committed: `.githooks/` active via `npm run prepare`; run `npm run security:scan` before remote push (AGENTS.md §17)
 
-- **Tiered Interactive Task Grilling (`/grill-me`)**:
-  - For all tasks involving multi-file refactors, features, architectural decisions, or git operations, always initiate an explicit interactive interview step (`ask_question`) before executing modifications.
-  - Present a clear task breakdown and strategic options. Never proceed with speculative architectural changes without user alignment.
-  - Diagnostic reads or trivial one-line fixes may execute directly.
-- **Trunk Protection Invariant (Zero Direct Commits to `main`)**:
-  - Never commit or work directly on `main` (or `master`).
-  - Always work in dedicated feature branches (`feat/*`, `fix/*`, `chore/*`).
-  - Keep branches up to date with trunk by rebasing: `git pull --rebase origin main`.
-  - Rebase and merge cleanly into `main` only after all checks pass.
-- **Security & CI Quality Gate**:
-  - Scan staged diffs for secrets (Gitleaks) before committing. Zero credentials permitted.
-  - Run `npx eslint --quiet "src/"` and `npx tsc --noEmit` before merging or pushing.
-  - Verify GitHub Actions workflows (`CI & Security Checks`, CodeQL) with `gh` CLI.
+## Common workflows
+
+- Multi-file refactor/feature/architecture/git op → interview first (scope, options, confirm); one-line fixes may go direct
+- Never work/commit directly on `main`: feature branches (`feat/*`, `fix/*`, `chore/*`), rebase on trunk, green gates, then merge
+- Pre-push gate: `npm run security:scan` + `npm run lint` + `npx tsx src/services/planning/capewise-quality.regression.test.ts`
+- Security skills: invoke `/security-review` and `/security-and-hardening` on auth/endpoints; `/accidental-data-loss-prevention` on destructive ops
+- Load the matching skill before acting when one fits (catalog: AGENTS.md §16)
+- Verify with evidence: test/build/lint output or screenshot, not assertions
+
+## Ecosystem Tools, MCP Servers & Plugins
+
+### Inbound MCP Servers (Call via `call_mcp_tool` / direct)
+- **`context7`**: Current framework docs (`resolve-library-id` → `query-docs`). Use for React 19, Tailwind v4, Vite, Drizzle, Turf.js. Scoped queries (≤3 calls/question).
+- **`chrome-devtools` & `playwright-automation`**: Real-browser inspection, console/network error tracing, a11y snapshots (`browser_snapshot`), and Lighthouse audits.
+- **`github`**: PR reviews, issues, repository file inspection.
+- **`firecrawl` & `exa-mcp-server_exa`**: Web crawling, documentation scraping, and semantic web discovery.
+- **`firebase-mcp-server` & `google-cloud-firestore`**: Firestore rules validation, document inspections, collections queries.
+- **`datacloud_*` & `supabase`**: BigQuery, Cloud SQL, AlloyDB, Spanner, and Supabase database checks.
+- **`gemini-cli-security_*`**: OSV dependency vulnerability scanner & security PoC auditor.
+- **`supermemory`**: Long-term architecture decision memory and cross-session knowledge storage.
+
+### Plugin Packs & High-Frequency Skills
+- **`ecc` (57 active skills)**: `agentic-engineering`, `tdd-workflow`, `benchmark`, `security-review`, `frontend-patterns`, `react-performance`, `docker-patterns`.
+- **`superpowers`**: `brainstorming`, `systematic-debugging`, `writing-plans`, `executing-plans`, `subagent-driven-development`, `test-driven-development`, `verification-before-completion`.
+- **`gemini-kit` (58 skills)**: `kit:chat`, `kit:do`, `kit:fix`, `kit:plan`, `kit:research`, `kit:test`, `scout`, `fullstack`.
+- **`core-pack` & `ralph`**: Autonomous quality-gated orchestration loop (`ralph:status`, `ralph:resume`).
+- **Platform Guide**: `/antigravity-guide` (`~/.gemini/config/skills/antigravity_guide/SKILL.md`).
+- **Nerve Center Index**: `~/.gemini/antigravity-shared/docs/nerve-center-directory.md`.
+
+## Metacognitive Protocol
+
+Operate through the continuous reflection loop:
+$$\text{Goal} \longrightarrow \text{Plan} \longrightarrow \text{Execute} \longrightarrow \text{Monitor} \longrightarrow \text{Evaluate} \longrightarrow \text{Detect Mistakes} \longrightarrow \text{Revise} \longrightarrow \text{Verify} \longrightarrow \text{Continue}$$
+
+1. **Context-Driven Matching**: Check prompt keywords against MCP tools and skills before writing code.
+2. **Load-Skill-Before-Acting**: When a task matches an existing skill (e.g. `frontend-patterns`, `systematic-debugging`, `security-review`), load and apply it.
+3. **Dynamic Information Retrieval**: Do not guess APIs; verify library contracts via `context7` or web search.
+4. **Autonomous Self-Correction**: When an error or test failure occurs, detect root cause systematically rather than applying speculative patches.
+

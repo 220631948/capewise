@@ -37,6 +37,8 @@
  * CHANGE NOTES:
  *   - Requires a valid Google Maps Platform key; super_admin role blocked by design
  *   - Migrated fallback labels raster source from Carto to Esri World Reference to eliminate watermark.
+ *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
+ *     + pmtiles protocol init in this lazy route chunk (entry is config-free).
  *
  * AI AGENT NOTES:
  *   - google-maps-auth-failure window event drives the auth error state
@@ -45,6 +47,7 @@
 import React, { useState, useEffect } from 'react';
 import Map, { NavigationControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { Globe, Compass, Navigation, ZoomIn, ZoomOut, AlertTriangle, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';

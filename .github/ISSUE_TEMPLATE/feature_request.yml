@@ -1,0 +1,67 @@
+# ============================================================
+# FILE: .github/ISSUE_TEMPLATE/feature_request.yml
+# PURPOSE:
+#   Structured feature proposal form aligned with product specs:
+#   problem, tenancy impact, evidence tier, and acceptance shape.
+#
+# RESPONSIBILITIES:
+#   - Force problem-first framing plus tenancy/security impact
+#
+# ARCHITECTURE ROLE:
+#   Served by GitHub Issues; feeds docs/product backlog grooming.
+#
+# KEY ELEMENTS:
+#   - Problem, proposal, tenancy impact, acceptance criteria
+#
+# DEPENDENCIES:
+#   - None (static form)
+#
+# DATA FLOW:
+#   Input:
+#     Requester text
+#   Output:
+#     Reviewable proposal
+#
+# CHANGE NOTES:
+#   - Tenancy question is mandatory: three-tier model constrains
+#     every feature (AGENTS.md section 3)
+#
+# AI AGENT NOTES:
+#   - Keep the EPSG prompt: spatial features must state CRS handling
+# ============================================================
+name: Feature request
+description: Propose a capability for the platform.
+title: '[feat]: '
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: Who is blocked, and what can they not do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Behavior, UI surface, and API shape. State CRS handling for spatial features (EPSG:4326 in, EPSG:3857 render).
+    validations:
+      required: true
+  - type: dropdown
+    id: tenancy
+    attributes:
+      label: Tenancy impact
+      options:
+        - No tenancy impact
+        - Per-tenant data or scoping required
+        - Role model change (super_admin / tenant_admin / standard_user)
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable, testable outcomes.
+    validations:
+      required: true

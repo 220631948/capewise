@@ -1,0 +1,52 @@
+<!--
+============================================================
+FILE: .github/PULL_REQUEST_TEMPLATE/pull_request_template.md
+PURPOSE:
+  PR checklist enforcing repo contracts: gates green, FILE headers
+  truthful, no secrets, trunk-safe base. Rendered by GitHub on
+  every new pull request.
+
+RESPONSIBILITIES:
+  - Remind authors of gates, headers, and tenancy implications
+
+ARCHITECTURE ROLE:
+  Served by GitHub PR UI; complements required status checks.
+
+KEY ELEMENTS:
+  - Summary, verification, checklist (gates/headers/secrets/roles)
+
+DEPENDENCIES:
+  - AGENTS.md sections 10 (headers) and 14 (gates, trunk)
+
+DATA FLOW:
+  Input:
+    Author-filled sections
+  Output:
+    Reviewable PR body
+
+CHANGE NOTES:
+  - Keep the gate commands byte-identical to ci.yml/AGENTS.md 14
+
+AI AGENT NOTES:
+  - Fill Verification with pasted command tails, never bare claims
+============================================================
+-->
+
+## Summary
+<!-- What changes and why. Link issues/ADRs. -->
+
+## Verification
+<!-- Paste tails, not claims. -->
+- `npx tsc --noEmit` → exit (paste tail):
+- `npx eslint "src/" --quiet` → exit (paste tail):
+- CI (`CI & Security Checks`, CodeQL, GitGuardian): link or status
+
+## Checklist
+- [ ] `npx tsc --noEmit` exit 0 on a clean tree
+- [ ] `npx eslint "src/" --quiet` exit 0
+- [ ] Every touched/added source file carries a truthful `FILE:` header (AGENTS.md §10)
+- [ ] No secrets, tokens, or connection strings in the diff (Gitleaks-gated)
+- [ ] Base is `main`; branch rebased (`git pull --rebase origin main`), no merge bubbles
+- [ ] Role/tenancy impact considered (`super_admin` / `tenant_admin` / `standard_user`); no write-escalation paths
+- [ ] Spatial changes keep EPSG:4326 interchange + `[0,0]` rejection intact
+- [ ] No hardcoded CoCT rate factors (delegate to `coctFY2025()`)

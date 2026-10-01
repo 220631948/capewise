@@ -27,11 +27,11 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
     },
     {
       "type": "log",
@@ -39,11 +39,11 @@
     },
     {
       "type": "log",
-      "text": "MapPage location.state updated: null"
+      "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
+      "text": "MapPage location.state updated: null"
     }
   ]
 }

@@ -18,6 +18,8 @@
  * KEY ELEMENTS:
  *   - @import tailwindcss + Google Fonts (Inter, Space Grotesk, JetBrains Mono)
  *   - @theme block; @custom-variant dark; :root / .dark variables
+ *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta)
+ *   - Elevation scale (--shadow-elevation-1/2/3 via var indirection, strengthened in .dark)
  *
  * DEPENDENCIES:
  *   - tailwindcss v4, Google Fonts (external import)
@@ -39,6 +41,15 @@
  *   - 2026-09-05 perf: .landing-noise (file end) renders the landing texture
  *     from a same-origin inline SVG — no third-party image origin on first paint.
  *   - 2026-09-11 (Lighthouse Tier 0 / R2): Removed the CSS `filter` from `#map-canvas`; raster saturation/contrast now handled by MapLibre paint properties with a brightened inline canvas background, removing the expensive composited filter layer.
+ *   - 2026-09 (P0 UI evolution): Added semantic typography scale (text-display-xl/lg/md,
+ *     text-h1/h2/h3, text-body/small/meta) and elevation scale (shadow-elevation-1/2/3)
+ *     with .dark-strengthened shadows via var indirection. Chrome-only sweep contract:
+ *   - 2026-09-15 (UI Evolution Phase 1): Typography scale realigned to spec —
+ *     display-xl 64px, display-lg 52px, h3 20px, body 16px, small 14px, meta 12px.
+ *     Added spacing scale (workspace-xs..4xl) and panel dimension tokens
+ *     (panel-left-width/collapsed, panel-right-width/min/max) for tri-panel workspace.
+ *     Prior tighter scale (72/56/18/15/13/11 px) preserved in component overrides
+ *     where GIS data density demands it.
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
@@ -113,6 +124,68 @@
   --z-modal: 50;
   --z-toast: 60;
   --z-emergency: 70;
+
+  /* Typography scale — semantic sizes (Tailwind v4 --text-* tokens).
+     Generates utilities: text-display-xl/lg/md, text-h1/h2/h3,
+     text-body, text-small, text-meta.
+     2026-09-15 UI Evolution: aligned to spec — 64/52/40/32/24/20/16/14/12 px.
+     Prior: 72/56/40/32/24/18/15/13/11 px (tighter data-dense; kept as fallback
+     in component overrides where GIS density demands it). */
+  --text-display-xl: 4rem;
+  --text-display-xl--line-height: 1.05;
+  --text-display-xl--letter-spacing: -0.02em;
+  --text-display-lg: 3.25rem;
+  --text-display-lg--line-height: 1.1;
+  --text-display-lg--letter-spacing: -0.02em;
+  --text-display-md: 2.5rem;
+  --text-display-md--line-height: 1.15;
+  --text-display-md--letter-spacing: -0.01em;
+  --text-h1: 2rem;
+  --text-h1--line-height: 1.2;
+  --text-h1--letter-spacing: -0.01em;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 1.3;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.4;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.5;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.45;
+
+  /* Spacing scale — consistent rhythm (Tailwind v4 --spacing-* tokens).
+     Generates utilities: gap-workspace-xs/sm/md/lg/xl/2xl/3xl/4xl.
+     Use these for panel padding, card gaps, and section margins. */
+  --spacing-workspace-xs: 0.25rem;
+  --spacing-workspace-sm: 0.5rem;
+  --spacing-workspace-md: 0.75rem;
+  --spacing-workspace-lg: 1rem;
+  --spacing-workspace-xl: 1.5rem;
+  --spacing-workspace-2xl: 2rem;
+  --spacing-workspace-3xl: 3rem;
+  --spacing-workspace-4xl: 4rem;
+
+  /* Panel dimension tokens — tri-panel workspace constraints */
+  --panel-left-width: 360px;
+  --panel-left-collapsed: 56px;
+  --panel-right-width: 480px;
+  --panel-right-min: 420px;
+  --panel-right-max: 520px;
+
+  /* Elevation scale — layered surface shadows via var indirection so .dark
+     can strengthen contrast. Generates: shadow-elevation-1/2/3. */
+  --shadow-elevation-1: var(--elevation-1);
+  --shadow-elevation-2: var(--elevation-2);
+  --shadow-elevation-3: var(--elevation-3);
+
+  /* Companion Z-Index names — structured spatial hierarchy (see semantic
+     scale above for z-canvas/z-controls/z-toast). Generates: z-overlays,
+     z-rail, z-drawer, z-dialog. */
+  --z-overlays: 10;
+  --z-rail: 30;
+  --z-drawer: 40;
+  --z-dialog: 50;
 }
 
 :root {
@@ -134,6 +207,11 @@
   --state-error: #dc2626;
   --state-info: #0e98d9;
   --focus-ring: #0e98d9;
+
+  /* Elevation shadows (light mode) */
+  --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 1px rgb(0 0 0 / 0.06);
+  --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.07), 0 4px 14px -2px rgb(0 0 0 / 0.10);
+  --elevation-3: 0 8px 30px -5px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.05);
 
   background-color: var(--color-surface-50);
   color: var(--color-surface-900);
@@ -206,6 +284,11 @@ body {
   --state-error: #f87171;
   --state-info: #38bdf8;
   --focus-ring: #38bdf8;
+
+  /* Elevation shadows (dark mode) — stronger to stay visible on dark surfaces */
+  --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.40), 0 1px 3px 1px rgb(0 0 0 / 0.30);
+  --elevation-2: 0 2px 4px -1px rgb(0 0 0 / 0.50), 0 4px 14px -2px rgb(0 0 0 / 0.40);
+  --elevation-3: 0 8px 30px -5px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.25);
 }
 
 @utility style-text-balance {

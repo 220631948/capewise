@@ -44,6 +44,7 @@
  *   - 2026-09-07: Added AgentStreamEvent contracts for SSE streaming and
  *     real-time lifecycle callbacks (run_start, step_start, step_complete,
  *     evidence_captured, reasoning_token, done, error).
+ *   - 2026-09-14: Added tax_udz_inquiry to AgentIntent for SARS 13quad tax planning.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -75,6 +76,7 @@ export type AgentIntent =
   | 'parcels_in_buffer'
   | 'zoning_at_point'
   | 'valuation_lookup'
+  | 'tax_udz_inquiry'
   | 'unknown';
 
 export type AgentBadge =

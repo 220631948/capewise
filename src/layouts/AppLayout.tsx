@@ -53,6 +53,8 @@
  *     to the top navigation action bar.
  *   - 2026-09-30 (Bug Fix): Hoisted sidebarCollapsed hook before conditional isAuthReady
  *     guard to adhere strictly to React Rules of Hooks and prevent hook order mismatch.
+ *   - 2026-09-14: Explicit role="main" attached to #main-content landmark for
+ *     Lighthouse WCAG 2.1 compliance and screen-reader tree standardization.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -204,7 +206,7 @@ export const AppLayout = () => {
         
         {/* Connection status strip bar */}
         {!isOnline && (
-          <div className="bg-state-error text-white px-4 py-1.5 text-[11px] font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error">
+          <div className="bg-state-error text-white px-4 py-1.5 text-meta font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error">
             <WifiOff className="w-3.5 h-3.5 mr-2" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
           </div>
@@ -270,7 +272,7 @@ export const AppLayout = () => {
             <button
               type="button"
               onClick={checkAllServices}
-              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-[11px] font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Click to re-ping gateways"
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
@@ -283,7 +285,7 @@ export const AppLayout = () => {
             <button
               type="button"
               className={cn(
-              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               (isAnyOffline || !isOnline) 
                 ? "bg-rose-50 text-rose-700 border-rose-200 animate-pulse shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
                 : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
@@ -347,7 +349,7 @@ export const AppLayout = () => {
         </header>
 
         {/* Dynamic Outlet Route Layout rendering */}
-        <main id="main-content" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
+        <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <Suspense fallback={
               <div className="absolute inset-0 flex items-center justify-center bg-surface-50">

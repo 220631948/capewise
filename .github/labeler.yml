@@ -1,0 +1,58 @@
+# ============================================================
+# FILE: .github/labeler.yml
+# PURPOSE:
+#   Glob rules mapping changed paths to PR labels, consumed by
+#   pr-labeler.yml. Calibrated to this repo's real layout (single
+#   Vite SPA + Express server.ts, no monorepo apps/* packages).
+#
+# RESPONSIBILITIES:
+#   - Route frontend, API, agent-core, CI, docs, deps changes
+#
+# ARCHITECTURE ROLE:
+#   Read by actions/labeler; labels feed reviewer triage.
+#
+# KEY ELEMENTS:
+#   - area:* labels plus dependencies/actions markers
+#
+# DEPENDENCIES:
+#   - None (static config)
+#
+# DATA FLOW:
+#   Input:
+#     PR file list
+#   Output:
+#     Label set
+#
+# CHANGE NOTES:
+#   - Globs quoted: bare ** parses as YAML aliases and breaks loads
+#   - functions/** covered under area:api (Cloud Functions backend)
+#
+# AI AGENT NOTES:
+#   - Add new top-level dirs here when the repo layout grows
+# ============================================================
+area:frontend:
+  - any: ['src/components/**', 'src/pages/**', 'src/layouts/**', 'src/contexts/**', 'src/index.css', 'src/main.tsx', 'src/App.tsx', 'index.html', 'public/**']
+
+area:agent-core:
+  - any: ['src/agent-core/**', 'scripts/poc6-demo.ts']
+
+area:api:
+  - any: ['server.ts', 'functions/**', 'src/backend/**', 'src/db/**', 'src/services/**']
+
+area:spatial:
+  - any: ['src/services/Spatial*.ts', 'src/types/spatial.ts', 'src/types/neighborhood.ts']
+
+area:ci:
+  - any: ['.github/**']
+
+area:scripts:
+  - any: ['scripts/**', 'bin/**']
+
+area:docs:
+  - any: ['docs/**', '*.md']
+
+area:deps:
+  - any: ['package.json', 'package-lock.json', 'functions/package.json', 'functions/package-lock.json']
+
+area:tests:
+  - any: ['scripts/test-*.ts', 'scripts/qa/**']

@@ -28,7 +28,7 @@
  *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
  *
  * DEPENDENCIES:
- *   - @turf/turf (centroid)
+ *   - @turf/centroid (modular; never the @turf/turf barrel)
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
  *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
@@ -68,9 +68,13 @@
  *     live CoCT row lacking SG26_CODE; a genuine 26-char code is passed through
  *     and the field is omitted otherwise. formatSyntheticSg26 remains in use on
  *     the Tier-2 demo paths (lines ~387, ~465) where the row is labelled demo.
+ *   - 2026-09-22 (swarm P0): corrected stale (0,0)-default agent note; toValidGeoPoint() returns null per guards.
+ *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without suburb-as-allotment misuse.
+ *   - 2026-09-16 perf: modular @turf/centroid replaces the @turf/turf barrel
+ *     (zero call-site changes via `turf` shim).
  *
  * AI AGENT NOTES:
- *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
+ *   - Parsing is defensive; toValidGeoPoint() returns null for Null Island / out-of-range / NaN (never defaults to (0,0)).
  *   - Do NOT re-declare ErfRecord inline — import ParcelRecord from domain.ts.
  *   - Only connector __source === 'coc-live' may map to status 'live'. A
  *     'tier2-fixture', 'none', or 'unreachable-*' source must surface as 'demo'
@@ -85,7 +89,11 @@ import { getDocs, getDoc } from '@/lib/safeFirestore';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import * as turf from '@turf/turf';
+// Modular @turf import (tree-shaken): same v7 centroid the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import centroid from '@turf/centroid';
+
+const turf = { centroid };
 import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
@@ -404,8 +412,7 @@ export function useErfSearch() {
             const valid = toValidGeoPoint(m.center.lng, m.center.lat);
             if (!valid) return null;
             const rawErf = m.erfNumber || '';
-            const suburbName = m.suburb || m.allotmentArea || 'Cape Town';
-            const sg26Code = rawErf ? formatSyntheticSg26(rawErf, suburbName) : undefined;
+            const sg26Code = rawErf ? formatSyntheticSg26(rawErf) : undefined;
             return {
               id: m.id,
               erfNumber: m.erfNumber,

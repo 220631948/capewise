@@ -200,7 +200,7 @@ service cloud.firestore {
 
     // ─── Users Collection (mirror with anti-role-escalation guard) ────
     match /users/{uid} {
-      allow read: if isAuth();
+      allow read: if isOwner(uid) || isDocTenantMember() || isSuperAdmin();
       allow create: if isOwner(uid) && isRequestUidMatch() && (isSuperAdmin() || !isSelfEscalatingCreate());
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
@@ -213,7 +213,7 @@ service cloud.firestore {
 
     // ─── User Profiles (with anti-role-escalation guard) ──────────────
     match /user_profiles/{uid} {
-      allow read: if isAuth();
+      allow read: if isOwner(uid) || isDocTenantMember() || isSuperAdmin();
       allow create: if isOwner(uid) && isRequestUidMatch() && (isSuperAdmin() || !isSelfEscalatingCreate());
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
@@ -366,8 +366,8 @@ service cloud.firestore {
     // ─── Verified Locations ──────────────────────────────────────────
     match /verified_locations/{locationId} {
       allow read: if true;
-      allow create: if isAuth();
-      allow update: if isAuth() && resource.data.verifiedBy == request.auth.uid;
+      allow create: if isAuth() && request.resource.data.get('verifiedBy', '') == request.auth.uid;
+      allow update: if isAuth() && resource.data.get('verifiedBy', '') == request.auth.uid && request.resource.data.get('verifiedBy', '') == request.auth.uid;
       allow delete: if isSuperAdmin();
     }
 

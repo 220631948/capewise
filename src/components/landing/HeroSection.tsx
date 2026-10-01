@@ -42,8 +42,8 @@
  *   - react-router (Link)
  *   - @/components/ui/Button
  *   - @/components/ui/SkeletonBlock
- *   - @/components/landing/{HeroCopy, LayerToggles, SandboxPanel,
- *     ReducedMotionFallback, TerrainHeroMap}
+ *   - @/components/landing/{LayerToggles, ReducedMotionFallback,
+ *     TerrainHeroMap, LiveMvpGisCard} (all heavy canvases React.lazy)
  *   - @/components/landing/heroCanvasTypes (HeroCanvasBridge, SpatialStageMode)
  *   - @/components/landing/heroInspectPoints (HERO_INSPECT_POINTS)
  *
@@ -64,6 +64,13 @@
  *   - 2026-09-10: Unified hero composition per hero-unified-canvas v2.0 —
  *     narrative collapsed into HeroCopy, layer filters delegated to LayerToggles
  *     via bridge ref, sandbox upgraded to lazy SandboxPanel.
+ *   - 2026-09-16 perf: scene decision deferred to requestIdleCallback (timeout
+ *     1500ms) so the MapLibre chunk never contends with LCP; LiveMvpGisCard
+ *     mounts only when the sandbox scrolls near (IntersectionObserver, 400px
+ *     rootMargin) with a size-stable skeleton; removed the unused SandboxPanel
+ *     lazy const.
+ *   - 2026-09-16 a11y: inspect-point chips 36px→44px min-height, layer filter
+ *     chips 40px→44px (WCAG 2.5.8 target size).
  *
  * AI AGENT NOTES:
  *   - Single WebGL canvas: never mount a second MapLibre/WebGL instance here.
@@ -105,13 +112,6 @@ import type {
 const TerrainHeroMap = React.lazy(() =>
   import("@/components/landing/TerrainHeroMap").then((m) => ({
     default: m.TerrainHeroMap,
-  }))
-);
-
-// ── Lazy-loaded interactive GIS sandbox (Turf.js) ───────────────────────────
-const SandboxPanel = React.lazy(() =>
-  import("@/components/landing/SandboxPanel").then((m) => ({
-    default: m.SandboxPanel,
   }))
 );
 
@@ -191,9 +191,49 @@ export const HeroSection: React.FC = () => {
 
   const canvasRef = React.useRef<HeroCanvasBridge | null>(null);
   const reduceMotion = useReducedMotion();
+  // Below-the-fold sandbox mounts only when scrolled near (IntersectionObserver)
+  // so its Turf/motion chunk never contends with LCP/TBT on initial paint.
+  const [sandboxNear, setSandboxNear] = React.useState(false);
+  const sandboxRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Perf (2026-09-16): resolve the WebGL scene on the first idle frame — not
+  // synchronously after paint — so the ~400kB MapLibre chunk + tile fetches
+  // never contend with FCP/LCP. Timeout keeps it bounded on busy main threads.
+  React.useEffect(() => {
+    if (typeof window === "undefined") {
+      setScene("fallback");
+      return;
+    }
+    const decide = () => setScene(decideScene());
+    if ("requestIdleCallback" in window) {
+      const handle = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(decide, { timeout: 1500 });
+      return () => {
+        if ("cancelIdleCallback" in window) {
+          (window as unknown as { cancelIdleCallback: (h: number) => void }).cancelIdleCallback(handle);
+        }
+      };
+    }
+    const timer = setTimeout(decide, 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   React.useEffect(() => {
-    setScene(decideScene());
+    const el = sandboxRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setSandboxNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setSandboxNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   const activePoint = React.useMemo(
@@ -369,7 +409,7 @@ export const HeroSection: React.FC = () => {
                   setActivePointId((prev) => (prev === p.id ? null : p.id))
                 }
                 aria-pressed={activePointId === p.id}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider backdrop-blur-sm transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider backdrop-blur-sm transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   activePointId === p.id
                     ? "border-primary-500/60 bg-primary-500/20 text-primary-100"
                     : "border-surface-50/15 bg-surface-950/50 text-surface-300 hover:border-surface-50/30 hover:text-surface-100"
@@ -478,7 +518,7 @@ export const HeroSection: React.FC = () => {
                     type="button"
                     onClick={() => handleLayerToggle(id)}
                     aria-pressed={layers[id]}
-                    className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                    className={`flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       layers[id] ? activeClass : inactiveClass
                     }`}
                   >
@@ -534,7 +574,7 @@ export const HeroSection: React.FC = () => {
       )}
 
       {/* ── Below-fold: Interactive GIS Sandbox ────────────────────────── */}
-      <div className="relative z-[2] mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+      <div ref={sandboxRef} className="relative z-[2] mx-auto max-w-6xl px-4 pb-16 sm:px-6">
         <div className="mb-6 text-center">
           <span className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-bold uppercase tracking-widest text-primary-400">
             Interactive GIS Sandbox
@@ -564,7 +604,22 @@ export const HeroSection: React.FC = () => {
             </div>
           }
         >
-          <LiveMvpGisCard />
+          {sandboxNear ? (
+            <LiveMvpGisCard />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="mx-auto w-full max-w-5xl rounded-3xl border border-surface-700/80 bg-surface-900/90 p-6 sm:p-8"
+            >
+              <SkeletonBlock height={260} rounded="lg" />
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+                <SkeletonBlock height={120} rounded="lg" />
+                <SkeletonBlock height={120} rounded="lg" />
+                <SkeletonBlock height={120} rounded="lg" />
+              </div>
+              <span className="sr-only">Loading interactive GIS sandbox…</span>
+            </div>
+          )}
         </React.Suspense>
       </div>
     </section>

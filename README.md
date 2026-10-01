@@ -45,6 +45,11 @@
  *     LICENSE file exists); documented that the
  *     firebase-hosting-merge.yml workflow is inert pending the
  *     FIREBASE_SERVICE_ACCOUNT secret.
+ *   - 2026-09-13: dependency truth refresh (MapLibre 6.9, React
+ *     Router 8, firebase-admin 14, geojson-vt 5, motion 13) after
+ *     the dependabot major-bump merge wave; added mermaid topology
+ *     + CI diagrams, install profiles, and an Automation section
+ *     indexing .github/ enterprise workflows and Jules sync.
  *   - 2026-09-28: comprehensive factual refresh against HEAD
  *     90d283a, package.json, server.ts, firebase.json, agent-core,
  *     and live SPA/API checks. Corrected Vite/MapLibre versions,
@@ -131,6 +136,17 @@ No environment file is required for a first boot. The server defaults to port `3
 5. Run `npm run lint` for ESLint plus TypeScript checks.
 6. Run `npm run test:security` before touching authorization, roles, tenants, seeds, or credentials.
 
+```mermaid
+flowchart LR
+    U[User browser] --> SPA[Firebase Hosting SPA<br/>Vite + React 19]
+    U --> API[Azure App Service API<br/>Express 5 dist/server.cjs]
+    SPA -->|/api/*| API
+    API --> BLOB[Azure Blob app-uploads<br/>PMTiles + uploads via SAS]
+    API --> FS[(Firestore dev<br/>PostgreSQL prod via Drizzle)]
+    API --> COCT[CoCT open data<br/>ArcGIS FeatureServers]
+    API --> OSM[Overpass + Nominatim<br/>Tier-1 ODbL evidence]
+```
+
 ## Overview
 
 CapeWise provides spatial analysis tools for property professionals, urban planners, and GIS analysts. The platform combines CoCT open-data records with web GIS technology through a React/Vite frontend and an Express API backend.
@@ -193,19 +209,21 @@ Declared dependencies below are sourced from `package.json`; ranges use the repo
 ## Getting started
 
 ### Prerequisites
-
-For a first boot you need:
-
-- Node.js 20 or later
-- npm
-- Git
-
-For full functionality you may also need:
-
-- Firebase project access for local development
+- Node.js 22 LTS recommended (`>= 20.x` minimum; CI pins 22)
+- npm (lockfile-driven; no pnpm/yarn workspaces in this repo)
+- Git + GitHub CLI (`gh`, authenticated) for PR workflows
+- Google Cloud Platform account (for Maps API key in development)
 - Google Maps Platform key for map functionality
-- Azure Storage configuration for production-like uploads
+- Firebase project (for local development)
+- Azure Storage account (for production-like uploads)
 - PostgreSQL connection string for Drizzle-backed workflows
+
+### Install profiles
+| Profile | Command | When |
+|---|---|---|
+| Reproducible CI/dev install | `npm ci` | Fresh clones, CI, before gates |
+| Add a dependency | `npm install <pkg>@<range>` then commit the lockfile | Dependency bumps (lockfile regenerated, never hand-edited) |
+| Clean rebuild | `npm run clean && npm ci` | After major bumps or weird resolver states |
 
 ### Installation
 
@@ -423,6 +441,33 @@ This is a curated reference, not an exhaustive route list. All privileged routes
 - Non-localhost deployed builds use `VITE_API_BASE_URL`.
 - Storage provider resolution uses `resolveStorageProviderId()` in `src/types/storage.ts`.
 - Production builds requiring uploads must set `VITE_STORAGE_PROVIDER=azure`.
+
+## Automation & Scheduled Workflows
+
+```mermaid
+flowchart TB
+    PR[Pull request] --> LINT[CI and Security Checks<br/>gitleaks + eslint + tsc + build]
+    PR --> TITLE[PR Title Lint<br/>Conventional Commits]
+    PR --> LABEL[PR Labeler<br/>area:* by path]
+    PR --> SEC[Security Scan<br/>dependency review]
+    LINT --> GATE{gate: CI and Security Checks}
+    GATE -->|success| MERGE[Merge to main]
+    MERGE --> DEPLOY[deploy-production.yml<br/>Azure API + Firebase SPA + smoke test]
+    DB[Dependabot weekly] -->|patch/minor + green| AUTO[dependabot-automerge]
+    CRON[Weekly schedule] --> AUDIT[npm audit high+]
+    JULES[Jules scheduled tasks] --> SYNC[scripts/sync-jules-prs.sh daily<br/>local rebase + gates, never pushes]
+```
+
+| Piece | Lives in | What it does |
+|---|---|---|
+| Reusable setup + gates | `.github/actions/setup-node-npm`, `run-gates` | Node 22 + `npm ci`; eslint + `tsc` |
+| PR hygiene | `pr-labeler.yml`, `pr-title-lint.yml`, `labeler.yml` | Path labels; Conventional Commits titles |
+| Security | `security-scan.yml`, `codeql.yml` | Dependency review, weekly `npm audit`, SAST |
+| Releases | `deploy-production.yml`, `release.yml`, `release.yml` | Gated prod deploy; manual tag + release |
+| Bot maintenance | `dependabot.yml`, `dependabot-automerge.yml` | Weekly bumps; auto-merge patch/minor when green |
+| Issue/PR standards | `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE/`, `SECURITY.md` | Forms, checklist, disclosure policy |
+| Agent rules | `copilot-instructions.md` | Distilled AGENTS.md contracts |
+| Jules PR sync | `scripts/sync-jules-prs.sh`, `docs/jules-sync.md` | Daily local fetch/rebase/gate of Jules PRs |
 
 ## Design system
 

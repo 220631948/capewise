@@ -12,81 +12,45 @@ CapeWise is a multi-tenant enterprise Urban Property Intelligence and GIS analys
 
 ## 2. Spatial Data Interchange & Projection Mandates
 
-To ensure maximum precision and mathematical consistency across API boundaries, external geo-services, and client rendering viewports, all code must respect the following **EPSG Spatial Invariants**:
-
-*   **Primary Interchange & Database Boundary (EPSG:4326):**
-    *   All coordinates stored in Firestore database collections, passed through JSON endpoints, proxy servers, or computed offline using Turf.js **MUST** be expressed as standard WGS84 coordinates: `[longitude, latitude]`.
-    *   *Null-Island Guardrails:* Reject any spatial buffer or analytic calculation centering precisely around `[0,0]`. Throw structured exceptions explaining geographic threshold failure.
-    *   *Range Boundaries:* Verify that longitude conforms to `[-180, 180]` and latitude conforms to `[-90, 90]`.
-*   **Visual Viewport Render Boundary (EPSG:3857):**
-    *   MapLibre GL and base canvas rendering elements utilize Spherical Mercator projections natively. All GeoJSON features fed into interactive vector or raster sources are reprojected on-the-fly.
-    *   *Basemap Layering Order:* Avoid relative layer index positioning (`beforeId` overlays) during rapid tile state resets to prevent visual canvas flickering or breaking. Mount raster tiles underneath vector overlay definitions.
-*   **Topology Integrity Checks:**
-    *   Before updating parcel geometries, run spatial validation suites to detect crossing boundary lines, self-intersecting polygon rings, or orphan vertices.
+*   **Interchange & DB boundary (EPSG:4326):** All stored, transmitted, or Turf.js-computed coordinates are WGS84 `[longitude, latitude]`. Reject `[0,0]` (Null-Island guardrail) with structured errors; enforce lng `[-180, 180]`, lat `[-90, 90]`.
+*   **Viewport render boundary (EPSG:3857):** MapLibre reprojects GeoJSON on the fly. Mount raster tiles under vector overlays; avoid `beforeId` positioning during tile resets (flicker risk).
+*   **Topology:** validate parcel geometries for crossings, self-intersecting rings, and orphan vertices before updates.
 
 ---
 
 ## 3. Security, Role Mapping & Tenancy Boundaries
 
-A strict three-tiered access model governs CapeWise GIS. Profiles are stored in the `/users/` Firestore collection:
+Profiles live in `/users/`:
 
 | Custom Claim Role | Description | Tenancy Constraints |
 | :--- | :--- | :--- |
-| **`super_admin`** | Platform administrator | Domain-global access. Can view/operate on any tenant organization or workspace. |
-| **`tenant_admin`** | Dedicated organization lead | Confined to their respective `tenantId` container. Controls memberships, billing preferences, and custom imported maps. |
-| **`standard_user`** | General analyst profile | Locked to their `tenantId`. Can create drawings, workspace views, annotations, and run spatial buffers within designated active projects. |
+| **`super_admin`** | Platform administrator | Domain-global access. |
+| **`tenant_admin`** | Organization lead | Confined to their `tenantId`. |
+| **`standard_user`** | General analyst | Locked to their `tenantId`; drawings/buffers in active projects. |
 
-*   **Database Invariant:** Users are forbidden from write-escalation of their own roles. In Firestore security rules, verify `request.resource.data.role == resource.data.role` unless the writer possesses `super_admin` credentials.
+*   **Database Invariant:** `request.resource.data.role == resource.data.role` unless the writer is `super_admin` — no self write-escalation.
 
 ---
 
 ## 4. User Preference & Map State Persistence
 
-To provide full cross-device state preservation, MapView settings are persistently synchronized under the Firestore `userPreferences/{uid}` path:
-
-*   **State Matrix:** The document schema must store the following properties continuously:
-    *   `viewState`: `{ latitude: number, longitude: number, zoom: number, pitch?: number, bearing?: number }`
-    *   `mapTheme`: `string` (e.g., `'analyst-neutral'`, `'dark-intelligence'`)
-    *   `baseMap`: `string` (e.g., `'satellite'`, `'roadmap'`, `'hybrid'`)
-    *   `defaultViews`: `string[]` (active layer identifier strings)
-    *   `opacities`: `Record<string, number>` (per-layer sliding transparency values)
-*   **Performance Guard:** Debounce viewport state updates locally by at least `2000ms` before pushing adjustments to Firestore to prevent network degradation or connection-loop cascades.
+Persisted at `userPreferences/{uid}`: `viewState` (`latitude, longitude, zoom, pitch?, bearing?`), `mapTheme`, `baseMap`, `defaultViews: string[]`, `opacities: Record<string, number>`. Debounce viewport pushes by `2000ms+`.
 
 ---
 
 ## 5. Municipal Valuation Tiers & Rate Formulas (CoCT Statutory Calculations)
 
-Calculations regarding municipal property taxes, utilities, and services must align with the official City of Cape Town sliding-tier frameworks:
-
 ```typescript
 export interface MunicipalValuationBand {
-  id: string;
-  name: string;
-  minValZar: number;
-  maxValZar: number;
-  tier: string;
-  residentialRateFactor: number;  // Tariff factor as decimal percentage (e.g., 0.0063)
-  commercialRateFactor: number;   // Business tariff factor as decimal percentage (e.g., 0.0126)
-  rebatePercent: number;          // Standard percentage discount for registered exemptions or pensioners
-  fixedWaterTariffZar: number;    // Basic access rate ZAR
-  fixedElectricityServiceZar: number; // Access service grid charge ZAR
-  fixedRefuseChargeZar: number;   // Garbage retrieval service base index ZAR
+  id: string; name: string; minValZar: number; maxValZar: number; tier: string;
+  residentialRateFactor: number; commercialRateFactor: number; rebatePercent: number;
+  fixedWaterTariffZar: number; fixedElectricityServiceZar: number; fixedRefuseChargeZar: number;
   description: string;
 }
 ```
 
-*   **Calculation Logic (implemented in `src/services/SpatialComputationService.ts`):**
-    1.  Determine zoning type from property properties. If the code matches commercial (`GB1`, `MU`, `SR2-Commercial` etc.), apply `commercialRateFactor`. Otherwise, default to `residentialRateFactor`.
-    2.  Check for default rebates or minimum valuation exclusions (e.g., statutory deduction of first R300,000 for residential properties).
-    3.  Compute `monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12`.
-    4.  Aggregate fixed service overheads to compile the `totalMonthlyUtilityEstimateZar`.
-*   **Temporal bands (domain specification vs implemented logic):** the service carries
-    fiscal-year band tables `COCT_TEMPORAL_VALUATION_BANDS` (`2024`: `0.0061`/`0.0122`,
-    `2025`: `0.0063`/`0.0126`, `2026`: `0.0065`/`0.0130` — residential/commercial per band;
-    see `src/services/SpatialComputationService.ts`); `COCT_VALUATION_BANDS` aliases the
-    `2025` set and `coctFY2025()` is the single canonical FY2025 entry point.
-    Never hardcode `0.0063`/`0.0126` in UI, export, or service wrappers — always
-    delegate to `coctFY2025()` (P0 TRUST rule, verified in source).
+*   **Logic (`src/services/SpatialComputationService.ts`):** zoning selects `commercialRateFactor` (`GB1`, `MU`, `SR2-Commercial`, …), else residential; apply rebates + R300,000 residential exclusion; `monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12`; add fixed service overheads.
+*   **Temporal bands:** `COCT_TEMPORAL_VALUATION_BANDS` (`2024`: `0.0061`/`0.0122`, `2025`: `0.0063`/`0.0126`, `2026`: `0.0065`/`0.0130` residential/commercial); `COCT_VALUATION_BANDS` aliases `2025`; `coctFY2025()` is the sole FY2025 entry — never hardcode rates in UI, export, or wrappers (P0 TRUST rule).
 
 ---
 
@@ -104,35 +68,24 @@ export interface MunicipalValuationBand {
 
 ## 8. Provisioned Cloud Services & Antigravity Handover
 
-*   **Firebase Project (local default config):** `capewise-fd-dev` (per `.firebaserc` + `firebase-applet-config.json`; Firestore Database ID `(default)`). Live site: `https://capewise-fd-dev.web.app`.
-*   **Hosting release (static SPA only):** `npm run build` then `firebase deploy --only hosting` (versioned; rollback via console). `firebase.json` serves `dist/` with SPA fallback + immutable `/assets/*` caching.
-*   **Express API host (live):** `server.ts` (Express, `/api/*`) runs on Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net/` (health probe `/api/health` returns 200). The deployed SPA routes `/api/*` to that host via `VITE_API_BASE_URL` + `src/utils/apiConfig.ts` browser interceptor (installed in `src/main.tsx`), so the live site is full-stack with no Firebase backend. Cloud Functions deploy separately (`--only functions`, `nodejs24`) and are independent of the Azure host. Deploying the Express API to Firebase App Hosting/Cloud Run is NOT planned (no Blaze billing upgrade).
-*   **Azure Blob offload (active in production):** account `capewisefddev` (StorageV2 Hot LRS, East US; subscription `Azure for Students` `8257a4f5…` — the Starter sub blocks `Microsoft.Storage`), private container `app-uploads`, blob endpoint `https://capewisefddev.blob.core.windows.net/`. Browser PUTs direct-to-blob via short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated, `users/{uid}/` confined). The production SPA build is azure-mode: `.env` (gitignored) sets `VITE_STORAGE_PROVIDER=azure` (+ `VITE_AZURE_STORAGE_CONTAINER=app-uploads`), so `resolveStorageProviderId()` returns `'azure'` with auto-fallback to the Firebase provider on upload failure — but the Firebase Storage bucket is NOT provisioned, so azure is effectively the only working path. Keep the flag set in `.env` for all production builds; the code default (flag absent) remains `'firebase'`. `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit, never expose. Account CORS (verified 2026-09-05; SAS gate re-verified live 2026-09-06) allows `PUT` from the two prod origins + localhost dev ports; manage via ARM (`az rest .../blobServices/default`), never via account keys in chat/logs.
-*   **Legacy AI Studio provisioning (retained for emulator/legacy reference):** project `studio-77615614-4629c`, Firestore Database ID `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570`, region `us-west2` (per `HANDOVER.md`; no region in local `.firebaserc`/`firebase-applet-config.json`). `server.ts` resolves the database ID at runtime from `firebase-applet-config.json`, so the local file wins for dev.
-*   **Full Handover Guide**: See `HANDOVER.md` in root for detailed component lists, spatial invariants, CoCT tax equations, Gemini proxy endpoints, and step-by-step Antigravity developer procedures.
+*   **Firebase (local default):** `capewise-fd-dev`, DB `(default)`; live `https://capewise-fd-dev.web.app`. Release: `npm run build` + `firebase deploy --only hosting` (`dist/` SPA fallback, immutable `/assets/*`).
+*   **Express API (live):** `server.ts` on Azure App Service `https://capewise-fd-dev-api.azurewebsites.net/` (`/api/health` → 200). The SPA routes `/api/*` there via `VITE_API_BASE_URL` + interceptor (`src/main.tsx`); no Firebase backend on live. No App Hosting/Cloud Run move planned (no Blaze upgrade).
+*   **Azure Blob (prod uploads):** account `capewisefddev` (East US), private `app-uploads`; browser PUTs direct-to-blob via SAS from `POST /api/storage/azure/sas` (ID-token gated, `users/{uid}/` confined). Prod builds set `VITE_STORAGE_PROVIDER=azure` in `.env` (gitignored); Firebase Storage is unprovisioned, so azure is the only working path. `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit. CORS verified 2026-09-05/06; manage via ARM, never keys in chat/logs.
+*   **Legacy AI Studio (emulator/legacy ref only):** project `studio-77615614-4629c`, DB `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570`, region `us-west2` (per `HANDOVER.md`). `server.ts` resolves the DB id from `firebase-applet-config.json` (local file wins for dev).
+*   **Handover:** root `HANDOVER.md` (components, invariants, tax equations, Gemini proxy, Antigravity procedures).
 
 ---
 
 ## 9. Design System & Token Contract
 
-The single source of truth for the design system is **`src/index.css`** (Tailwind CSS 4 `@theme` + `:root`/`.dark` CSS variables). Do not create parallel theme/color files.
-
-*   **Canonical primary blue**: `primary-500` = `#0e98d9` (ocean blue). `indigo-*` is aliased to the same scale. Use `primary-*` tokens, not raw hex, not `indigo-*`.
-*   **Surfaces**: use `surface-*` (50–900) ONLY — they flip automatically in dark mode. Do not use `white`/`black`/`slate-*`/`zinc-*` for surfaces or borders.
-*   **Semantic status**: use `state-success`/`state-warning`/`state-error`/`state-info` and `focus-ring` CSS variables (defined in `:root`, overridden in `.dark`).
-*   **Valid shades**: only `50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950` are valid for any color family. Non-standard shades (e.g. `surface-150`, `zinc-850`) do not exist and silently no-op — never introduce them.
-*   **Fynbos accents**: `fynbos-green` / `fynbos-gold` are the two named botanical accents.
-*   **Archived dead theme files**: `src/theme/colors.ts` and `src/theme/capeTownPalette.ts` were dead code and were removed (2026-08-04). Do not restore them.
+*   Source of truth: **`src/index.css`** (Tailwind v4 `@theme` + `:root`/`.dark`). No parallel theme files (`src/theme/*.ts` removed 2026-08-04, do not restore).
+*   `primary-500` = `#0e98d9` (use `primary-*`, never raw hex or `indigo-*`). Surfaces: `surface-*` only (auto dark-mode flip; never `white`/`black`/`slate-*`/`zinc-*`). Status: `state-success|warning|error|info` + `focus-ring` vars. Only standard `50–950` shades exist. Accents: `fynbos-green`, `fynbos-gold`.
 
 ---
 
 ## 10. Mandatory File Documentation Headers (MUST for Every File Edit/Create)
 
-Every source file in this repository **MUST carry a detailed `FILE:` documentation header block** as its first code comment. This is a hard, non-negotiable rule for ALL AI agents (and humans) — **applies to every file create and every file edit**:
-
-*   **On file creation**: The header block MUST be written as part of the first commit of the file. Never commit a new source file without its header.
-*   **On file edit**: If the file already has a header, you MUST update the affected sections (`PURPOSE`/`KEY ELEMENTS`/`DEPENDENCIES`/`DATA FLOW`/`CHANGE NOTES`/`AI AGENT NOTES`) to remain truthful to the file's current state. Never edit a file's code and leave its header stale or lying.
-*   **If a file is missing its header entirely** (or the header is stale), adding/refreshing the header is a required part of that edit — not optional cleanup.
+Every source file **MUST carry a detailed `FILE:` documentation header block** as its first code comment — hard rule for ALL agents and humans, on every create and every edit. New files ship the header in their first commit; edits must keep `PURPOSE`/`KEY ELEMENTS`/`DEPENDENCIES`/`DATA FLOW`/`CHANGE NOTES`/`AI AGENT NOTES` truthful; missing/stale headers are repaired as part of the edit, not later.
 
 ### Header skeleton (exact)
 
@@ -173,76 +126,37 @@ Every source file in this repository **MUST carry a detailed `FILE:` documentati
 
 ### Header rules
 
-*   **Skeleton is mandatory**: section names and the `* ============` border must match exactly. Prose may vary; the block skeleton may not.
-*   **Size**: ~35–60 lines for components/services; 25–45 for types/config; 20–35 for scratch/test scripts.
-*   **Truthful & specific**: read the whole file before writing. Describe ACTUAL exports, ACTUAL imports, ACTUAL data flows. No copied boilerplate.
-*   **Prepend-only discipline**: you only prepend/update the comment block. Never modify, delete, reorder, or reformat existing code as part of a doc-header change.
-*   **Pragma placement**: if the first lines are `/// <reference ...>`, `// @ts-...`, a shebang (`#!`), or `"use strict";`, keep those at the very top and insert the header AFTER them.
-*   **Never document**: `functions/lib/*.js` (compiled build output), `node_modules/`, `dist/`.
-*   **No emojis, no trailing whitespace, no tabs** inside the block.
-*   **Domain facts** (EPSG invariants, tenancy roles, CoCT rates, design tokens, etc.) must be accurate to AGENTS.md — only include when actually relevant to the file.
-*   **Verification**: after any edit, read the first 12 lines to confirm header placement, and run `git diff -- <file>` to confirm the header diff is additions only (or updates only to the header block).
-
-Reference implementation: `src/components/ui/Button.tsx`.
+*   **Skeleton is mandatory**: section names and the `* ============` border must match exactly; prose may vary. ~35–60 lines for components/services; 25–45 types/config; 20–35 scripts.
+*   **Truthful & specific**: actual exports, imports, and flows — no boilerplate. Prepend-only: never reformat code in a doc edit. Pragmas/shebang/`"use strict"` stay first, header after.
+*   **Never document**: `functions/lib/*.js`, `node_modules/`, `dist/`. No emojis, trailing whitespace, or tabs. Domain facts accurate where relevant.
+*   **Verification**: read the first 12 lines after editing; `git diff -- <file>` must show header-only changes. Reference: `src/components/ui/Button.tsx`.
 
 ---
 
 ## 11. Documentation Freshness
 
-*   **Last Verified:** `2026-09-06`
-*   **Verification Scope:** `package.json`, `package-lock.json` (regenerated, typescript reconciled `~5.8.2`), `firebase.json`, `.firebaserc`, `firebase-applet-config.json`, `firestore.rules`, `vite.config.ts`, `tsconfig.json`, `src/types/spatial.ts`, `src/services/SpatialComputationService.ts`, `src/index.css`, `src/App.tsx`, `server.ts` (route/API surface scan), `functions/` package, `src/agent-core/**` (incl. `osm_query`/`osm_geocoder`), `scripts/poc6-demo.ts`, `.github/workflows/ci.yml` (checkout@v7 + gitleaks step); live SPA bundle + Azure App Service probes (health, SAS config gate) re-verified 2026-09-06.
-*   **Repository State:** Vite 6 + React 19 + Tailwind v4; local Firebase default `capewise-fd-dev` / `(default)` DB; CoCT FY2024–2026 temporal bands with `coctFY2025()` canonical; rule-based agent-core (POC 6) green end-to-end + Phase 2 OSM tools (`osm_query`, `osm_geocoder`) registered. Production hosting is azure-mode storage (`.env` sets `VITE_STORAGE_PROVIDER=azure`; Firebase Storage bucket unprovisioned — azure is the only working upload path).
-*   **Known Documentation Gaps:** `docs/ai/gemini-integration.md` still describes a FastAPI/Next.js/Ollama stack that does not match this repo (Express + React/Vite) — do not treat it as authoritative; Cloud SQL instance/region strings in downstream docs are UNVERIFIED against local config.
+*   **Last Verified:** `2026-09-06` — package/lock (typescript `~5.8.2`), firebase/vite/ts configs, `src/types/spatial.ts`, `SpatialComputationService.ts`, `index.css`, `App.tsx`, `server.ts`, `functions/`, `src/agent-core/**`, `scripts/poc6-demo.ts`, `ci.yml` (checkout@v7 + gitleaks); live SPA + Azure probes re-verified; `2026-09-20` — GA4 consent flow (`src/services/analytics/**`, §15) and agent-harness docs (AGENTS.md/CLAUDE.md/GEMINI.md/copilot-instructions + §16 MCP/skills reference).
+*   **Repository State:** Vite 6 + React 19 + Tailwind v4; local Firebase `capewise-fd-dev` / `(default)`; FY2024–2026 bands with `coctFY2025()`; agent-core POC 6 + OSM tools green; prod storage azure-mode.
+*   **Known Gaps:** `docs/ai/gemini-integration.md` is non-authoritative (wrong stack); Cloud SQL strings UNVERIFIED.
 
 ---
 
 ## 12. Agent Core & POC 6 Contracts
 
-The rule-based spatial agent is pure TypeScript under `src/agent-core/` (no framework, no global fetch). It is shared by `server.ts` (`POST /api/agent/run`) and `scripts/poc6-demo.ts`.
-
-### Entry point & injection
-
-*   `createEngine({ fetch, now, newId, parcelLookup? })` → `{ run(nlQuery, ctx) }` builds a stateless engine; construct per request (registry is cheap). Deps are injected so no Node/global assumptions leak into the package.
-*   `ctx = { userId, tenantId, sessionId, traceId, budgetRemainingCent }`. The server route passes `userId:'anonymous'`, `tenantId:'default'`, `sessionId:'cli'`, fresh `traceId`, `budgetRemainingCent:200`.
-
-### Loop semantics
-
-*   `MAX_STEPS = 8`; the deterministic planner emits steps with `$step` input references resolved by the loop; a missing referenced step fails fast (do not fabricate input).
-*   Result JSON: `steps[] {toolName, status, content}`, `evidence[]`, `costs`, `badges` (e.g. `'partial'` on step failure, `'budget-limited'`), `converged` (all steps ok), `answer` (text citations per step).
-*   Evidence tiers: `0` = computed locally (buffer/intersection, `source:'computed'`), `1` = CoCT open data (`source:'cct-open-data'`), `2` = ana-intelligence. Label answers evidence-or-`[general knowledge]`.
-
-### CoCT ArcGIS REST contracts (verified live 2026-09-06)
-
-*   Property layer = "Land Parcels", Zoning layer = "Zoning", both under `services6.arcgis.com/nyYfO9SxHU2ChQd9` (endpoints in `arcGisQuery.ts` `COCT_FEATURE_ENDPOINTS`).
-*   Polygon queries MUST pass `geometry` as esri `{"rings":[...],"spatialReference":{"wkid":4326}}` (raw GeoJSON → HTTP 400 `'geometry' parameter is invalid`) and `where=1=1` (omitting it → "No where clause specified."). `outSR`/`inSR` = 4326, `resultRecordCount` capped at 200, `f=geojson`.
-*   Property layer carries NO valuation fields. Real fields: `OBJECTID, SG26_CODE, SL_LAND_PRCL_KEY, ADR_NO, ADR_NO_SFX, STR_NAME, LU_STR_NAME_TYPE, OFC_SBRB_NAME, ALT_NAME, WARD_NAME, LU_LGL_STS_DSCR, PRTY_NMBR, ZONING, SUB_CNCL_NMBR, Shape__Area, Shape__Length`. ERF number = `PRTY_NMBR`; `SL_LAND_PRCL_KEY` is the join key to Zoning.
-*   Zoning layers fields (zoning): `OBJECTID, SL_LAND_PRCL_KEY, SG26_CODE, LU_IZNG_CD_KEY, INT_ZONE_VALUE, INT_ZONE_CODE, INT_ZONE_DESC, LU_LGL_STS_KEY, Shape__Area, Shape__Length`.
-*   Tool `cct_valuations` intentionally resolves only the parcel registry record (erf/zoning/address/ward). Statutory/market valuation figures are NOT published on the Property FeatureServer — they must come from the municipal valuation roll via `coctFY2025()` (AGENTS.md §5). Do NOT re-add `VALUATION`/`MARKET_VALUATION` to outFields.
-
-### OSM open-data tools (Phase 2, verified contracts)
-
-*   **`osm_query`** (Overpass QL): POST the query string as `data=` form body to `https://overpass-api.de/api/interpreter`, fallback mirror `https://overpass.kumi.systems/api/interpreter`. Response is Overpass JSON `{"version":0.6,"elements":[...]}`; `out:json` chosen by the caller. Element count capped at 500, timeout clamped to `<= 180s`. A `remark` ("runtime error: Query timed out", etc.) with no `elements` throws a structured error.
-*   **`osm_geocoder`** (Nominatim): forward `/search?format=jsonv2&q=...` or reverse `/reverse?format=jsonv2&lat=..&lon=..`. Both MUST send identifying `User-Agent` + `Referer` headers (Nominatim usage policy). Reverse mode rejects `[0,0]` (Null-Island) and out-of-range lat/lon. Result `limit` clamped to 5; empty result sets throw (no fabricated coordinates ever).
-*   Both tools emit **Tier-1** `EvidenceItem` rows with `source: 'osm'` and ODbL attribution assertion `OSM data is © OpenStreetMap contributors (ODbL)`. OSM evidence tiers follow the same 0/1/2 ladder as `cct-open-data` — external wire data is Tier 1, never Tier 0.
-*   Egress: both tools declare hosts via `tool.egress` (`overpass-api.de`, `overpass.kumi.systems`, `nominatim.openstreetmap.org`). These MUST stay in sync with the `server.ts` `/api/proxy` `allowedDomains` allowlist (the enforcement boundary for browser-gateway traffic); OSINT constraint #4.
-
-### Adjusting the plan & gate
-
-*   Planner emits refs shaped `{ parcels: { $step: '2' }, buffer: { $step: '1' } }` for the POC 6 chain `spatial_buffer → cct_parcels → spatial_intersection → evidence_compile`; `field` selects a subfield (e.g. `{ $step: '1', field: 'geometry' }`).
-*   Build gate for agent-core changes: `npx eslint --quiet src/agent-core server.ts scripts/poc6-demo.ts` and `npx tsc --noEmit` (must be 0). Demo smoke: `npx tsx scripts/poc6-demo.ts`.
-*   All agent-core files MUST carry the FILE: header (AGENTS.md §10) and, when they change runtime contracts, update `docs/product/implementation-roadmap.md` statuses.
+*   Pure TypeScript under `src/agent-core/`, shared by `server.ts` (`POST /api/agent/run`) and `scripts/poc6-demo.ts`. `createEngine({ fetch, now, newId, parcelLookup? })`, constructed per request; `ctx = { userId, tenantId, sessionId, traceId, budgetRemainingCent }`.
+*   `MAX_STEPS = 8`; `$step` refs resolve in-loop, missing ref fails fast. Result: `steps[]`, `evidence[]`, `costs`, `badges`, `converged`, `answer`. Tiers: 0 computed, 1 CoCT open data, 2 ana-intelligence; label answers or `[general knowledge]`.
+*   **CoCT ArcGIS (verified live 2026-09-06):** `services6.arcgis.com/nyYfO9SxHU2ChQd9` ("Land Parcels" + "Zoning"). Polygon queries need esri `{"rings":[],"spatialReference":{"wkid":4326}}` + `where=1=1`, `outSR`/`inSR` 4326, ≤200 records, `f=geojson`. Property layer has NO valuation fields — real fields: `OBJECTID, SG26_CODE, SL_LAND_PRCL_KEY, ADR_NO(-_SFX), STR_NAME, LU_STR_NAME_TYPE, OFC_SBRB_NAME, ALT_NAME, WARD_NAME, LU_LGL_STS_DSCR, PRTY_NMBR` (= ERF), `ZONING, SUB_CNCL_NMBR, Shape__Area/Length`. Zoning adds `LU_IZNG_CD_KEY, INT_ZONE_VALUE/CODE/DESC, LU_LGL_STS_KEY`. `cct_valuations` resolves registry records only; figures come from the roll via `coctFY2025()`.
+*   **OSM tools (Phase 2):** `osm_query` (Overpass `data=` POST, `overpass-api.de` + `kumi.systems` mirror, ≤500 elements, ≤180s, remarks throw); `osm_geocoder` (Nominatim fwd/rev with `User-Agent`+`Referer`, rejects `[0,0]`/out-of-range, limit ≤5, empty throws). Tier-1 `source:'osm'` + ODbL assertion; hosts must match the `/api/proxy` allowlist.
+*   Planner refs `{ parcels: { $step: '2' } }` with `field` subselect. Gates: `npx eslint --quiet src/agent-core server.ts scripts/poc6-demo.ts` + `npx tsc --noEmit` + `npx tsx scripts/poc6-demo.ts`. §10 headers on all agent-core files; update `docs/product/implementation-roadmap.md` on contract change.
 
 ---
 
 ## 13. Geospatial Intelligence Expansion Architecture (2026-09-07)
 
-*   **Master Architecture Suite:** Documented under `docs/architecture/` (9 specifications) and `.omg/state/` (12 persistent research deliverables).
-*   **Production Agent Runtime (Decision D2):** The multi-step agent loop runs natively inside Express on Azure App Service (`POST /api/agent/run` and `POST /api/agent/stream`). Dev runs `tsx server.ts`; prod bundles to `dist/server.cjs`. Zero cross-cloud latency.
-*   **Earth Observation (Decision D11):** STAC-first architecture using public cloud catalogs (Element84 Earth Search / MS Planetary Computer) for real Sentinel-2 10m L2A COGs (NDVI/multispectral), with Google Earth Engine acting as a swappable accelerator when enterprise credentials are supplied.
-*   **Agent Execution Streaming (Decision D16):** Live plan steps, tool start/complete ticks, cost increments, and reasoning tokens stream via Server-Sent Events (`POST /api/agent/stream`) directly to the Unified Intelligence Rail (`UnifiedIntelligenceRail.tsx`).
-*   **Dual-Mode Hybrid Planner (Decision D17):** Sub-5ms deterministic slot/regex parser for high-frequency queries; `gemini-3-flash-preview` JSON DAG fallback for complex multi-criteria planning.
-*   **Hybrid Vector Tiling (Decision D18):** Static master cadastre (~700k parcels) served via PMTiles over HTTP Range Requests from Azure Blob Storage (`capewisefddev/app-uploads/tiles/`); dynamic agent layers served via Express `geojson-vt`.
-*   **Outbound MCP Server (Decision D19):** `capewise-mcp` exposed via Dual-Transport: remote SSE/HTTP on Express (`/api/mcp/sse`) and local stdio CLI (`bin/capewise-mcp.ts`) for desktop AI tools.
+*   Suite: `docs/architecture/` (9 specs) + `.omg/state/` (12 deliverables).
+*   Agent loop runs in Express on Azure (`POST /api/agent/run|stream`, SSE → `UnifiedIntelligenceRail.tsx`); dev `tsx server.ts`, prod `dist/server.cjs` (D2/D16).
+*   EO is STAC-first public catalogs (Sentinel-2 L2A COGs), GEE as swappable accelerator (D11). Planner: sub-5ms deterministic + `gemini-3-flash-preview` DAG fallback (D17).
+*   Tiles: static cadastre via PMTiles on Azure Blob (`app-uploads/tiles/`); dynamic layers via `geojson-vt` (D18). Outbound MCP `capewise-mcp`: Express SSE (`/api/mcp/sse`) + stdio CLI (`bin/capewise-mcp.ts`) (D19).
 
 ---
 
@@ -257,4 +171,172 @@ The rule-based spatial agent is pure TypeScript under `src/agent-core/` (no fram
 *   **Security & CI Validation**:
     - Every branch merge must pass Gitleaks secret scanning, ESLint (`npx eslint --quiet "src/"`), and TypeScript compilation (`npx tsc --noEmit`).
     - Trigger and verify GitHub Actions workflows (`CI & Security Checks`, CodeQL) via `gh` CLI.
+
+---
+
+## 15. Analytics & Consent (GA4, POPIA)
+
+*   **Data Layer:** `src/services/analytics/ga4AnalyticsHelper.ts` (exports `initAnalytics` / `setAnalyticsConsent` / `getAnalyticsConsent` / `isAnalyticsEnabled`), `ga4EventCatalog.ts`, `parcelHashSalt.ts`, `src/types/analytics.ts`; `initAnalytics()` bootstrapped in `src/main.tsx` after `installApiFetchInterceptor()`.
+*   **Consent Invariant (POPIA):** consent denied by default; `setAnalyticsConsent('granted')` only after explicit user grant; gated event dispatch.
+*   **Public API:** four helper exports; consent union `'granted' | 'denied' | 'unknown'`.
+*   **Environment Gating:** silent no-op without `VITE_GA4_MEASUREMENT_ID`; gtag consent 'default' denies `ad_storage`/`ad_user_data`/`ad_personalization`/`analytics_storage`; `allow_google_signals: false`; `allow_ad_personalization_signals: false`; `restoreConsent()` restores persisted grant; no raw `gtag()` calls outside the helper.
+*   **UI Surface:** Privacy & Analytics tab in `src/pages/app/TenantSettingsPage.tsx`.
+*   **Provenance:** untracked working-tree files restored from commit `42e45c8`; not yet on trunk.
+
+---
+
+## 16. Antigravity Nerve Center, Metacognition & Agent Extensions
+
+*   **Scope boundary:** This section governs the agent's INBOUND configured MCP servers, plugins, loadable skills, and custom subagents. The OUTBOUND product MCP server (`capewise-mcp`, Express SSE `/api/mcp/sse` + stdio CLI `bin/capewise-mcp.ts`) is a separate product API — see §13.
+*   **Extension surfaces (three separate layers):**
+    1.  **Skills** — Prompt-injected capability packs (`~/.gemini/config/skills/` and project `.agents/skills/`).
+    2.  **Plugins** — Installable capability bundles (`~/.gemini/config/plugins/` containing skills, agents, commands, hooks).
+    3.  **MCP Servers** — Protocol-level tool providers (`~/.gemini/antigravity/mcp/` and `~/.gemini/antigravity-cli/mcp/`).
+*   **Canonical References:**
+    - Full Index: `~/.gemini/antigravity-shared/docs/nerve-center-directory.md`
+    - SkillOpt Routing: `~/.gemini/antigravity-shared/docs/skillopt-integration-context.md`
+    - Antigravity Platform Guide: `/antigravity-guide` (`~/.gemini/config/skills/antigravity_guide/SKILL.md`)
+
+---
+
+### 16.1 Inbound Model Context Protocol (MCP) Server Directory
+
+The agent environment provides 31 configured MCP servers. Call tools using `call_mcp_tool` for lazy-loaded tools, or direct invocation where registered:
+
+| MCP Server | Domain / Surface | Key Tools & Capabilities | Prompt Context / Triggers |
+| :--- | :--- | :--- | :--- |
+| **`context7`** | Documentation | `resolve-library-id`, `query-docs` | Up-to-date framework & library documentation (React 19, Vite, Tailwind v4, Drizzle, Turf.js, MapLibre). Scoped to single concepts (≤3 calls/question). Always prefer over training data. |
+| **`chrome-devtools`** | Browser Diagnostics | `navigate_page`, `take_snapshot`, `list_console_messages`, `list_network_requests`, `evaluate_script`, `lighthouse_audit` | Real-browser DOM inspection, CSS debugging, performance profiling, network payload inspection, and Lighthouse audits. |
+| **`playwright-automation`** | E2E Browser Testing | `browser_navigate`, `browser_click`, `browser_type`, `browser_snapshot`, `browser_take_screenshot`, `browser_network_requests` | Browser interaction testing and automated user journeys. Prefers accessibility tree (`browser_snapshot`) over raw screenshots for selector determination. |
+| **`ComputerUse_computerUse`** | Browser Automation | `initialize_browser`, `execute_action`, `capture_state`, `click_selector`, `fill_selector`, `close_browser` | System-level browser automation and visual verification tasks. |
+| **`github`** | Repository Operations | `search_repositories`, `get_file_contents`, `create_pull_request`, `list_pull_requests`, `merge_pull_request`, `list_issues`, `create_issue` | GitHub issue and PR management, review comments, and remote repository state queries. Use `gh` CLI for workflow/run inspection. |
+| **`firecrawl`** | Web Scrape & Research | `firecrawl_scrape`, `firecrawl_map`, `firecrawl_search`, `firecrawl_crawl`, `firecrawl_extract`, `firecrawl_agent`, `firecrawl_research_*` | Deep web data gathering, municipal spatial dataset discovery, documentation crawling, and multi-source research extraction. |
+| **`exa-mcp-server_exa`** | Semantic Web Search | `web_search_exa`, `web_fetch_exa` | Neural web search and document retrieval for technical libraries, architecture articles, and current events. |
+| **`firebase-mcp-server`** | Firebase Platform | `firebase_deploy`, `firestore_query_collection`, `firestore_*` (CRUD, index, backup schedules), `auth_*`, `functions_*`, `storage_*`, `remoteconfig_*` | Live Firebase configuration inspection, security rules validation, Firestore document operations, and deployment status checks. |
+| **`google-cloud-firestore`** | Firestore Cloud DB | `get_document`, `list_documents`, `create_database`, `create_index`, `get_backup_schedule` | Direct Firestore database management, schema checks, and query execution. |
+| **`supabase`** | Managed Postgres | Managed PostgreSQL queries, table listing, and schema advisory. | PostgreSQL schema inspection, RLS audits, and migration checks. Destructive DDL requires explicit user approval. |
+| **`cloudrun`** | GCP Serverless | `list_services`, `get_service`, `get_service_log`, `deploy_container_image` | Google Cloud Run service health, container logs, and deployment verification. |
+| **`vercel`** | Frontend Platform | `list_projects`, `get_deployment`, `get_runtime_logs`, `list_domains`, `put_firewall_config` | Vercel deployment observability, edge config management, and runtime error investigation. |
+| **`terraform`** | Infrastructure Registry | `resourceArgumentDetails`, `resourceUsage`, `moduleSearch`, `providerGuides` | HashiCorp provider argument specifications, module schema verification, and upgrade guides. |
+| **`clerk`** | Identity & Auth | `getUser`, `updateUser`, `getOrganization`, `createOrganization` | Multi-tenant auth configuration and user metadata auditing. |
+| **`datacloud_bigquery_remote`** | Analytics Warehouse | `list_dataset_ids`, `get_table_info`, `execute_sql_readonly`, `execute_sql` | BigQuery dataset schemas, municipal data exports, and spatial analytical queries. |
+| **`datacloud_cloud-sql_remote`** | Managed Cloud SQL | `list_instances`, `execute_sql_readonly`, `execute_sql`, `create_backup` | Cloud SQL instance monitoring and relational query verification. |
+| **`datacloud_alloydb_remote`** | Enterprise Postgres | `list_clusters`, `execute_sql_read_only`, `execute_sql` | AlloyDB high-throughput geospatial query validation. |
+| **`datacloud_spanner_remote`** | Distributed SQL | `list_instances`, `execute_sql_readonly`, `get_database_ddl` | Spanner multi-region database operations. |
+| **`datacloud_dataproc_remote`** | Batch & Spark | `list_clusters`, `list_jobs`, `create_batch` | Big data processing jobs and spatial dataset ETL pipelines. |
+| **`datacloud_knowledge_catalog_remote`** | Data Governance | `search_entries`, `lookup_context`, `lookup_entry` | Enterprise data discovery and catalog lineage tracking. |
+| **`gmp-code-assist`** | Google Maps Platform | `retrieve-instructions`, `retrieve-google-maps-platform-docs` | Google Maps Platform JavaScript SDK, Photorealistic 3D, and Street View implementation docs. |
+| **`gemini-cli-security_osvScanner`** | Dependency Security | `scan_vulnerable_dependencies`, `get_vulnerability_details` | Open Source Vulnerabilities (OSV) scanning and CVE remediations. |
+| **`gemini-cli-security_securityServer`** | Security Audit | `find_line_numbers`, `get_audit_scope`, `run_poc` | Security vulnerability proof-of-concept testing and AST auditing. |
+| **`gemini-kit_kit-agents`** | Workflow Orchestration | `kit_create_checkpoint`, `kit_restore_checkpoint`, `kit_save_learning`, `kit_run_workflow`, `kit_smart_route` | Checkpointing, session rollback, and cross-agent learning persistence. |
+| **`gopls-mcp-server`** | Go Language Server | `go_diagnostics`, `go_package_api`, `go_symbol_references`, `go_vulncheck` | Go microservice AST analysis and vulnerability checking. |
+| **`notion`** | Workspace Docs | `API-get-block-children`, `API-retrieve-a-page`, `API-create-a-comment` | Knowledge base synchronization and project spec export. |
+| **`google-workspace_google-workspace`** | Workspace Suite | `docs.*`, `sheets.*`, `slides.*`, `drive.*`, `calendar.*`, `gmail.*` | Collaborative document generation, spreadsheet analysis, and communications. |
+| **`sequential-thinking`** | Deep Reasoning | `sequentialthinking` | Step-by-step paradox resolution, complex mathematical logic, and multi-variable trade-off analysis. |
+| **`serena`** | Semantic Code Engine | `find_symbol`, `get_symbols_overview`, `replace_symbol_body`, `write_memory` | Codebase AST navigation, symbol body refactoring, and code graph indexing. |
+| **`sonarqube`** | Code Quality & SAST | `projects`, `metrics`, `issues`, `hotspots`, `quality_gates` | Static code analysis, security hotspots, code smell audits, and quality gate verification. |
+| **`supermemory`** | Persistent Memory | `search_memory`, `add_memory`, `list_memories`, `memory-graph` | Long-term cross-session knowledge storage and durable architectural decision graphs. |
+| **`StitchMCP`** | UI Design System | `create_project`, `generate_screen_from_text`, `create_design_system`, `apply_design_system` | Visual UI screen generation, design system extraction, and variant exploration. |
+
+---
+
+### 16.2 Ecosystem Plugin Packs & Key Skill Suites
+
+The agent has access to 35 pristine plugin packages located in `~/.gemini/config/plugins/` providing over 250 modular skills:
+
+1.  **Enterprise Codebase Companion (`ecc`) (57 active skills):**
+    - **Architecture & Workflow**: `agentic-engineering`, `tdd-workflow`, `benchmark`, `skill-stocktake`, `ecc-cmd-skill-create`.
+    - **Frontend & Fullstack**: `frontend-patterns`, `frontend-a11y`, `react-patterns`, `react-performance`, `react-testing`, `nextjs-turbopack`, `motion-patterns`.
+    - **Data & Backend**: `postgres-patterns`, `prisma-patterns`, `docker-patterns`, `fastapi-patterns`.
+    - **Security & Quality**: `security-review`, `security-scan`, `lint-and-validate`.
+
+2.  **`superpowers` Skill Suite (Core Engineering Workflows):**
+    - **Discovery & Scoping**: `brainstorming`, `using-superpowers`, `interview-me`.
+    - **Planning & Execution**: `writing-plans`, `executing-plans`, `subagent-driven-development`.
+    - **Coordination & Safety**: `dispatching-parallel-agents`, `using-git-worktrees`, `systematic-debugging`.
+    - **Verification & Review**: `test-driven-development`, `verification-before-completion`, `requesting-code-review`, `receiving-code-review`, `finishing-a-development-branch`.
+
+3.  **`gemini-kit` Plugin (58 skills):**
+    - Core shortcuts: `kit:chat`, `kit:do`, `kit:fix`, `kit:plan`, `kit:research`, `kit:test`, `kit:status`, `scout`, `fullstack`.
+
+4.  **`core-pack` & `ralph`:**
+    - `core-pack`: PRAR cycle, `/goal` loop, `/grill-me` protocol.
+    - `ralph` (21 skills): Quality-gated autonomous loop execution (`ralph:status`, `ralph:resume`, `ralph:help`).
+
+5.  **Specialized Plugins:**
+    - **`ComputerUse` (15 skills)**: Direct browser manipulation via Playwright.
+    - **`firebase` (11 skills)**: App Hosting, Auth, Firestore, and Security Rules.
+    - **`gemini-deep-research` (8 skills)**: Deep research synthesis, multi-source citations, and structured reporting.
+    - **`web-pack`, `backend-pack`, `cloud-pack`, `quality-pack`, `hooks-pack`**: Framework-specific gates and generators.
+
+---
+
+### 16.3 Custom Agent Hierarchy & Subagent Routing Matrix
+
+Delegate specialized tasks to dedicated subagents (`invoke_subagent`):
+
+| Agent Role | System File / Identifier | Primary Responsibilities | When to Invoke |
+| :--- | :--- | :--- | :--- |
+| **Architecture Lead** | `config/agents/architect.md` | System boundaries, ADRs, module interfaces, cross-subsystem contracts. | New subsystem design, structural refactoring, database schema planning. |
+| **Planner Agent** | `config/agents/planner.md` / `ultraplan.md` | Step-by-step execution blueprints, dependency graphs, risk analysis. | Large-scale multi-file features before any code modifications. |
+| **Coder / Dev Agent** | `config/agents/dev.md` / `coder` | Clean code production, feature implementation, refactoring. | Implementing plan steps, component building, API development. |
+| **Debugger Agent** | `config/agents/debugger.md` | Systematic trace-to-root-cause debugging, log analysis, error fixing. | Test failures, unhandled exceptions, build breakages, network regressions. |
+| **Reviewer Agent** | `config/agents/reviewer.md` / `ultrareview.md` | Code review, diff inspection, quality gate enforcement, style compliance. | Pre-merge verification, PR analysis, refactor safety audits. |
+| **Security Auditor** | `config/agents/security-reviewer.md` | Secret scanning, RBAC auditing, OWASP checks, Firestore security rules. | Auth endpoints, permissions, API proxies, payment/secrets handling. |
+| **GIS Specialist** | `config/skills/agy-gis-specialist-room/` | PostGIS queries, Turf.js spatial math, GeoJSON/PMTiles, CoCT zoning. | Buffer operations, spatial intersections, cadastre layers, CRS transformations. |
+| **QA / Tester Lead** | `tester` / `quality-pack` | Unit, integration, E2E test suites, edge case fuzzing, Playwright tests. | Writing test specs, regression suites, automated test execution. |
+| **DevOps Engineer** | `config/agents/devops-engineer.md` | GitHub Actions CI/CD, Docker configurations, Cloud Run deployments. | CI failures, Dockerfile optimization, release tagging, secrets config. |
+| **Scout Agent** | `config/plugins/gemini-kit/skills/scout/` | Fast exploratory codebase scans, symbol searches, dependency mapping. | Exploring unfamiliar directories, tracing call sites, inventorying files. |
+
+*Subagent Constraints: Maximum spawning depth: 3. Maximum concurrent subagents: 6.*
+
+---
+
+### 16.4 Metacognitive Protocol & Dynamic Skill Discovery
+
+The agent operates under a continuous **Metacognitive Reflection Loop**:
+
+$$\text{Goal} \longrightarrow \text{Plan} \longrightarrow \text{Execute} \longrightarrow \text{Monitor} \longrightarrow \text{Evaluate} \longrightarrow \text{Detect Mistakes} \longrightarrow \text{Revise} \longrightarrow \text{Verify} \longrightarrow \text{Continue}$$
+
+#### Metacognitive Directives:
+1.  **Context-Driven Tool Matching**: Before executing an operation, examine the user's prompt against the **Prompt Context Trigger Matrix**:
+    - *Planning / Architecture* $\to$ Invoke `/writing-plans`, `/ultraplan`, or `architect` agent.
+    - *Testing / TDD* $\to$ Invoke `/tdd-workflow` or `/test-driven-development`.
+    - *Library / API Questions* $\to$ Invoke `context7` (`resolve-library-id` $\to$ `query-docs`).
+    - *Web Research* $\to$ Invoke `firecrawl` or `exa-mcp-server_exa`.
+    - *Browser UI / UX Verification* $\to$ Invoke `chrome-devtools` or `playwright-automation`.
+    - *Security / Auth Changes* $\to$ Invoke `/security-review`, `/security-and-hardening`, and `gemini-cli-security`.
+    - *Refactoring / Debugging* $\to$ Invoke `/systematic-debugging` and `debugger` agent.
+2.  **Load-Skill-Before-Acting Mandate**: When a matching skill exists in the inventory, the agent **MUST load and adhere to the skill's instructions** prior to writing code or running modifying commands.
+3.  **Dynamic Information Retrieval (DIR)**: Internal model memory is a starting point, not the authority. Always query Context7 or search documentation for up-to-date APIs, flags, and library conventions.
+4.  **Verification Before Completion**: Never declare completion without proven empirical evidence: clean test output, green ESLint/TypeScript compilation, and zero secret leaks.
+
+---
+
+### 16.5 Tool Discipline & Safety Constraints
+
+- **Read Before Write**: Always inspect files using `read_file` / `view_file` or `grep_search` before modifying.
+- **Atomic Modifications**: Prefer targeted patching (`replace_file_content`) over broad rewrites.
+- **Process REPLs for Data Analysis**: Use local REPLs (`python3 -i`, `node -i`) for analyzing local CSV/JSON/GeoJSON datasets.
+- **Memory Hygiene**: Persist only durable decisions and architecture facts via `supermemory` or `.ai-memory/`; never store transient state, credentials, or raw tokens.
+- **Pre-Push Security Invariant**: Adhere strictly to §17 — run `npm run security:scan`, `npm run lint`, and the quality regression suite before pushing any branch.
+
+---
+
+## 17. Mandatory Pre-Push Security & Secrets Protocol (GitGuardian & Gitleaks Gate)
+
+*   **Zero Credentials Invariant:** Absolutely zero passwords, private API keys, bearer tokens, service account credentials, secret keys, or `.env` files may ever be committed or pushed.
+*   **Mandatory Security Skills Invocation:**
+    - Any changes touching authentication, authorization, API endpoints, payment logic, environment configuration, or secrets MUST invoke the `/security-review` and `/security-and-hardening` skills before execution.
+    - Destructive infrastructure or database operations MUST follow the `/accidental-data-loss-prevention` stop-and-verify protocol with explicit user consent.
+*   **Automated Pre-Commit & Pre-Push Hooks:**
+    - Git hooks are maintained in `.githooks/` and configured via `git config core.hooksPath .githooks` (or `npm run prepare`).
+    - `.githooks/pre-commit` runs `npm run security:protect` (`gitleaks protect --staged --verbose --redact`) and blocks forbidden files.
+    - `.githooks/pre-push` executes `npm run security:scan` (`gitleaks detect`), `npx eslint --quiet "src/"`, and `npx tsc --noEmit`.
+*   **Pre-Push Verification Standard:**
+    - Prior to running `git push`, the agent or developer MUST run:
+      1. `npm run security:scan` — verifying 0 leaks across history and outgoing commits.
+      2. `npm run lint` (`eslint "src/" --quiet && tsc --noEmit`).
+      3. `npx tsx src/services/planning/capewise-quality.regression.test.ts`.
+    - If any incident or leak is reported (e.g. by GitGuardian or Gitleaks), immediately redact the secret, revise `.gitignore` / `.gitleaks.toml`, and resolve the incident locally BEFORE pushing to remote.
 

@@ -40,6 +40,8 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-09-14 (UDZ Tax Evolution): Added dedicated 'tax_udz' tab rendering
+ *     UdzTaxSimulatorStudio for accelerated tax depreciation & SARS Section 13quad modeling.
  *   - Unprefixed IDs are attempted directly against the live record lookup
  *   - P0 TRUST (2026-09-03): removed Math.random() valuation fallback; missing
  *     OFFICIAL_VALUE now yields null Insufficient Data + warning banner, never random money.
@@ -76,6 +78,7 @@ import { RatesServicesScorecard } from '@/components/property/RatesServicesScore
 import { ComparableSalesPanel } from '@/components/property/ComparableSalesPanel';
 import { AIZoningPanel } from '@/components/property/AIZoningPanel';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
+import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 
 export const ParcelDetailPage = () => {
   const { parcelId } = useParams();
@@ -144,6 +147,7 @@ export const ParcelDetailPage = () => {
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
+    { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
@@ -687,6 +691,20 @@ export const ParcelDetailPage = () => {
                   licenseNote: "CCT Open Data License",
                   qualityBadge: "verified"
                 }}
+              />
+            </div>
+          ) : activeTab === 'tax_udz' ? (
+            <div className="space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
+              <UdzTaxSimulatorStudio
+                feature={parcelData}
+                coord={
+                  parcelData?.center
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : parcelData?.centroidLng && parcelData?.centroidLat
+                    ? [parcelData.centroidLng, parcelData.centroidLat]
+                    : undefined
+                }
+                onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
               />
             </div>
           ) : activeTab === 'workspace' ? (

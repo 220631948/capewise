@@ -37,6 +37,7 @@
  *   - Suggestions fetched only when debounced query length >= 3
  *   - Uses app proxy endpoints, not direct Google APIs
  *   - Added aria-label on input for WCAG form field labeling compliance.
+ *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without address-as-allotment misuse.
  * ============================================================
  */
 import React, { useState, useEffect, useRef } from 'react';
@@ -171,7 +172,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
               const secondaryText = suggestion.placePrediction?.structuredFormat?.secondaryText?.text || '';
               const erfMatch = mainText.match(/(?:erf|parcel)\s*#?\s*(\d+)/i) || mainText.match(/^(\d{4,8})$/);
               const erfNum = erfMatch ? erfMatch[1] : null;
-              const sg26Code = erfNum ? formatSyntheticSg26(erfNum, secondaryText) : null;
+              const sg26Code = erfNum ? formatSyntheticSg26(erfNum) : null;
               const rawZoning = suggestion.zoning || suggestion.zoningCode;
 
               return (

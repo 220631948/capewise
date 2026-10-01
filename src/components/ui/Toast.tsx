@@ -112,14 +112,16 @@ const ToastClose = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Close
     ref={ref}
+    aria-label="Close notification"
     className={cn(
-      "absolute right-2 top-2 rounded-md p-1 text-surface-500 dark:text-surface-400 opacity-0 transition-opacity hover:text-surface-900 dark:hover:text-surface-50 focus:opacity-100 focus:outline-none focus:ring-2 group-hover:opacity-100 group-[.destructive]:text-state-error/60 group-[.destructive]:hover:text-state-error group-[.destructive]:focus:ring-state-error group-[.destructive]:focus:ring-offset-state-error",
+      "absolute right-2 top-2 rounded-md p-1 min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-surface-500 dark:text-surface-400 opacity-0 transition-opacity hover:text-surface-900 dark:hover:text-surface-50 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group-hover:opacity-100 group-[.destructive]:text-state-error/60 group-[.destructive]:hover:text-state-error group-[.destructive]:focus-visible:ring-state-error",
       className
     )}
     toast-close=""
     {...props}
   >
-    <X className="h-4 w-4" />
+    <X className="h-4 w-4" aria-hidden="true" />
+    <span className="sr-only">Close</span>
   </ToastPrimitives.Close>
 ));
 ToastClose.displayName = ToastPrimitives.Close.displayName;

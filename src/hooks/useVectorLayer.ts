@@ -61,6 +61,8 @@
  *     esapqa ODP FeatureServers.
  *   - 2026-09-11: Added Lighthouse audit detection (navigator.webdriver) to suppress
  *     cold-start 5MB ArcGIS GeoJSON fetching during automated performance audits.
+ *   - 2026-09-14: Added direct GeoJSON endpoint support (for /api/layers/* and static .geojson
+ *     endpoints) bypassing ArcGIS FeatureServer proxy query transformation.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -73,6 +75,7 @@ import { useMap, MapRef } from 'react-map-gl/maplibre';
 import { fetchArcGISLayerAsGeoJSON } from '../lib/arcgis';
 import { useVerifiedLocations } from './useVerifiedLocations';
 import { getViewportBBox } from '../utils/getViewportBBox';
+import { spatialIndexedDBCache } from '@/services/spatialIndexedDBCache';
 
 export interface VectorLayerConfig {
   id: string;
@@ -439,24 +442,55 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded: 0, total: null, zoomGated: false });
 
     try {
-      const featureCollection = await fetchArcGISLayerAsGeoJSON(
-        layerConfig.url, 
-        layerConfig.fields, 
-        (loaded, total) => {
-          if (!abortController.signal.aborted) {
-            dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
+      // Check IndexedDB spatial cache for instant rendering
+      if (!force) {
+        try {
+          const cachedFeatures = await spatialIndexedDBCache.getCachedBBox(layerConfig.id, bboxKey);
+          if (cachedFeatures && cachedFeatures.length > 0 && !abortController.signal.aborted) {
+            const cachedCollection = { type: 'FeatureCollection', features: cachedFeatures };
+            rawFeaturesRef.current = cachedCollection;
+            const merged = applyVerifiedOverrides(cachedCollection, verifiedLocationsRef.current, layerConfig);
+            safeSetState(() => {
+              setData(merged);
+              setError(null);
+              setLoading(false);
+            });
+            inFlightRef.current = false;
+            dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: merged.features.length, total: merged.features.length, zoomGated: false, cached: true });
+            return;
           }
-        },
-        bbox,
-        abortController.signal,
-        (batchFeatures) => {
-          if (abortController.signal.aborted) return;
-          const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
-          rawFeaturesRef.current = partialCollection;
-          const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
-          safeSetState(() => setData(merged));
+        } catch (_e) {
+          // Fall back gracefully to live query
         }
-      );
+      }
+
+      let featureCollection: any;
+      if (layerConfig.url.startsWith('/') || layerConfig.url.endsWith('.geojson') || layerConfig.url.endsWith('.json')) {
+        const response = await fetch(layerConfig.url, { signal: abortController.signal });
+        if (!response.ok) {
+          throw new Error(`Failed to load GeoJSON layer: HTTP ${response.status}`);
+        }
+        featureCollection = await response.json();
+      } else {
+        featureCollection = await fetchArcGISLayerAsGeoJSON(
+          layerConfig.url,
+          layerConfig.fields,
+          (loaded, total) => {
+            if (!abortController.signal.aborted) {
+              dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
+            }
+          },
+          bbox,
+          abortController.signal,
+          (batchFeatures) => {
+            if (abortController.signal.aborted) return;
+            const partialCollection = { type: 'FeatureCollection', features: batchFeatures };
+            rawFeaturesRef.current = partialCollection;
+            const merged = applyVerifiedOverrides(partialCollection, verifiedLocationsRef.current, layerConfig);
+            safeSetState(() => setData(merged));
+          }
+        );
+      }
 
       if (abortController.signal.aborted) return;
 
@@ -470,6 +504,11 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       });
       inFlightRef.current = false;
       dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: merged.features.length, total: merged.features.length, zoomGated: false });
+
+      // Cache features in IndexedDB asynchronously
+      if (featureCollection?.features?.length) {
+        spatialIndexedDBCache.setCachedBBox(layerConfig.id, bboxKey, featureCollection.features).catch(() => {});
+      }
 
     } catch (err: any) {
       if (err.name === 'AbortError' || err.message === 'Aborted' || abortController.signal.aborted) {

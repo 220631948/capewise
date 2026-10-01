@@ -59,7 +59,11 @@
  *   - 2026-09-04: DEMO/ACTIVE badges minimum 11px; legend capped at
  *     min(285px, 100vw-2rem) for narrow viewports.
  *   - Legend entries must mirror the actual map layer styling.
- *   - Accessibility: use valid descending heading hierarchy (h3 title, h4 groups) for WCAG AA compliance
+ *   - Accessibility: use valid descending heading hierarchy (h2 title, h3 groups) for WCAG AA compliance.
+ *     Title re-leveled h3->h2 on 2026-09-14: on mobile the left rail collapses,
+ *     hiding its h2, so an h3 legend title followed h1 directly (heading-order
+ *     violation). Legend is a sibling section of the rail, so h2 title + h3
+ *     groups stay valid in both collapsed and expanded layouts.
  *   - P1 registry pass: all non-thematic groups now read registry legends;
  *     solar_utility_yield corrected to canonical solar_potential (legacy id
  *     kept as alias); ee layers, crime and solar carry a labeled-demo note;
@@ -380,18 +384,18 @@ export const MapLegend: React.FC<MapLegendProps> = ({
           aria-label="Expand map legend panel"
           className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
         >
-          <h3 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
+          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
-          </h3>
+          </h2>
           <ChevronUp className="h-3.5 w-3.5 text-surface-400" />
         </button>
       ) : (
         <div className="px-3 py-1.5 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full min-h-[44px]">
-          <h3 className="text-[10px] uppercase font-bold tracking-widest text-surface-700 dark:text-surface-300 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
+          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-700 dark:text-surface-300 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
-          </h3>
+          </h2>
           <div className="flex items-center gap-0.5">
             <button
               onClick={() => setPersistedOpen(false)}
@@ -462,7 +466,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({
                     "space-y-2 transition-opacity",
                     legendTab === 'reference' && !isItemActive && "opacity-60"
                   )}>
-                    <h4 className="text-[10px] font-bold text-surface-700 dark:text-surface-300 flex items-center justify-between uppercase tracking-wide">
+                    <h3 className="text-[10px] font-bold text-surface-700 dark:text-surface-300 flex items-center justify-between uppercase tracking-wide">
                       <span className="flex items-center gap-1.5">
                         <Icon className="h-3 w-3 text-surface-500" />
                         {item.name}
@@ -479,7 +483,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({
                           </span>
                         )}
                       </span>
-                    </h4>
+                    </h3>
 
                     {/* Inline Layer Opacity & Blending Controls for Active Layers */}
                     {isItemActive && (

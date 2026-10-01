@@ -24,10 +24,6 @@
     {
       "type": "log",
       "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
-    },
-    {
-      "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     }
   ]
 }

@@ -1,0 +1,49 @@
+# ============================================================
+# FILE: .github/ISSUE_TEMPLATE/security_report.yml
+# PURPOSE:
+#   Dead-end form stopping public vulnerability disclosure: GitHub
+#   renders its body as the redirect notice to private advisories.
+#
+# RESPONSIBILITIES:
+#   - Prevent accidental public disclosure via issues
+#
+# ARCHITECTURE ROLE:
+#   Served by GitHub Issues alongside the security contact link.
+#
+# KEY ELEMENTS:
+#   - Required acknowledgment checkbox, no free-text exploit field
+#
+# DEPENDENCIES:
+#   - Private advisories route (see SECURITY.md)
+#
+# DATA FLOW:
+#   Input:
+#     Reporter acknowledgment
+#   Output:
+#     Closed redirect, real report filed privately
+#
+# CHANGE NOTES:
+#   - Never add fields asking for exploit details in public issues
+#
+# AI AGENT NOTES:
+#   - Triage: close immediately and point at the advisory route
+# ============================================================
+name: Security report
+description: Report a vulnerability PRIVATELY (do not disclose details here).
+title: '[security]: PRIVATE report filed via advisories'
+labels: [security]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Do not disclose vulnerabilities in public issues.
+        File a private advisory instead:
+        https://github.com/220631948/capewise/security/advisories/new
+        See `.github/SECURITY.md` for scope and response expectations.
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Acknowledgment
+      options:
+        - label: I filed (or will file) this privately and included no exploit details above
+          required: true

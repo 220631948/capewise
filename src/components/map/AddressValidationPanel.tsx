@@ -33,8 +33,11 @@
  * CHANGE NOTES:
  *   - Validation happens server-side; component only handles request/response.
  *   - Invalid addresses surface explicit error feedback.
- *   - 2026-09-30 (P0 Recovery): Added defensive null-guards and optional chaining
- *     for verdict and addressData to prevent drawer crash when validation returns partial or error state.
+ *   - 2026-09-30 (P0 Recovery): defensive guards so partial/error validation
+ *     responses (missing address or verdict) bail out or fall back to a
+ *     conservative ESTIMATED verdict instead of crashing the drawer.
+ *   - 2026-09-14: Safely guard result.verdict and result.address against undefined
+ *     in server fallback/offline mode, preventing unhandled TypeError.
  *
  * AI AGENT NOTES:
  *   - Keep loading/error UI consistent with other map panels.
@@ -76,10 +79,10 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
     }, [address]);
 
     if (loading) return <div className="h-24 animate-pulse bg-surface-50 rounded-xl border border-surface-200" />;
-    if (!result || !result.verdict) return null;
+    if (!result || !result.address) return null;
 
-    const verdict = result.verdict;
-    const addressData = result.address || {};
+    const verdict = result.verdict ?? { addressComplete: false, validationGranularity: 'ESTIMATED', hasUnconfirmedComponents: true };
+    const addressData = result.address;
 
     return (
         <Card className="border-emerald-100 bg-emerald-50/20">

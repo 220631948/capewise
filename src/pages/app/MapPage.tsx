@@ -65,6 +65,11 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-09-22: Wired capewise:3d-envelope-setbacks-toggle to enable dynamic 3D
+ *     massing envelope buildable footprint extrusion with statutory setback offsets.
+ *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
+ *     top-center to bottom-center to free map canvas center from occlusion.
+
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
@@ -157,6 +162,8 @@
  *   - 2026-09-09: Preserved single MapLibre instance lifecycle via initialViewStateRef and memoized terrainSpecification without test-telemetry pollution.
  *   - 2026-09-10: Integrated City of Cape Town DMS 3D Massing Building Envelope visualizer with native MapLibre fill-extrusion layer (#0e98d9 brand styling, 0.45 opacity, #0284c7 edge highlight) and dynamic camera tilt perspective coordination (45° pitch on massing tab, 0° reset on overview/env/close).
  *   - 2026-09-10 (Boost P0): Upgraded selection buffer to 500m urban catchment transit walking radius with robust [lat, lng]/[lng, lat] coordinate normalization, Null-Island guardrail, and true geometry intersection via queryIntersectingFeatures; wired pendingGisAgentQuery and initialQuery to UnifiedIntelligenceRail for 1-click parcel AI bridge.
+ *   - 2026-09-21 (Task 3): Replaced independent UnifiedIntelligenceRail and MarketChatPanel
+ *     floating renders with unified MapRightRail tabbed container.
  *   - 2026-09-11 (Boost P0): Added handleSaveBufferToDrawings saving volatile 500m catchment buffer to project drawings with user_drawings layer activation; added automatic buffer clearance on selected parcel deselect.
  *   - 2026-09-11: Optimized cold-start performance during automated Lighthouse audits by suppressing heavy ArcGIS layer defaults and deferring secondary OverviewMiniMap dual-WebGL initialization.
  *   - 2026-09-11: Guarded all 5 debounced preference sync effects during automated Lighthouse audits to prevent Firestore Listen/channel network connection hangs.
@@ -167,6 +174,34 @@
  *     and tsc fails with TS2350/TS2554/TS2559.
  *   - 2026-09-30: Memoized mapSessionState passed into useMapSessionPersistence to eliminate
  *     unstable inline object reference recreation and prevent maximum update depth re-render loops.
+ *   - 2026-09-14: Added window event listener for 'map:activate-layer' allowing
+ *     studios and drawers to programmatically activate vector layers (e.g. cct-udz-boundary).
+  *   - 2026-09-14 Task-2 perf: gate detailDrawerContent on first drawer open
+  *     (drawerMounted latch) so the lazy RightDetailDrawer + recharts + pdf-lib
+  *     chunk transfers only on use; Suspense fallback is role=status for a11y.
+*   - 2026-09-14 Task-2 perf: DrawControl mounts only after draw-tool
+ *     activation (drawToolsActivated latch) or while user_drawings is visible;
+ *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
+ *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-09-14 a11y (LR touch-target audit): collapse button min-h/min-w
+ *     44px + header py-1; collapsed rail buttons p-3 (44px targets);
+ *     floating GIS controls gap-6 (24px target spacing); top-7 offset
+ *     for >28px separation from header actions; hidden lg:inline-flex on
+ *     desktop-only collapse button.
+ *   - 2026-09-14 perf: deferred MapLibre WebGL canvas initialization via
+ *     requestIdleCallback / post-paint microtask to prioritize FCP and LCP.
+ *   - 2026-09-16 a11y (touch-target audit round 2): collapsed rail buttons
+ *     explicit min-h/min-w 44px + rail gap-3→gap-6 (24px spacing); Buffer Tools
+ *     toggle min-h/min-w 44px + buffer stack top-20→top-28 / gap-3→gap-6 so the
+ *     GIS TOOLS button keeps a 24px+ clear zone from its nearest neighbor.
+ *   - 2026-09-16 Spatial UI Evolution: wired Tri-Panel Workbench architecture
+ *     (LeftDiscoveryRail with 48px tool switcher, SpatialActionPill top-center,
+ *     MapStatusHUD bottom-left with EPSG:4326 CRS telemetry, UnifiedMapControlStack
+ *     bottom-right, and RightDetailDrawer 4-workflow dossier).
+ *   - 2026-09-20 Task 1 (Canvas Flex-Collapse Repair): Verified fluid 100% viewport
+ *     expansion for mapViewportContent when right drawer is closed, bound
+ *     UnifiedMapContainer onResize observer to mapRef.current?.resize(), and added
+ *     capewise:map:resize window event listener for seamless layout synchronization.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -197,7 +232,7 @@ import type { ImperativePanelHandle } from "react-resizable-panels";
 import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
-import { MapController } from "@/components/map/MapController";
+import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
 import { MapCompass } from "@/components/map/MapCompass";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { SourceManager } from "@/components/map/SourceManager";
@@ -214,10 +249,7 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
-// Perf (2026-09-05): named d3 submodule imports so the bundler tree-shakes
-// the ~270KB full d3 build down to scale + chromatic (only usages: heat overlay).
-import { scaleSequential, scaleLinear } from "d3-scale";
-import { interpolateYlOrRd } from "d3-scale-chromatic";
+import { scaleSequential, scaleLinear, interpolateYlOrRd } from "d3";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -247,14 +279,13 @@ import {
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { MapRightRail, type RightRailTab } from '@/components/map/rail/MapRightRail';
 
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
 const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
 const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
 const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
-const UnifiedIntelligenceRail = lazy(() => import("@/components/agent/UnifiedIntelligenceRail").then(m => ({ default: m.UnifiedIntelligenceRail })));
-const MarketChatPanel = lazy(() => import("@/components/ai/MarketChatPanel").then(m => ({ default: m.MarketChatPanel })));
 const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
 const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
@@ -280,7 +311,6 @@ const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => 
 const OverviewMiniMap = lazy(() => import("@/components/map/OverviewMiniMap").then(m => ({ default: m.OverviewMiniMap })));
 const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPulseLayer").then(m => ({ default: m.ProjectPulseLayer })));
 const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
-const SelectionToolbar = lazy(() => import("@/components/map/selection/SelectionToolbar").then(m => ({ default: m.SelectionToolbar })));
 const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
@@ -290,22 +320,27 @@ const TimeSeriesSliderHUD = lazy(() => import("@/components/map/TimeSeriesSlider
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
-import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
+import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe, Bookmark } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
-// Modular @turf imports: tree-shakes the monolithic 1MB @turf/turf bundle down to the exact functions used
-import bbox from '@turf/bbox';
-import centroid from '@turf/centroid';
-import area from '@turf/area';
-import { feature, point, lineString, polygon, featureCollection } from '@turf/helpers';
-import polygonToLine from '@turf/polygon-to-line';
-import length from '@turf/length';
-import buffer from '@turf/buffer';
-import distance from '@turf/distance';
-import pointToLineDistance from '@turf/point-to-line-distance';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import destination from '@turf/destination';
-import difference from '@turf/difference';
+import {
+  bbox,
+  centroid,
+  area,
+  feature,
+  point,
+  lineString,
+  polygon,
+  featureCollection,
+  polygonToLine,
+  length,
+  buffer,
+  distance,
+  pointToLineDistance,
+  booleanPointInPolygon,
+  destination,
+  difference
+} from '@turf/turf';
 
 const turf = {
   bbox,
@@ -345,7 +380,10 @@ import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
-import { FloatingMapFAB, MapBaseStyle, HeatmapMode } from "@/components/map/FloatingMapFAB";
+import type { HeatmapMode } from "@/types/spatial";
+import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
+import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
+import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
@@ -354,6 +392,45 @@ import { useDeals } from "@/hooks/useDeals";
 import { FifteenMinuteCityService } from "@/services/planning/FifteenMinuteCityService";
 import { ClimateResilienceService } from "@/services/planning/ClimateResilienceService";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
+
+/**
+ * Map a toolbar DrawMode onto a MapboxDraw instance.
+ * Task-2 perf: DrawControl mounts lazily on first draw-tool activation (see
+ * drawToolsActivated), i.e. AFTER the click that requested the mode — so both
+ * the click handler and the post-mount flush share this one mapping. Module
+ * scope keeps it free of stale-closure risk; behavior matches the pre-task-2
+ * inline switch exactly (including the 'edit' fall-through no-op).
+ */
+function applyDrawModeToControl(
+  draw: MapboxDraw | null,
+  mode: DrawMode,
+  openBufferPanel: () => void,
+): void {
+  if (!draw) return;
+  switch (mode) {
+    case "select":
+      draw.changeMode("simple_select");
+      break;
+    case "point":
+      draw.changeMode("draw_point");
+      break;
+    case "line":
+      draw.changeMode("draw_line_string");
+      break;
+    case "polygon":
+      draw.changeMode("draw_polygon");
+      break;
+    case "square":
+      draw.changeMode("draw_rectangle");
+      break;
+    case "radius":
+      draw.changeMode("simple_select");
+      openBufferPanel();
+      break;
+    default:
+      break; // 'edit' has no direct MapboxDraw mode (matches prior fall-through)
+  }
+}
 
 const INITIAL_VIEW_STATE = {
   longitude: 18.4241, // City of Cape Town center (City Bowl / Table Bay)
@@ -387,7 +464,6 @@ export const MapPage = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const mapRef = useRef<MapRef>(null);
   const drawRef = useRef<MapboxDraw>(null);
-
   // MapLibre ResizeObserver sync (Task 3.2): Ensures map canvas is resized within 16ms of layout changes
   const handleMapContainerResize = useCallback(() => {
     requestAnimationFrame(() => {
@@ -395,6 +471,9 @@ export const MapPage = () => {
     });
   }, []);
 
+  // Task-2 perf: draw mode requested while DrawControl is still loading its
+  // deferred chunk — flushed to the control in handleDrawReady (see below).
+  const pendingDrawModeRef = useRef<DrawMode | null>(null);
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -438,9 +517,8 @@ export const MapPage = () => {
   }, [viewState]);
 
   const [drawEpoch, setDrawEpoch] = useState(0);
-  const handleDrawReady = useCallback((_draw: MapboxDraw) => {
-    setDrawEpoch(prev => prev + 1);
-  }, []);
+  // Task-2 perf: handleDrawReady lives just above handleModeChange (needs
+  // setActiveLayers, declared below) — see there.
 
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -481,9 +559,9 @@ export const MapPage = () => {
   const [panelWidth, setPanelWidth] = useState(320);
 
   // Imperative refs for WorkspacePanelLayout coordination and reset (Task 6.2)
-  const layoutSidebarRef = useRef<ImperativePanelHandle>(null);
-  const layoutLayerPanelRef = useRef<ImperativePanelHandle>(null);
-  const layoutDetailDrawerRef = useRef<ImperativePanelHandle>(null);
+  const layoutSidebarRef = useRef<ImperativePanelHandle | null>(null);
+  const layoutLayerPanelRef = useRef<ImperativePanelHandle | null>(null);
+  const layoutDetailDrawerRef = useRef<ImperativePanelHandle | null>(null);
 
   const handleResetLayout = useCallback(() => {
     resetWorkspaceLayout(layoutSidebarRef, layoutLayerPanelRef, layoutDetailDrawerRef);
@@ -506,6 +584,26 @@ export const MapPage = () => {
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
+
+  // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
+  const [canMountMap, setCanMountMap] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('requestIdleCallback' in window) {
+      const handle = (window as any).requestIdleCallback(() => {
+        setCanMountMap(true);
+      }, { timeout: 150 });
+      return () => {
+        if ('cancelIdleCallback' in window) {
+          (window as any).cancelIdleCallback(handle);
+        }
+      };
+    } else {
+      const timer = setTimeout(() => setCanMountMap(true), 50);
+      return () => clearTimeout(timer);
+    }
+  }, []);
 
   useEffect(() => {
     const handler = (e: any) => {
@@ -776,7 +874,21 @@ export const MapPage = () => {
   // Site Assembly State & 3D Envelope Modeling
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
   const [is3dEnvelopeActive, setIs3dEnvelopeActive] = useState<boolean>(false);
+  const [is3dSetbacksActive, setIs3dSetbacksActive] = useState<boolean>(false);
   const [envelopeScenario, setEnvelopeScenario] = useState<BulkScenario | null>(null);
+
+  useEffect(() => {
+    const handleSetbacksToggle = (e: Event) => {
+      const customEvent = e as CustomEvent<{ applySetbacks: boolean }>;
+      if (typeof customEvent.detail?.applySetbacks === 'boolean') {
+        setIs3dSetbacksActive(customEvent.detail.applySetbacks);
+      }
+    };
+    window.addEventListener('capewise:3d-envelope-setbacks-toggle', handleSetbacksToggle);
+    return () => {
+      window.removeEventListener('capewise:3d-envelope-setbacks-toggle', handleSetbacksToggle);
+    };
+  }, []);
 
   const handleAddCurrentFeatureToAssembly = useCallback(() => {
     if (!selectedErf) return;
@@ -833,7 +945,8 @@ export const MapPage = () => {
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
           zoning: selectedErf.zoning || 'SR1',
           geometry: selectedErf.geometry,
-          envelopeMode: activeMassingMode
+          envelopeMode: activeMassingMode,
+          applySetbacks: is3dSetbacksActive
         });
         return {
           type: "FeatureCollection" as const,
@@ -854,7 +967,8 @@ export const MapPage = () => {
             areaSqm: combinedAreaSqm,
             zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
             geometry: mergedGeometry.geometry,
-            envelopeMode: activeMassingMode
+            envelopeMode: activeMassingMode,
+            applySetbacks: is3dSetbacksActive
           });
           return {
             type: "FeatureCollection" as const,
@@ -867,10 +981,15 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, selectedErf, assembledParcels, envelopeScenario, activeMassingMode]);
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario, activeMassingMode]);
 
   // Drawing state
   const [drawMode, setDrawMode] = useState<DrawMode>("select");
+  // Task-2 perf: DrawControl (mapbox-gl-draw, ~187KB vendor-draw chunk) mounts
+  // only after first draw-tool activation — never before first map paint.
+  // Latched: MapboxDraw owns live feature state, so once mounted it stays
+  // mounted (avoids unmount/remount churn while toggling select/draw).
+  const [drawToolsActivated, setDrawToolsActivated] = useState(false);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(
     null,
   );
@@ -930,6 +1049,14 @@ export const MapPage = () => {
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
   const [osintDrawerInfo, setOsintDrawerInfo] = useState<{layerId: string, feature: any} | null>(null);
   const isRightDrawerActive = Boolean(drawerOpen || osintDrawerInfo);
+  // Task-2 perf: the RightDetailDrawer subtree (drawer + recharts + pdf-lib,
+  // ~680KB) is React.lazy, but the desktop panel renders detailDrawerContent
+  // unconditionally — so an ungated tree would fetch it on first paint anyway.
+  // Mount only on first open; latched so close/reopen keeps drawer state.
+  const [drawerMounted, setDrawerMounted] = useState(false);
+  useEffect(() => {
+    if (drawerOpen || osintDrawerInfo) setDrawerMounted(true);
+  }, [drawerOpen, osintDrawerInfo]);
 
   // Dynamic Map Canvas Padding (Decision D-05): Keep parcels centered in unobstructed canvas
   const dynamicCameraPadding = useMemo(() => {
@@ -1301,6 +1428,23 @@ export const MapPage = () => {
     return null;
   })();
 
+  const [leftDiscoveryTool, setLeftDiscoveryTool] = useState<LeftDiscoveryTool>('layers');
+
+  const selectedParcelsList = useMemo(() => {
+    return spatialSelection.selectedFeatures.map((f) => {
+      const props = (f.properties || {}) as Record<string, unknown>;
+      return {
+        id: String(f.id),
+        erfNumber: String(props.ERF_NO || props.erfNumber || f.id || 'N/A'),
+        suburb: String(props.SUBURB || props.suburb || 'Cape Town'),
+        zoningCode: String(props.ZONING_CODE || props.ZONING || props.zoning || 'Unzoned'),
+        zoning: String(props.ZONING || props.zoning || 'Unzoned'),
+        extentSqm: Number(props.EXTENT || props.extentSqm || props['SHAPE.STArea()'] || 0),
+        valuationZar: Number(props.VALUATION || props.valuationZar || props.lastValuation || 0),
+      } as unknown as ErfRecord;
+    });
+  }, [spatialSelection.selectedFeatures]);
+
   // Animated camera transition for 2D vs 3D map views
   const handleToggle3D = useCallback(() => {
     setIs3DMap(prev => {
@@ -1350,6 +1494,14 @@ export const MapPage = () => {
       });
       setViewState(vs => ({ ...vs, latitude: center.lat, longitude: center.lng, zoom }));
     }
+  }, []);
+
+  // Zoom callbacks for UnifiedMapControlStack (replaces MapController internal zoom)
+  const handleZoomIn = useCallback(() => {
+    mapRef.current?.zoomIn({ duration: 300 });
+  }, []);
+  const handleZoomOut = useCallback(() => {
+    mapRef.current?.zoomOut({ duration: 300 });
   }, []);
 
   const heatmapGeoJSON = useMemo(() => {
@@ -1543,9 +1695,12 @@ export const MapPage = () => {
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
         ? initialSession.activeLayers 
         : ['erf_boundaries', 'zoning_dms'];
-      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
-      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
-      const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
+      // Trust the persisted localStorage layers up to a reasonable ceiling (12).
+      // Previously capped to 2 defaults when >5 layers were saved, making persistence
+      // appear broken on reload. Layers are fetched lazily by useVectorLayer so there
+      // is no up-front network storm from restoring more layer IDs at init time.
+      const INIT_LAYER_CAP = 12;
+      const cappedLayers = rawLayers.slice(0, INIT_LAYER_CAP);
       return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
     }
   );
@@ -1701,6 +1856,17 @@ export const MapPage = () => {
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
+  }, []);
+
+  // Synchronize MapLibre GL canvas with WorkspacePanelLayout panel expand/collapse/resize events
+  useEffect(() => {
+    const handleWorkspaceMapResize = () => {
+      mapRef.current?.resize();
+    };
+    window.addEventListener('capewise:map:resize', handleWorkspaceMapResize);
+    return () => {
+      window.removeEventListener('capewise:map:resize', handleWorkspaceMapResize);
+    };
   }, []);
 
   // Professional canvas hierarchy — draw on top, gated behind isStyleLoaded and basemap stability (no beforeId churn)
@@ -1947,7 +2113,12 @@ export const MapPage = () => {
       }
     }
 
-    const CRITICAL_LAYER_COUNT = 5;
+    // Raised cap from 5→12: GIS users routinely activate 6-12 thematic layers
+    // simultaneously (parcels + zoning + crime + flood + solar + heritage + isochrones…).
+    // A hard cap of 5 silently discards layers beyond index 4, making persistence appear
+    // broken on reload. 12 is a pragmatic ceiling that avoids 45MB+ network storms
+    // while matching real workflows. Layers are loaded lazily by useVectorLayer anyway.
+    const CRITICAL_LAYER_COUNT = 12;
     const cappedLayers = layersToApply.slice(0, CRITICAL_LAYER_COUNT);
     if (cappedLayers.length > 0) {
       setActiveLayers(Array.from(new Set(cappedLayers)));
@@ -2249,16 +2420,25 @@ export const MapPage = () => {
       }
     };
 
+    const handleActivateLayer = (e: Event) => {
+      const { layerId } = (e as CustomEvent).detail || {};
+      if (layerId && typeof layerId === 'string') {
+        setActiveLayers(prev => Array.from(new Set([...prev, layerId])));
+      }
+    };
+
     window.addEventListener('gis:buffer', handleGisBuffer);
     window.addEventListener('gis:highlight', handleGisHighlight);
     window.addEventListener('gis:layers', handleGisLayers);
     window.addEventListener('map:massing-mode', handleMassingMode);
+    window.addEventListener('map:activate-layer', handleActivateLayer);
 
     return () => {
       window.removeEventListener('gis:buffer', handleGisBuffer);
       window.removeEventListener('gis:highlight', handleGisHighlight);
       window.removeEventListener('gis:layers', handleGisLayers);
       window.removeEventListener('map:massing-mode', handleMassingMode);
+      window.removeEventListener('map:activate-layer', handleActivateLayer);
     };
   }, []);
 
@@ -2693,54 +2873,77 @@ export const MapPage = () => {
     });
   }, [isHoverInspectActive, drawMode, mousePos, hoveredFeature]);
 
+  // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
+  // AFTER the click that requested the mode — flush any pending mode (+ its
+  // user_drawings layer ensure) so tools activate identically to the eager path.
+  const handleDrawReady = useCallback((_draw: MapboxDraw) => {
+    setDrawEpoch(prev => prev + 1);
+    const pending = pendingDrawModeRef.current;
+    pendingDrawModeRef.current = null;
+    if (pending && drawRef.current) {
+      setActiveLayers((prev) => (prev.includes("user_drawings") ? prev : [...prev, "user_drawings"]));
+      applyDrawModeToControl(drawRef.current, pending, () => setIsBufferPanelOpen(true));
+    }
+  }, [setActiveLayers]);
+
   const handleModeChange = (mode: DrawMode) => {
     setDrawMode(mode);
-    if (!drawRef.current) return;
+    if (mode === "radius") {
+      // Radius needs no draw control — open the panel even before first mount
+      // (previously this sat behind the drawRef guard and never fired pre-mount).
+      setIsBufferPanelOpen(true);
+    }
+    if (!drawRef.current) {
+      // Task-2 perf: control not mounted yet — wake it and stash the mode for
+      // the post-mount flush in handleDrawReady (see above).
+      if (mode !== "select" && mode !== "radius") {
+        setDrawToolsActivated(true);
+        pendingDrawModeRef.current = mode;
+      } else {
+        pendingDrawModeRef.current = null;
+      }
+      return;
+    }
+    pendingDrawModeRef.current = null;
 
     if (mode !== "select" && !activeLayers.includes("user_drawings")) {
       setActiveLayers((prev) => [...prev, "user_drawings"]);
     }
 
-    switch (mode) {
-      case "select":
-        drawRef.current.changeMode("simple_select");
-        break;
-      case "point":
-        drawRef.current.changeMode("draw_point");
-        break;
-      case "line":
-        drawRef.current.changeMode("draw_line_string");
-        break;
-      case "polygon":
-        drawRef.current.changeMode("draw_polygon");
-        break;
-      case "square":
-        drawRef.current.changeMode("draw_rectangle");
-        break;
-      case "radius":
-        drawRef.current.changeMode("simple_select");
-        setIsBufferPanelOpen(true);
-        break;
-    }
+    applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   };
 
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = (m: import("@/hooks/useSpatialSelection").SelectionMode) => {
     spatialSelection.setMode(m);
-    if (!drawRef.current) return;
     if (m === 'lasso') {
       setDrawMode('polygon');
-      drawRef.current.changeMode('draw_polygon');
+      // Task-2 perf: wake the lazily-mounted DrawControl when needed; the mode
+      // is applied immediately if mounted, else flushed on ready (see above).
+      if (drawRef.current) {
+        pendingDrawModeRef.current = null;
+        drawRef.current.changeMode('draw_polygon');
+      } else {
+        setDrawToolsActivated(true);
+        pendingDrawModeRef.current = 'polygon';
+      }
       setLassoFeedback('Draw a polygon — intersecting features will be selected (true intersects: point/line/polygon).');
       setTimeout(() => setLassoFeedback(null), 4000);
     } else if (m === 'box') {
       setDrawMode('square');
-      drawRef.current.changeMode('draw_rectangle');
+      if (drawRef.current) {
+        pendingDrawModeRef.current = null;
+        drawRef.current.changeMode('draw_rectangle');
+      } else {
+        setDrawToolsActivated(true);
+        pendingDrawModeRef.current = 'square';
+      }
       setLassoFeedback('Draw a rectangle — intersecting features will be selected.');
       setTimeout(() => setLassoFeedback(null), 4000);
     } else {
       setDrawMode('select');
-      drawRef.current.changeMode('simple_select');
+      pendingDrawModeRef.current = null;
+      drawRef.current?.changeMode('simple_select');
     }
   };
 
@@ -3361,6 +3564,7 @@ export const MapPage = () => {
     return { lat: center.lat, lng: center.lng };
   };
 
+  const [rightRailTab, setRightRailTab] = useState<RightRailTab>('agent');
   // Auto-collapse docked drawer/panels during active spatial drawing (Zero Viewport Occlusion)
   useEffect(() => {
     if (drawMode !== 'select') {
@@ -3523,19 +3727,24 @@ export const MapPage = () => {
     ]
   }), [mapTheme]);
 
-  const memoizedInteractiveLayerIds = useMemo(() => [
-    ...activeLayers.map(id => `layer-${id}`),
-    ...activeLayers.map(id => `layer-${id}-fill`),
-    ...activeLayers.map(id => `layer-${id}-line`),
-    ...activeLayers.map(id => `layer-${id}-circle`),
-    ...activeLayers.map(id => `layer-${id}-clusters`),
-    ...activeLayers.map(id => `layer-${id}-cluster-count`),
-    ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
-      .flatMap(s => s.mapLibreLayers.map(l => l.id)),
-    "drawing-annotation-images",
-    "suburb-anomaly-fill",
-    "suburb-anomaly-symbol"
-  ], [activeLayers]);
+  const memoizedInteractiveLayerIds = useMemo(() => {
+    if (!isMapReady) return [];
+    const map = mapRef.current?.getMap();
+    if (!map || !map.isStyleLoaded()) return [];
+    const candidateIds = [
+      ...activeLayers.map(id => `layer-${id}`),
+      ...activeLayers.map(id => `layer-${id}-fill`),
+      ...activeLayers.map(id => `layer-${id}-line`),
+      ...activeLayers.map(id => `layer-${id}-circle`),
+      ...activeLayers.map(id => `layer-${id}-clusters`),
+      ...activeLayers.map(id => `layer-${id}-cluster-count`),
+      ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
+        .flatMap(s => s.mapLibreLayers.map(l => l.id)),
+      "drawing-annotation-images",
+      ...(showSuburbScan ? ["suburb-anomaly-fill", "suburb-anomaly-symbol"] : [])
+    ];
+    return candidateIds.filter(id => Boolean(map.getLayer(id)));
+  }, [activeLayers, isMapReady, showSuburbScan]);
 
   const terrainSpecification = useMemo(
     () => (showHillshade ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
@@ -3618,11 +3827,40 @@ export const MapPage = () => {
             fluid={true}
           />
         }
-        layerPanelContent={
-          <div className="w-full h-full flex flex-col bg-surface-50 overflow-hidden">
+        leftPanelContent={
+          <LeftDiscoveryRail
+            activeTool={leftDiscoveryTool}
+            onToolChange={setLeftDiscoveryTool}
+            isExpanded={isPanelExpanded}
+            onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
+            filterContent={
+              <div className="p-3 bg-surface-50 dark:bg-surface-950">
+                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                  <FilterPanel onClose={() => setIsPanelExpanded(false)} onZoomToFit={handleZoomToFitFilters} />
+                </Suspense>
+              </div>
+            }
+            bookmarksContent={
+              <div className="p-4 bg-surface-50 dark:bg-surface-950 space-y-3">
+                <p className="text-xs text-surface-600 dark:text-surface-400">
+                  Save current parcel views, extents, and spatial analysis snapshots to your project bookmarks.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setBookmarkDialogOpen(true)}
+                  className="w-full text-xs font-semibold cursor-pointer"
+                >
+                  <Bookmark className="w-3.5 h-3.5 mr-1.5" />
+                  Add New Bookmark
+                </Button>
+              </div>
+            }
+            layerPanelContent={
+              <div className="w-full h-full flex flex-col bg-surface-50 overflow-hidden">
             {/* Header */}
             <div className={cn(
-              "p-4 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
+              "px-4 py-1 border-b border-surface-100 flex items-center bg-surface-50 shrink-0 h-14 transition-all",
               isPanelExpanded ? "justify-between" : "justify-center"
             )}>
               {isPanelExpanded && (
@@ -3634,7 +3872,7 @@ export const MapPage = () => {
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="h-7 w-7 text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer" 
+                className="hidden lg:inline-flex min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer shrink-0" 
                 onClick={() => setIsPanelExpanded(!isPanelExpanded)}
                 title={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
                 aria-label={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
@@ -3644,13 +3882,13 @@ export const MapPage = () => {
             </div>
 
             {!isPanelExpanded ? (
-              <div className="flex-1 flex flex-col items-center py-4 gap-3 bg-surface-50">
+              <div className="flex-1 flex flex-col items-center py-4 gap-6 bg-surface-50">
                 <button
                   onClick={() => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, layers: true }));
                   }}
-                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   title="Active Layers & Stylers"
                   aria-label="Expand and show layers"
                 >
@@ -3661,7 +3899,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, algoliaSearch: true }));
                   }}
-                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   title="Algolia Parcel Search"
                   aria-label="Expand and search parcels"
                 >
@@ -3672,7 +3910,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, municipality: true }));
                   }}
-                  className="p-2.5 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                   title="Municipal Valuation Filters"
                   aria-label="Expand municipal filters"
                 >
@@ -3892,7 +4130,7 @@ export const MapPage = () => {
                           <Button 
                             variant="outline" 
                             size="sm" 
-                            onClick={() => { const next = !showGisAgent; setShowGisAgent(next); if (next) window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })); }}
+                            onClick={() => { const next = !showGisAgent; setShowGisAgent(next); if (next) { setRightRailTab('agent'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })); } }}
                             className={cn(
                               "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
                               showGisAgent 
@@ -3938,7 +4176,7 @@ export const MapPage = () => {
                           <Button 
                             variant="outline" 
                             size="sm" 
-                            onClick={() => { const next = !showMarketChat; setShowMarketChat(next); if (next) window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'market-chat' } })); }}
+                            onClick={() => { const next = !showMarketChat; setShowMarketChat(next); if (next) { setRightRailTab('chat'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'market-chat' } })); } }}
                             className={cn(
                               "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
                               showMarketChat 
@@ -4184,6 +4422,8 @@ export const MapPage = () => {
               </>
             )}
           </div>
+            }
+          />
         }
         mapViewportContent={
           <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
@@ -4196,7 +4436,7 @@ export const MapPage = () => {
             <div 
               id="floating-gis-controls" 
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className="absolute top-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-3 pointer-events-auto"
+              className="absolute top-7 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
               {!isToolsOpen ? (
@@ -4376,8 +4616,16 @@ export const MapPage = () => {
                   id="unified-map-wrapper"
                   onResize={handleMapContainerResize}
                 >
-                  <Map
-                    ref={mapRef}
+                  {!canMountMap ? (
+                    <div className="w-full h-full relative bg-surface-100 dark:bg-surface-900 flex items-center justify-center">
+                      <div className="flex flex-col items-center gap-3">
+                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                        <span className="text-xs font-mono text-surface-500">Initializing GIS Map Canvas...</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <Map
+                      ref={mapRef}
                     id="map-canvas"
                     mapLib={maplibregl}
                     workerUrl={maplibreWorkerUrl}
@@ -5586,7 +5834,11 @@ export const MapPage = () => {
               )}
 
 
-              {isMapReady && (
+              {/* Task-2 perf: DrawControl (mapbox-gl-draw ~187KB vendor-draw) mounts
+                  only once draw tools activate or the user_drawings layer is
+                  visible (saved drawings render through this control) — never
+                  before first map paint. Latched via drawToolsActivated. */}
+              {(isMapReady && (drawToolsActivated || activeLayers.includes("user_drawings"))) && (
                 <Suspense fallback={null}>
                   <DrawControl
                     ref={drawRef}
@@ -5943,22 +6195,27 @@ export const MapPage = () => {
               <ScaleControl position="bottom-left" maxWidth={200} unit="metric" />
               <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '180px', marginBottom: '8px' }} />
             </Map>
-            <MapCanvasStatusOverlay activeLayers={activeLayers} />
+          )}
+          <MapCanvasStatusOverlay activeLayers={activeLayers} />
 
-            {/* === Spatial Selection Toolbar (ArcGIS Pro-inspired) === */}
+            {/* === Spatial Action Pill (ArcGIS Pro / MapLibre modern command bar) === */}
             <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
-              <Suspense fallback={null}>
-                <SelectionToolbar
-                  mode={spatialSelection.mode}
-                  selectedCount={spatialSelection.selectedCount}
-                  onModeChange={handleSelectionModeChange}
-                  onClear={() => {
-                    spatialSelection.clear();
-                    setIntersectionError(null);
-                    toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
-                  }}
-                />
-              </Suspense>
+              <SpatialActionPill
+                selectionMode={spatialSelection.mode}
+                onSelectionModeChange={handleSelectionModeChange}
+                selectedCount={spatialSelection.selectedCount}
+                onClearSelection={() => {
+                  spatialSelection.clear();
+                  setIntersectionError(null);
+                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
+                }}
+                drawMode={drawMode}
+                onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
+                isBufferActive={showBuffer}
+                onToggleBuffer={() => setShowBuffer(prev => !prev)}
+                isMeasuring={isMeasuringMode}
+                onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
+              />
               {lassoFeedback && (
                 <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
                   {lassoFeedback}
@@ -5974,7 +6231,7 @@ export const MapPage = () => {
             {/* === Parametric Buffer + Intersection Stack (right dock, avoids RightDetailDrawer) === */}
             <div
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className="absolute top-20 z-30 flex max-h-[calc(100vh-6rem)] flex-col gap-3 overflow-y-auto pointer-events-auto transition-all duration-300"
+              className="absolute top-28 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
             >
               <div className="flex items-center gap-2">
                 <button
@@ -5982,7 +6239,7 @@ export const MapPage = () => {
                   onClick={() => setIsBufferPanelOpen((v) => !v)}
                   aria-pressed={isBufferPanelOpen}
                   aria-label={isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'}
-                  className="inline-flex items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
                   <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
                   {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
@@ -6069,7 +6326,7 @@ export const MapPage = () => {
             
             {/* Similar Parcels Floating Intelligence HUD */}
             {similarParcelsState && (
-              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-300">
+              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
                 <div className="flex items-center justify-between gap-4 border-b border-surface-800 pb-2">
                   <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
@@ -6088,7 +6345,7 @@ export const MapPage = () => {
                     type="button"
                     onClick={() => setSimilarParcelsState(null)}
                     aria-label="Clear similar parcel highlights"
-                    className="text-surface-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-800 transition-colors text-xs shrink-0 gap-1 border border-surface-800 hover:border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                    className="text-surface-400 hover:text-surface-50 min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-800 transition-colors text-xs shrink-0 gap-1 border border-surface-800 hover:border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                     title="Clear highlights"
                   >
                     <X className="w-4 h-4" />
@@ -6106,7 +6363,7 @@ export const MapPage = () => {
                       className="shrink-0 bg-surface-900/90 hover:bg-surface-800 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all group min-w-[140px]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-xs text-white group-hover:text-amber-300">ERF {m.erfNo}</span>
+                        <span className="font-mono font-bold text-xs text-surface-100 group-hover:text-amber-300">ERF {m.erfNo}</span>
                         <span className="text-[11px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-bold font-mono">
                           {m.similarityScore}% Match
                         </span>
@@ -6253,6 +6510,14 @@ export const MapPage = () => {
               </div>
             )}
 
+            {/* Phase 3 Bottom-Left Map Status HUD (CRS EPSG:4326, live telemetry, mini legend) */}
+            <MapStatusHUD
+              latitude={viewState.latitude}
+              longitude={viewState.longitude}
+              zoom={viewState.zoom}
+              activeLayers={activeLayers}
+            />
+
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
             {!isZenMode && (
               <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
@@ -6305,33 +6570,8 @@ export const MapPage = () => {
               </div>
             )}
 
-            {/* Custom Unified Map Controller Overlay (Docked bottom-right beside FAB) */}
-            {!isZenMode && (
-              <MapController
-                style={{
-                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                    ? `${desktopWidth + 80}px`
-                    : '80px'
-                }}
-                mapRef={mapRef}
-                baseMap={baseMap as any}
-                setBaseMap={setBaseMap as any}
-                activeLayers={activeLayers}
-                setActiveLayers={setActiveLayers}
-                currentViewport={{
-                  latitude: viewState.latitude,
-                  longitude: viewState.longitude,
-                  zoom: viewState.zoom,
-                }}
-                isMapFullscreen={isMapFullscreen}
-                setIsMapFullscreen={setIsMapFullscreen}
-                showCrosshair={showCrosshair}
-                setShowCrosshair={setShowCrosshair}
-                bearing={viewState.bearing || 0}
-                pitch={viewState.pitch || 0}
-                onSetBearingPitch={handleSetBearingPitch}
-              />
-            )}
+
+            {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
             {showExportDialog && (
               <Suspense fallback={null}>
@@ -6569,38 +6809,51 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {/* Floating Action Button (FAB) Menu for quick geospatial tools (Docked bottom-right) */}
-            {!isZenMode && (
-              <FloatingMapFAB
-                style={{
-                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                    ? `${desktopWidth + 16}px`
-                    : '16px'
-                }}
-                is3D={is3DMap}
-                onToggle3D={handleToggle3D}
-                currentBaseMap={baseMap as MapBaseStyle}
-                onSelectBaseMap={(style) => setBaseMap(style as any)}
-                activeHeatmap={activeHeatmapMode}
-                onToggleHeatmap={setActiveHeatmapMode}
-                isMeasuring={isMeasuringMode}
-                onToggleMeasure={() => setIsMeasuringMode(!isMeasuringMode)}
-                onResetNorth={handleResetNorth}
-                onJumpToLocation={handleJumpToLocation}
-                isHoverInspectActive={isHoverInspectActive}
-                onToggleHoverInspect={() => setIsHoverInspectActive(!isHoverInspectActive)}
-                isTimeSeriesActive={isTimeSeriesOpen}
-                onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
-                isTrafficActive={activeLayers.includes('google-traffic')}
-                onToggleTraffic={() => {
-                  if (activeLayers.includes('google-traffic')) {
-                    setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
-                  } else {
-                    setActiveLayers([...activeLayers, 'google-traffic']);
-                  }
-                }}
-              />
-            )}
+            {/* Unified Map Control Stack — consolidates FAB + MapController (Phase 2C) */}
+            <UnifiedMapControlStack
+              style={{
+                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
+                  ? `${desktopWidth + 16}px`
+                  : '16px'
+              }}
+              mapRef={mapRef}
+              onZoomIn={handleZoomIn}
+              onZoomOut={handleZoomOut}
+              is3D={is3DMap}
+              onToggle3D={handleToggle3D}
+              onResetNorth={handleResetNorth}
+              bearing={viewState.bearing || 0}
+              currentBaseMap={baseMap}
+              onSelectBaseMap={setBaseMap}
+              activeHeatmap={activeHeatmapMode}
+              onToggleHeatmap={setActiveHeatmapMode}
+              isMapFullscreen={isMapFullscreen}
+              onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
+              showCrosshair={showCrosshair}
+              onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
+              isMeasuring={isMeasuringMode}
+              onToggleMeasure={() => setIsMeasuringMode(!isMeasuringMode)}
+              isHoverInspectActive={isHoverInspectActive}
+              onToggleHoverInspect={() => setIsHoverInspectActive(!isHoverInspectActive)}
+              isTimeSeriesActive={isTimeSeriesOpen}
+              onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
+              isTrafficActive={activeLayers.includes('google-traffic')}
+              onToggleTraffic={() => {
+                if (activeLayers.includes('google-traffic')) {
+                  setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
+                } else {
+                  setActiveLayers([...activeLayers, 'google-traffic']);
+                }
+              }}
+              onJumpToLocation={handleJumpToLocation}
+              activeLayers={activeLayers}
+              setActiveLayers={setActiveLayers}
+              currentViewport={{
+                latitude: viewState.latitude,
+                longitude: viewState.longitude,
+                zoom: viewState.zoom,
+              }}
+            />
 
             {/* High-Level User Onboarding Wizard */}
             <OnboardingFlow
@@ -6673,49 +6926,46 @@ export const MapPage = () => {
                </div>
              )}
 
-              {showGisAgent && (
-                <Suspense fallback={null}>
-                  <UnifiedIntelligenceRail
-                    isOpen={showGisAgent}
-                    onClose={() => setShowGisAgent(false)}
-                    initialQuery={pendingGisAgentQuery || undefined}
-                    viewportCenter={
-                      mapRef.current?.getCenter()
-                        ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
-                        : undefined
-                    }
-                  />
-                </Suspense>
-              )}
-
-              {/* Market Chat Panel Overlay */}
-            {showMarketChat && (
-              <div className="absolute top-16 md:top-auto bottom-0 md:bottom-6 inset-x-0 md:inset-x-auto md:right-6 z-50 w-full md:w-80 h-auto md:h-96 md:rounded-2xl overflow-hidden shadow-2xl border-t md:border border-surface-200 pointer-events-auto bg-surface-50 flex flex-col">
-                <div className="md:hidden w-full h-8 flex items-center justify-center shrink-0 bg-surface-50 border-b border-surface-200" onClick={() => setShowMarketChat(false)}>
-                   <div className="w-12 h-1.5 bg-surface-300 rounded-full cursor-pointer" />
-                </div>
-                <div className="flex-1 relative overflow-hidden">
-                  <Suspense fallback={null}>
-                    <MarketChatPanel 
-                      onClose={() => setShowMarketChat(false)} 
-                      viewportStats={{
-                         center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
-                         zoom: mapRef.current?.getZoom(),
-                         visibleBounds: mapRef.current?.getBounds()?.toArray(),
-                         activeLayers: activeLayers,
-                         message: "Aggregated stats for current visible bounds based on active map layers."
-                      }}
-                      getVisibleFeatures={() => {
-                        const map = mapRef.current?.getMap();
-                        if (!map) return [];
-                        const features = map.queryRenderedFeatures();
-                        return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
-                      }}
-                    />
-                  </Suspense>
-                </div>
-              </div>
-            )}
+              {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
+              <MapRightRail
+                activeTab={rightRailTab}
+                onTabChange={(tab) => {
+                  setRightRailTab(tab);
+                  if (tab === 'agent') {
+                    setShowGisAgent(true);
+                    setShowMarketChat(false);
+                  } else {
+                    setShowMarketChat(true);
+                    setShowGisAgent(false);
+                  }
+                }}
+                showGisAgent={showGisAgent}
+                showMarketChat={showMarketChat}
+                onClose={() => {
+                  setShowGisAgent(false);
+                  setShowMarketChat(false);
+                }}
+                initialQuery={pendingGisAgentQuery || undefined}
+                viewportCenter={
+                  mapRef.current?.getCenter()
+                    ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
+                    : undefined
+                }
+                activeLayers={activeLayers}
+                viewportStats={{
+                  center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
+                  zoom: mapRef.current?.getZoom(),
+                  visibleBounds: mapRef.current?.getBounds()?.toArray(),
+                  activeLayers: activeLayers,
+                  message: 'Aggregated stats for current visible bounds based on active map layers.',
+                }}
+                getVisibleFeatures={() => {
+                  const map = mapRef.current?.getMap();
+                  if (!map) return [];
+                  const features = map.queryRenderedFeatures();
+                  return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
+                }}
+              />
 
         {/* Simulated empty state overlay for unlinked datasets */}
         <div className="absolute top-0 left-0 right-0 z-50 pointer-events-none">
@@ -6849,7 +7099,10 @@ export const MapPage = () => {
           </div>
         }
         detailDrawerContent={
-          <Suspense fallback={null}>
+          // Task-2 perf: gate the lazy drawer subtree on first open so its
+          // chunk (drawer + recharts + pdf-lib) transfers only on use.
+          drawerMounted ? (
+          <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
             {osintDrawerInfo ? (
               <OsintDrawer
                 isOpen={!!osintDrawerInfo && !osintPending}
@@ -6861,9 +7114,13 @@ export const MapPage = () => {
               />
             ) : (
               <RightDetailDrawer
-                isOpen={drawerOpen}
+                isOpen={drawerOpen || selectedParcelsList.length > 1}
                 setIsOpen={setDrawerOpen}
                 feature={selectedErf}
+                selectedParcels={selectedParcelsList}
+                onClearSelection={() => spatialSelection.clear()}
+                onSelectSingleParcel={(p) => setSelectedErf(p)}
+                onBulkExport={() => setShowExportDialog(true)}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 bufferResults={bufferResults}
@@ -6883,16 +7140,22 @@ export const MapPage = () => {
               />
             )}
           </Suspense>
+          ) : null
         }
+        isLeftOpen={isPanelExpanded && !isMapFullscreen && !isZenMode}
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen && !isZenMode}
         isLayerOpen={isPanelExpanded && !isMapFullscreen && !isZenMode}
-        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo) && !isZenMode)}
+        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !isZenMode)}
+        onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleDetail={(open) => {
           if (!open) {
             setDrawerOpen(false);
             setOsintDrawerInfo(null);
+            if (selectedParcelsList.length > 1) {
+              spatialSelection.clear();
+            }
           } else {
             setDrawerOpen(true);
           }
