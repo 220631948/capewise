@@ -228,7 +228,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
 import { WorkspacePanelLayout, resetWorkspaceLayout } from "@/components/layout/WorkspacePanelLayout";
-import type { PanelImperativeHandle } from "react-resizable-panels";
+import type { ImperativePanelHandle } from "react-resizable-panels";
 import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
@@ -559,9 +559,9 @@ export const MapPage = () => {
   const [panelWidth, setPanelWidth] = useState(320);
 
   // Imperative refs for WorkspacePanelLayout coordination and reset (Task 6.2)
-  const layoutSidebarRef = useRef<PanelImperativeHandle | null>(null);
-  const layoutLayerPanelRef = useRef<PanelImperativeHandle | null>(null);
-  const layoutDetailDrawerRef = useRef<PanelImperativeHandle | null>(null);
+  const layoutSidebarRef = useRef<ImperativePanelHandle | null>(null);
+  const layoutLayerPanelRef = useRef<ImperativePanelHandle | null>(null);
+  const layoutDetailDrawerRef = useRef<ImperativePanelHandle | null>(null);
 
   const handleResetLayout = useCallback(() => {
     resetWorkspaceLayout(layoutSidebarRef, layoutLayerPanelRef, layoutDetailDrawerRef);
