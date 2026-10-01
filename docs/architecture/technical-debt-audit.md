@@ -17,9 +17,9 @@
 
 # CapeWise Technical Debt & Architecture Audit
 
-**Last Updated:** 2026-09-22  
+**Last Updated:** 2026-10-01
 **Repository:** CapeWise / GeoVerity Urban Property Intelligence Platform  
-**Target Runtime:** Node 22 + React 19 + Vite 6 + Express (Azure App Service / Firebase Hosting)  
+**Target Runtime:** Node 22 + React 19 + Vite 8 + Express (Azure App Service / Firebase Hosting)
 **Audit Scope:** Full codebase scan (`src/`, `server.ts`, `docs/`, `scripts/`, `functions/`)
 
 ---
@@ -33,6 +33,8 @@ All findings are evaluated using a standardized **Business Impact (1–5) × Rem
 Recent Autonomous Swarm accomplishments integrated into this audit:
 - **P0 Enhanced Search Autocomplete**: Sub-16ms query relevance ranking, synthetic SG26 cadastral parsing, zoning badges, and suburb tags in `OmniSearchPalette.tsx`.
 - **P0 Flood Risk Surface Visibility**: `evaluateFloodAndWaterTableRisk` service engine and `FloodWaterTableRiskCard` wired across `EnvironmentTab.tsx`, `ZoningTab.tsx`, and `RightDetailDrawer.tsx` surfacing statutory 1:50/1:100yr flood line corridors, Cape Flats low-lying stormwater catchment basins, seasonal shallow water table depth alerts (<1.5m), and Finished Floor Level (FFL) civil engineering controls.
+- **P0 Standardized Turf.js Module Imports**: Eliminated uninstalled `@turf/*` sub-package imports across all 14 service and UI modules, standardizing on root `@turf/turf` package imports to guarantee Vite build compilation and runtime stability.
+- **P0 `react-resizable-panels` 4.x Migration**: Upgraded `WorkspacePanelLayout.tsx` to use `Group`, `Panel`, `Separator`, and `PanelImperativeHandle` from `react-resizable-panels` 4.x.
 - **P1 Unified Right Context Rail**: `MapRightRail.tsx` consolidated floating GIS agent and market chat overlays into an accessible, tabbed container.
 - **P1 Parcel Statutory Badge Bar**: `ParcelStatutoryBadgeBar.tsx` delivers at-a-glance statutory property metrics (zoning, extent, rates/mo, FAR, height, flood tier).
 - **CI / GitHub Actions Recovery**: Restored workflows from broken `@v7` Dependabot bumps to canonical `@v4` / `@v5` / `@v2` versions.
@@ -111,15 +113,17 @@ Analysis of production client assets output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier | Status |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
-| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
-| **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | Documented / In Progress |
-| **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
-| **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | Planned |
-| **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
-| **TD-07** | Lazy Load / Code Split Heavy Client PDF Libraries (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
-| **TD-08** | Reduce `@typescript-eslint/no-explicit-any` Warnings (766 Count) | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
-| **TD-09** | Optimize Spatial Computations & Viewport Render Debouncing | Performance / GIS | 4 | 3 | **12** | Strategic Project (P2) | In Progress |
-| **TD-10** | Standardize Component Named Exports & Remove Duplicate Exports | Maintainability | 2 | 2 | **4** | Strategic Project (P3) | In Progress |
+| **TD-02** | Standardize Turf.js imports to root `@turf/turf` package | Build / GIS | 5 | 1 | **5** | Quick Win (P0) | **RESOLVED** |
+| **TD-03** | Upgrade `react-resizable-panels` imports to 4.x exports | Build / UI | 5 | 1 | **5** | Quick Win (P0) | **RESOLVED** |
+| **TD-04** | Optimize Express Server Bundle (`dist/server.cjs` 20.2 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
+| **TD-05** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | Documented / In Progress |
+| **TD-06** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
+| **TD-07** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | Planned |
+| **TD-08** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
+| **TD-09** | Lazy Load / Code Split Heavy Client PDF Libraries (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
+| **TD-10** | Reduce `@typescript-eslint/no-explicit-any` Warnings (766 Count) | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
+| **TD-11** | Optimize Spatial Computations & Viewport Render Debouncing | Performance / GIS | 4 | 3 | **12** | Strategic Project (P2) | In Progress |
+| **TD-12** | Standardize Component Named Exports & Remove Duplicate Exports | Maintainability | 2 | 2 | **4** | Strategic Project (P3) | In Progress |
 
 ---
 

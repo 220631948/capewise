@@ -75,10 +75,10 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode, type RefObject } from 'react';
 import {
-  PanelGroup,
+  Group as PanelGroup,
   Panel,
-  PanelResizeHandle,
-  type ImperativePanelHandle,
+  Separator as PanelResizeHandle,
+  type PanelImperativeHandle as ImperativePanelHandle,
   type PanelGroupStorage,
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
