@@ -1,3 +1,22 @@
+<!--
+ * ============================================================
+ * FILE: docs/gis/map-centric-workflow-audit.md
+ * PURPOSE:
+ *   Technical GIS audit evaluating CapeWise's map-centric user workflows
+ *   spanning property identification, parcel geometry, zoning rights & 3D massing,
+ *   urban planning pre-screening, and environmental & climate intelligence.
+ *
+ * RESPONSIBILITIES:
+ *   - Audit 5 sequential spatial intelligence flow stages
+ *   - Evaluate coordinate invariants (EPSG:4326 / EPSG:3857) and topology
+ *   - Identify GIS correctness issues, data quality risks, and analyst bottlenecks
+ *   - Recommend top 5 GIS strategic enhancements with technical implementation steps
+ *
+ * ARCHITECTURE ROLE:
+ *   Canonical GIS audit documentation guiding technical roadmap priorities.
+ * ============================================================
+-->
+
 # Map-Centric GIS Workflow Audit & Strategic Roadmap
 
 > **Document Version:** 1.0.0
