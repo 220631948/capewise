@@ -321,8 +321,10 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
             },
             'demotiles-terrain': {
               type: 'raster-dem',
-              url: 'https://demotiles.maplibre.org/terrain-tiles/tiles.json',
+              tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+              encoding: 'terrarium',
               tileSize: 256,
+              maxzoom: 15,
             },
             'openfreemap-buildings': {
               type: 'vector',
@@ -402,7 +404,6 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
                 'line-color': '#f59e0b',
                 'line-width': 1.5,
                 'line-opacity': 0.6,
-                'line-dasharray': [0, 4],
               },
             },
             {
@@ -531,10 +532,8 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
             try {
               const flowsLayer = map.getLayer('hero-flow-lines');
               if (flowsLayer) {
-                const current = map.getPaintProperty('hero-flow-lines', 'line-dasharray') as number[] | null;
-                const phase = current ? current[1] : 4;
-                const newPhase = (phase + 0.05) % 8;
-                map.setPaintProperty('hero-flow-lines', 'line-dasharray', [0, 4 + newPhase]);
+                const pulse = 0.4 + 0.35 * Math.sin(now / 500);
+                map.setPaintProperty('hero-flow-lines', 'line-opacity', pulse);
               }
             } catch (_e) {
               // paint property may fail during unload

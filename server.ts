@@ -619,8 +619,11 @@ async function startServer() {
   ];
   app.use('/api', cors({
     origin: (origin, callback) => {
-      if (!origin || allowedCorsOrigins.includes(origin)) callback(null, true);
-      else callback(new Error(`CORS origin blocked: ${origin}`));
+      if (!origin || allowedCorsOrigins.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`CORS origin blocked: ${origin}`));
+      }
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id', 'x-user-role', 'x-user-id', 'x-requested-with'],
