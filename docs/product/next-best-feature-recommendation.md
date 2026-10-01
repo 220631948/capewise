@@ -1,36 +1,34 @@
-/**
- * ============================================================
- * FILE: docs/product/next-best-feature-recommendation.md
- * PURPOSE:
- *   Architectural analysis and Next Best Feature recommendation
- *   evaluating CapeWise GIS implementation roadmap, system architecture,
- *   dependency maps, technical risks, acceptance criteria, testing strategy,
- *   and release/rollback procedures.
- *
- * RESPONSIBILITIES:
- *   - Executive analysis of application architecture and roadmap priorities
- *   - Justify selection of "Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges" (Backlog P0-2)
- *   - Document full dependency map, unambiguous acceptance criteria, risk matrix, testing strategy, and rollout plan
- *
- * ARCHITECTURE ROLE:
- *   Canonical product strategy & feature recommendation artifact for engineering execution.
- *
- * KEY ELEMENTS:
- *   - 1. Architecture & Implementation Roadmap Analysis
- *   - 2. Next Best Feature Selection & Strategic ROI
- *   - 3. Comprehensive Dependency Map
- *   - 4. Testable & Unambiguous Acceptance Criteria
- *   - 5. Technical Risk Assessment & Mitigation Matrix
- *   - 6. Testing Strategy
- *   - 7. Release & Rollout Plan (Validation & Rollback)
- *
- * DEPENDENCIES:
- *   - docs/product/implementation-roadmap.md
- *   - docs/product/product-backlog-matrix.md
- *   - ARCHITECTURE.md
- *   - HANDOVER.md
- * ============================================================
- */
+<!--
+  FILE: docs/product/next-best-feature-recommendation.md
+  PURPOSE:
+    Architectural analysis and Next Best Feature recommendation
+    evaluating CapeWise GIS implementation roadmap, system architecture,
+    dependency maps, technical risks, acceptance criteria, testing strategy,
+    and release/rollback procedures.
+
+  RESPONSIBILITIES:
+    - Executive analysis of application architecture and roadmap priorities
+    - Justify selection of "Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges" (Backlog P0-2)
+    - Document full dependency map, unambiguous acceptance criteria, risk matrix, testing strategy, and rollout plan
+
+  ARCHITECTURE ROLE:
+    Canonical product strategy & feature recommendation artifact for engineering execution.
+
+  KEY ELEMENTS:
+    - 1. Architecture & Implementation Roadmap Analysis
+    - 2. Next Best Feature Selection & Strategic ROI
+    - 3. Comprehensive Dependency Map
+    - 4. Testable & Unambiguous Acceptance Criteria
+    - 5. Technical Risk Assessment & Mitigation Matrix
+    - 6. Testing Strategy
+    - 7. Release & Rollout Plan (Validation & Rollback)
+
+  DEPENDENCIES:
+    - docs/product/implementation-roadmap.md
+    - docs/product/product-backlog-matrix.md
+    - ARCHITECTURE.md
+    - HANDOVER.md
+-->
 
 # Architectural Analysis & Next Best Feature Recommendation
 
@@ -49,13 +47,13 @@ Based on evaluation of user workflows, operational risk, technical dependencies,
 ### Current Application Architecture State
 - **Frontend Stack**: React 19, MapLibre GL JS 6.6 vector canvas, Tailwind CSS 4, Radix UI, Framer Motion, and Turf.js.
 - **Backend API**: Express 5 on Azure App Service (`capewise-fd-dev-api.azurewebsites.net`), Firebase Auth, and Firestore persistence.
-- **Cadastre & Search Layer**: Dual-tier caching combining an offline-first IndexedDB cadastre store (`searchOfflineCadastre`, 0ms latency), live City of Cape Town Open Data feature endpoints (`searchCCTParcels`), and Algolia search.
+- **Cadastre & Search Layer**: `src/components/search/OmniSearchPalette.tsx` acts as the single global command palette (Cmd+K). Dual-tier caching combines an offline-first IndexedDB cadastre store (`searchOfflineCadastre`, 0ms latency), live City of Cape Town Open Data feature endpoints (`searchCCTParcels`), and Algolia search with Google Places fallback.
 - **Domain Foundation**: `src/types/domain.ts` enforces EPSG:4326 `[longitude, latitude]` WGS84 coordinate invariants, branded `ParcelId`/`ErfId` types, and canonical 26-character Surveyor-General key generation via `formatSyntheticSg26(erfNumber, allotment?, portion?, remainder?)`.
 
 ### Roadmap Alignment (`docs/product/implementation-roadmap.md` & `product-backlog-matrix.md`)
-- **Phase Alignment**: Phase 1 (Agent-Core Skeleton + POC 6) and Phase 2 (Evidence & Multi-Source Queries) are complete.
+- **Phase Alignment**: Phase 1 (Agent-Core Skeleton + POC 6), Phase 2 (Evidence & Multi-Source Queries), Phase 3 (Environmental Intelligence), and Phase 3.5 (Neighborhood Profile) are completed and hardened.
 - **Product Backlog Priority**: Area 1 (Property Search & Cadastre) is identified as **Priority P0-2** in `docs/product/product-backlog-matrix.md`.
-- **User Workflow Impact**: Search is the primary entry point for 100% of property analysts, land surveyors, and urban planners entering the platform. Giving users instant 26-character SG keys and statutory zoning pills inside the type-ahead dropdown resolves parcel ambiguity before map transition.
+- **User Workflow Impact**: Search is the primary entry point for 100% of property analysts, land surveyors, and urban planners entering the platform. Giving users instant 26-character SG keys and statutory zoning pills directly inside the type-ahead dropdown resolves parcel ambiguity before map transition.
 
 ---
 
@@ -65,14 +63,14 @@ Based on evaluation of user workflows, operational risk, technical dependencies,
 
 | Dimension | Assessment |
 | :--- | :--- |
-| **Capability** | Surface 26-character Surveyor-General (SG26) keys (`C0160000...`) and statutory zoning pills (`SR1`, `GB1`, `GR4`, `MU1`) directly within search type-ahead prediction dropdowns (`PlacesAutocompleteInput.tsx`, `OmniSearchPalette.tsx`, `useErfSearch.ts`). |
-| **User Value** | **Extremely High (9.5/10)** — Land surveyors and GIS analysts identify parcels by SG26 codes and zoning rights. Instant visual feedback eliminates wrong parcel selection and reduces search iteration cycles. |
+| **Capability** | Surface 26-character Surveyor-General (SG26) keys (`C0160000...`) and statutory zoning pills (`SR1`, `GB1`, `GR4`, `MU1`) directly within search type-ahead prediction dropdowns in `OmniSearchPalette.tsx` backed by `useErfSearch.ts`. |
+| **User Value** | **Extremely High (9.5/10)** — Land surveyors, valuers, and GIS analysts identify parcels primarily by SG26 codes and zoning rights. Instant visual feedback eliminates wrong parcel selection and reduces search iteration cycles. |
 | **Technical Risk** | **Minimal (1/10)** — 0 backend schema changes. Consumes existing normalized properties on `ParcelRecord`/`ErfRecord` generated by `useErfSearch.ts` and `searchOfflineCadastre`. |
 | **ROI Ratio** | **Highest ROI in Backlog** — Delivers immediate utility to all user personas with zero infrastructure overhead. |
 
 ---
 
-## 3. Dependency Map
+## 3. Comprehensive Dependency Map
 
 ```
                              ┌──────────────────────────────────────────────┐
@@ -95,14 +93,28 @@ Based on evaluation of user workflows, operational risk, technical dependencies,
                    ┌────────────────────────────────┴────────────────────────────────┐
                    ▼                                                                 ▼
 ┌──────────────────────────────────────┐                           ┌──────────────────────────────────────┐
-│  Search Typeahead Dropdown UI        │                           │  capewise-quality.regression.test.ts │
-│  (SG26 Badge + Zoning Pill)          │                           │  (Cadastre & Search Assertions)      │
+│  src/components/search/              │                           │  capewise-quality.regression.test.ts │
+│  OmniSearchPalette.tsx               │                           │  (Cadastre & Search Assertions)      │
+│  (SG26 Badge + Zoning Pill)          │                           │                                      │
 └──────────────────────────────────────┘                           └──────────────────────────────────────┘
 ```
 
+### Detailed Component Dependencies
+1. **Source Data Connector**:
+   - `searchOfflineCadastre` (`src/services/offlineCadastreService.ts`): Queries local IndexedDB store at 0ms latency.
+   - `searchCCTParcels` (`src/source_connectors/cctOpenDataClient.ts`): Fetches live municipal parcel geometry from CoCT Open Data REST endpoint.
+2. **Domain Specification**:
+   - `src/types/domain.ts`: Re-exports canonical `ParcelRecord` interface and `formatSyntheticSg26()` utility function.
+3. **Application Hook**:
+   - `src/hooks/useErfSearch.ts`: Normalizes hits, attaches `sg26Code`, zoning descriptions, and EPSG:4326 center coordinates.
+4. **User Interface Component**:
+   - `src/components/search/OmniSearchPalette.tsx`: Global search modal (Cmd+K) rendering monospace SG26 badges, color-coded zoning pills, data confidence badges, and low-lying stormwater hazard flags.
+5. **Quality Verification**:
+   - `src/services/planning/capewise-quality.regression.test.ts`: Test suite verifying SG26 code formatting, length invariants, and search suggestions.
+
 ---
 
-## 4. Unambiguous & Testable Acceptance Criteria
+## 4. Testable & Unambiguous Acceptance Criteria
 
 1. **SG26 Key Rendering**:
    - For any parcel search result containing an Erf number and suburb, the autocomplete suggestion item must render the 26-character SG26 canonical key (e.g. `C0160000000010290000000000`) in a monospace badge.
@@ -110,7 +122,7 @@ Based on evaluation of user workflows, operational risk, technical dependencies,
 
 2. **Statutory Zoning Pill Rendering**:
    - When zoning metadata is present (e.g., `SR1`, `GB1`, `GR4`, `MU1`), a visual zoning pill badge must be displayed adjacent to the Erf/Address title.
-   - Zoning pills must use semantic contrast tokens (`bg-surface-200 text-surface-800 border-surface-300`) meeting WCAG 2.1 AA guidelines.
+   - Zoning pills must use semantic contrast tokens (`bg-emerald-500/10 text-emerald-700` for Single Residential, `bg-blue-500/10 text-blue-700` for General Residential, `bg-purple-500/10 text-purple-700` for General Business / Mixed Use) meeting WCAG 2.1 AA guidelines.
 
 3. **Fallback & Graceful Handling**:
    - For non-parcel hits (e.g. postal area codes `area-code-8001` or geocoded street addresses `geocode-...`), the search dropdown must render standard category tags without breaking or displaying `undefined`.
@@ -125,7 +137,7 @@ Based on evaluation of user workflows, operational risk, technical dependencies,
 | Technical Risk | Impact | Likelihood | Mitigation Strategy |
 | :--- | :--- | :--- | :--- |
 | **Missing / Malformed SG26 Code** | Low | Low | Defensive fallback using `formatSyntheticSg26(erfNumber, suburb)` from `src/types/domain.ts`. |
-| **Search Dropdown UI Overflow** | Medium | Low | Use `truncate` utility and flex layout controls to prevent text wrapping on mobile viewports. |
+| **Search Dropdown UI Overflow** | Medium | Low | Use `truncate` utility, flex layout controls, and responsive text sizing (`max-w-[180px]`) to prevent text wrapping on mobile viewports. |
 | **Zero-result / Latency Spike** | Low | Low | Offline-first cadastre index (`searchOfflineCadastre`) provides 0ms responses before live API calls. |
 
 ---
@@ -133,22 +145,22 @@ Based on evaluation of user workflows, operational risk, technical dependencies,
 ## 6. Testing & Verification Strategy
 
 1. **Automated Regression Suite**:
-   - Execute `npx tsx src/services/planning/capewise-quality.regression.test.ts`.
+   - Execute `pnpm exec tsx src/services/planning/capewise-quality.regression.test.ts`.
    - Test suite `cadastre/sg26-code-length-and-formatting` asserts SG26 26-character length, `C016` Cape Town prefix, and synthetic record metadata.
 
 2. **Static Analysis & Type Checking**:
-   - Run `npm run lint` (`eslint src/ && tsc --noEmit`) to guarantee zero TypeScript or ESLint errors.
+   - Run `pnpm lint` (`eslint src/ && tsc --noEmit`) to guarantee zero TypeScript or ESLint errors.
 
 ---
 
 ## 7. Release & Rollout Plan
 
 ### Validation Phase
-- Verify clean build via `npm run build`.
-- Execute all 33+ automated regression tests.
+- Verify clean production build via `pnpm run build`.
+- Execute all automated regression tests in `src/services/planning/capewise-quality.regression.test.ts`.
 
 ### Rollout Strategy
-- Continuous deployment via existing pipeline (Azure App Service for backend, Firebase Hosting for static SPA).
+- Continuous deployment via existing pipeline (Azure App Service for Express API backend, static asset distribution via Vite build).
 - Zero-downtime client bundle update.
 
 ### Rollback Strategy
