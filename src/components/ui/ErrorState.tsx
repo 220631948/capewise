@@ -47,6 +47,7 @@ interface ErrorStateProps extends React.HTMLAttributes<HTMLDivElement> {
   description?: string;
   error?: string | Error | null;
   onRetry?: () => void;
+  isRetrying?: boolean;
   className?: string;
 }
 
@@ -56,6 +57,7 @@ export function ErrorState({
   description,
   error,
   onRetry,
+  isRetrying = false,
   ...props
 }: ErrorStateProps) {
   const displayDescription = description || 
@@ -77,9 +79,16 @@ export function ErrorState({
       <h3 className="text-base font-semibold text-state-error mb-1">{title}</h3>
       <p className="text-state-error/80 text-sm max-w-sm mb-4">{displayDescription}</p>
       {onRetry && (
-        <Button variant="destructive" size="sm" onClick={onRetry} className="gap-2">
-          <RefreshCw className="h-4 w-4" />
-          Retry
+        <Button
+          variant="destructive"
+          size="sm"
+          onClick={onRetry}
+          loading={isRetrying}
+          disabled={isRetrying}
+          className="gap-2"
+        >
+          {!isRetrying && <RefreshCw className="h-4 w-4" />}
+          {isRetrying ? "Retrying..." : "Retry"}
         </Button>
       )}
     </div>
