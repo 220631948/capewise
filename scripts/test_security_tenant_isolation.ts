@@ -69,6 +69,14 @@ async function main() {
 
   // Contract Verification Tests
   assertEqual(
+    'contract/bootstrap-auth-and-role-guard',
+    serverCode.includes("app.post('/api/admin/bootstrap'") &&
+    serverCode.includes("Forbidden: Invalid or unconfigured bootstrap secret") &&
+    serverCode.includes("Invalid role: must be standard_user, tenant_admin, or super_admin"),
+    true
+  );
+
+  assertEqual(
     'contract/dev-login-production-guard',
     serverCode.includes("process.env.NODE_ENV !== 'production'") &&
     serverCode.includes("Dev login is disabled in production"),
