@@ -1695,9 +1695,12 @@ export const MapPage = () => {
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
         ? initialSession.activeLayers 
         : ['erf_boundaries', 'zoning_dms'];
-      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
-      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
-      const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
+      // Trust the persisted localStorage layers up to a reasonable ceiling (12).
+      // Previously capped to 2 defaults when >5 layers were saved, making persistence
+      // appear broken on reload. Layers are fetched lazily by useVectorLayer so there
+      // is no up-front network storm from restoring more layer IDs at init time.
+      const INIT_LAYER_CAP = 12;
+      const cappedLayers = rawLayers.slice(0, INIT_LAYER_CAP);
       return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
     }
   );
@@ -2110,7 +2113,12 @@ export const MapPage = () => {
       }
     }
 
-    const CRITICAL_LAYER_COUNT = 5;
+    // Raised cap from 5→12: GIS users routinely activate 6-12 thematic layers
+    // simultaneously (parcels + zoning + crime + flood + solar + heritage + isochrones…).
+    // A hard cap of 5 silently discards layers beyond index 4, making persistence appear
+    // broken on reload. 12 is a pragmatic ceiling that avoids 45MB+ network storms
+    // while matching real workflows. Layers are loaded lazily by useVectorLayer anyway.
+    const CRITICAL_LAYER_COUNT = 12;
     const cappedLayers = layersToApply.slice(0, CRITICAL_LAYER_COUNT);
     if (cappedLayers.length > 0) {
       setActiveLayers(Array.from(new Set(cappedLayers)));
