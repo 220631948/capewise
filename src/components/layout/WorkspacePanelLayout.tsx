@@ -205,7 +205,6 @@ interface WorkspaceResizeHandleProps {
 export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
   className,
   disabled = false,
-  onDragging,
   id,
   label = 'Resize panel',
 }) => {
@@ -213,7 +212,6 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
     <PanelResizeHandle
       id={id}
       disabled={disabled}
-      onDragging={onDragging}
       className={cn(
         'relative flex items-center justify-center w-2.5 -mx-1 select-none z-30 group cursor-col-resize outline-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1',
@@ -353,12 +351,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (isDetailOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(28);
+        handle.expand();
       }
       setDetailCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setDetailCollapsed(true);
@@ -374,12 +372,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (isSidebarOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(20);
+        handle.expand();
       }
       setSidebarCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setSidebarCollapsed(true);
@@ -395,12 +393,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (isLayerOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(18);
+        handle.expand();
       }
       setLayerCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setLayerCollapsed(true);
@@ -416,12 +414,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (effectiveLeftOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(22);
+        handle.expand();
       }
       setLeftCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setLeftCollapsed(true);
@@ -557,13 +555,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 1: Left Discovery Rail */}
           <Panel
             id="left-discovery"
-            order={1}
             minSize={16}
             maxSize={35}
             defaultSize={22}
             collapsible={true}
             collapsedSize={0}
-            ref={activeLeftPanelRef as RefObject<ImperativePanelHandle>}
+            panelRef={activeLeftPanelRef as RefObject<ImperativePanelHandle>}
             onCollapse={() => {
               setLeftCollapsed(true);
               triggerMapResize();
@@ -595,13 +592,11 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             id="handle-left-discovery"
             label="Resize left discovery rail"
             disabled={leftCollapsed}
-            onDragging={setIsDraggingHandle}
           />
 
           {/* PANEL 2: Map Area (Primary Interactive GIS Canvas) */}
           <Panel
             id="map-viewport"
-            order={2}
             minSize={30}
             className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
           >
@@ -621,7 +616,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    activeLeftPanelRef.current?.expand(22);
+                    activeLeftPanelRef.current?.expand();
                     setLeftCollapsed(false);
                     effectiveToggleLeft?.();
                     triggerMapResize();
@@ -641,19 +636,17 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             id="handle-detail-drawer"
             label="Resize context intelligence drawer"
             disabled={detailCollapsed}
-            onDragging={setIsDraggingHandle}
           />
 
           {/* PANEL 3: Right Context Intelligence Drawer */}
           <Panel
             id="detail-drawer"
-            order={3}
             minSize={20}
             maxSize={45}
             defaultSize={28}
             collapsible={true}
             collapsedSize={0}
-            ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
+            panelRef={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
             onCollapse={() => {
               setDetailCollapsed(true);
               onToggleDetail?.(false);
@@ -693,13 +686,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 1: CollapsibleSidebar */}
           <Panel
             id="sidebar"
-            order={1}
             minSize={15}
             maxSize={30}
             defaultSize={20}
             collapsible={true}
             collapsedSize={0}
-            ref={activeSidebarRef as RefObject<ImperativePanelHandle>}
+            panelRef={activeSidebarRef as RefObject<ImperativePanelHandle>}
             onCollapse={() => {
               setSidebarCollapsed(true);
               triggerMapResize();
@@ -731,19 +723,17 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             id="handle-sidebar"
             label="Resize navigation sidebar"
             disabled={sidebarCollapsed}
-            onDragging={setIsDraggingHandle}
           />
 
           {/* PANEL 2: LayerPanel (Property Intelligence) */}
           <Panel
             id="layer-panel"
-            order={2}
             minSize={15}
             maxSize={25}
             defaultSize={18}
             collapsible={true}
             collapsedSize={0}
-            ref={activeLayerPanelRef as RefObject<ImperativePanelHandle>}
+            panelRef={activeLayerPanelRef as RefObject<ImperativePanelHandle>}
             onCollapse={() => {
               setLayerCollapsed(true);
               triggerMapResize();
@@ -775,13 +765,11 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             id="handle-layer-panel"
             label="Resize property intelligence panel"
             disabled={layerCollapsed}
-            onDragging={setIsDraggingHandle}
           />
 
           {/* PANEL 3: Map Area (Primary Interactive GIS Canvas) */}
           <Panel
             id="map-viewport"
-            order={3}
             minSize={30}
             className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
           >
@@ -799,7 +787,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    activeSidebarRef.current?.expand(20);
+                    activeSidebarRef.current?.expand();
                     setSidebarCollapsed(false);
                     onToggleSidebar?.();
                     triggerMapResize();
@@ -816,7 +804,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    activeLayerPanelRef.current?.expand(18);
+                    activeLayerPanelRef.current?.expand();
                     setLayerCollapsed(false);
                     onToggleLayer?.();
                     triggerMapResize();
@@ -839,19 +827,17 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             id="handle-detail-drawer"
             label="Resize property details drawer"
             disabled={detailCollapsed}
-            onDragging={setIsDraggingHandle}
           />
 
           {/* PANEL 4: RightDetailDrawer */}
           <Panel
             id="detail-drawer"
-            order={4}
             minSize={20}
             maxSize={45}
             defaultSize={30}
             collapsible={true}
             collapsedSize={0}
-            ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
+            panelRef={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
             onCollapse={() => {
               setDetailCollapsed(true);
               onToggleDetail?.(false);
