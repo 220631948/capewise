@@ -60,6 +60,9 @@ const FeatureCards = lazy(() =>
 const PricingSection = lazy(() =>
   import("@/components/landing/PricingSection").then((m) => ({ default: m.PricingSection }))
 );
+const SpatialMetricsStrip = lazy(() =>
+  import("@/components/landing/SpatialMetricsStrip").then((m) => ({ default: m.SpatialMetricsStrip }))
+);
 const SpatialStorySection = lazy(() =>
   import("@/components/landing/SpatialStorySection").then((m) => ({ default: m.SpatialStorySection }))
 );
@@ -90,6 +93,12 @@ export const LandingPage = () => {
           </div>
 
           <FeatureCards />
+
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Spatial Intelligence at Scale · 340K+ Parcels · Turf.js" />
+          </div>
+
+          <SpatialMetricsStrip />
 
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Spatial Intelligence · GV2025 Roll · SHA-256" />
