@@ -358,7 +358,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       setDetailCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || (typeof handle.getSize === 'function' && handle.getSize() > 0)) {
+      const sizeObj = typeof handle.getSize === 'function' ? handle.getSize() : 0;
+      const currentSize = typeof sizeObj === 'number' ? sizeObj : (sizeObj?.asPercentage ?? 0);
+      if (!handle.isCollapsed() || currentSize > 0) {
         handle.collapse();
       }
       setDetailCollapsed(true);
@@ -379,7 +381,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       setSidebarCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || (typeof handle.getSize === 'function' && handle.getSize() > 0)) {
+      const sizeObj = typeof handle.getSize === 'function' ? handle.getSize() : 0;
+      const currentSize = typeof sizeObj === 'number' ? sizeObj : (sizeObj?.asPercentage ?? 0);
+      if (!handle.isCollapsed() || currentSize > 0) {
         handle.collapse();
       }
       setSidebarCollapsed(true);
@@ -400,7 +404,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       setLayerCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || (typeof handle.getSize === 'function' && handle.getSize() > 0)) {
+      const sizeObj = typeof handle.getSize === 'function' ? handle.getSize() : 0;
+      const currentSize = typeof sizeObj === 'number' ? sizeObj : (sizeObj?.asPercentage ?? 0);
+      if (!handle.isCollapsed() || currentSize > 0) {
         handle.collapse();
       }
       setLayerCollapsed(true);
@@ -421,7 +427,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       setLeftCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || (typeof handle.getSize === 'function' && handle.getSize() > 0)) {
+      const sizeObj = typeof handle.getSize === 'function' ? handle.getSize() : 0;
+      const currentSize = typeof sizeObj === 'number' ? sizeObj : (sizeObj?.asPercentage ?? 0);
+      if (!handle.isCollapsed() || currentSize > 0) {
         handle.collapse();
       }
       setLeftCollapsed(true);
