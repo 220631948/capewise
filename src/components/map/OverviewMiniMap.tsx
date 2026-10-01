@@ -40,6 +40,8 @@
  *     MapLibre instance does not mount until the user explicitly expands it;
  *     prevents dual-WebGL 'overview-viewport-fill' ErrorBoundary crash on
  *     parcel select (AGENTS.md single-canvas rule).
+ *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
+ *     + pmtiles protocol init regardless of mount context (entry config-free).
  *
  * AI AGENT NOTES:
  *   - Debounce extent updates during map pan.
@@ -47,6 +49,7 @@
  */
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Map, { Source, Layer, MapRef } from 'react-map-gl/maplibre';
+import '@/utils/maplibreConfig';
 import { Minimize2, Maximize2, Compass } from 'lucide-react';
 import { cn } from '@/lib/utils';
 

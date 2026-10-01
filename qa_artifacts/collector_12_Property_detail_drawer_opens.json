@@ -27,15 +27,19 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
-    },
-    {
-      "type": "log",
       "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+    },
+    {
+      "type": "log",
       "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
       "type": "log",
@@ -44,10 +48,6 @@
     {
       "type": "warning",
       "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
       "type": "debug",
@@ -71,7 +71,7 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
     },
     {
       "type": "log",

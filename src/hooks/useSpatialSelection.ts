@@ -34,7 +34,7 @@
  * DEPENDENCIES:
  *   - react (useState, useCallback, useMemo)
  *   - @/services/spatialAnalysisBus (queryIntersectingFeatures)
- *   - @turf/turf (centroid)
+ *   - @turf/helpers (feature), @turf/centroid (modular; never the barrel)
  *
  * DATA FLOW:
  *   Input:
@@ -50,6 +50,8 @@
  *     and internally run true intersection to populate selection
  *   - Keyboard accessibility: callers should call selectOne/toggleOne on
  *     Enter/Space for the focused feature
+ *   - 2026-09-16 perf: modular @turf/helpers + @turf/centroid replace the
+ *     @turf/turf barrel (zero call-site changes via `turf` shim).
  *
  * AI AGENT NOTES:
  *   - Do NOT confuse hover (transient amber dashed) with selection
@@ -62,7 +64,12 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import * as turf from '@turf/turf';
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
+import { feature } from '@turf/helpers';
+import centroid from '@turf/centroid';
+
+const turf = { feature, centroid };
 import { queryIntersectingFeatures } from '@/services/spatialAnalysisBus';
 
 export type SelectionMode = 'single' | 'multi' | 'lasso' | 'box';

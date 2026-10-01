@@ -1,0 +1,39 @@
+# ============================================================
+# FILE: .github/ISSUE_TEMPLATE/config.yml
+# PURPOSE:
+#   Issue chooser config: disables blank issues and links straight
+#   to discussions and the private security route.
+#
+# RESPONSIBILITIES:
+#   - Route reporters to structured forms
+#
+# ARCHITECTURE ROLE:
+#   Read by GitHub Issues UI.
+#
+# KEY ELEMENTS:
+#   - blank_issues_enabled false, contact_links
+#
+# DEPENDENCIES:
+#   - bug_report.yml, feature_request.yml in this directory
+#
+# DATA FLOW:
+#   Input:
+#     Reporter intent
+#   Output:
+#     Correct form or external link
+#
+# CHANGE NOTES:
+#   - Security link points at private advisories, never email
+#     (no published contact exists)
+#
+# AI AGENT NOTES:
+#   - Keep URLs relative to the repo slug
+# ============================================================
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability report
+    url: https://github.com/220631948/capewise/security/advisories/new
+    about: Please report security issues privately, never in a public issue.
+  - name: Product docs and runbooks
+    url: https://github.com/220631948/capewise/tree/main/docs
+    about: Check runbooks and ADRs before filing operational issues.

@@ -1,7 +1,5 @@
 {
-  "consoleErrors": [
-    "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
-  ],
+  "consoleErrors": [],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
@@ -37,7 +35,7 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
     },
     {
       "type": "log",
@@ -65,7 +63,7 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
     },
     {
       "type": "log",
@@ -77,19 +75,15 @@
     },
     {
       "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "log",
       "text": "MapPage location.state updated: null"
     },
     {
       "type": "warning",
       "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
-    },
-    {
-      "type": "error",
-      "text": "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
     }
   ]
 }

@@ -1,3 +1,35 @@
+# ============================================================
+# FILE: .github/workflows/firebase-hosting-merge.yml
+# PURPOSE:
+#   Legacy Firebase Hosting continuous deployment (static SPA only).
+#   INERT until FIREBASE_SERVICE_ACCOUNT is provisioned; kept for
+#   rollback reference alongside deploy-production.yml.
+#
+# RESPONSIBILITIES:
+#   - Build and deploy dist/ on trunk pushes once secreted
+#
+# ARCHITECTURE ROLE:
+#   Predecessor of the unified deploy-production.yml flow.
+#
+# KEY ELEMENTS:
+#   - jobs.build_and_deploy
+#
+# DEPENDENCIES:
+#   - actions/checkout@v4 (Node 22 + npm@latest, npm 11 for EUSAGE)
+#
+# DATA FLOW:
+#   Input:
+#     Trunk push or manual dispatch
+#   Output:
+#     Live Firebase Hosting SPA (when secreted)
+#
+# CHANGE NOTES:
+#   - Concurrency cancels superseded runs per workflow+ref
+#   - Fails fast without credentials; nothing ships unsecreted
+#
+# AI AGENT NOTES:
+#   - Do not revive as the primary path; unified flow owns releases
+# ============================================================
 # Firebase Hosting continuous deployment (merge to master → live).
 #
 # INERT until the FIREBASE_SERVICE_ACCOUNT repo secret is configured with a
@@ -23,12 +55,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm

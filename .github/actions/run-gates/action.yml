@@ -1,0 +1,44 @@
+# ============================================================
+# FILE: .github/actions/run-gates/action.yml
+# PURPOSE:
+#   Reusable composite action running the repo merge gates: ESLint
+#   (quiet, src/) and TypeScript typecheck. Consumed by CI workflows
+#   so gate definitions never drift between files.
+#
+# RESPONSIBILITIES:
+#   - Run the exact gate commands from AGENTS.md section 14
+#
+# ARCHITECTURE ROLE:
+#   Used after ./.github/actions/setup-node-npm in gate workflows.
+#
+# KEY ELEMENTS:
+#   - Two run steps: eslint, tsc --noEmit
+#
+# DEPENDENCIES:
+#   - Repo node_modules (installed by setup-node-npm first)
+#
+# DATA FLOW:
+#   Input:
+#     Checked-out repo with node_modules present
+#   Output:
+#     Step failure on any lint or type error
+#
+# CHANGE NOTES:
+#   - Keep flags identical to ci.yml validate job and AGENTS.md 14
+#
+# AI AGENT NOTES:
+#   - Every run step in a composite action needs shell: bash
+# ============================================================
+name: Run repo quality gates
+description: Run ESLint and TypeScript typecheck gates.
+
+runs:
+  using: composite
+  steps:
+    - name: Run ESLint
+      shell: bash
+      run: npx eslint "src/" --quiet
+
+    - name: Run TypeScript typecheck
+      shell: bash
+      run: npx tsc --noEmit

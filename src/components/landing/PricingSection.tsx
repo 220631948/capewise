@@ -30,6 +30,7 @@
  *   Output: Rendered pricing table with direct onboarding routes
  *
  * CHANGE NOTES:
+ *   - 2026-09-14: Fixed React Router context mismatch by importing Link from react-router instead of react-router-dom.
  *   - 2026-09-10: Redesigned with spatial intelligence design language.
  *     SpatialSectionHeader, LayerChip accents on popular plan.
  *   - 2026-09-09: Replaced inline DataSourceChip with canonical import.
@@ -44,7 +45,7 @@
 
 import React, { useState } from "react";
 import { motion } from "motion/react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { Check, Sparkles, ArrowRight, ShieldCheck } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
 import {

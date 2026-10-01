@@ -101,6 +101,7 @@ import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain'
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
+import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat } from '@/components/export/ExportChoiceDialog';
 import {
@@ -134,7 +135,7 @@ import {
   Columns3,
   X,
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 import { KanbanBoard } from '@/components/deals/kanban/KanbanBoard';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
@@ -233,7 +234,7 @@ function PipelineFunnel({ stages, enrichedDeals }: { stages: PipelineStageConfig
 }
 
 export default function DealsPage() {
-  const { deals, isLoading, fetchDeals, createDeal, updateDealStage } = useDeals();
+  const { deals, isLoading, fetchDeals, createDeal, updateDealStage, updateDeal } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user, claims } = useAuth();
@@ -247,6 +248,14 @@ export default function DealsPage() {
   const [isExportBusy, setIsExportBusy] = useState(false);
   const [sortField, setSortField] = useState<'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'>('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [activeDossierDeal, setActiveDossierDeal] = useState<(Deal & {
+    zoning: string;
+    floorFactor: number;
+    capRate: number;
+    monthlyRatesZar: number;
+    netAnnualYield: number;
+    priority: DealPriority;
+  }) | null>(null);
 
   // Professional Grid state
   type DealColumnKey = 'address' | 'stage' | 'priority' | 'valuation' | 'rates' | 'yield' | 'assignee' | 'targetDate';
@@ -325,6 +334,16 @@ export default function DealsPage() {
       return { ...deal, zoning, floorFactor, capRate, monthlyRatesZar, priority: (deal as unknown as { priority?: DealPriority }).priority || 'Medium' as DealPriority, netAnnualYield: parseFloat(Number(netAnnualYield).toFixed(1)) };
     });
   }, [baseDeals]);
+
+  // Keep active dossier deal in sync with updates to enrichedDeals
+  useEffect(() => {
+    if (activeDossierDeal) {
+      const updated = enrichedDeals.find(d => d.id === activeDossierDeal.id);
+      if (updated) {
+        setActiveDossierDeal(updated as any);
+      }
+    }
+  }, [enrichedDeals]);
 
   const filteredDeals = useMemo(() => {
     return enrichedDeals.filter(d => {
@@ -660,6 +679,7 @@ export default function DealsPage() {
             onLocate={handleLocateOnMap}
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
             onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
+            onSelect={(deal) => setActiveDossierDeal(deal as any)}
             onBulkMove={(_from, to, ids) => ids.forEach(id => handleSetDirectStage(id, to))}
           />
         )}
@@ -962,8 +982,12 @@ export default function DealsPage() {
                       return (
                         <tr
                           key={deal.id}
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).closest('button, a, input, select')) return;
+                            setActiveDossierDeal(deal as any);
+                          }}
                           className={cn(
-                            'transition-colors',
+                            'transition-colors cursor-pointer',
                             isSelected ? 'bg-primary-950/30 hover:bg-primary-950/50' : 'hover:bg-surface-800/50'
                           )}
                         >
@@ -979,7 +1003,7 @@ export default function DealsPage() {
                               <span className="text-[10px] text-surface-500 w-4 text-right">{idx + 1}</span>
                             </div>
                           </td>
-                          <td className={cn(rowPadding, 'font-bold text-white font-display', fontSize)}>
+                          <td className={cn(rowPadding, 'font-bold text-surface-100 font-display', fontSize)}>
                             <div className="flex items-center gap-1.5">
                               <GripVertical className="h-3.5 w-3.5 text-surface-500" aria-hidden />
                               {deal.projectName}
@@ -1045,12 +1069,14 @@ export default function DealsPage() {
                               >
                                 <MapIcon className="h-3 w-3" aria-hidden /> Map
                               </button>
-                              <Link
-                                to={`/app/parcel/${deal.parcelId}`}
-                                className="text-[11px] text-surface-300 hover:text-white inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              <button
+                                type="button"
+                                onClick={() => setActiveDossierDeal(deal as any)}
+                                className="text-[11px] text-surface-300 hover:text-surface-100 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                title="Open Deal Intelligence Dossier"
                               >
                                 <FileText className="h-3 w-3" aria-hidden /> Dossier
-                              </Link>
+                              </button>
                               {deal.stage !== 'closed' && (
                                 <button
                                   type="button"
@@ -1073,6 +1099,19 @@ export default function DealsPage() {
         )}
       </div>
       <AddDealDialog isOpen={showAddModal} onClose={()=>setShowAddModal(false)} onSuccess={()=>fetchDeals()} />
+      <DealDossierDrawer
+        deal={activeDossierDeal}
+        isOpen={Boolean(activeDossierDeal)}
+        onClose={() => setActiveDossierDeal(null)}
+        onUpdateDeal={async (id, updates) => {
+          await updateDeal(id, updates);
+          await fetchDeals();
+        }}
+        onStageChange={async (id, newStage) => {
+          await handleSetDirectStage(id, newStage);
+        }}
+        onLocate={(dealRecord) => handleLocateOnMap(dealRecord as Deal)}
+      />
       <ExportChoiceDialog
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}

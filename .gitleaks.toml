@@ -73,3 +73,4 @@ regexes = ['''indicatorKey: '[a-z0-9_]{6,40}' ''']
 description = "Browser localStorage namespace constant (key NAME, not a value)"
 paths = ['''^src/utils/mapsDiagnostics\.ts$''']
 regexes = ['''capewise_[a-z0-9_]*_v[0-9]''']
+

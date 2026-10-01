@@ -1,0 +1,87 @@
+# ============================================================
+# FILE: .github/ISSUE_TEMPLATE/bug_report.yml
+# PURPOSE:
+#   Structured bug form capturing environment truth for this stack:
+#   Node 22, Vite dev vs Firebase-hosted prod, browser, and the map
+#   area involved. Replaces free-text reports.
+#
+# RESPONSIBILITIES:
+#   - Force environment + repro-step completeness at filing time
+#
+# ARCHITECTURE ROLE:
+#   Served by GitHub Issues; triaged via area:* labels.
+#
+# KEY ELEMENTS:
+#   - Runtime/host selectors matching AGENTS.md section 8 topology
+#
+# DEPENDENCIES:
+#   - None (static form)
+#
+# DATA FLOW:
+#   Input:
+#     Reporter selections and text
+#   Output:
+#     Triage-ready issue
+#
+# CHANGE NOTES:
+#   - Host options mirror real topology (local Vite, Firebase SPA,
+#     Azure API); never list environments that do not exist
+#
+# AI AGENT NOTES:
+#   - Keep validation checkboxes aligned with the PR template
+# ============================================================
+name: Bug report
+description: Something broken in the app, map, or API.
+title: '[bug]: '
+labels: [bug]
+body:
+  - type: dropdown
+    id: host
+    attributes:
+      label: Where does it reproduce?
+      options:
+        - Local Vite dev (localhost:5173 + tsx server.ts)
+        - Production SPA (capewise-fd-dev.web.app)
+        - Production API (capewise-fd-dev-api.azurewebsites.net)
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Chrome
+        - Edge
+        - Firefox
+        - Safari
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: Numbered steps, starting URL or map state.
+      placeholder: '1. Open /app/map ...'
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+      placeholder: Expected ..., but saw ...
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (console errors, request IDs, screenshots)
+      description: Paste console output or network failures; never paste secrets or tokens.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-flight
+      options:
+        - label: I reproduced on latest main
+          required: true
+        - label: I checked docs/ runbooks for this area
+          required: false

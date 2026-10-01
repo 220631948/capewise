@@ -1,0 +1,55 @@
+# ============================================================
+# FILE: .github/actions/setup-node-npm/action.yml
+# PURPOSE:
+#   Reusable composite action installing the repo toolchain: Node.js
+#   22, npm cache keyed on package-lock.json, and npm ci. Single
+#   source of runtime truth for all CI workflows in this repo.
+#
+# RESPONSIBILITIES:
+#   - Pin Node runtime and restore npm cache deterministically
+#
+# ARCHITECTURE ROLE:
+#   Referenced via uses: ./.github/actions/setup-node-npm by every
+#   workflow that runs gates; mirrors the CI convention (Node 22).
+#
+# KEY ELEMENTS:
+#   - inputs.node-version (default 22), runs.using composite
+#
+# DEPENDENCIES:
+#   - actions/setup-node@v7 (verified 2026-09-13)
+#
+# DATA FLOW:
+#   Input:
+#     node-version input, repo package-lock.json
+#   Output:
+#     Ready node_modules via npm ci
+#
+# CHANGE NOTES:
+#   - Repo uses npm (package-lock.json); never swap in pnpm/yarn here
+#   - Bump setup-node tag only after verifying the tag via API
+#
+# AI AGENT NOTES:
+#   - Every run step in a composite action needs shell: bash
+# ============================================================
+name: Setup Node.js with npm cache
+description: Install Node.js, cache npm, and run npm ci.
+
+inputs:
+  node-version:
+    description: Node.js major version.
+    required: false
+    default: '22'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+        cache-dependency-path: package-lock.json
+
+    - name: Install dependencies
+      shell: bash
+      run: npm install -g npm@latest && npm ci

@@ -56,6 +56,8 @@ import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 
+import crypto from "crypto";
+
 if (getApps().length === 0) {
   initializeApp();
 }
@@ -71,6 +73,56 @@ function requiredEnv(name: string): string {
     throw new Error(`Missing required environment variable: ${name}`);
   }
   return value;
+}
+
+/**
+ * Generates a cryptographically secure random password of specified length.
+ */
+export function cryptoRandomPassword(length: number = 20): string {
+  const uppers = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lowers = "abcdefghijkmnopqrstuvwxyz";
+  const numbers = "23456789";
+  const symbols = "!@#$%^&*()_+-=[]{}|;:,.<>?";
+  const allChars = uppers + lowers + numbers + symbols;
+
+  const getRandomChar = (charset: string): string => {
+    const randomByte = crypto.randomBytes(1)[0];
+    return charset[randomByte % charset.length];
+  };
+
+  const passwordChars: string[] = [
+    getRandomChar(uppers),
+    getRandomChar(lowers),
+    getRandomChar(numbers),
+    getRandomChar(symbols),
+  ];
+
+  const remainingBytes = crypto.randomBytes(length - passwordChars.length);
+  for (let i = 0; i < remainingBytes.length; i++) {
+    passwordChars.push(allChars[remainingBytes[i] % allChars.length]);
+  }
+
+  for (let i = passwordChars.length - 1; i > 0; i--) {
+    const swapByte = crypto.randomBytes(1)[0];
+    const j = swapByte % (i + 1);
+    const temp = passwordChars[i];
+    passwordChars[i] = passwordChars[j];
+    passwordChars[j] = temp;
+  }
+
+  return passwordChars.join("");
+}
+
+/**
+ * Resolves seed passwords from environment variables if present;
+ * otherwise generates cryptographically secure random passwords.
+ */
+export function resolveSeedPasswords() {
+  return {
+    superAdminPassword: process.env.SUPER_ADMIN_PASSWORD || cryptoRandomPassword(20),
+    tenantAdminPassword: process.env.TENANT_ADMIN_PASSWORD || cryptoRandomPassword(20),
+    standardUserPassword: process.env.STANDARD_USER_PASSWORD || cryptoRandomPassword(20),
+  };
 }
 
 

@@ -1,5 +1,9 @@
 {
-  "consoleErrors": [],
+  "consoleErrors": [
+    "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead.",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
@@ -27,6 +31,10 @@
     },
     {
       "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+    },
+    {
+      "type": "log",
       "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
@@ -35,23 +43,27 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+      "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
       "type": "log",
       "text": "MapPage location.state updated: null"
     },
     {
-      "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
-    },
-    {
-      "type": "warning",
-      "text": "Vector tile source \"wcgp-cadastre-vector\" layer \"properties\" does not use vector tile spec v2 and therefore may have some rendering errors."
+      "type": "error",
+      "text": "Can't perform a React state update on a component that hasn't mounted yet. This indicates that you have a side-effect in your render function that asynchronously tries to update the component. Move this work to useEffect instead."
     },
     {
       "type": "warning",
       "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
     }
   ]
 }

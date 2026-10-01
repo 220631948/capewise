@@ -21,7 +21,7 @@
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v7, actions/setup-node@v7 (Node 22)
+#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
 #   - gitleaks/gitleaks-action@v3
 #
 # DATA FLOW:
@@ -35,6 +35,7 @@
 #     "CI & Security Checks" context string
 #   - Gate has no if:always on purpose: skipped is not success,
 #     so a failed validate keeps the merge blocked
+#   - Concurrency cancels superseded runs per workflow+ref
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@latest)
@@ -54,6 +55,10 @@ permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     name: Lint, Typecheck & Build
@@ -61,17 +66,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
@@ -90,6 +95,9 @@ jobs:
 
       - name: Run Production Build
         run: npm run build
+
+      - name: Run Quality Regression Tests
+        run: npx tsx src/services/planning/capewise-quality.regression.test.ts
 
   gate:
     name: CI & Security Checks

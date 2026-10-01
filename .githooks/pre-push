@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# ============================================================
+# FILE: .githooks/pre-push
+# PURPOSE:
+#   Pre-push hook to prevent pushing broken code, type errors, lint regressions,
+#   or secrets to remote repositories.
+#
+# RESPONSIBILITIES:
+#   - Run gitleaks detect against outgoing commits
+#   - Run ESLint on src/
+#   - Run TypeScript typecheck (tsc --noEmit)
+#
+# DEPENDENCIES:
+#   - npm / npx
+#   - gitleaks
+# ============================================================
+set -euo pipefail
+
+echo "🚀 [Pre-Push Gate] Verifying outgoing commits before remote push..."
+
+# 1. Run Secrets Scan on repository
+if command -v gitleaks >/dev/null 2>&1; then
+  echo "🔍 [Pre-Push Gate] Running Gitleaks detect on repository..."
+  if ! gitleaks detect --redact; then
+    echo "❌ [Pre-Push Gate Error] Gitleaks detected secrets! Push aborted."
+    exit 1
+  fi
+fi
+
+# 2. Run Linting
+echo "🧹 [Pre-Push Gate] Running ESLint..."
+if ! npx eslint --quiet "src/"; then
+  echo "❌ [Pre-Push Gate Error] ESLint found errors! Push aborted."
+  exit 1
+fi
+
+# 3. Run TypeScript Check
+echo "📘 [Pre-Push Gate] Running TypeScript compilation check..."
+if ! npx tsc --noEmit; then
+  echo "❌ [Pre-Push Gate Error] TypeScript errors found! Push aborted."
+  exit 1
+fi
+
+echo "✅ [Pre-Push Gate] All pre-push checks passed cleanly."
+exit 0

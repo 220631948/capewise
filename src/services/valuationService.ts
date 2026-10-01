@@ -26,10 +26,13 @@
  * KEY ELEMENTS:
  *   - calculatePropertyValuation(parcelAreaSqm?, zoning?, municipality?,
  *     recentSalesNearby?, landValue?, improvementValue?): ValuationResult.
+ *   - filterAndRankComparables(parcelCoordinates?, parcelAreaSqm?, zoning?,
+ *     municipalValuationZar?, allSales?, options?): FilteredComparableAnalysis.
  *
  * DEPENDENCIES:
- *   - ../types/valuation (ComparableSale, ValuationResult,
- *     ConfidenceCategory)
+ *   - @turf/turf (geodesic distance calculation)
+ *   - ../types/valuation (ComparableSale, ComparableFilterOptions, FilteredComparableAnalysis,
+ *     ValuationResult, ConfidenceCategory)
  *
  * DATA FLOW:
  *   Input:
@@ -59,7 +62,14 @@
  * ============================================================
  */
 
-import { ComparableSale, ValuationResult, ConfidenceCategory } from '../types/valuation';
+import * as turf from '@turf/turf';
+import {
+  ComparableSale,
+  ComparableFilterOptions,
+  FilteredComparableAnalysis,
+  ValuationResult,
+  ConfidenceCategory
+} from '../types/valuation';
 
 export function calculatePropertyValuation(
   parcelAreaSqm: number | undefined,
@@ -116,5 +126,156 @@ export function calculatePropertyValuation(
     confidenceScore: score > 0 ? score : null,
     confidenceCategory: category,
     valuationTimestamp: timestamp
+  };
+}
+
+/**
+ * Filter, distance-weight, and rank comparable sales around a subject parcel.
+ * Calculates median ZAR/m², distance-weighted market valuation estimate,
+ * and variance percentage against CoCT municipal valuation roll.
+ */
+export function filterAndRankComparables(
+  parcelCoordinates: [number, number] | undefined, // [lng, lat] EPSG:4326
+  parcelAreaSqm: number | undefined,
+  zoning: string | undefined,
+  municipalValuationZar: number | null | undefined,
+  allSales: ComparableSale[] | undefined,
+  options?: Partial<ComparableFilterOptions>
+): FilteredComparableAnalysis {
+  const defaultOptions: ComparableFilterOptions = {
+    radiusMeters: options?.radiusMeters ?? 500,
+    maxRecencyMonths: options?.maxRecencyMonths ?? null,
+    sameZoningOnly: options?.sameZoningOnly ?? false
+  };
+
+  const sales = allSales || [];
+  const totalAvailable = sales.length;
+
+  if (totalAvailable === 0 || !parcelAreaSqm || parcelAreaSqm <= 0) {
+    return {
+      comparables: [],
+      totalAvailable,
+      filteredCount: 0,
+      medianPricePerSqm: null,
+      distanceWeightedValuationZar: null,
+      municipalValuationZar: municipalValuationZar ?? null,
+      valuationVariancePercent: null,
+      confidenceScore: 0,
+      confidenceCategory: 'Low'
+    };
+  }
+
+  const now = new Date();
+
+  // 1. Filter sales based on spatial, recency, zoning, and valid numbers
+  const filtered = sales.filter((s) => {
+    if (!s.price || s.price <= 0 || !s.areaSqm || s.areaSqm <= 0) return false;
+
+    // Calculate/verify distance meter
+    let distance = s.distanceMeter;
+    if (
+      parcelCoordinates &&
+      s.coordinates &&
+      parcelCoordinates[0] !== 0 &&
+      parcelCoordinates[1] !== 0 &&
+      s.coordinates[0] !== 0 &&
+      s.coordinates[1] !== 0
+    ) {
+      const from = turf.point(parcelCoordinates);
+      const to = turf.point(s.coordinates);
+      distance = Math.round(turf.distance(from, to, { units: 'meters' }));
+    }
+
+    if (distance > defaultOptions.radiusMeters) return false;
+
+    // Recency filter
+    if (defaultOptions.maxRecencyMonths !== null && s.date) {
+      const saleDate = new Date(s.date);
+      if (!isNaN(saleDate.getTime())) {
+        const monthsDiff =
+          (now.getFullYear() - saleDate.getFullYear()) * 12 +
+          (now.getMonth() - saleDate.getMonth());
+        if (monthsDiff > defaultOptions.maxRecencyMonths) return false;
+      }
+    }
+
+    // Zoning filter
+    if (defaultOptions.sameZoningOnly && zoning && s.zoning) {
+      const targetZoning = zoning.trim().toUpperCase();
+      const saleZoning = s.zoning.trim().toUpperCase();
+      if (targetZoning !== saleZoning && !saleZoning.startsWith(targetZoning) && !targetZoning.startsWith(saleZoning)) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  // Sort by distance meter ascending
+  filtered.sort((a, b) => a.distanceMeter - b.distanceMeter);
+
+  if (filtered.length === 0) {
+    return {
+      comparables: [],
+      totalAvailable,
+      filteredCount: 0,
+      medianPricePerSqm: null,
+      distanceWeightedValuationZar: null,
+      municipalValuationZar: municipalValuationZar ?? null,
+      valuationVariancePercent: null,
+      confidenceScore: 0,
+      confidenceCategory: 'Low'
+    };
+  }
+
+  // 2. Median Price / m²
+  const unitPrices = filtered.map((s) => s.price / s.areaSqm).sort((a, b) => a - b);
+  const mid = Math.floor(unitPrices.length / 2);
+  const medianPricePerSqm =
+    unitPrices.length % 2 !== 0
+      ? unitPrices[mid]
+      : (unitPrices[mid - 1] + unitPrices[mid]) / 2;
+
+  // 3. Distance-Weighted Price / m²
+  let weightedSum = 0;
+  let weightTotal = 0;
+  for (const s of filtered) {
+    const unitPrice = s.price / s.areaSqm;
+    // Weight inversely proportional to distance (min 50m smoothing factor)
+    const weight = 1 / (Math.max(s.distanceMeter, 10) + 50);
+    weightedSum += unitPrice * weight;
+    weightTotal += weight;
+  }
+  const weightedPricePerSqm = weightTotal > 0 ? weightedSum / weightTotal : medianPricePerSqm;
+  const distanceWeightedValuationZar = Math.round(weightedPricePerSqm * parcelAreaSqm);
+
+  // 4. Valuation Variance % vs Municipal Roll
+  let valuationVariancePercent: number | null = null;
+  if (municipalValuationZar && municipalValuationZar > 0 && distanceWeightedValuationZar > 0) {
+    valuationVariancePercent = parseFloat(
+      (((distanceWeightedValuationZar - municipalValuationZar) / municipalValuationZar) * 100).toFixed(1)
+    );
+  }
+
+  // 5. Confidence scoring
+  const volumeScore = Math.min((filtered.length / 5) * 40, 40);
+  const distanceScore = filtered[0].distanceMeter <= 250 ? 30 : filtered[0].distanceMeter <= 500 ? 20 : 10;
+  const zoningScore = defaultOptions.sameZoningOnly ? 30 : 15;
+  const score = Math.round(volumeScore + distanceScore + zoningScore);
+
+  let category: ConfidenceCategory = 'Low';
+  if (score >= 75) category = 'High';
+  else if (score >= 45) category = 'Moderate';
+
+  return {
+    comparables: filtered,
+    totalAvailable,
+    filteredCount: filtered.length,
+    medianPricePerSqm: Math.round(medianPricePerSqm),
+    distanceWeightedValuationZar,
+    municipalValuationZar: municipalValuationZar ?? null,
+    valuationVariancePercent,
+    confidenceScore: score,
+    confidenceCategory: category
   };
 }

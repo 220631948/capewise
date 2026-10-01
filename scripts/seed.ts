@@ -94,6 +94,7 @@ import { getAuth } from 'firebase-admin/auth';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import { resolveSeedPasswords } from '../src/server/functions/seedDatabase';
 
 // Force load envs if using dotenv (optional, but good practice for local scripts)
 // import * as dotenv from 'dotenv';
@@ -191,6 +192,9 @@ async function seedDatabase() {
       status: "active",
       createdAt: FieldValue.serverTimestamp()
     }, { merge: true });
+
+    // Cryptographically secure password resolution (ENV with secure random fallback)
+    const { superAdminPassword, tenantAdminPassword, standardUserPassword } = resolveSeedPasswords();
 
     const usersToCreate = [
       {

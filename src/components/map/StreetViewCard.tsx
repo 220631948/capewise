@@ -46,6 +46,8 @@
  *   - The expanded view appends &size=1024x768 to the same static URL.
  *   - The unavailable state is a Camera-icon card, not an error toast.
  *   - 2026-09-09: Added EPSG:4326 coordinate validation and Null-Island [0,0] guard before dispatching availability checks.
+ *   - Palette a11y: Added keyboard interaction (role="button", tabIndex, Enter/Space key handler),
+ *     visible focus rings, and explicit ARIA labels on preview and lightbox controls.
  *
  * AI AGENT NOTES:
  *   - Keep all Google Street View key handling on the server proxy.
@@ -134,7 +136,22 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   return (
     <>
-    <div className={cn("relative group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video cursor-pointer", className)} onClick={() => { if (available) setExpanded(true); }}>
+    <div
+      role={available ? "button" : undefined}
+      tabIndex={available ? 0 : undefined}
+      aria-label={available ? "Expand Street View preview" : "Street View preview"}
+      className={cn(
+        "relative group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
+        className
+      )}
+      onClick={() => { if (available) setExpanded(true); }}
+      onKeyDown={(e) => {
+        if (available && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          setExpanded(true);
+        }
+      }}
+    >
       <AnimatePresence mode="wait">
         {loading && (
           <motion.div 
@@ -190,7 +207,9 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 <Button 
                   size="icon" 
                   variant="ghost" 
-                  className="h-8 w-8 text-white hover:bg-white/20"
+                  aria-label="Expand Street View preview"
+                  title="Expand Street View preview"
+                  className="h-8 w-8 text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-focus-ring"
                   onClick={(e) => { e.stopPropagation(); setExpanded(true); }}
                 >
                    <Maximize2 className="h-4 w-4" />
@@ -229,8 +248,10 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 </div>
               </div>
               <button 
+                type="button"
+                aria-label="Close Street View preview"
                 onClick={() => setExpanded(false)}
-                className="px-3 py-1 bg-surface-800 hover:bg-surface-700 hover:text-white rounded-lg transition-colors text-xs font-bold text-surface-300"
+                className="px-3 py-1 bg-surface-800 hover:bg-surface-700 hover:text-white rounded-lg transition-colors text-xs font-bold text-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 ✕ Close Preview
               </button>
