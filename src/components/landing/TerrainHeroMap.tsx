@@ -321,7 +321,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
             },
             'demotiles-terrain': {
               type: 'raster-dem',
-              tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json'],
+              url: 'https://demotiles.maplibre.org/terrain-tiles/tiles.json',
               tileSize: 256,
             },
             'openfreemap-buildings': {
