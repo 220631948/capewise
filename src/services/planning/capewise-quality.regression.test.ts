@@ -865,6 +865,18 @@ async function main(): Promise<void> {
     assert.equal(r4.filtered.length, 3);
     assert.deepEqual(r4.filtered.map(c => c.id), ['c1', 'c2', 'c4']);
 
+    // 5km radius, any zoning, 36 months (includes all 5 comps)
+    const r5 = SpatialComputationService.filterComparableSales(mockComps, { radiusKm: 5.0, strictZoning: false, maxMonths: 36 });
+    assert.equal(r5.filtered.length, 5, 'Should include all 5 comps with 5km radius and 36 month window');
+
+    // Narrow 0.2km radius, strict zoning yields 0 matches
+    const rEmpty = SpatialComputationService.filterComparableSales(mockComps, { radiusKm: 0.2, strictZoning: true, maxMonths: 6 });
+    assert.equal(rEmpty.filtered.length, 0, 'Should return 0 matches for overly strict radius');
+
+    // Auto-relaxation expands radius to 2.0km and clears strict zoning
+    const rRelaxed = SpatialComputationService.filterComparableSales(mockComps, { radiusKm: 2.0, strictZoning: false, maxMonths: 24 });
+    assert.ok(rRelaxed.filtered.length > 0, 'Auto-relaxed filters must return available comparables');
+
     // Deviation calculation verification
     assert.ok(r1.subjectPricePerM2 > 3000 && r1.subjectPricePerM2 < 4000, `Subject psm should be ~3426, got ${r1.subjectPricePerM2}`);
     assert.ok(Math.abs(r1.valuationVariancePercent) < 20, `Variance should be within 20%, got ${r1.valuationVariancePercent}%`);

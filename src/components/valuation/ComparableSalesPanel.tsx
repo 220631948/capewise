@@ -322,6 +322,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               <option value="6">Last 6 Months</option>
               <option value="12">Last 12 Months</option>
               <option value="24">Last 24 Months</option>
+              <option value="36">Last 36 Months</option>
               <option value="all">All Dates</option>
             </select>
           </div>
@@ -410,9 +411,25 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </h4>
 
         {analysis.comparables.length === 0 ? (
-          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-950 text-surface-500 text-xs flex flex-col items-center gap-1">
-            <AlertCircle className="w-4 h-4 text-amber-500" />
-            <span>No comparable sales matched current filter options. Try expanding the radius or recency.</span>
+          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 text-surface-500 text-xs flex flex-col items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-amber-500" />
+            <span className="font-medium text-surface-800 dark:text-surface-200">
+              No comparable sales matched current filter options.
+            </span>
+            <span className="text-[11px] text-surface-500 max-w-xs">
+              Strict same-zoning rules or narrow search radius excluded all sales.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setRadiusMeters(2000);
+                setMaxRecencyMonths(null);
+                setSameZoningOnly(false);
+              }}
+              className="mt-1 px-3 py-1.5 rounded-lg bg-primary-500/10 hover:bg-primary-500/20 text-primary-600 dark:text-primary-400 border border-primary-500/30 text-xs font-semibold transition-colors cursor-pointer min-h-[36px]"
+            >
+              Auto-Relax Filters & Expand Radius (2000m)
+            </button>
           </div>
         ) : (
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">

@@ -143,6 +143,29 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
   const [cadastreRecords, setCadastreRecords] = useState<OfflineParcelMetadata[]>([]);
   const [isSearchingCadastre, setIsSearchingCadastre] = useState<boolean>(false);
 
+  // Interactive filter state initialized from props
+  const [localRadiusKm, setLocalRadiusKm] = useState<number>(searchRadiusKm || 1);
+  const [localZoningMatch, setLocalZoningMatch] = useState<boolean>(filterZoningMatch);
+  const [localAreaDelta, setLocalAreaDelta] = useState<number>(maxAreaPctDelta);
+  const [localValDelta, setLocalValDelta] = useState<number>(maxValPctDelta);
+
+  // Keep state in sync if external props change
+  useEffect(() => {
+    setLocalRadiusKm(searchRadiusKm || 1);
+  }, [searchRadiusKm]);
+
+  useEffect(() => {
+    setLocalZoningMatch(filterZoningMatch);
+  }, [filterZoningMatch]);
+
+  useEffect(() => {
+    setLocalAreaDelta(maxAreaPctDelta);
+  }, [maxAreaPctDelta]);
+
+  useEffect(() => {
+    setLocalValDelta(maxValPctDelta);
+  }, [maxValPctDelta]);
+
   // Extract and validate subject parcel centroid coordinates (EPSG:4326 [lng, lat])
   const parcelCenter = parcel?.center;
   const lng = Array.isArray(parcelCenter)
@@ -338,11 +361,11 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       nonSubjectCandidates.push({ candidate: cand, distanceMeters });
     }
 
-    // 3. Search buffer determination: default 1km, relax up to 2km if fewer than 5 candidates
-    const requestedBufferM = Math.min(2000, Math.max(500, (searchRadiusKm || 1) * 1000));
+    // 3. Search buffer determination using interactive localRadiusKm
+    const requestedBufferM = Math.min(2000, Math.max(500, (localRadiusKm || 1) * 1000));
     const candidatesWithinRequestedBuffer = nonSubjectCandidates.filter((c) => c.distanceMeters <= requestedBufferM);
     const effectiveBufferM = (candidatesWithinRequestedBuffer.length < 5 && requestedBufferM < 2000)
-      ? 2000
+      ? Math.max(requestedBufferM, 2000)
       : requestedBufferM;
 
     const candidatesWithinBuffer = nonSubjectCandidates.filter((c) => c.distanceMeters <= effectiveBufferM);
@@ -454,11 +477,11 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       };
     });
 
-    // 5. Apply interactive filters before ranking
+    // 5. Apply interactive filters before ranking using local filter state
     const filteredComparables = scoredComparables.filter((comp) => {
-      if (filterZoningMatch && !comp.zoningMatch) return false;
-      if (comp.features.areaDeltaPercent > maxAreaPctDelta) return false;
-      if (comp.features.valVariancePercent > maxValPctDelta) return false;
+      if (localZoningMatch && !comp.zoningMatch) return false;
+      if (comp.features.areaDeltaPercent > localAreaDelta) return false;
+      if (comp.features.valVariancePercent > localValDelta) return false;
       if (comp.distanceMeter < minDistanceM) return false;
       return true;
     });
@@ -474,7 +497,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       effectiveBufferKm,
       activeArea: allotment
     };
-  }, [parcel, isValidLocation, lng, lat, cadastreRecords, filterZoningMatch, maxAreaPctDelta, maxValPctDelta, minDistanceM, searchRadiusKm]);
+  }, [parcel, isValidLocation, lng, lat, cadastreRecords, localZoningMatch, localAreaDelta, localValDelta, minDistanceM, localRadiusKm]);
 
   const handleFlyToClick = useCallback((candidate: ComparableResult) => {
     // Dispatch standard spatial event mapped internally to fly to geometry
@@ -567,6 +590,95 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
           </p>
         </div>
 
+        {/* Interactive Filter Toolbar */}
+        <div className="p-3 rounded-lg border border-surface-800/80 bg-surface-950/50 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between text-surface-300 font-medium text-[11px]">
+            <span className="flex items-center gap-1 font-mono uppercase tracking-wider text-cyan-400">
+              <Target className="w-3.5 h-3.5" /> Studio Filter Parameters
+            </span>
+            <span className="text-surface-400 font-mono text-[10px]">
+              {comparablesData?.top10.length ?? 0} Comps Selected
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {/* Radius Selector */}
+            <div>
+              <label className="block text-surface-400 text-[10px] font-mono mb-1">
+                Radius ({localRadiusKm}km)
+              </label>
+              <div className="flex rounded border border-surface-800 bg-surface-900 overflow-hidden">
+                {[0.5, 1.0, 1.5, 2.0].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setLocalRadiusKm(r)}
+                    className={cn(
+                      "flex-1 py-1 text-[10px] font-mono font-bold transition-colors cursor-pointer",
+                      localRadiusKm === r
+                        ? "bg-cyan-950 text-cyan-400 border-r last:border-r-0 border-cyan-800"
+                        : "text-surface-400 hover:text-surface-200 border-r last:border-r-0 border-surface-800"
+                    )}
+                  >
+                    {r}k
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Same Zoning Toggle */}
+            <div>
+              <label className="block text-surface-400 text-[10px] font-mono mb-1">
+                Zoning Rule
+              </label>
+              <button
+                type="button"
+                onClick={() => setLocalZoningMatch(!localZoningMatch)}
+                className={cn(
+                  "w-full py-1 px-2 rounded border text-[10px] font-mono font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 truncate h-[26px]",
+                  localZoningMatch
+                    ? "bg-emerald-950/60 text-emerald-400 border-emerald-800"
+                    : "bg-surface-900 text-surface-400 border-surface-800 hover:text-surface-200"
+                )}
+              >
+                {localZoningMatch ? "Strict Same Zone" : "All Zoning Families"}
+              </button>
+            </div>
+
+            {/* Max Area Delta */}
+            <div>
+              <label className="block text-surface-400 text-[10px] font-mono mb-1">
+                Max Area Var
+              </label>
+              <select
+                value={localAreaDelta}
+                onChange={(e) => setLocalAreaDelta(Number(e.target.value))}
+                className="w-full py-1 px-2 rounded border border-surface-800 bg-surface-900 text-surface-200 text-[10px] font-mono font-bold h-[26px]"
+              >
+                <option value={25}>≤ 25% Delta</option>
+                <option value={50}>≤ 50% Delta</option>
+                <option value={100}>Any Size (100%)</option>
+              </select>
+            </div>
+
+            {/* Max Valuation Delta */}
+            <div>
+              <label className="block text-surface-400 text-[10px] font-mono mb-1">
+                Max Value Var
+              </label>
+              <select
+                value={localValDelta}
+                onChange={(e) => setLocalValDelta(Number(e.target.value))}
+                className="w-full py-1 px-2 rounded border border-surface-800 bg-surface-900 text-surface-200 text-[10px] font-mono font-bold h-[26px]"
+              >
+                <option value={30}>≤ 30% Delta</option>
+                <option value={50}>≤ 50% Delta</option>
+                <option value={100}>Any Value (100%)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         {/* Comparable Matrix Scored List */}
         <div 
           role="feed" 
@@ -580,10 +692,24 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
             </div>
           )}
           {!isSearchingCadastre && comparablesData?.top10.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
-              <Info className="w-6 h-6 text-surface-600" />
-              <p className="text-xs font-semibold text-surface-300">No comparable sales found within current filters.</p>
-              <p className="text-[10px] text-surface-500">Adjust the zoning match, area variance, or valuation variance controls above.</p>
+            <div className="flex flex-col items-center justify-center py-8 text-center gap-2 border border-surface-800 rounded-xl bg-surface-950/40 p-4">
+              <Info className="w-6 h-6 text-amber-500" />
+              <p className="text-xs font-semibold text-surface-200">No comparable sales found within current filter thresholds.</p>
+              <p className="text-[10px] text-surface-400 max-w-sm">
+                Strict zoning or narrow area variance rules excluded all nearby cadastre candidates.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalRadiusKm(2.0);
+                  setLocalZoningMatch(false);
+                  setLocalAreaDelta(100);
+                  setLocalValDelta(100);
+                }}
+                className="mt-2 px-3 py-1.5 rounded-lg bg-cyan-950 hover:bg-cyan-900 border border-cyan-800 text-cyan-400 text-xs font-mono font-bold transition-all cursor-pointer"
+              >
+                Auto-Relax Filters & Expand Radius (2km)
+              </button>
             </div>
           )}
           {comparablesData?.top10.map((comp) => (
