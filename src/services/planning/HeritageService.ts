@@ -45,9 +45,7 @@
  * ============================================================
  */
 
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import pointToPolygonDistance from '@turf/point-to-polygon-distance';
-import { point, polygon } from '@turf/helpers';
+import { booleanPointInPolygon, pointToPolygonDistance, point, polygon } from '@turf/turf';
 import type { FeatureCollection, Polygon } from 'geojson';
 import {
   COCT_HERITAGE_BOUNDARIES,
