@@ -75,9 +75,9 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode, type RefObject } from 'react';
 import {
-  PanelGroup,
+  Group as PanelGroup,
   Panel,
-  PanelResizeHandle,
+  Separator as PanelResizeHandle,
   type ImperativePanelHandle,
   type PanelGroupStorage,
 } from 'react-resizable-panels';
