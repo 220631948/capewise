@@ -26,6 +26,9 @@
 # CHANGE NOTES:
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - security-events: write is required for result upload
+#   - 2026-10-02: actions/pull-requests permissions were mis-indented under
+#     concurrency, making every run fail as a workflow-file issue; moved to
+#     permissions where they belong (codeql-action/init needs actions:read)
 #
 # AI AGENT NOTES:
 #   - Enabling code scanning itself is a settings change, not code
@@ -45,12 +48,12 @@ on:
 permissions:
   contents: read
   security-events: write
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-  pull-requests: read
-  actions: read
 
 jobs:
   analyze:
