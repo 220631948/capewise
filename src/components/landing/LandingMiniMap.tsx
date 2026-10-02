@@ -47,11 +47,12 @@
  *   - Maintain EPSG:4326 coordinate validation and Turf.js steps 64.
  * ============================================================
  */
-import { circle, point } from '@turf/turf';
 
 import React, { useEffect, useMemo, useRef } from "react";
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the landing bundle (LCP/TBT).
+import { point } from "@turf/helpers";
+import circle from "@turf/circle";
 import { isValidLngLat } from "./heroInspectPoints";
 
 export interface LandingMiniMapProps {
