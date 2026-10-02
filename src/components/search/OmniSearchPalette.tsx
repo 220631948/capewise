@@ -924,6 +924,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
       {isOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="OmniSearch Command Palette"
           className="fixed inset-0 z-[100] flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setIsOpen(false)}
         >
@@ -1135,11 +1138,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     {matchingLayers.map((layer) => {
                       const isActive = activeLayers.includes(layer.id);
                       return (
-                        <div
+                        <button
+                          type="button"
                           key={layer.id}
                           onClick={() => handleToggleLayerItem(layer.id)}
                           className={cn(
-                            "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer",
+                            "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                             isActive
                               ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800"
                               : "bg-surface-100/50 dark:bg-surface-900/50 border-surface-200 dark:border-surface-800 hover:bg-surface-100 dark:hover:bg-surface-800"
@@ -1159,12 +1163,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               </span>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleLayerItem(layer.id);
-                            }}
+                          <span
                             className={cn(
                               "p-1 rounded-md text-xs font-bold transition-colors shrink-0 ml-2",
                               isActive
@@ -1174,8 +1173,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             title={isActive ? "Disable Layer" : "Enable Layer"}
                           >
                             {isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
+                          </span>
+                        </button>
                       );
                     })}
                   </div>
@@ -1198,12 +1197,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     const confidenceTier = extractConfidenceTier(hit);
 
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={hit.objectID || hit.id || idx}
                         onClick={() => handleSelectHit(hit)}
                         onMouseEnter={() => setSelectedIndex(idx)}
                         className={cn(
-                          "flex items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group",
+                          "flex items-center justify-between p-3 rounded-xl hover:bg-primary-50 dark:hover:bg-primary-950/40 border border-transparent hover:border-primary-200 dark:hover:border-primary-800 transition-all cursor-pointer group text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
                           selectedIndex === idx && "bg-primary-50/70 dark:bg-primary-950/30 border-primary-300 dark:border-primary-800"
                         )}
                       >
@@ -1289,7 +1289,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           )}
                           <ArrowRight className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" />
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                   {totalSearching && (
@@ -1322,16 +1322,23 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                         onClick={() => {
                           setQuery(item);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-xs font-medium text-surface-700 dark:text-surface-200 transition-colors cursor-pointer group"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-xs font-medium text-surface-700 dark:text-surface-200 transition-colors cursor-pointer group focus-within:ring-2 focus-within:ring-primary-500"
                       >
                         <Clock className="w-3 h-3 text-surface-400" />
-                        <span className="truncate max-w-[200px]">{item}</span>
                         <button
+                          type="button"
+                          onClick={() => setQuery(item)}
+                          className="text-left truncate max-w-[200px] hover:underline focus-visible:outline-none"
+                        >
+                          {item}
+                        </button>
+                        <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             removeRecentSearch(item);
                           }}
-                          className="text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 ml-0.5"
+                          className="text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 ml-0.5 focus-visible:outline-none"
                           aria-label={`Remove ${item} from recent searches`}
                         >
                           <X className="w-3 h-3" />
