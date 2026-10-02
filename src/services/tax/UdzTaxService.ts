@@ -51,16 +51,12 @@
  *   - Coordinate order is strictly [longitude, latitude] (WGS84).
  * ============================================================
  */
+import { booleanIntersects, booleanPointInPolygon, centroid, point, pointToPolygonDistance, polygon } from '@turf/turf';
 
 // Modular @turf imports (tree-shaken): used functions from the monolithic barrel:
 // centroid, point, polygon, booleanIntersects, booleanPointInPolygon,
 // pointToPolygonDistance. All @turf/* packages are individually importable in v7;
 // point/polygon are factories exported from @turf/helpers.
-import { centroid } from '@turf/centroid';
-import { point, polygon } from '@turf/helpers';
-import { booleanIntersects } from '@turf/boolean-intersects';
-import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
-import { pointToPolygonDistance } from '@turf/point-to-polygon-distance';
 
 const turf = {
   centroid,

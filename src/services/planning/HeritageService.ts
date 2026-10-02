@@ -44,10 +44,8 @@
  *   - Never throws on invalid or uninitialized coordinates.
  * ============================================================
  */
+import { booleanPointInPolygon, point, pointToPolygonDistance, polygon } from '@turf/turf';
 
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import pointToPolygonDistance from '@turf/point-to-polygon-distance';
-import { point, polygon } from '@turf/helpers';
 import type { FeatureCollection, Polygon } from 'geojson';
 import {
   COCT_HERITAGE_BOUNDARIES,

@@ -52,10 +52,9 @@
  *   - Incomplete or corrupted geometries must throw ZoningEnvelopeGeometryError
  * ============================================================
  */
+import { area, buffer } from '@turf/turf';
 
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
-import buffer from '@turf/buffer';
-import area from '@turf/area';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 
 // ============================================================================

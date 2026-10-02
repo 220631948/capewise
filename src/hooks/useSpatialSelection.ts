@@ -62,12 +62,11 @@
  *     state is owned here, not by the drawer
  * ============================================================
  */
+import { centroid, feature } from '@turf/turf';
 
 import { useCallback, useMemo, useState } from 'react';
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import { feature } from '@turf/helpers';
-import centroid from '@turf/centroid';
 
 const turf = { feature, centroid };
 import { queryIntersectingFeatures } from '@/services/spatialAnalysisBus';
