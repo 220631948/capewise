@@ -18,7 +18,7 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 - **Production backend:** `npm run start` — `node dist/server.cjs`
 - **Build:** `npm run build` — `vite build` + esbuild server bundle
 - **Lint & typecheck:** `npm run lint` (`eslint src/ && tsc --noEmit`)
-- **Security tests (CI-gated):** `npm run test:security` · planning/cct: `npm run test:cct`, `npm run test:planning`
+- **Quality regression (CI-gated):** `npm run test:quality` (runs `src/services/planning/capewise-quality.regression.test.ts`)
 - **Secret scan:** `npm run security:scan` (gitleaks) · **Seed:** `npm run seed` · **Clean:** `npm run clean` · **Smoke:** `npm run smoke`
 - **Run a single test/demo file:** `npx tsx <file>.ts` (no unified framework; Playwright specs live in `e2e-verification/` — `npx playwright test`)
 

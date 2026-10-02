@@ -5,9 +5,9 @@ applyTo: "scripts/**,**/*.test.ts,**/*.spec.ts,e2e-verification/**,playwright.co
 
 Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowhere else upstream.
 
-- There is no unified test framework: tests are `tsx --test` scripts wired through package.json (`test:security`, `test:cct`, `test:planning`). No bare `npm test` exists.
-- Run a single file with `npx tsx --test <file>`; match existing script style when adding one.
-- CI gates on `npm run test:security` (plus `npx eslint "src/" --quiet`, `npx tsc --noEmit`, build, and the quality regression job).
+- There is no unified test framework and no bare `npm test`: the one wired script is `npm run test:quality`; other demos run via `npx tsx <file>`.
+- Run a single file with `npx tsx <file>`; match existing script style when adding one.
+- CI gates on `npm run test:quality` (plus `npx eslint "src/" --quiet`, `npx tsc --noEmit`, build, and gitleaks) in the `validate` job of `.github/workflows/ci.yml`.
 - Regression pin: `src/services/planning/capewise-quality.regression.test.ts` must keep passing; it asserts route/rate-limit/valuation invariants — update only with intent.
 - Playwright E2E: run `npx playwright test`; specs live in `e2e-verification/` only — never add Playwright specs elsewhere.
 - Never claim coverage numbers — coverage is not measured in this repo.
