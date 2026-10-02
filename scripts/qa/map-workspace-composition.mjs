@@ -323,13 +323,16 @@ async function openSearch(page, notes) {
       selectors: ['[aria-label="Search address, erf, AI spatial query, layers..."]'],
       text: 'Search address, erf, AI spatial query, layers...',
     },
-    notes
+    notes,
+    OMNI_MARKER
   );
   return waitForMarker(page, OMNI_MARKER, 2500);
 }
 
 /** Expand the left dock "System & Intelligence" accordion and open a tool in it. */
-async function openDockTool(page, toolLabel, notes) {
+async function openDockTool(page, toolLabel, notes, effect) {
+  // A closed accordion does not render its payload at all, so the tool's own
+  // label appearing in the body text is the accordion's effect.
   await activateControl(
     page,
     {
@@ -338,13 +341,15 @@ async function openDockTool(page, toolLabel, notes) {
       selectors: ['[title="System & Intelligence"]', '[aria-label="System & Intelligence"]'],
       text: /system & intelligence/i,
     },
-    notes
+    notes,
+    [{ sel: 'body', text: toolLabel }]
   );
   await wait(500);
   await activateControl(
     page,
     { label: toolLabel, name: new RegExp(toolLabel, 'i'), selectors: [`[title="${toolLabel}"]`, `[aria-label="${toolLabel}"]`] },
-    notes
+    notes,
+    effect
   );
   await wait(600);
 }
