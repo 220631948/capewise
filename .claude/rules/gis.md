@@ -5,11 +5,12 @@ paths:
   - "src/components/map/**"
 ---
 
-# GIS rules
+# GIS rules (adapter)
 
-- Interchange & DB boundary is EPSG:4326 WGS84 `[lng, lat]` (stored, transmitted, Turf-computed). Reject `[0,0]`; enforce lng `[-180, 180]`, lat `[-90, 90]`.
-- EPSG:3857 is viewport-render only (MapLibre reprojects on the fly).
-- Validate parcel geometries (crossings, self-intersecting rings, orphan vertices) before updates.
-- Valuation math lives in `src/services/SpatialComputationService.ts`: zoning picks commercial vs residential factor; R300,000 residential exclusion; `monthly = taxable * factor / 12` + fixed service overheads. Rates via `coctFY2025()` only.
-- CoCT ArcGIS (`services6.arcgis.com/nyYfO9SxHU2ChQd9`): polygon queries need esri `{"rings":[],"spatialReference":{"wkid":4326}}` + `where=1=1`, `outSR`/`inSR` 4326, ≤200 records, `f=geojson`. Property layer has NO valuation fields.
-- OSM: `osm_query` ≤500 elements / ≤180s (Overpass `data=` POST, kumi mirror fallback); `osm_geocoder` limit ≤5, rejects `[0,0]`/out-of-range. Tier-1 `source:'osm'` + ODbL assertion.
+- Interchange & DB boundary is EPSG:4326 WGS84 `[lng, lat]`; reject `[0,0]`; lng `[-180, 180]`, lat `[-90, 90]` (`toEPSG3857` clamps lat to `[-85.0511, 85.0511]` by design). EPSG:3857 is viewport-render only.
+- ArcGIS client caps differ and are load-bearing: `arcGisQuery.ts` default 50 / hard cap 200; `cctOpenDataClient.ts` `COCT_SEARCH_RESULT_CAP=10` feeds the `pageFull` paging contract — do not raise without preserving it. Polygon queries need esri rings JSON + `where` + `f=geojson`; Property layer has NO valuation fields.
+- Rates via `coctFY2025()` only; `calculateValuation` is a live legacy divergence (`LiveCompareColumn.tsx:143`, `exemptValueZar` means the rebate there).
+- Validate geometries (self-intersecting rings today; crossing/orphan checks pending) before any parcel update write.
+
+Read the gis counterpart under `.github/instructions/` plus `docs/engineering/ENGINEERING-CHECKLIST.md`, and `docs/engineering/domains/spatial-and-projections.md` / `municipal-valuation.md` before deeper changes.
+Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowhere else upstream.

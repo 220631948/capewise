@@ -6,6 +6,13 @@
 # ==============================================================================
 
 subagents:
+  - role: "docs-writer"
+    trigger: "AGENTS.md §11 completion protocol after any code change — FILE: header sync, docs/contract updates, freshness entries."
+    capabilities: ["Doc synchronization (compress-only)", "FILE: header upkeep", "Adapter staleness sync"]
+    definition: "docs/agent/agents/docs-writer.md"
+    installed: [".agents/custom-agents/docs-writer.md (working copy)", ".claude/agents/docs-writer.md (symlink)"]
+    registered: "2026-10-02"
+
   - role: "oma-architect"
     trigger: "Service boundaries, database schema changes, projection contracts, ADR design."
     capabilities: ["Architecture design", "Tradeoff analysis", "ADR formulation"]
