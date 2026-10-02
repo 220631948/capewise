@@ -1,0 +1,18 @@
+---
+description: Source FILE documentation header requirement, exact skeleton, and configuration exemption
+paths:
+  - "src/**/*.{ts,tsx}"
+  - "server.ts"
+  - "scripts/**/*.{ts,tsx}"
+---
+
+# Documentation Headers (adapter)
+
+- Every source file create/edit MUST carry (or truthfully update) the exact `FILE:` header block as its first code comment; skeleton section names and borders are non-negotiable.
+- Prepend-only discipline: a header change never modifies, deletes, reorders, or reformats existing code. Pragmas (`/// <reference`, `// @ts-`, shebang, `"use strict";`) stay above the header.
+- Never document `functions/lib/*.js` (compiled output), `node_modules/`, `dist/`; `.claude/rules/*.md` carry YAML frontmatter, not a `FILE:` header.
+- Workflow header coverage is MIXED — `ci.yml` and `firestore.rules` carry `FILE:` headers, `codeql.yml` and `deploy-production.yml` do not; grep the specific file before claiming coverage.
+- Verify: read the first 12 lines after editing and check `git diff -- <file>` shows header-only changes. Reference implementation: `src/components/ui/Button.tsx`.
+
+Read `docs/engineering/domains/documentation-headers.md` before editing these paths.
+Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowhere else upstream.

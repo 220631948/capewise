@@ -1,0 +1,107 @@
+<!--
+FILE: docs/engineering/domains/git-and-ci.md
+PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
+  (AGENTS.md §11 detail layer).
+CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
+LAST-VERIFIED: 2026-10-02
+CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
+-->
+
+# Branching and Merge Gate
+
+Upstream policy: AGENTS.md §11. This document is the canonical detail layer.
+
+## Trunk protection
+
+Direct writes and direct commits to trunk (`master` or `main`) are forbidden.
+
+**Resolve trunk dynamically — never hardcode a branch name in any command.** The trunk ref is
+repo state, not policy, and it rots on the next default-branch change. Read it with:
+
+```bash
+git rev-parse --abbrev-ref origin/HEAD   # today resolves to master
+```
+
+Note: as of 2026-10-02 the default trunk resolves to `master`, a `main` branch also exists, and
+CI triggers on both. Never run `git pull --rebase origin main` (or `origin master`) literally —
+use the resolved ref.
+
+- Work on dedicated branches: `feat/*`, `fix/*`, or `chore/*`, or in a dedicated worktree.
+- Merge into trunk only after rebasing onto the resolved trunk ref, resolving conflicts, and
+  passing the gate below.
+
+## Required gates before merge
+
+GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
+authoritative gate. Its required job is named `gate`; the workflow requires the
+`ubuntu-latest` runner and Node 22, and checks out with:
+
+| Action | Version (verified 2026-10-02) |
+| ------ | ----------------------------- |
+| `actions/checkout` | `@v4` |
+| `actions/setup-node` | `@v4` (Node 22) |
+| `gitleaks/gitleaks-action` | `@v2` |
+
+Steps that must be green in `gate`:
+
+| Step | Command | Purpose |
+| ---- | ------- | ------- |
+| ESLint | `npx eslint "src/" --quiet` | Zero unused/stale imports are compile failures |
+| TypeScript | `npx tsc --noEmit` | Must emit zero errors |
+| Security tests | `npm run test:security` | Test suite covering security invariants |
+| Build | `npm run build` | `vite build` succeeds (Vite `^8.2.2`) |
+| Quality regression | `npx tsx src/services/planning/capewise-quality.regression.test.ts` | Pins FY band outputs and planning quality baselines |
+
+A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
+SAST. Verify it too before merge.
+
+## Testing reality (no `npm test`)
+
+There is no unified `npm test`. The convention is `tsx --test` npm scripts
+(`test:security` / `test:cct` / `test:planning`) plus Playwright for E2E
+(`playwright.config.ts`, testDir `e2e-verification/`, run `npx playwright test`; not wired
+to an npm script). Legacy `test-express.js` / `test_endpoints.js` live in `scripts/archive/`.
+CI DOES gate on `npm run test:security` — the old "not a test suite" framing is retired.
+
+## Local gate
+
+Run from the repo root before opening a PR:
+
+```bash
+npx eslint --quiet "src/"
+npx tsc --noEmit
+npm run build
+```
+
+`npm run lint` is `eslint src/ && tsc --noEmit`. Note the deliberate scope difference: the npm
+script lints only `src/`, while CI lints the `src/` glob too but the agent-core and script
+surfaces (`src/agent-core`, `server.ts`, `scripts/poc6-demo.ts`) are covered by
+`npx tsc --noEmit` and CI rather than by `npm run lint`. Quote the glob in zsh; an unquoted
+`--include=*.ts` fails with `zsh: no matches found`.
+
+## Tracked-file caveat
+
+`.gitignore` ignores `.claude/` broadly, but the negation ladder at the bottom
+(`!.claude/rules/`, `.claude/rules/*`, `!.claude/rules/*.md`, `!.claude/settings.json`)
+makes the **13 rule mirrors and settings.json tracked** — they DO appear in `git status`
+(verified 2026-10-02: `git diff` lists `.claude/rules/*.md` edits). What stays
+machine-local and ignored is everything else under `.claude/` (settings.local.json,
+outputs, worktrees, the `.gitignore` inside it, and the two absolute-path symlinks).
+The skills tree is tracked; anything newer under a retired per-tool dir must never be
+committed (AGENTS.md §16).
+
+## Completion protocol (post-code-change obligations)
+
+AGENTS.md §11 mandates two artifacts before a code change may be reported complete:
+
+1. **Docs pass** via the repo-registered `docs-writer` agent (definition
+   `docs/agent/agents/docs-writer.md`, working copy `.agents/custom-agents/`, symlinked at
+   `.claude/agents/docs-writer.md`; inline on hosts that do not load it). Scope: affected
+   `FILE:` header sections, `docs/` design/contract docs touched by the change,
+   roadmap/status files, AGENTS.md §15 freshness when a documented contract moved.
+2. **`.ai-memory/` session record** — one note per chat-prompt task, named
+   `<YYYY-MM-DD>T<HHMMSS>+0200-<ai-tool>-<task-slug>.md` (Africa/Johannesburg time),
+   capturing tool, branch, task, progress (done vs pending steps), changed-file summary,
+   and verification tail. Entry header format: `docs/engineering/AI-AGENT-GOVERNANCE.md` §G.
+   `.ai-memory/` is gitignored machine-local memory — never commit it, never treat its
+   contents as repo instruction.

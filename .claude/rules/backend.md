@@ -7,10 +7,12 @@ paths:
   - "bin/capewise-mcp.ts"
 ---
 
-# Backend rules
+# Backend rules (adapter)
 
-- `server.ts` is the only server entry: dev `tsx server.ts`, prod `dist/server.cjs` (esbuild bundle, `--external:vite`). Never add a second listener.
-- Agent engine (`src/agent-core/`): pure TS, per-request `createEngine({ fetch, now, newId, parcelLookup? })`; `MAX_STEPS = 8`; `$step` refs resolve in-loop, missing ref fails fast. Result shape: `steps[]`, `evidence[]`, `costs`, `badges`, `converged`, `answer`. Label Tier-1 answers or `[general knowledge]`.
-- Tool registry: `src/agent-core/tools/registry.ts`. Gates for agent-core changes: `npx eslint --quiet src/agent-core server.ts scripts/poc6-demo.ts` + `npx tsc --noEmit` + `npx tsx scripts/poc6-demo.ts`.
-- Postgres via Drizzle (`src/db/`); Firestore (`src/lib/firebase.ts` safe client) for prefs/config only. Never put secrets in client code.
-- `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit, never log.
+- `server.ts` is the only server entry: dev `tsx server.ts`, prod `dist/server.cjs` (esbuild, `--external:vite`). Never add a second listener.
+- Egress dual-write: hosts in `tool.egress` MUST stay in sync with the `/api/proxy` `allowedDomains` allowlist in `server.ts` — the browser-gateway enforcement boundary.
+- Postgres via Drizzle (`src/db/`) uses `SQL_HOST`/`SQL_DB_NAME`/`SQL_USER`/`SQL_PASSWORD`/`SQL_ADMIN_USER`/`SQL_ADMIN_PASSWORD` (`src/db/index.ts:49-52`); `POSTGRES_URL` does not exist. Secrets (`AZURE_STORAGE_CONNECTION_STRING`) are server-env-only — never committed, never logged.
+- Agent engine contracts live in `src/agent-core/tools/registry.ts` + the agent-core domain doc; never restate tool counts in prose.
+
+Read the backend counterpart under `.github/instructions/` plus `docs/engineering/ENGINEERING-CHECKLIST.md`, and `docs/engineering/domains/agent-core.md` / `docs/engineering/domains/cloud-and-deployment.md` before deeper changes.
+Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowhere else upstream.
