@@ -8,8 +8,8 @@ paths:
 
 # Testing rules (adapter)
 
-- There is NO `npm test`. The convention is `tsx --test` npm scripts: `npm run test:security`, `npm run test:cct`, `npm run test:planning`.
-- CI DOES gate on `npm run test:security` (plus eslint, `tsc --noEmit`, build, and the quality regression `npx tsx src/services/planning/capewise-quality.regression.test.ts`) in the `gate` job of `.github/workflows/ci.yml` — the old "not a test suite" framing is retired.
+- There is NO `npm test`. The one wired test script is `npm run test:quality` (runs `src/services/planning/capewise-quality.regression.test.ts`); other demos run individually via `npx tsx <file>`.
+- CI DOES gate on that quality regression (plus eslint, `tsc --noEmit`, build, and gitleaks) in the `validate` job of `.github/workflows/ci.yml` — the old "not a test suite" framing is retired.
 - E2E: Playwright (`playwright.config.ts`, testDir `e2e-verification/`), run `npx playwright test`; it is not wired to an npm script. Prefer a11y snapshots over screenshots.
 - Legacy `test-express.js` / `test_endpoints.js` live in `scripts/archive/`. Agent-core changes additionally gate on `npx tsx scripts/poc6-demo.ts`.
 
