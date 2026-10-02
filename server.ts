@@ -2835,9 +2835,11 @@ Your answers MUST adhere to the following rules:
   }
 
   app.post('/api/auth/seed-if-empty', async (req, res) => {
-    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
-    // Given the difficulty of redirecting internal routes in express easily, 
-    // we'll just check existence here, then execute the seeding logic block
+    // Security check: Block database seeding in production mode to prevent unauthenticated account creation
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Seeding is disabled in production' });
+    }
+
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
@@ -2847,7 +2849,12 @@ Your answers MUST adhere to the following rules:
             return res.json({ seeded: false, message: "Database already seeded" });
         }
         
-        // --- SEED LOGIC (simplified and adapted) ---
+        // --- SEED LOGIC ---
+        // Security check: Resolve seed passwords from environment or generate cryptographically secure random fallbacks
+        const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || crypto.randomBytes(16).toString('hex');
+        const tenantAdminPassword = process.env.TENANT_ADMIN_PASSWORD || crypto.randomBytes(16).toString('hex');
+        const standardUserPassword = process.env.STANDARD_USER_PASSWORD || crypto.randomBytes(16).toString('hex');
+
         const tenantId = 'tenant_companya';
         await db.collection('tenants').doc(tenantId).set({
           id: tenantId,
@@ -2857,9 +2864,9 @@ Your answers MUST adhere to the following rules:
         }, { merge: true });
 
         const usersToCreate = [
-          { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: 'CapeWise_Admin_2026!', role: 'super_admin', isSuperAdmin: true, tenantId: null, displayName: 'System SuperAdmin' },
-          { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: 'TenantAdmin_2026!', role: 'tenant_admin', isSuperAdmin: false, tenantId: tenantId, displayName: 'Organization Admin' },
-          { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: 'StandardUser_2026!', role: 'standard_user', isSuperAdmin: false, tenantId: tenantId, displayName: 'Standard User' }
+          { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: superAdminPassword, role: 'super_admin', isSuperAdmin: true, tenantId: null, displayName: 'System SuperAdmin' },
+          { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: tenantAdminPassword, role: 'tenant_admin', isSuperAdmin: false, tenantId: tenantId, displayName: 'Organization Admin' },
+          { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: standardUserPassword, role: 'standard_user', isSuperAdmin: false, tenantId: tenantId, displayName: 'Standard User' }
         ];
 
         for (const u of usersToCreate) {
