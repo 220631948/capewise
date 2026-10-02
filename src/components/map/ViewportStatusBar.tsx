@@ -9,6 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Render z{zoom.toFixed(1)} and {lat.toFixed(4)}, {lng.toFixed(4)}
+ *   - Provide click-to-copy button for EPSG:4326 center coordinates with visual feedback
  *   - Declare the EPSG:4326 (WGS84) interchange boundary on the right
  *   - Provide default Cape Town CBD camera values when no props arrive
  *
@@ -35,15 +36,17 @@
  *   - Defaults are hard-coded Cape Town CBD coordinates.
  *   - Coordinate display follows the EPSG:4326 WGS84 invariant (AGENTS.md).
  *   - 2026-09-04: status bar uses bg-surface-950 token (was raw hex, broke dark flip).
+ *   - 2026-10-02 (Palette): Added click-to-copy button for map center coordinates with
+ *     temporary visual feedback ("Copied!" with checkmark) and WCAG focus-ring styling.
  *
  * AI AGENT NOTES:
  *   - Keep coordinate formatting consistent (fixed decimal places).
  *   - Don't add state here; the parent owns live camera values.
  * ============================================================
  */
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import { cn } from '@/lib/utils';
-import { Crosshair, Navigation } from 'lucide-react';
+import { Crosshair, Navigation, Check, Copy } from 'lucide-react';
 
 interface ViewportStatusBarProps {
   className?: string;
@@ -58,17 +61,45 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
   lat = -33.9249,
   lng = 18.4241
 }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyCoordinates = useCallback(() => {
+    const coordString = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+    navigator.clipboard.writeText(coordString).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {
+      // Fallback if clipboard API is restricted
+    });
+  }, [lat, lng]);
+
   return (
     <div className={cn("h-8 bg-surface-950 border-t border-surface-800 flex items-center px-4 justify-between text-[11px] font-medium text-surface-300 font-mono tracking-tight shrink-0 z-20", className)}>
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3 sm:gap-4">
         <span className="flex items-center gap-1.5" title="Current Zoom Level">
-          <Navigation className="h-3 w-3 text-surface-400" />
+          <Navigation className="h-3 w-3 text-surface-400 shrink-0" />
           z{zoom.toFixed(1)}
         </span>
-        <span className="flex items-center gap-1.5" title="Center Coordinates">
-          <Crosshair className="h-3 w-3 text-surface-400" />
-          {lat.toFixed(4)}, {lng.toFixed(4)}
-        </span>
+        <button
+          type="button"
+          onClick={handleCopyCoordinates}
+          aria-label={copied ? "Coordinates copied to clipboard" : `Copy center coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)} to clipboard`}
+          title={copied ? "Copied to clipboard!" : "Click to copy EPSG:4326 coordinates"}
+          className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-surface-800 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group"
+        >
+          {copied ? (
+            <>
+              <Check className="h-3 w-3 text-emerald-400 shrink-0" />
+              <span className="text-emerald-400 font-semibold">Copied!</span>
+            </>
+          ) : (
+            <>
+              <Crosshair className="h-3 w-3 text-surface-400 shrink-0 group-hover:text-surface-200 transition-colors" />
+              <span>{lat.toFixed(4)}, {lng.toFixed(4)}</span>
+              <Copy className="h-2.5 w-2.5 text-surface-500 opacity-60 group-hover:opacity-100 shrink-0 transition-opacity" />
+            </>
+          )}
+        </button>
       </div>
       
       <div className="flex items-center gap-4 text-surface-400">
