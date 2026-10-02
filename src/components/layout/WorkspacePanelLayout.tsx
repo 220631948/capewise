@@ -78,6 +78,7 @@ import {
   Group as PanelGroup,
   Panel,
   Separator as PanelResizeHandle,
+  useDefaultLayout,
   type PanelImperativeHandle as ImperativePanelHandle,
   type LayoutStorage as PanelGroupStorage,
 } from 'react-resizable-panels';
@@ -308,6 +309,17 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Active dragging state across any resize handle (used to shield map canvas)
   const [isDraggingHandle, setIsDraggingHandle] = useState(false);
 
+  // Layout persistence adapters for react-resizable-panels 4.x
+  const { defaultLayout: workbenchDefaultLayout, onLayoutChanged: workbenchOnLayoutChanged } = useDefaultLayout({
+    id: 'map-workbench-3panel-v1',
+    storage: workspaceLayoutStorage,
+  });
+
+  const { defaultLayout: workspaceDefaultLayout, onLayoutChanged: workspaceOnLayoutChanged } = useDefaultLayout({
+    id: 'map-workspace-layout',
+    storage: workspaceLayoutStorage,
+  });
+
   // Local imperative refs if external ones are not supplied
   const internalLeftPanelRef = useRef<ImperativePanelHandle>(null);
   const internalSidebarRef = useRef<ImperativePanelHandle>(null);
@@ -356,12 +368,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (isDetailOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(28);
+        handle.expand();
       }
       setDetailCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setDetailCollapsed(true);
@@ -377,12 +389,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (isSidebarOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(20);
+        handle.expand();
       }
       setSidebarCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setSidebarCollapsed(true);
@@ -398,12 +410,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (isLayerOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(18);
+        handle.expand();
       }
       setLayerCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setLayerCollapsed(true);
@@ -419,12 +431,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
     if (effectiveLeftOpen) {
       if (handle.isCollapsed()) {
-        handle.expand(22);
+        handle.expand();
       }
       setLeftCollapsed(false);
       triggerMapResize();
     } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
+      if (!handle.isCollapsed() || handle.getSize().asPercentage > 0) {
         handle.collapse();
       }
       setLeftCollapsed(true);
@@ -552,10 +564,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       {leftPanelContent ? (
         /* TRI-PANEL SPATIAL WORKBENCH (Phase 4 Evolution) */
         <PanelGroup
-          autoSave="map-workbench-3panel-v1"
-          direction="horizontal"
-          storage={workspaceLayoutStorage}
-          onLayout={handleLayoutChange}
+          orientation="horizontal"
+          defaultLayout={workbenchDefaultLayout}
+          onLayoutChanged={(layout, meta) => {
+            workbenchOnLayoutChanged(layout, meta);
+            handleLayoutChange();
+          }}
           className="h-full w-full"
         >
           {/* PANEL 1: Left Discovery Rail */}
@@ -567,15 +581,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeLeftPanelRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setLeftCollapsed(true);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setLeftCollapsed(false);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              setLeftCollapsed(size.asPercentage === 0);
               triggerMapResize();
             }}
             className={cn(
@@ -623,7 +630,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    activeLeftPanelRef.current?.expand(22);
+                    activeLeftPanelRef.current?.expand();
                     setLeftCollapsed(false);
                     effectiveToggleLeft?.();
                     triggerMapResize();
@@ -655,17 +662,10 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setDetailCollapsed(true);
-              onToggleDetail?.(false);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setDetailCollapsed(false);
-              onToggleDetail?.(true);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              const collapsed = size.asPercentage === 0;
+              setDetailCollapsed(collapsed);
+              onToggleDetail?.(!collapsed);
               triggerMapResize();
             }}
             className={cn(
@@ -686,10 +686,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       ) : (
         /* LEGACY 4-PANEL LAYOUT (Fallback) */
         <PanelGroup
-          autoSave="map-workspace-layout"
-          direction="horizontal"
-          storage={workspaceLayoutStorage}
-          onLayout={handleLayoutChange}
+          orientation="horizontal"
+          defaultLayout={workspaceDefaultLayout}
+          onLayoutChanged={(layout, meta) => {
+            workspaceOnLayoutChanged(layout, meta);
+            handleLayoutChange();
+          }}
           className="h-full w-full"
         >
           {/* PANEL 1: CollapsibleSidebar */}
@@ -701,15 +703,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeSidebarRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setSidebarCollapsed(true);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setSidebarCollapsed(false);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              setSidebarCollapsed(size.asPercentage === 0);
               triggerMapResize();
             }}
             className={cn(
@@ -744,15 +739,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeLayerPanelRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setLayerCollapsed(true);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setLayerCollapsed(false);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              setLayerCollapsed(size.asPercentage === 0);
               triggerMapResize();
             }}
             className={cn(
@@ -798,7 +786,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    activeSidebarRef.current?.expand(20);
+                    activeSidebarRef.current?.expand();
                     setSidebarCollapsed(false);
                     onToggleSidebar?.();
                     triggerMapResize();
@@ -815,7 +803,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    activeLayerPanelRef.current?.expand(18);
+                    activeLayerPanelRef.current?.expand();
                     setLayerCollapsed(false);
                     onToggleLayer?.();
                     triggerMapResize();
@@ -850,17 +838,10 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             collapsible={true}
             collapsedSize={0}
             panelRef={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
-            onCollapse={() => {
-              setDetailCollapsed(true);
-              onToggleDetail?.(false);
-              triggerMapResize();
-            }}
-            onExpand={() => {
-              setDetailCollapsed(false);
-              onToggleDetail?.(true);
-              triggerMapResize();
-            }}
-            onResize={() => {
+            onResize={(size) => {
+              const collapsed = size.asPercentage === 0;
+              setDetailCollapsed(collapsed);
+              onToggleDetail?.(!collapsed);
               triggerMapResize();
             }}
             className={cn(
