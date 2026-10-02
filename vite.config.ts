@@ -206,12 +206,7 @@ export default defineConfig(({mode}) => {
           // vendor-draw, forcing an eager modulepreload of the deferred draw
           // chunk on /app/map. Priority removes them from the manualChunks
           // group; every other module id still routes through manualChunks().
-          codeSplitting: {
-            groups: [
-              { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
-              { name: manualChunks },
-            ],
-          },
+          manualChunks,
         },
       },
     },

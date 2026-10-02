@@ -163,5 +163,34 @@ SUMMARY passed=35 failed=0
 
 ---
 
+### 5. ARCHITECTURAL & BUILD HARDENING
+
+#### [ARCH-01] Missing Component Exports in react-resizable-panels 4.x Migration
+- **File Reference:** `src/components/layout/WorkspacePanelLayout.tsx` (lines 75–83)
+- **Description:** Imports referenced legacy v1/v2 component aliases (`PanelGroup`, `PanelResizeHandle`, `ImperativePanelHandle`, `PanelGroupStorage`). In version 4.14.1, `react-resizable-panels` exports `Group`, `Separator`, `PanelImperativeHandle`, `LayoutStorage`.
+- **Impact:** Client build failure (`MISSING_EXPORT`) during Vite/Rolldown compilation (`pnpm run build`).
+- **Remediation:** Updated imports to `Group as PanelGroup`, `Separator as PanelResizeHandle`, `type PanelImperativeHandle as ImperativePanelHandle`, `type LayoutStorage as PanelGroupStorage`, and aligned props (`orientation`, `panelRef`, `onLayoutChange`).
+
+#### [ARCH-02] Subpackage Import Resolution Failures under Node 22 ESM
+- **File References:**
+  - `src/services/SpatialComputationService.ts` (lines 87–96)
+  - `src/services/planning/HeritageService.ts` (line 48)
+  - `src/services/tax/UdzTaxService.ts` (lines 56–66)
+  - `src/services/ZoningEnvelopeMassingService.ts` (line 57)
+  - `src/services/siteAssemblyService.ts` (line 51)
+  - `src/services/spatialAnalysisBus.ts` (lines 80–88)
+  - `src/source_connectors/cctOpenDataClient.ts` (line 78)
+  - `src/components/map/analysis/BufferAnalysisTool.tsx` (line 56)
+  - `src/components/landing/SandboxPanel.tsx` (line 63)
+  - `src/components/landing/LandingMiniMap.tsx` (line 54)
+  - `src/hooks/useSpatialSelection.ts` (line 69)
+  - `src/hooks/useProjectHeatmap.ts` (line 46)
+  - `src/hooks/useErfSearch.ts` (line 73)
+- **Description:** Direct imports from `@turf/helpers`, `@turf/centroid`, `@turf/buffer`, etc. caused `ERR_MODULE_NOT_FOUND` in Node 22 ESM tsx execution because subpackages are not declared as independent top-level dependencies.
+- **Impact:** Test execution failure when running regression suites (`capewise-quality.regression.test.ts`).
+- **Remediation:** Standardized all Turf.js imports to the root canonical `@turf/turf` package across all services, hooks, and components.
+
+---
+
 ## Conclusion
 With the application of these remediations and verification tests, CapeWise WebGIS complies with all multi-tenant isolation, RBAC, and API security requirements.
