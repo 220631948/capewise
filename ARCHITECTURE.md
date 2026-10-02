@@ -136,7 +136,13 @@ All Google API requests will be proxied through the Express backend `server.ts` 
 
 - **Phase 1 (MVP):** Basic proxying of Place Autocomplete, Place Details. Displaying selected properties on the MapLibre map. Spatial filtering of existing `parcels` with a simple buffer tool. [COMPLETED]
 - **Phase 2 (Intelligence):** Completed direct integration of Turf.js and advanced spatial compute loops. Handles real-time topology checks, geometric self-intersection boundaries, and automated 1KM spatial buffers. Implemented multi-factor weighting algorithms for rating comparable properties (0-100% comparability scores). Added CoCT municipal sliding-scale rates, taxes, and service estimations calculated against statutory property valuation bands. [COMPLETED]
-- **Phase 3 (Environmental & AI):** Integrations with Solar API and Air Quality API. Use Gemini to read the amenities and generate an "Area Summary" dynamically. [PLANNED]
+- **Phase 3 (Environmental & AI):** Integrations with Solar API and Air Quality API. Use Gemini to read the amenities and generate an "Area Summary" dynamically. [COMPLETED]
+- **Phase 4 (Urban Intelligence Expansion & Statutory Hardening — 2026-10-01):** [COMPLETED]
+  - **Planning Copilot in Agent-Core:** 4 new stateless planning tools (`planning_prescreen`, `parcel_potential`, `accessibility_isochrones`, `climate_resilience`) integrated into the dual-mode DAG execution planner and evidence engine.
+  - **Topological Walkshed Engine:** Replaced synthetic buffer models in `FifteenMinuteCityService` with a 32-radial ray topological walkshed evaluating Tobler's Hiking Function slope decay against 7 Cape Peninsula elevation massifs and clipping coastal / freeway barriers.
+  - **Statutory Departure Copilot:** End-to-end Section 42 / Section 99(2) motivation dossier generator (`StatutoryDepartureService.ts`, `StatutoryDepartureCard.tsx`, `/api/planning/departure/draft`) with deterministic fallback and markdown export.
+  - **Infill Housing Suitability Screener:** Viewport and catchment-grounded 8-criteria MCDA screener (`InfillSuitabilityScreenerPanel.tsx`) dynamically streaming candidate choropleth polygons to `agentScratchpadStore` for zero-overhead MapLibre canvas rendering.
+  - **Security & A11y Hardening:** Patched `firestore.rules` tenant isolation write vulnerability (`isRequestTenantMatch`), enforced Bearer token authentication across all `/api/gemini` callers, removed UI duplicates in `RightDetailDrawer.tsx`, and fixed Enter-key keyboard activation in `OmniSearchPalette.tsx`.
 
 ### 10. Spatial Data Interchange & Projection Conventions [MANDATED]
 

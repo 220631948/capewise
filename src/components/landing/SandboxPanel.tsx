@@ -148,7 +148,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ bridge }) => {
         onClick={() => setExpanded(true)}
         aria-expanded={false}
         aria-controls="sandbox-panel"
-        className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-full bg-surface-900/90 border border-surface-700/80 text-surface-100 hover:text-white text-sm font-semibold shadow-xl backdrop-blur-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:border-primary-500/40"
+        className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-full bg-surface-900/90 border border-surface-700/80 text-surface-100 hover:text-surface-50 text-sm font-semibold shadow-xl backdrop-blur-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:border-primary-500/40"
       >
         <MapPin className="w-4 h-4 text-primary-400" aria-hidden="true" />
         Inspect properties
@@ -168,14 +168,14 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ bridge }) => {
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-primary-500/15 text-primary-400 border border-primary-500/25">
             <span className="w-1.5 h-1.5 rounded-full bg-primary-400 animate-pulse" aria-hidden="true" /> Live Sandbox
           </span>
-          <h2 className="text-base font-bold text-white font-display mt-1">Property Intelligence Sandbox</h2>
+          <h2 className="text-base font-bold text-surface-50 font-display mt-1">Property Intelligence Sandbox</h2>
           <p className="text-surface-300 text-xs mt-0.5">Run Turf.js geodesic buffers and inspect scene parcels in real-time.</p>
         </div>
         <button
           type="button"
           onClick={() => setExpanded(false)}
           aria-label="Close sandbox panel"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-300 hover:text-white hover:bg-surface-800 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-300 hover:text-surface-50 hover:bg-surface-800 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -197,8 +197,8 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ bridge }) => {
               onClick={() => handleSelectWaypoint(idx)}
               className={`min-h-[44px] flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                 activeIndex === idx
-                  ? "bg-primary-600 text-white shadow-md shadow-primary-600/20"
-                  : "text-surface-300 hover:text-white hover:bg-surface-800"
+                  ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/20"
+                  : "text-surface-300 hover:text-surface-50 hover:bg-surface-800"
               }`}
             >
               {point.label}
@@ -208,7 +208,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ bridge }) => {
       </div>
 
       <div className="mt-3 rounded-xl bg-surface-950/80 border border-surface-800 p-3.5 relative z-10">
-        <div className="flex items-center gap-2 text-white">
+        <div className="flex items-center gap-2 text-surface-50">
           <MapPin className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
           <span className="font-bold text-xs">{selected.heading}</span>
         </div>
@@ -236,7 +236,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({ bridge }) => {
           type="button"
           onClick={handleRunBuffer}
           disabled={!canUseCanvas}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 disabled:cursor-not-allowed text-surface-50 text-xs font-bold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <ScanLine className="w-3.5 h-3.5" aria-hidden="true" /> Run 500m buffer
         </button>

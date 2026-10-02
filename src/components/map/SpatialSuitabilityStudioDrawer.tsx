@@ -33,9 +33,13 @@
  *   - lucide-react icons (Sliders, ShieldCheck, FileCheck2, Download, Copy, Check, Info, Sparkles, X, RefreshCw)
  *   - @/components/ui/Button, @/components/ui/Card, @/components/ui/Badge
  *   - @/components/ui/useToast (useToast)
+ *   - @/services/SpatialComputationService (coctFY2025 statutory matrix)
  *   - @/services/suitabilityDossierService (SuitabilityDossierService)
  *   - @/types/planning (HousingSuitabilityWeights, HousingSuitabilityScore)
  *   - @/types/dossier (DossierGenerationResponse, CryptographicVerificationCertificate)
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlayZone, MapOverlay)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *   - @/components/map/workspace/useWorkspaceEscapeDispatcher (ESCAPE_PRIORITY, useEscapeLayer)
  *
  * DATA FLOW:
  *   Input:
@@ -47,6 +51,13 @@
  *   - Initialized 2026-09-04 for CapeWise Suitability Studio & Cryptographic Dossier wave.
  *   - Strictly adheres to index.css design tokens (surface-*, primary-*, state-*).
  *   - Incorporates zero raw alert() calls; all notifications dispatched via useToast.
+ *   - 2026-10-02 (workspace composition): no longer `position: fixed` at the document
+ *     level with an invalid `z-40` and viewport-relative `max-h-[85vh]`. It is placed in
+ *     the workspace `bottom-right` zone via MapOverlayZone/MapOverlay, sized against the
+ *     published `--map-safe-height`, reports setSurfaceOpen('suitability-studio', isOpen)
+ *     for majorOverlay band exclusivity (INV-03), and dismisses via the `majorOverlay`
+ *     Escape layer. Stacking is the semantic `z-overlay`. It remains a non-blocking
+ *     region (no scrim), so aria-modal was intentionally not added.
  *
  * AI AGENT NOTES:
  *   - Coordinates must remain [longitude, latitude] in EPSG:4326 standard
@@ -76,9 +87,22 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { SuitabilityDossierService } from '@/services/suitabilityDossierService';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
 import type { HousingSuitabilityWeights, HousingSuitabilityScore } from '@/types/planning';
 import type { DossierGenerationResponse, CryptographicVerificationCertificate } from '@/types/dossier';
+import { MapOverlay, MapOverlayZone } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import {
+  ESCAPE_PRIORITY,
+  useEscapeLayer,
+} from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
+
+/**
+ * Placement id declared in workspaceGeometry's OVERLAY_PLACEMENTS (category
+ * MAJOR_OVERLAY, zone bottom-right) and in MAJOR_OVERLAY_IDS.
+ */
+const SUITABILITY_PLACEMENT_ID = 'suitability-studio';
 
 interface SpatialSuitabilityStudioDrawerProps {
   isOpen: boolean;
@@ -104,6 +128,17 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'mcda' | 'dossier' | 'verify'>('mcda');
+
+  // Report lifecycle to the overlay registry (majorOverlay band exclusivity,
+  // INV-03) and dismiss through the single workspace Escape dispatcher rather
+  // than a private keydown listener.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(SUITABILITY_PLACEMENT_ID, isOpen);
+    return () => setSurfaceOpen(SUITABILITY_PLACEMENT_ID, false);
+  }, [isOpen, setSurfaceOpen]);
+  useEscapeLayer(SUITABILITY_PLACEMENT_ID, ESCAPE_PRIORITY.majorOverlay, onClose, isOpen);
+
   const [weights, setWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [isGeneratingDossier, setIsGeneratingDossier] = useState<boolean>(false);
@@ -275,16 +310,19 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
   if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, y: 20, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 20, scale: 0.98 }}
-        transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="fixed z-40 bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-surface-50/95 dark:border-surface-800/80 dark:bg-surface-900/95 shadow-2xl backdrop-blur-md overflow-hidden"
-        role="region"
-        aria-label="Spatial Suitability Studio & Cryptographic Dossier Center"
-      >
+    <MapOverlayZone zone="bottom-right" className="z-overlay">
+      <MapOverlay id={SUITABILITY_PLACEMENT_ID}>
+        <AnimatePresence>
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            style={{ maxHeight: 'var(--map-safe-height, 85vh)' }}
+            className="flex flex-col w-full sm:w-[36rem] max-w-full rounded-2xl border border-surface-200/80 bg-surface-50/95 dark:border-surface-800/80 dark:bg-surface-900/95 shadow-2xl backdrop-blur-md overflow-hidden"
+            role="region"
+            aria-label="Spatial Suitability Studio & Cryptographic Dossier Center"
+          >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-850/60">
           <div className="flex items-center gap-3">
@@ -371,7 +409,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         </div>
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
           {/* TAB 1: MCDA STUDIO */}
           {activeTab === 'mcda' && (
             <>
@@ -432,7 +470,12 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-surface-500 dark:text-surface-400">Est. Rates</span>
                     <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                      R {Math.round(((activeParcel.valuationZar || 4200000) * 0.0126) / 12).toLocaleString()}/mo
+                      R {Math.round(
+                        SpatialComputationService.coctFY2025(
+                          activeParcel.valuationZar || 4200000,
+                          activeParcel.zoningCode || 'GB1'
+                        ).monthlyPropertyRatesZar
+                      ).toLocaleString()}/mo
                     </span>
                   </div>
                 </div>
@@ -823,6 +866,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
           )}
         </div>
       </motion.div>
-    </AnimatePresence>
+        </AnimatePresence>
+      </MapOverlay>
+    </MapOverlayZone>
   );
 };

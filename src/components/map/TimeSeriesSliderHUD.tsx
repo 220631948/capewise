@@ -19,10 +19,10 @@
  *     insight note)
  *
  * ARCHITECTURE ROLE:
- *   Overlay HUD mounted over the map (bottom center). The parent map owns
- *   the year state and applies it to layer/transaction filters; this
- *   component is the controller + display. Exports its prop/type contract
- *   for the parent.
+ *   Overlay HUD placed by the map workspace in the bottom-center contextual
+ *   band. The parent map owns the year state and applies it to layer/transaction
+ *   filters; this component is the controller + display and only declares which
+ *   zone it lives in. Exports its prop/type contract for the parent.
  *
  * KEY ELEMENTS:
  *   - TimeSeriesSliderHUD (exported React.FC)
@@ -32,13 +32,18 @@
  * DEPENDENCIES:
  *   - motion/react (motion, AnimatePresence); lucide-react icons
  *   - @/lib/utils (cn)
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlayZone, MapOverlay)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *   - @/components/map/workspace/useWorkspaceEscapeDispatcher
+ *     (ESCAPE_PRIORITY, useEscapeLayer)
  *
  * DATA FLOW:
  *   Input:
  *     selectedYear + isOpen / mode / filterStrategy props and callbacks.
  *   Output:
  *     onYearChange(year | null), onModeChange(mode), onFilterStrategyChange
- *     (strategy); no storage or network access.
+ *     (strategy); 'time-series-hud' open/closed reports to the overlay
+ *     registry; no storage or network access.
  *
  * CHANGE NOTES:
  *   - activeYear defaults to MAX_YEAR (2026) when selectedYear is null,
@@ -46,11 +51,28 @@
  *   - Playback uses a ref (activeYearRef) to avoid stale-closure ticks.
  *   - Benchmark lookup picks the nearest year <= activeYear.
  *   - Layout: Minimized state auto-sizes to compact chip avoiding bottom-dock collisions.
+ *   - 2026-10-02 (workspace composition): no longer self-positions. The old
+ *     `absolute bottom-6 left-1/2 -translate-x-1/2 z-30` centered the HUD on the
+ *     whole canvas, so a 540px card landed on the MapLibre scale control, the
+ *     bottom-right control column and the status rail. It now renders inside
+ *     MapOverlayZone(zone="bottom-center") + MapOverlay(id="time-series-hud"),
+ *     which is inset by the corner rails and stacked with the other
+ *     bottom-center occupants, and carries the semantic `z-panel` level.
+ *     Width is now `w-full` capped by the zone instead of `w-[92vw]`.
+ *   - 2026-10-02: Escape is resolved by the workspace dispatcher via
+ *     useEscapeLayer(id, ESCAPE_PRIORITY.contextualTool, …) instead of a private
+ *     window keydown listener; the surface reports itself open to the overlay
+ *     registry for its whole visible lifetime so the contextual-tool band can
+ *     elect a single owner. The legacy `capewise:hud:exclusive-expand`
+ *     subscription is retained until that bus is retired.
  *
  * AI AGENT NOTES:
  *   - null vs a year is meaningful (null = "show all history") - preserve it.
  *   - Keep benchmark numbers labeled as CoCT reference values.
  *   - Playback interval = 1200ms / playbackSpeed; stop timers on cleanup.
+ *   - Do not reintroduce a bottom offset or a translateX centre here: the zone
+ *     owns both, and the HUD would collide with spatial-action-hud.
+ *   - Never mount another Escape dispatcher; AppLayout owns the single one.
  * ============================================================
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -70,6 +92,15 @@ import {
   Sliders
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { MapOverlay, MapOverlayZone } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import {
+  ESCAPE_PRIORITY,
+  useEscapeLayer,
+} from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
+
+/** Placement id declared in workspaceGeometry OVERLAY_PLACEMENTS (bottom-center). */
+const TIME_SERIES_PLACEMENT_ID = 'time-series-hud';
 
 export type TimeSeriesTargetMode = 'all' | 'transactions' | 'urban_layers';
 export type TimeSeriesFilterStrategy = 'exact' | 'cumulative' | 'range';
@@ -169,25 +200,40 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
     onYearChange(null);
   }, [onYearChange]);
 
-  // Exclusive HUD and Escape handling
+  // Legacy HUD expansion-exclusion bus (its retirement is tracked separately in
+  // docs/ui-ux/map-workspace-composition.md §Deferred): keep minimising when
+  // another surface claims the canvas.
   useEffect(() => {
     const handleExclusive = (e: any) => {
       if (e.detail?.source && e.detail.source !== 'time-series') {
         setIsMinimized(true);
       }
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isMinimized) {
-        setIsMinimized(true);
-      }
-    };
     window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isMinimized]);
+  }, []);
+
+  // Occupancy bus lifecycle: the HUD reports itself open for its whole visible
+  // lifetime (minimised or expanded), because even the compact chip occupies the
+  // bottom-center band. That lets EXCLUSIVE_BANDS.contextualTool elect a single
+  // owner instead of the chip and spatial-action-hud both floating there.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(TIME_SERIES_PLACEMENT_ID, isOpen);
+    return () => setSurfaceOpen(TIME_SERIES_PLACEMENT_ID, false);
+  }, [isOpen, setSurfaceOpen]);
+
+  // Escape is resolved by the single workspace dispatcher mounted by AppLayout.
+  // This layer only claims the key while the card is actually expanded, and
+  // keeps the previous semantics: Escape minimises, it does not unmount.
+  useEscapeLayer(
+    TIME_SERIES_PLACEMENT_ID,
+    ESCAPE_PRIORITY.contextualTool,
+    () => setIsMinimized(true),
+    isOpen && !isMinimized
+  );
 
   // Lookup benchmark details for current year or nearest lower year
   const benchmarkYear = Object.keys(YEARLY_BENCHMARKS)
@@ -199,7 +245,11 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center select-none">
+    <MapOverlayZone zone="bottom-center">
+      <MapOverlay
+        id={TIME_SERIES_PLACEMENT_ID}
+        className="z-panel flex w-full flex-col items-center select-none"
+      >
       <AnimatePresence mode="wait">
         {isMinimized ? (
           // Minimized Compact Chip
@@ -254,7 +304,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="w-[92vw] sm:w-[540px] max-w-lg bg-surface-950/95 border border-surface-800/90 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-2xl text-surface-100 flex flex-col gap-3.5"
+            className="w-full max-w-[540px] bg-surface-950/95 border border-surface-800/90 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-2xl text-surface-100 flex flex-col gap-3.5"
           >
             {/* Header / Mode & Controls */}
             <div className="flex items-center justify-between border-b border-surface-800/80 pb-3 gap-2">
@@ -534,6 +584,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+      </MapOverlay>
+    </MapOverlayZone>
   );
 };

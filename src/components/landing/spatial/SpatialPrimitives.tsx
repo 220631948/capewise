@@ -278,7 +278,7 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
     </span>
     <h2
       id={id}
-      className="mb-4 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl"
+      className="mb-4 font-display text-3xl font-bold tracking-tight text-balance text-surface-50 sm:text-4xl md:text-5xl"
     >
       {title}
     </h2>

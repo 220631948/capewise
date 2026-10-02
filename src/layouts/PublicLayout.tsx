@@ -55,17 +55,17 @@ export const PublicLayout: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-toast focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-toast focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-surface-50 focus:shadow-lg"
       >
         Skip to main content
       </a>
       <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
           <Link to="/" aria-label="CapeWise GIS Beta — Urban Property Intelligence" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-            <div className="w-10 h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
+            <div className="w-10 h-10 bg-primary-600 rounded-xl flex items-center justify-center text-surface-50 shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-6 w-6" />
             </div>
-            <div className="font-bold text-white leading-none tracking-tighter text-lg hidden sm:block font-display">
+            <div className="font-bold text-surface-50 leading-none tracking-tighter text-lg hidden sm:block font-display">
               CapeWise GIS
               <span className="ml-2 inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
               <br/><span className="text-surface-300 font-light text-[11px] uppercase tracking-[0.2em]">Urban Property Intelligence</span>
@@ -73,12 +73,14 @@ export const PublicLayout: React.FC = () => {
           </Link>
           <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
             <Link to="/app/map" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <a href="#pricing" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Pricing</a>
+            <a href="#faq" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">FAQ</a>
             <Link to="/sources" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
           </nav>
           <div className="flex items-center gap-4">
             {user ? (
               <div className="flex items-center gap-3">
-                <Button asChild className="rounded-full bg-primary-600 hover:bg-primary-500 text-white font-bold px-6 shadow-xl border-0">
+                <Button asChild className="rounded-full bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold px-6 shadow-xl border-0">
                   <Link to="/app/map">Workbench</Link>
                 </Button>
                 <Button 
@@ -90,17 +92,17 @@ export const PublicLayout: React.FC = () => {
                     }
                   }}
                   variant="outline" 
-                  className="rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-white font-semibold px-4 shadow-xl"
+                  className="rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-surface-50 font-semibold px-4 shadow-xl"
                 >
                   Sign Out
                 </Button>
               </div>
             ) : (
               <>
-                <Button variant="ghost" asChild className="hidden sm:inline-flex text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
+                <Button variant="ghost" asChild className="hidden sm:inline-flex text-surface-200 hover:text-surface-50 hover:bg-surface-800 font-semibold text-xs">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="bg-primary-600 hover:bg-primary-500 text-white font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
+                <Button asChild className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
                   <Link to="/register-tenant">Get Started</Link>
                 </Button>
               </>
@@ -117,6 +119,18 @@ export const PublicLayout: React.FC = () => {
           >
             Live Map
           </Link>
+          <a
+            href="#pricing"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Pricing
+          </a>
+          <a
+            href="#faq"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            FAQ
+          </a>
           <Link
             to="/sources"
             className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -146,8 +160,8 @@ export const PublicLayout: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-6 text-xs font-bold text-surface-300 uppercase tracking-wider font-mono">
-            <Link to="/app/map" className="rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-            <Link to="/sources" className="rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
+            <Link to="/app/map" className="rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
+            <Link to="/sources" className="rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <span className="w-1 h-1 bg-surface-700 rounded-full" />
             <span className="text-emerald-400 font-bold">100% Online</span>
           </div>

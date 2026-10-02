@@ -250,8 +250,20 @@ export default defineConfig(({mode}) => {
         ],
       },
       proxy: {
-        '/api/cct-cadastre': { target: 'https://citymaps.capetown.gov.za', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/cct-cadastre/, '') }, '/api': {
-          target: 'http://localhost:3000',
+        '/api/cct-cadastre': { target: 'https://citymaps.capetown.gov.za', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/cct-cadastre/, '') },
+        '/api': {
+          target: process.env.VITE_API_BASE_URL || 'http://localhost:3088',
+          changeOrigin: true,
+          secure: false,
+        },
+      },
+    },
+    preview: {
+      port: 4174,
+      proxy: {
+        '/api/cct-cadastre': { target: 'https://citymaps.capetown.gov.za', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/cct-cadastre/, '') },
+        '/api': {
+          target: process.env.VITE_API_BASE_URL || 'http://localhost:3088',
           changeOrigin: true,
           secure: false,
         },

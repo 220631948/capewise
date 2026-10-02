@@ -55,8 +55,9 @@
  * AI AGENT NOTES:
  *   - Do not add per-component pixel offsets here; add a zone or adjust the
  *     placement contract in workspaceGeometry.ts.
- *   - z-index comes from the existing semantic scale only (--z-hud .. --z-toast);
- *     never introduce a raw large integer to win a stacking argument.
+ *   - z-index comes from the existing semantic scale only (--z-index-hud ..
+ *     --z-index-toast); never introduce a raw large integer to win a stacking
+ *     argument.
  * ============================================================
  */
 import React, { type CSSProperties, type ReactNode } from 'react';

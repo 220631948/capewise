@@ -51,6 +51,7 @@ import {
   GoogleAIBackend,
   InferenceMode,
 } from 'firebase/ai';
+import { getAuthHeaders } from '@/utils/authHeaders';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -202,7 +203,7 @@ async function generateCloudText(
   console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`);
   const response = await fetch('/api/gemini', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAuthHeaders(),
     body: JSON.stringify({
       action: 'chat',
       payload: { prompt, systemInstruction, model },
@@ -233,7 +234,7 @@ async function* streamViaProxy(
   console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${model})...`);
   const response = await fetch('/api/gemini', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAuthHeaders(),
     body: JSON.stringify({
       action: 'chat',
       payload: { prompt, systemInstruction, model, stream: true },

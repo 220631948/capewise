@@ -106,8 +106,8 @@ const PERSONAS: PersonaSolution[] = [
       "Automated environmental & flood overlay screening",
       "Nearby amenity walkability & infrastructure scoring",
     ],
-    statMetric: "4.2x",
-    statLabel: "Faster Feasibility",
+    statMetric: "4",
+    statLabel: "Zoning envelope checks",
     statAccent: "primary",
     ctaText: "Explore Developer Tools",
     ctaLink: "/app/map",
@@ -134,8 +134,8 @@ const PERSONAS: PersonaSolution[] = [
       "Comparable sales clustering with distance weighting",
       "Exportable Excel & CSV valuation workbooks",
     ],
-    statMetric: "99.8%",
-    statLabel: "CoCT Parcel Match",
+    statMetric: "3",
+    statLabel: "Statutory valuation bands",
     statAccent: "emerald",
     ctaText: "Test Valuation Engine",
     ctaLink: "/app/analytics",
@@ -153,17 +153,17 @@ const PERSONAS: PersonaSolution[] = [
     role: "Conveyancers & Legal",
     badge: "SHA-256 Verified",
     icon: Scale,
-    headline: "Immutable evidence records and verifiable due diligence packages",
+    headline: "Traceable records and exportable due-diligence packages",
     description:
-      "Ensure 100% auditable provenance from official City of Cape Town and Surveyor-General source extracts to final legal opinion. Every report snapshot is cryptographically sealed with SHA-256 digests.",
+      "Keep a consistent chain from the City of Cape Town source extract to the exported record, with a SHA-256 digest computed in your browser for the snapshot you are viewing.",
     capabilities: [
-      "Zero-orphan claim preflight quality gates",
-      "Cryptographically sealed PDF due diligence reports",
-      "Historical deed transaction timeline inspection",
-      "Official Surveyor-General erf diagram cross-referencing",
+      "Source-to-export consistency checks",
+      "Browser-computed SHA-256 snapshot digests",
+      "Property dossier PDF export",
+      "Algolia cadastre & address resolution",
     ],
-    statMetric: "100%",
-    statLabel: "Provenance Trail",
+    statMetric: "SHA-256",
+    statLabel: "Seal computed in your browser",
     statAccent: "cyan",
     ctaText: "View Evidence Workbench",
     ctaLink: "/app/dashboard",
@@ -185,17 +185,17 @@ const PERSONAS: PersonaSolution[] = [
     role: "Town Planners & GIS",
     badge: "EPSG:4326",
     icon: Compass,
-    headline: "High-precision spatial analysis and OGC data stream integration",
+    headline: "Precise spatial analysis against live cadastral and zoning layers",
     description:
-      "Stream live vector tiles, WFS services, and GeoJSON overlays with zero CORS lag. Reproject Hartebeesthoek94 (Lo19/Lo27) coordinates on the fly and generate custom Python/GeoPandas notebooks.",
+      "Query live City of Cape Town ArcGIS REST layers and GeoJSON overlays, then run geodesic buffer and intersection analysis locally in EPSG:4326 — no server round-trip for the geometry.",
     capabilities: [
       "Geodesic buffer computation with Turf.js offline",
-      "ArcGIS REST / OGC WFS feature streaming",
+      "ArcGIS REST feature streaming from CoCT",
       "Custom GeoJSON layer imports with dynamic styling",
-      "Zero-token offline Python & Jupyter code generation",
+      "Client-side intersection and overlap filtering",
     ],
-    statMetric: "< 10ms",
-    statLabel: "Local Query Latency",
+    statMetric: "EPSG:4326",
+    statLabel: "Storage & interchange standard",
     statAccent: "amber",
     ctaText: "Launch Spatial Map",
     ctaLink: "/app/map",
@@ -203,11 +203,11 @@ const PERSONAS: PersonaSolution[] = [
     erfNumber: "Erf 2045",
     zoningCode: "GB5",
     spatialPipeline: [
-      "Hartebeesthoek94 Reproject",
-      "ArcGIS REST Stream",
+      "Live ArcGIS REST Query",
+      "Local Geodesic Buffer",
       "Offline GeoJSON Filter",
     ],
-    enginePill: "Lo19/Lo27 On-The-Fly Reprojection",
+    enginePill: "Turf.js in-browser computation",
     accentClass: "border-amber-500/40 bg-amber-500/5",
     iconBg: "bg-amber-500/10",
     iconColor: "text-amber-400",
@@ -260,8 +260,8 @@ export const CustomerSolutionsSection: React.FC = () => {
                 onClick={() => setActivePersona(p.id)}
                 className={`flex min-h-[44px] items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:px-5 sm:text-sm ${
                   isSelected
-                    ? "scale-105 border-primary-500/60 bg-primary-600 text-white shadow-xl shadow-primary-600/25"
-                    : "border-surface-800 bg-surface-900 text-surface-200 hover:bg-surface-800 hover:text-white"
+                    ? "scale-105 border-primary-500/60 bg-primary-600 text-surface-50 shadow-xl shadow-primary-600/25"
+                    : "border-surface-800 bg-surface-900 text-surface-200 hover:bg-surface-800 hover:text-surface-50"
                 }`}
               >
                 <PIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -295,7 +295,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                 <LayerChip label={current.enginePill} color="primary" />
               </div>
 
-              <h3 className="mb-3 font-display text-xl font-bold text-white sm:text-2xl">
+              <h3 className="mb-3 font-display text-xl font-bold text-surface-50 sm:text-2xl">
                 {current.headline}
               </h3>
               <p className="mb-6 text-sm leading-relaxed text-surface-300 sm:text-base">
@@ -319,14 +319,14 @@ export const CustomerSolutionsSection: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3 border-t border-surface-800/60 pt-5">
                 <Link
                   to={current.ctaLink}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-primary-600/20 transition-all hover:scale-105 hover:bg-primary-500 active:scale-95 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-6 py-2.5 text-xs font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-all hover:scale-105 hover:bg-primary-500 active:scale-95 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {current.ctaText}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/register-tenant"
-                  className="inline-flex min-h-[44px] items-center rounded-xl border border-surface-700 bg-surface-800 px-6 py-2.5 text-xs font-semibold text-surface-100 transition-all hover:bg-surface-700 hover:text-white sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center rounded-xl border border-surface-700 bg-surface-800 px-6 py-2.5 text-xs font-semibold text-surface-100 transition-all hover:bg-surface-700 hover:text-surface-50 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Start Organization Trial
                 </Link>

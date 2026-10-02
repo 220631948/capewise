@@ -13,10 +13,11 @@
  *   - Expose useEscapeLayer() for components to register a dismiss handler
  *
  * ARCHITECTURE ROLE:
- *   Overlay lifecycle coordination. Mounted by MapPage via
- *   useWorkspaceEscapeDispatcher(); individual surfaces register themselves.
- *   Priority order mirrors the canonical Escape hierarchy: modal, major
- *   overlay, search, contextual tool, primary tool, utility, detail, dock.
+ *   Overlay lifecycle coordination for every /app route. Mounted once by
+ *   AppLayout (the authenticated shell, which also owns OmniSearchPalette);
+ *   individual surfaces register themselves via useEscapeLayer(). Priority
+ *   order mirrors the canonical Escape hierarchy: modal, major overlay,
+ *   search, contextual tool, primary tool, utility, detail, dock.
  *
  * KEY ELEMENTS:
  *   - ESCAPE_PRIORITY (named levels)
@@ -34,6 +35,10 @@
  *     layer so late-registered listeners cannot also react.
  *   - Layers live outside React state on purpose: registering must not
  *     re-render the workspace on every mount/unmount.
+ *   - 2026-10-02: mounting moved from MapPage to AppLayout, because
+ *     OmniSearchPalette is shell chrome available on every /app route and it
+ *     registers a `search` layer. The listener is reference-counted so two
+ *     mounts can never install two listeners.
  *
  * AI AGENT NOTES:
  *   - A component that still adds its own window Escape listener defeats this
@@ -81,20 +86,38 @@ export function selectEscapeLayer(activeIds?: Set<string>): EscapeLayer | null {
   return winner;
 }
 
-/** Install the one window listener. Mount exactly once, from the workspace root. */
+/**
+ * Install the one window listener. Mounted by AppLayout (the authenticated
+ * shell) so every /app route — including the header search palette on non-map
+ * pages — has a dispatcher. Reference-counted so a second mount can never
+ * install a second listener and let two layers answer one Escape.
+ */
+let dispatcherMounts = 0;
+let dispatcherTeardown: (() => void) | null = null;
+
 export function useWorkspaceEscapeDispatcher(): void {
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      const winner = selectEscapeLayer();
-      if (!winner) return;
-      event.preventDefault();
-      event.stopPropagation();
-      winner.handler();
+    dispatcherMounts += 1;
+    if (!dispatcherTeardown) {
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        const winner = selectEscapeLayer();
+        if (!winner) return;
+        event.preventDefault();
+        event.stopPropagation();
+        winner.handler();
+      };
+      window.addEventListener('keydown', onKeyDown);
+      dispatcherTeardown = () => window.removeEventListener('keydown', onKeyDown);
+    }
+    return () => {
+      dispatcherMounts -= 1;
+      if (dispatcherMounts === 0 && dispatcherTeardown) {
+        dispatcherTeardown();
+        dispatcherTeardown = null;
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 }
 

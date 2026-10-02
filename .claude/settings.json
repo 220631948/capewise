@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run lint)",
+      "Bash(npm run test:security)",
+      "Bash(npm run test:cct)",
+      "Bash(npm run test:planning)",
+      "Bash(npx tsc --noEmit)",
+      "Bash(npx eslint --quiet \"src/\")",
+      "Bash(npx tsx scripts/poc6-demo.ts)",
+      "Bash(git status)",
+      "Bash(git diff)",
+      "Bash(git log)",
+      "Bash(git show)",
+      "Bash(git rev-parse)",
+      "Bash(git branch)",
+      "Bash(git stash list)"
+    ],
+    "deny": [
+      "Bash(git push --force)",
+      "Bash(git push -f)",
+      "Bash(git reset --hard)",
+      "Bash(git clean -f)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./functions/.env*)",
+      "Read(./secrets/**)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)"
+    ]
+  }
+}

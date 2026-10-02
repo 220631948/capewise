@@ -15,9 +15,11 @@
  *   - Display copyright and data attribution
  *
  * ARCHITECTURE ROLE:
- *   Subordinate spatial telemetry bar mounted bottom-left of the map canvas
- *   inside MapPage. Ensures full spatial transparency without obstructing
- *   parcels.
+ *   Subordinate spatial telemetry bar placed in the workspace's bottom-left
+ *   STATUS band of the map canvas. It composes through the map-workspace
+ *   overlay system (MapOverlay + the published --map-safe-* contract) instead
+ *   of measuring or offsetting itself, so it can never cover parcels, the
+ *   MapLibre scale control, or the bottom-left utility column.
  *
  * KEY ELEMENTS:
  *   - MapStatusHUD (exported functional component)
@@ -27,28 +29,51 @@
  *   - react, lucide-react (Globe, Info, ChevronUp, ChevronDown)
  *   - @/lib/utils (cn)
  *   - motion/react (AnimatePresence, motion)
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlay) for placement,
+ *     yield-on-major-overlay, and the data-overlay-id QA tag
+ *   - @/store/overlayRegistryStore (useOverlayRegistry) for surface lifecycle
  *
  * DATA FLOW:
  *   Input:
  *     latitude, longitude, zoom, activeLayers via props.
  *   Output:
- *     Rendered telemetry bar with expandable layer legend popover.
+ *     Rendered telemetry bar with expandable layer legend popover; reports
+ *     'map-status-hud' open/closed to the overlay registry while the legend is
+ *     expanded.
  *
  * CHANGE NOTES:
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3).
+ *   - 2026-10-02 (workspace composition): replaced the raw
+ *     `absolute bottom-4 left-4 z-20` offsets with the declared
+ *     `map-status-hud` placement. Position now derives from
+ *     --map-safe-bottom / --map-safe-left (so it clears the 32px viewport
+ *     status rail instead of sitting under it) and stacking uses the semantic
+ *     `z-hud` level. The legend expansion is reported to the overlay registry
+ *     as surface lifecycle.
  *
  * AI AGENT NOTES:
  *   - Always label CRS as EPSG:4326 (statutory DB boundary)
  *   - Design system tokens only (surface-*, primary-*, state-*)
  *   - Minimum text size 11px (text-meta) for WCAG readability
+ *   - This surface deliberately does NOT render its own MapOverlayZone: the
+ *     bottom-left column already exists in MapPage (map-legend /
+ *     layer-attribution / recent-activity) and a second column anchored to the
+ *     same corner would collide with it. Move this element inside that existing
+ *     zone to drop the inline inset entirely.
+ *   - No private Escape listener here: the mini-legend is a plain toggle. If
+ *     dismiss-by-Escape is ever wanted, register
+ *     useEscapeLayer('map-status-hud', ESCAPE_PRIORITY.utility, …) — never add
+ *     another window keydown listener (AppLayout owns the one dispatcher).
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Globe, Info, ChevronUp, ChevronDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
+import { MapOverlay } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
 export interface MapStatusHUDProps {
   /** Current latitude */
@@ -65,6 +90,14 @@ export interface MapStatusHUDProps {
   style?: React.CSSProperties;
 }
 
+/**
+ * Placement id declared in workspaceGeometry's OVERLAY_PLACEMENTS
+ * (category STATUS, zone bottom-left, mobileMode hide). MapOverlay reads the
+ * same record for stacking/yield/mobile semantics, so this component never
+ * restates a pixel offset.
+ */
+const MAP_STATUS_HUD_PLACEMENT_ID = 'map-status-hud';
+
 export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
   latitude,
   longitude,
@@ -76,13 +109,24 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
 }) => {
   const [legendOpen, setLegendOpen] = useState(false);
 
+  // Lifecycle: an expanded mini-legend claims extra canvas height, so it is
+  // reported to the occupancy bus the same way every other surface reports
+  // itself (mirrors OmniSearchPalette). Cleanup always releases the slot.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(MAP_STATUS_HUD_PLACEMENT_ID, legendOpen);
+    return () => setSurfaceOpen(MAP_STATUS_HUD_PLACEMENT_ID, false);
+  }, [legendOpen, setSurfaceOpen]);
+
   return (
-    <div
-      style={style}
-      className={cn(
-        'absolute bottom-4 left-4 z-20 flex flex-col items-start gap-1.5 pointer-events-auto select-none',
-        className
-      )}
+    <MapOverlay
+      id={MAP_STATUS_HUD_PLACEMENT_ID}
+      className={cn('absolute z-hud flex flex-col items-start gap-1.5 select-none', className)}
+      style={{
+        bottom: 'var(--map-safe-bottom)',
+        left: 'var(--map-safe-left)',
+        ...style,
+      }}
     >
       {/* Expandable Mini Legend */}
       <AnimatePresence>
@@ -163,6 +207,6 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
           </>
         )}
       </div>
-    </div>
+    </MapOverlay>
   );
 };

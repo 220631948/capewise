@@ -32,6 +32,8 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation using gemini-3-flash-preview per
  *     GEMINI.md §2 and Decision D17.
+ *   - 2026-10-01: Added planning intelligence tools (planning_prescreen, parcel_potential,
+ *     accessibility_isochrones, climate_resilience) and environmental tools to SYSTEM_PROMPT.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -64,7 +66,21 @@ Available tools in the registry:
    Input: { mode: 'search' | 'reverse', query?: string, lat?: number, lon?: number }
 8. stac_sentinel_ndvi: Computes 10m Sentinel-2 NDVI vegetative health over a bbox or point.
    Input: { bbox?: [minLng, minLat, maxLng, maxLat], center?: [lng, lat], maxCloudCoverPercent?: number }
-9. evidence_compile: Terminal step that synthesizes and cross-references all evidence items.
+9. env_solar: Evaluates solar irradiance flux and rooftop solar potential via Google Solar API.
+   Input: { center: [lng, lat] }
+10. env_airquality: Retrieves real-time and modelled air quality indicators (PM2.5, PM10, AQI).
+   Input: { center: [lng, lat] }
+11. neighborhood_profile: Analyzes neighborhood amenity catchments (800m, 1500m, 3000m) across 12 civic categories.
+   Input: { center: [lng, lat], radiusMeters?: number }
+12. planning_prescreen: Evaluates proposed development (units, floor area, height, parking) against CoCT statutory zoning bylaws.
+   Input: { erfNumber?: string, parcelId?: string, proposedLandUse?: string, floorArea?: number, units?: number, height?: number }
+13. parcel_potential: Calculates composite 0-100 urban development potential score with statutory breakdown.
+   Input: { erfNumber?: string, parcelId?: string, coordinates?: [lng, lat] }
+14. accessibility_isochrones: Computes 5, 10, 15-minute topological pedestrian walksheds and civic service coverage.
+   Input: { origin: [lng, lat], intervalsMinutes?: number[] }
+15. climate_resilience: Assesses parcel multi-hazard exposure to floodlines (Keysers River), WUI wildfire, and heat stress.
+   Input: { erfNumber?: string, parcelId?: string, coordinates?: [lng, lat] }
+16. evidence_compile: Terminal step that synthesizes and cross-references all evidence items.
    Input: { query: string }
 
 PLANNING RULES:

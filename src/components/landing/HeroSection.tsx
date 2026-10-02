@@ -55,6 +55,12 @@
  *     accessible route navigation via HeroCopy and CTA Link components
  *
  * CHANGE NOTES:
+ *   - 2026-10-02: hero copy rewritten to lead with the actual job-to-be-done
+ *     ("Search an erf. Understand its place in Cape Town.") instead of generic
+ *     jargon; secondary CTA now routes to /register-tenant (the previous
+ *     /app/planning target is behind RequireAuth and dead-ends for visitors);
+ *     eyebrow no longer claims the unverified "MPBL Planning & C3 Observatory";
+ *     H1 uses text-surface-50 instead of text-white (AGENTS.md §9).
  *   - 2026-09-10: Full redesign — split-layout with left narrative panel, right
  *     map canvas, bottom spatial command HUD, floating inspect cards.
  *   - 2026-09-10: Fixed all broken imports: ShieldCheck, ArrowRight, Button,
@@ -333,7 +339,7 @@ export const HeroSection: React.FC = () => {
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-200 backdrop-blur-sm">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-400" aria-hidden="true" />
-              MPBL Planning & C3 Observatory
+              City of Cape Town · WGS84 EPSG:4326
             </span>
           </motion.div>
 
@@ -342,11 +348,11 @@ export const HeroSection: React.FC = () => {
             initial={reduceMotion ? false : { opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={reduceMotion ? { duration: 0 } : { delay: 0.1, duration: 0.6 }}
-            className="mb-5 font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-balance text-white drop-shadow-lg sm:text-5xl lg:text-6xl xl:text-[4.25rem]"
+            className="mb-5 font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-balance text-surface-50 drop-shadow-lg sm:text-5xl lg:text-6xl xl:text-[4.25rem]"
           >
-            Evidence-Led Spatial Intelligence &amp;{" "}
+            Search an erf. Understand{" "}
             <span className="text-transparent bg-clip-text bg-gradient-to-br from-primary-200 via-primary-400 to-cyan-400">
-              Urban Property Due Diligence.
+              its place in Cape Town.
             </span>
           </motion.h1>
 
@@ -357,9 +363,9 @@ export const HeroSection: React.FC = () => {
             transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.5 }}
             className="mb-8 max-w-xl text-base font-light leading-relaxed text-balance text-surface-200 sm:text-lg drop-shadow"
           >
-            Reconcile municipal property valuations, statutory zoning constraints,
-            C3 infrastructure data, and deterministic spatial buffers — all in one
-            evidence-led intelligence canvas.
+            Cadastral records, zoning and statutory rates for the City of Cape
+            Town on one live map — with the buffers, envelopes and context that
+            turn a record into a decision.
           </motion.p>
 
           {/* CTA group */}
@@ -372,7 +378,7 @@ export const HeroSection: React.FC = () => {
             <Button
               asChild
               size="lg"
-              className="min-h-[48px] rounded-xl border-0 bg-primary-600 px-7 py-3.5 text-base font-bold text-white shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="min-h-[48px] rounded-xl border-0 bg-primary-600 px-7 py-3.5 text-base font-bold text-surface-50 shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Link to="/app/map">
                 Launch Live Map Workspace
@@ -385,8 +391,8 @@ export const HeroSection: React.FC = () => {
               variant="outline"
               className="min-h-[48px] rounded-xl border border-cyan-500/40 px-7 py-3.5 text-base font-semibold text-cyan-200 backdrop-blur-xl transition-transform hover:scale-105 hover:border-cyan-500/70 hover:bg-cyan-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
-              <Link to="/app/planning">
-                Planning Observatory
+              <Link to="/register-tenant">
+                Start free
                 <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
               </Link>
             </Button>
@@ -441,7 +447,7 @@ export const HeroSection: React.FC = () => {
                   <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />
                   {activePoint.label}
                 </p>
-                <h2 className="text-base font-bold text-white">{activePoint.heading}</h2>
+                <h2 className="text-base font-bold text-surface-50">{activePoint.heading}</h2>
               </div>
               <button
                 type="button"
@@ -484,8 +490,8 @@ export const HeroSection: React.FC = () => {
                   aria-pressed={spatialMode === "orbit"}
                   className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     spatialMode === "orbit"
-                      ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
-                      : "text-surface-300 hover:bg-surface-800/60 hover:text-white"
+                      ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/30"
+                      : "text-surface-300 hover:bg-surface-800/60 hover:text-surface-50"
                   }`}
                 >
                   <Globe className="h-3.5 w-3.5" aria-hidden="true" />
@@ -497,8 +503,8 @@ export const HeroSection: React.FC = () => {
                   aria-pressed={spatialMode === "district"}
                   className={`flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                     spatialMode === "district"
-                      ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
-                      : "text-surface-300 hover:bg-surface-800/60 hover:text-white"
+                      ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/30"
+                      : "text-surface-300 hover:bg-surface-800/60 hover:text-surface-50"
                   }`}
                 >
                   <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -579,7 +585,7 @@ export const HeroSection: React.FC = () => {
           <span className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-bold uppercase tracking-widest text-primary-400">
             Interactive GIS Sandbox
           </span>
-          <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
+          <h2 className="mt-2 font-display text-2xl font-bold text-surface-50 sm:text-3xl">
             Test Real-Time Spatial Computation
           </h2>
           <p className="mx-auto mt-1 max-w-xl text-sm text-surface-300">

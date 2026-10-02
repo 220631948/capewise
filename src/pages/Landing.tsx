@@ -5,7 +5,7 @@
  *   Public marketing landing page for CapeWise Urban Property Intelligence.
  *   Presents the hero with real-terrain 3D MapLibre backdrop, interactive
  *   live MVP GIS property sandbox, customer solution personas, feature grid,
- *   spatial story, workflow strip, pricing, and high-converting CTAs.
+ *   spatial story, workflow strip, and high-converting CTAs.
  *   Sections are separated by SectionDivider geographic context markers.
  *
  * RESPONSIBILITIES:
@@ -20,7 +20,7 @@
  * KEY ELEMENTS:
  *   - LandingPage (exported functional component)
  *   - Sections: HeroSection, CustomerSolutionsSection, FeatureCards,
- *     PricingSection, SpatialStorySection, SpatialWorkflowStrip, CTASection
+ *     SpatialMetricsStrip, SpatialStorySection, SpatialWorkflowStrip, CTASection
  *
  * DEPENDENCIES:
  *   - @/components/landing/* section components
@@ -31,8 +31,10 @@
  *   Output: Rendered landing sections with direct navigation paths
  *
  * CHANGE NOTES:
- *   - 2026-09-14: Code-split below-the-fold marketing sections with React.lazy
- *     to optimize initial landing bundle, FCP, and Lighthouse score to 100%.
+ *   - 2026-10-02: restored PricingSection (it had been removed on 2026-10-01
+ *     "for a /pricing route" that was never created) and added FaqSection.
+ *     Root now uses surface-950/surface-100 tokens instead of slate-950/white.
+ *   - 2026-10-01: Removed PricingSection — pricing moved to dedicated /pricing route. Added SpatialMetricsStrip for animated spatial intelligence telemetry.
  *   - 2026-09-10: Added SectionDivider geographic context markers between
  *     all major sections for spatial storytelling continuity.
  *   - 2026-09-09: AnnouncementBanner removed; AnalyticsPreview deleted;
@@ -46,80 +48,65 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense } from "react";
+import React from "react";
 import { HeroSection } from "@/components/landing/HeroSection";
+import { CustomerSolutionsSection } from "@/components/landing/CustomerSolutionsSection";
+import { FeatureCards } from "@/components/landing/FeatureCards";
+import { SpatialMetricsStrip } from "@/components/landing/SpatialMetricsStrip";
+import { SpatialStorySection } from "@/components/landing/SpatialStorySection";
+import { SpatialWorkflowStrip } from "@/components/landing/SpatialWorkflowStrip";
+import { PricingSection } from "@/components/landing/PricingSection";
+import { FaqSection } from "@/components/landing/FaqSection";
+import { CTASection } from "@/components/landing/CTASection";
 import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
-
-// Below-the-fold marketing sections: code-split with React.lazy to minimize initial JS payload
-const CustomerSolutionsSection = lazy(() =>
-  import("@/components/landing/CustomerSolutionsSection").then((m) => ({ default: m.CustomerSolutionsSection }))
-);
-const FeatureCards = lazy(() =>
-  import("@/components/landing/FeatureCards").then((m) => ({ default: m.FeatureCards }))
-);
-const PricingSection = lazy(() =>
-  import("@/components/landing/PricingSection").then((m) => ({ default: m.PricingSection }))
-);
-const SpatialMetricsStrip = lazy(() =>
-  import("@/components/landing/SpatialMetricsStrip").then((m) => ({ default: m.SpatialMetricsStrip }))
-);
-const SpatialStorySection = lazy(() =>
-  import("@/components/landing/SpatialStorySection").then((m) => ({ default: m.SpatialStorySection }))
-);
-const SpatialWorkflowStrip = lazy(() =>
-  import("@/components/landing/SpatialWorkflowStrip").then((m) => ({ default: m.SpatialWorkflowStrip }))
-);
-const CTASection = lazy(() =>
-  import("@/components/landing/CTASection").then((m) => ({ default: m.CTASection }))
-);
 
 export const LandingPage = () => {
   // Root is <div>, not <main> — PublicLayout already renders
   // <main id="main-content"> and nested main landmarks confuse AT navigation.
   return (
-    <div className="landing-dark-editorial relative min-h-screen overflow-x-hidden bg-slate-950 text-white selection:bg-primary-500/30">
+    <div className="landing-dark-editorial relative min-h-screen overflow-x-hidden bg-surface-950 text-surface-100 selection:bg-primary-500/30">
       <div className="relative z-10">
         <HeroSection />
 
-        <Suspense fallback={null}>
-          <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Industry Solutions · CoCT Cadastre · EPSG:4326" />
-          </div>
+        <div className="px-4 sm:px-6 py-2">
+          <SectionDivider label="Industry Solutions · CoCT Cadastre · EPSG:4326" />
+        </div>
 
-          <CustomerSolutionsSection />
+        <CustomerSolutionsSection />
 
-          <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Platform Architecture · ArcGIS REST · Turf.js" />
-          </div>
+        <div className="px-4 sm:px-6 py-2">
+          <SectionDivider label="Platform Architecture · ArcGIS REST · Turf.js" />
+        </div>
 
-          <FeatureCards />
+        <FeatureCards />
 
-          <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Spatial Intelligence at Scale · 340K+ Parcels · Turf.js" />
-          </div>
+        <div className="px-4 sm:px-6 py-2">
+          <SectionDivider label="Spatial Intelligence Telemetry · MapLibre GL · Real-time" />
+        </div>
 
-          <SpatialMetricsStrip />
+        <SpatialMetricsStrip />
 
-          <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Spatial Intelligence · GV2025 Roll · SHA-256" />
-          </div>
+        <div className="px-4 sm:px-6 py-2">
+          <SectionDivider label="Cape Town Spatial Story · Layer by Layer" />
+        </div>
 
-          <PricingSection />
+        <SpatialStorySection />
 
-          <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Cape Town Spatial Story · Layer by Layer" />
-          </div>
+        <div className="px-4 sm:px-6 py-2">
+          <SectionDivider label="Deterministic Spatial Compute Chain · POC 6" />
+        </div>
 
-          <SpatialStorySection />
+        <SpatialWorkflowStrip />
 
-          <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Deterministic Spatial Compute Chain · POC 6" />
-          </div>
+        <div className="px-4 sm:px-6 py-2">
+          <SectionDivider label="Pricing · ZAR · Verified Capabilities" />
+        </div>
 
-          <SpatialWorkflowStrip />
+        <PricingSection />
 
-          <CTASection />
-        </Suspense>
+        <FaqSection />
+
+        <CTASection />
       </div>
 
       {/* Subtle film-grain noise overlay (same-origin inline SVG; no third-party) */}

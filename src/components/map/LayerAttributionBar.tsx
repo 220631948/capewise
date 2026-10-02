@@ -16,8 +16,11 @@
  *   - Maintain EPSG:4326 coordinate attribution and legal compliance
  *
  * ARCHITECTURE ROLE:
- *   Mounted within MapPage viewport overlay; receives active layer state
- *   and callbacks from GeospatialProviderRegistry and injectedOpenDataLayers.
+ *   Composition-layer participant: MapPage mounts this bar inside
+ *   MapOverlayZone(zone="bottom-left") + MapOverlay(id="layer-attribution"), so
+ *   the workspace owns its position and stacking and this file owns only content
+ *   and local styling. Receives active layer state and callbacks from
+ *   GeospatialProviderRegistry and injectedOpenDataLayers.
  *
  * KEY ELEMENTS:
  *   - LayerAttributionBar (React.FC)
@@ -30,6 +33,8 @@
  *   - @/types/geospatialProvider (ProvenanceType, GeospatialLayerSource)
  *   - @/components/ui (Button, Badge)
  *   - @/lib/utils (cn)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry) for surface lifecycle
+ *   - @/components/gis/DataAttributionModal
  *
  * DATA FLOW:
  *   Input:
@@ -37,7 +42,9 @@
  *     onRemoveLayer: (layerId: string) => void
  *     onUpdateOpacity: (layerId: string, opacity: number) => void
  *   Output:
- *     Visual attribution tags and layer management events
+ *     Visual attribution tags and layer management events; 'layer-attribution'
+ *     open/closed reports to the overlay registry while the details drawer is
+ *     expanded.
  *
  * CHANGE NOTES:
  *   - Built to satisfy CapeWise Layer Lifecycle & Provenance Audit requirements
@@ -45,14 +52,33 @@
  *   - Fully accessible with ARIA live regions and keyboard navigation
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2.5) for WCAG 2.5.8 compliance.
  *   - 2026-09-09: Integrated DataAttributionModal for statutory open data licensing and provenance review.
+ *   - 2026-10-02 (workspace composition): deleted the self-assigned
+ *     `absolute bottom-8 left-14 z-20`. Those magic insets duplicated what the
+ *     bottom-left zone already computes from --map-safe-* / --map-scale-rail,
+ *     and the raw z-20 fought the other column members (map-legend,
+ *     recent-activity, map-status-hud) for one corner. The parent
+ *     MapOverlay(id="layer-attribution") now supplies position, pointer-events
+ *     and the placement's yield/mobile semantics, and stacking is the shared
+ *     column's DOM order (zone containers are deliberately z-auto). The
+ *     expandable drawer also reports lifecycle to the occupancy bus so a
+ *     dominant surface can reclaim the column. Placement semantics live in
+ *     workspaceGeometry; this file must not restate them.
  *
  * AI AGENT NOTES:
  *   - Do not obscure native MapLibre attribution / scale bar controls
  *   - Ensure contrast complies with WCAG 2.2 AA in both light and dark themes
+ *   - Do not add absolute offsets or a z-index back here, and do not wrap this
+ *     component in a second MapOverlay/MapOverlayZone — MapPage already provides
+ *     the placement wrapper, and a duplicate would create a second bottom-left
+ *     column that collides with the first.
+ *   - Escape is owned by the workspace dispatcher (AppLayout). If the drawer
+ *     needs dismissal, register useEscapeLayer('layer-attribution',
+ *     ESCAPE_PRIORITY.utility, …) gated on !showProvenanceModal; never install
+ *     another window keydown listener.
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ShieldCheck,
@@ -65,6 +91,7 @@ import {
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 
 export interface ActiveInjectedLayer {
@@ -115,6 +142,15 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [showProvenanceModal, setShowProvenanceModal] = useState(false);
 
+  // Occupancy bus lifecycle: the collapsed bar is a single attribution strip, but
+  // the expanded drawer claims real height in the bottom-left column, so that is
+  // the state reported to the registry. Cleanup always releases the slot.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen('layer-attribution', isExpanded);
+    return () => setSurfaceOpen('layer-attribution', false);
+  }, [isExpanded, setSurfaceOpen]);
+
   if (!activeLayers || activeLayers.length === 0) {
     return null;
   }
@@ -123,10 +159,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
 
   return (
     <div
-      className={cn(
-        'absolute bottom-8 left-14 z-20 transition-all duration-200 pointer-events-auto',
-        className
-      )}
+      className={cn('transition-all duration-200', className)}
       role="region"
       aria-label="Active Map Layer Provenance and Statutory Attributions"
     >

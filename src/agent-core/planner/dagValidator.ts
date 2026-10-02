@@ -35,6 +35,9 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation conforming to architectural
  *     interview decision on strict topological DAG validation.
+ *   - 2026-10-01: Synchronized ALLOWED_TOOL_NAMES with environmental tools
+ *     and integrated 4 new planning intelligence tools (planning_prescreen,
+ *     parcel_potential, accessibility_isochrones, climate_resilience).
  *
  * AI AGENT NOTES:
  *   - Never execute a plan if valid === false.
@@ -55,6 +58,15 @@ export const ALLOWED_TOOL_NAMES = new Set<string>([
   'osm_geocoder',
   'stac_sentinel_ndvi',
   'evidence_compile',
+  'parcel_lookup',
+  'env_solar',
+  'env_airquality',
+  'gemini_area_summary',
+  'neighborhood_profile',
+  'planning_prescreen',
+  'parcel_potential',
+  'accessibility_isochrones',
+  'climate_resilience',
 ]);
 
 export interface DagValidationResult {

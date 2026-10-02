@@ -29,9 +29,19 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-21: Initial creation (Task 3).
+ *   - 2026-10-02 (workspace composition): this is the right DOCK container, so it now
+ *     anchors to the published workspace safe area (--map-safe-top/right/bottom) instead
+ *     of the hardcoded `top-16 … right-4 … bottom-6` offsets, and stacks at the semantic
+ *     `z-overlay` level (was the invalid `z-50`). Because it is `position: absolute`
+ *     inside the map-viewport panel, dock occupancy is already subtracted from its box —
+ *     it never sits over the right detail drawer. It carries no overlay-registry id of
+ *     its own (it is a dual container); the child surfaces it hosts report their own
+ *     'gis-agent' / 'market-chat' lifecycle and Escape layers.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
+ *   - Position from workspace safe-area vars only; never reintroduce per-rail pixel
+ *     offsets or an arbitrary z-index here.
  * ============================================================
  */
 
@@ -96,11 +106,15 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
 
   return (
     <div
+      style={{
+        top: 'var(--map-safe-top, 16px)',
+        right: 'var(--map-safe-right, 16px)',
+        bottom: 'var(--map-safe-bottom, 16px)',
+      }}
       className={cn(
-        'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50',
-        'w-full md:w-80 flex flex-col',
+        'absolute z-overlay w-full md:w-80 flex flex-col pointer-events-auto',
         'bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800',
-        'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
+        'md:rounded-2xl shadow-2xl overflow-hidden'
       )}
     >
       {/* Drag handle (mobile only) */}

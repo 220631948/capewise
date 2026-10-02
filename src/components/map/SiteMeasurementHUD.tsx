@@ -18,10 +18,11 @@
  *   - Clear the active drawing and close the HUD
  *
  * ARCHITECTURE ROLE:
- *   Overlay panel mounted on the map page next to the DrawToolbar;
- *   DrawToolbar supplies the DrawMode enum and the parent computes the
- *   LiveMeasurementData passed in via `measurement`. Purely presentational
- *   - all geometry math lives upstream in the drawing/geometry layer.
+ *   Overlay panel placed in the workspace's top-right CONTEXTUAL_TOOL band
+ *   (placement id `measurement-hud`); DrawToolbar supplies the DrawMode enum and
+ *   the parent computes the LiveMeasurementData passed in via `measurement`.
+ *   Purely presentational - all geometry math lives upstream in the
+ *   drawing/geometry layer.
  *
  * KEY ELEMENTS:
  *   - SiteMeasurementHUD (exported React.FC<SiteMeasurementHUDProps>)
@@ -34,6 +35,8 @@
  *   - @/lib/utils (cn)
  *   - lucide-react (Ruler, Square, Hexagon, Route, X, Copy, Check,
  *     Trash2, Layers)
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlay)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
  *
  * DATA FLOW:
  *   Input:
@@ -41,22 +44,38 @@
  *     draw mode from the parent.
  *   Output:
  *     onModeChange(mode), onClear(), onClose() callbacks; clipboard text;
- *     formatted display strings.
+ *     formatted display strings; a `measurement-hud` open report to the overlay
+ *     registry for as long as the panel is mounted.
  *
  * CHANGE NOTES:
  *   - Hard-coded conversion factors (3.28084, 10.7639, 43560, 5280).
  *   - Empty state shows instructions until a measurement arrives.
  *   - Copy output only includes the coverage line when both values exist.
  *   - 2026-09-05 responsive: card width capped to 100vw-2rem (320px safe).
+ *   - 2026-10-02 (workspace composition): the card now registers itself as the
+ *     `measurement-hud` overlay through MapOverlay, so it inherits the
+ *     workspace's yield semantics (it hides when a MAJOR_OVERLAY or a modal
+ *     claims the canvas, and it competes for the single contextual-tool band
+ *     with buffer/intersection/spatial-action surfaces) and is measurable by the
+ *     composition QA probe through `data-overlay-id`. Position is still supplied
+ *     by the mounting parent, which owns the top-right inset via
+ *     --map-safe-right; this file never restates it. The card keeps its own
+ *     width caps because OVERLAY_PLACEMENTS declares no maxWidth for
+ *     `measurement-hud`.
  *
  * AI AGENT NOTES:
  *   - Units are display-only; the source measurement is always m / m².
  *   - Do not compute geometry here - consume upstream LiveMeasurementData.
  *   - Matches the dark HUD styling (surface-950/emerald) used across
  *     map overlays.
+ *   - Do not add a MapOverlayZone around this panel: the parent already supplies
+ *     an absolutely positioned wrapper, and a second top-right column would
+ *     collide with the raw-offset siblings there (draw-toolbar, buffer-panel).
+ *   - No private Escape listener lives here; dismissal belongs to the workspace
+ *     dispatcher (AppLayout owns the only one).
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Ruler, 
   Square, 
@@ -69,6 +88,8 @@ import {
   Layers
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { MapOverlay } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { DrawMode } from './DrawToolbar';
 
 interface LiveMeasurementData {
@@ -88,6 +109,9 @@ interface SiteMeasurementHUDProps {
   className?: string;
 }
 
+/** Placement id declared in workspaceGeometry OVERLAY_PLACEMENTS (top-right). */
+const MEASUREMENT_HUD_PLACEMENT_ID = 'measurement-hud';
+
 export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
   activeMode,
   onModeChange,
@@ -99,6 +123,15 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [unitSystem, setUnitSystem] = useState<'metric' | 'imperial'>('metric');
+
+  // Lifecycle: mounted == the contextual tool is open, which is what lets the
+  // occupancy bus elect a single contextualTool band owner and hide this panel
+  // under a dominant surface. Mirrors the OmniSearchPalette registration.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(MEASUREMENT_HUD_PLACEMENT_ID, true);
+    return () => setSurfaceOpen(MEASUREMENT_HUD_PLACEMENT_ID, false);
+  }, [setSurfaceOpen]);
 
   const lengthMeters = measurement?.length;
   const areaSqm = measurement?.area;
@@ -151,6 +184,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
   };
 
   return (
+    <MapOverlay id={MEASUREMENT_HUD_PLACEMENT_ID}>
     <div className={cn(
       // max-w cap: fixed 320px card must not overflow 320px viewports.
       "bg-surface-950/95 border border-surface-800 text-surface-100 rounded-2xl shadow-2xl backdrop-blur-md p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
@@ -314,5 +348,6 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
         </button>
       </div>
     </div>
+    </MapOverlay>
   );
 };

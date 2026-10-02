@@ -62,13 +62,18 @@ import {
   ChevronDown,
   Layers,
   CircleDot,
-  PenTool
+  PenTool,
+  Hand
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import type { SelectionMode } from '@/hooks/useSpatialSelection';
 
 export interface SpatialActionPillProps {
+  /** Whether drag/pan mode is explicitly active */
+  isPanActive?: boolean;
+  /** Toggle drag/pan mode */
+  onTogglePan?: () => void;
   /** Active selection mode */
   selectionMode: SelectionMode;
   /** Selection mode change handler */
@@ -97,6 +102,8 @@ export interface SpatialActionPillProps {
 }
 
 export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
+  isPanActive = false,
+  onTogglePan,
   selectionMode,
   onSelectionModeChange,
   selectedCount,
@@ -198,7 +205,27 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
 
       <div className="h-5 w-px bg-surface-200 dark:bg-surface-800 my-auto" aria-hidden="true" />
 
-      {/* 2. Selection Mode Button & Menu */}
+      {/* 2. Drag / Pan Mode Tool (Hand) */}
+      {onTogglePan && (
+        <button
+          type="button"
+          onClick={onTogglePan}
+          aria-pressed={isPanActive}
+          title={isPanActive ? 'Drag / Pan mode active (Click map to drag)' : 'Enable Drag / Pan mode (Hand Tool)'}
+          className={cn(
+            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer select-none',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            isPanActive
+              ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400 font-bold shadow-xs'
+              : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
+          )}
+        >
+          <Hand className="w-4 h-4 shrink-0" />
+          <span className="hidden sm:inline">Drag</span>
+        </button>
+      )}
+
+      {/* 3. Selection Mode Button & Menu */}
       <div className="relative">
         <div className="flex items-center">
           <button

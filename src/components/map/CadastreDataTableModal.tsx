@@ -45,6 +45,7 @@
  *   - lucide-react icons + @dnd-kit/core + @dnd-kit/sortable
  *   - @/lib/utils (cn)
  *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
+ *   - @/services/SpatialComputationService (coctFY2025 statutory matrix)
  *   - @/components/deals/AddDealDialog
  *   - @/components/export/ExportChoiceDialog (ExportMode/ExportFormat)
  *   - @/services/cadastreExportService (exportCadastreCsv/GeoJson/Json, generateCadastreGisPdf)
@@ -83,6 +84,7 @@
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import {
   X,
   Download,
@@ -358,11 +360,11 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const rawData: CadastreParcelRecord[] = useMemo(() => {
     if (parcels && parcels.length > 0) return parcels;
     return CADASTRE_PARCELS_STORE.map(p => {
-      const taxable = Math.max(0, p.valuationZar - 300000);
-      const isCommercial = p.zoningCode.startsWith('GB') || p.zoningCode.startsWith('MU') || p.zoningCode.startsWith('GI');
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRates = Math.round((taxable * rateFactor) / 12);
-      const utilityEstimate = monthlyRates + 185 + 224;
+      // P0 TRUST (AGENTS.md §5): factors, R300k rebate, and service tariffs
+      // all sourced from the canonical FY2025 matrix — never hardcoded.
+      const matrix = SpatialComputationService.coctFY2025(p.valuationZar, p.zoningCode);
+      const monthlyRates = matrix.monthlyPropertyRatesZar;
+      const utilityEstimate = monthlyRates + matrix.monthlyWaterBaseZar + matrix.monthlyRefuseBaseZar;
       const extentM2 = (p as unknown as { extentM2?: number }).extentM2 || Math.round(p.valuationZar / 2800) || 492;
       return {
         id: p.id,

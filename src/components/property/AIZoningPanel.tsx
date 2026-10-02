@@ -23,7 +23,6 @@
  *
  * DEPENDENCIES:
  *   - react-markdown for rendering insight text
- *   - @/lib/firebase (auth.currentUser.getIdToken for insights Bearer)
  *   - Card, Button UI components
  *   - lucide-react icons
  *
@@ -36,16 +35,14 @@
  * CHANGE NOTES:
  *   - Handles isQuotaExceeded from the proxy with a friendly message
  *   - Analysis content is advisory, based on standard DMS rules
- *   - 2026-09-14 (TD-1): forwards Firebase ID token on insights proxy
- *     path; HTTP 401 surfaces the existing error UI (no fallback write)
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
 import { Sparkles, MessageSquare, AlertCircle, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import { auth } from '@/lib/firebase';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { getAuthHeaders } from '@/utils/authHeaders';
 
 interface AIZoningPanelProps {
   zoningCode: string;
@@ -69,13 +66,9 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      // TD-1: forward Firebase ID token; 401 routes to the error UI below.
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers,
+        headers: await getAuthHeaders(),
         body: JSON.stringify({
           action: 'insights',
           payload: {
@@ -111,8 +104,6 @@ Use professional South African planning terminology (such as 'erection', 'depart
 
       if (data && data.text && !data.isQuotaExceeded) {
         setInsight(data.text);
-      } else if (response.status === 401) {
-        setError('Authentication required. Please sign in to use AI zoning analysis.');
       } else {
         // Authoritative fallback from City of Cape Town Development Management Scheme (DMS)
         const isSR = zoningCode?.toUpperCase().includes('SR') || zoningCode?.toLowerCase().includes('single');

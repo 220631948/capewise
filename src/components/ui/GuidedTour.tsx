@@ -9,9 +9,12 @@
  *   - Show a step-by-step welcome tour on first visit
  *   - Persist completion via localStorage (capewise_tour_completed)
  *   - Provide next/prev/skip navigation with progress indicators
+ *   - Register itself in the overlay registry MODAL band and answer Escape
  *
  * ARCHITECTURE ROLE:
- *   Onboarding UX overlay mounted at the app shell level.
+ *   MODAL-category boot surface. Lazy-mounted by MapPage inside #map-viewport
+ *   but positioned fixed over the whole viewport, so it must coordinate with the
+ *   workspace composition system rather than ignoring it.
  *
  * KEY ELEMENTS:
  *   - GuidedTour component
@@ -21,28 +24,41 @@
  *   - lucide-react (X, ChevronLeft, Map, Search, Layers, Bot, Video)
  *   - ./Button
  *   - cn from @/lib/utils
+ *   - useOverlayRegistry from @/store/overlayRegistryStore
+ *   - ESCAPE_PRIORITY / useEscapeLayer from the workspace Escape dispatcher
  *
  * DATA FLOW:
  *   Input:
  *     localStorage flag (capewise_tour_completed)
  *   Output:
- *     Rendered tour modal; writes completion flag to localStorage
+ *     Rendered tour dialog; writes completion flag to localStorage; writes
+ *     'guided-tour' open/closed into the overlay registry
  *
  * CHANGE NOTES:
  *   - Auto-opens after 1500ms delay when the flag is absent
  *   - 2026-09-04: Added aria-label="Close guided tour" to the X close button,
  *     aria-label="Previous step" to the previous button, and aria-hidden="true"
  *     to icons to ensure 100% compliance with Lighthouse button-name audit.
+ *   - 2026-10-02: Adopted into the MODAL exclusive band — z-emergency → z-modal,
+ *     role="dialog" + aria-modal + focus on open, Escape dismissal through the
+ *     shared dispatcher, and setSurfaceOpen('guided-tour', …) so transient
+ *     overlays yield. Before this it was a viewport-wide pointer shield that
+ *     could not be dismissed by keyboard.
  *
  * AI AGENT NOTES:
  *   - Edit TOUR_STEPS to change tour content, not component logic
  *   - All icon-only buttons MUST carry an aria-label for accessibility compliance
+ *   - Its id MUST stay in MODAL_SURFACE_IDS (workspaceGeometry) — that list is
+ *     what promotes an open dialog to the 'modal' yield target
+ *   - Keep the scrim at z-modal: z-emergency is reserved for genuinely fatal UI
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X, ChevronLeft, Map, Search, Layers, Bot, Video } from 'lucide-react';
 import { Button } from './Button';
 import { cn } from '@/lib/utils';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
 
 interface TourStep {
   title: string;
@@ -81,6 +97,8 @@ const TOUR_STEPS: TourStep[] = [
 export const GuidedTour: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
 
   useEffect(() => {
     // Check if the user has already seen the tour
@@ -92,10 +110,24 @@ export const GuidedTour: React.FC = () => {
     }
   }, []);
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setIsOpen(false);
     localStorage.setItem('capewise_tour_completed', 'true');
-  };
+  }, []);
+
+  // Publishes itself as the MODAL band owner: transient surfaces yield and only
+  // one blocking dialog can be up (INV-04).
+  useEffect(() => {
+    if (!isOpen) return;
+    setSurfaceOpen('guided-tour', true);
+    return () => setSurfaceOpen('guided-tour', false);
+  }, [isOpen, setSurfaceOpen]);
+
+  useEscapeLayer('guided-tour', ESCAPE_PRIORITY.modal, handleClose, isOpen);
+
+  useEffect(() => {
+    if (isOpen) panelRef.current?.focus();
+  }, [isOpen]);
 
   const handleNext = () => {
     if (currentStep < TOUR_STEPS.length - 1) {
@@ -116,8 +148,18 @@ export const GuidedTour: React.FC = () => {
   const step = TOUR_STEPS[currentStep];
 
   return (
-    <div className="fixed inset-0 z-emergency bg-surface-950/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-500">
-      <div className="bg-surface-50 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-500 border border-surface-200">
+    <div
+      className="fixed inset-0 z-modal bg-surface-950/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-500"
+      data-overlay-modal-lock="true"
+    >
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="guided-tour-title"
+        className="bg-surface-50 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-500 border border-surface-200 outline-none"
+      >
         
         <div className="flex justify-between items-center p-5 border-b border-surface-100 bg-surface-50">
           <div className="flex gap-1.5 items-center">
@@ -145,7 +187,7 @@ export const GuidedTour: React.FC = () => {
             {step.icon}
           </div>
           
-          <h2 className="text-2xl font-bold text-surface-900 mb-3 tracking-tight">
+          <h2 id="guided-tour-title" className="text-2xl font-bold text-surface-900 mb-3 tracking-tight">
             {step.title}
           </h2>
           

@@ -170,7 +170,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
                     <SpatialStepBadge step={i + 1} />
                   </div>
 
-                  <h3 className="mb-2 font-display text-sm font-bold text-white">
+                  <h3 className="mb-2 font-display text-sm font-bold text-surface-50">
                     {step.title}
                   </h3>
                   <p className="text-xs leading-relaxed text-surface-400">
@@ -208,7 +208,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
                   </div>
                   <div>
                     <div className="mb-0.5 flex items-center gap-2">
-                      <h3 className="font-display text-sm font-bold text-white">
+                      <h3 className="font-display text-sm font-bold text-surface-50">
                         {step.title}
                       </h3>
                     </div>

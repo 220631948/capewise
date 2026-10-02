@@ -47,14 +47,17 @@
 
 export function getApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
+    const { hostname } = window.location;
+    // When running locally (dev or preview), rely on Vite proxy to localhost:3088
     if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') {
       return '';
     }
   }
   const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-  if (!envUrl) return '';
-  return String(envUrl).trim().replace(/\/+$/, '');
+  if (envUrl) {
+    return String(envUrl).trim().replace(/\/+$/, '');
+  }
+  return '';
 }
 
 export function resolveApiUrl(path: string): string {

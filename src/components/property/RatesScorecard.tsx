@@ -62,6 +62,7 @@
  *
  * DEPENDENCIES:
  *   - useSiteReport hook for the active parcel
+ *   - SpatialComputationService (coctFY2025 statutory matrix)
  *   - lucide-react icons, cn utility
  *
  * DATA FLOW:
@@ -71,8 +72,8 @@
  *     breakdown items, activeBand, totalBill (ZAR per month)
  *
  * CHANGE NOTES:
- *   - Applies R300,000 residential exemption and standard rate factors
- *     (0.0063 residential, 0.0126 commercial)
+ *   - Applies R300,000 residential exemption and FY2025 band factors via
+ *     canonical coctFY2025() — rate factors are never hardcoded
  *   - Estimates are advisory; POPIA disclaimer shown in UI
  * ============================================================
  */
@@ -87,6 +88,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { useSiteReport } from '@/hooks/useSiteReport';
 
 interface RatesScorecardProps {
@@ -125,13 +127,13 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
 
     // 2. Compute estimated service allocations & rates
     // CoCT Exemption: first R300,000 of residential property value is exempt from property rates
-    const exemptValue = isCommercial ? 0 : 300000;
-    const taxableValue = Math.max(0, valuationVal - exemptValue);
-    
-    // CoCT Residential rate factor ~0.0063 per ZAR per annum. Commercial rate factor is roughly ~0.0126.
-    const rateFactor = isCommercial ? 0.0126 : 0.0063;
-    const annualRates = taxableValue * rateFactor;
-    const monthlyRates = Math.round(annualRates / 12);
+    // P0 TRUST (AGENTS.md §5): canonical FY2025 matrix owns the rebate,
+    // taxable split, and rate factors — no hardcoded 0.0063/0.0126.
+    const matrix = SpatialComputationService.coctFY2025(valuationVal, isCommercial ? 'GB1' : 'SR1');
+    const exemptValue = matrix.exemptValueZar;
+    const taxableValue = matrix.taxableValueZar;
+    const rateFactor = isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
+    const monthlyRates = matrix.monthlyPropertyRatesZar;
 
     // Dynamic water grid connection flat maintenance rate card based on valuation bands
     let monthlyWaterBase = 120;

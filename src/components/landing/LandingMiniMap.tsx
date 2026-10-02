@@ -178,7 +178,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
 
       {/* Top Floating Badge */}
       <div className="absolute top-2.5 left-3 flex items-center gap-1.5 z-10">
-        <span className="px-2 py-0.5 rounded-md bg-surface-900/90 text-white font-mono text-meta font-bold border border-surface-700 shadow-sm">
+        <span className="px-2 py-0.5 rounded-md bg-surface-900/90 text-surface-50 font-mono text-meta font-bold border border-surface-700 shadow-sm">
           {erfNumber}
         </span>
         <span className="px-2 py-0.5 rounded-md bg-primary-500/20 text-primary-300 font-mono text-meta font-semibold border border-primary-500/30">

@@ -30,6 +30,10 @@
  *   Output: Rendered CTA with internal navigation links
  *
  * CHANGE NOTES:
+ *   - 2026-10-02: removed the implied-customer claim ("Join leading property
+ *     developers…"), the stale "MapLibre GL 6.6" (package.json is ^6.9.0) and
+ *     the unverified "MPBL Observatory" label; replaced the GV2025 badge text
+ *     with the fiscal bands the code actually computes.
  *   - 2026-09-10: Redesigned as spatial command terminal with
  *     GeoConnection decorations, GeoBadge trust signals, and
  *     coordinate readout panel.
@@ -97,7 +101,7 @@ export const CTASection: React.FC = () => {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ delay: 0.05 }}
-          className="mb-6 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl lg:text-6xl"
+          className="mb-6 font-display text-3xl font-bold tracking-tight text-balance text-surface-50 sm:text-4xl md:text-5xl lg:text-6xl"
         >
           Transform how you evaluate property in the{" "}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-300 to-cyan-400">
@@ -112,8 +116,8 @@ export const CTASection: React.FC = () => {
           transition={{ delay: 0.1 }}
           className="mx-auto mb-8 max-w-2xl text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg"
         >
-          Join leading property developers, municipal valuers, and spatial planners
-          using CapeWise for verified urban intelligence across the City of Cape Town.
+          Search a property, read its zoning and statutory position, and see what
+          surrounds it — all against live City of Cape Town data.
         </motion.p>
 
         {/* Trust signal badges */}
@@ -130,7 +134,7 @@ export const CTASection: React.FC = () => {
             icon={ShieldCheck}
           />
           <GeoBadge
-            label="EPSG:4326 · MPBL Observatory"
+            label="EPSG:4326 · WGS84"
             variant="crs"
           />
           <GeoBadge
@@ -154,7 +158,7 @@ export const CTASection: React.FC = () => {
           <Button
             asChild
             size="lg"
-            className="w-full min-h-[52px] rounded-xl border-0 bg-primary-600 px-8 py-4 text-base font-bold text-white shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="w-full min-h-[52px] rounded-xl border-0 bg-primary-600 px-8 py-4 text-base font-bold text-surface-50 shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Link to="/app/map">
               Launch Interactive Map
@@ -165,7 +169,7 @@ export const CTASection: React.FC = () => {
             asChild
             size="lg"
             variant="outline"
-            className="w-full min-h-[52px] rounded-xl border border-surface-50/20 px-8 py-4 text-base font-semibold text-white backdrop-blur-xl transition-transform hover:scale-105 hover:border-surface-50/40 hover:bg-surface-50/5 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="w-full min-h-[52px] rounded-xl border border-surface-50/20 px-8 py-4 text-base font-semibold text-surface-50 backdrop-blur-xl transition-transform hover:scale-105 hover:border-surface-50/40 hover:bg-surface-50/5 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Link to="/register-tenant">
               Start 14-Day Free Trial
@@ -189,9 +193,9 @@ export const CTASection: React.FC = () => {
           <span>·</span>
           <span>EPSG:4326</span>
           <span>·</span>
-          <span>MapLibre GL 6.6</span>
+          <span>MapLibre GL</span>
           <span>·</span>
-          <span className="text-state-success">GV2025 Roll Active</span>
+          <span className="text-state-success">Statutory bands FY2024–FY2026</span>
         </motion.div>
       </div>
     </section>

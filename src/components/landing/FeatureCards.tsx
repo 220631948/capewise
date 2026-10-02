@@ -15,12 +15,12 @@
  *   - Animate scroll-triggered entrance with staggered delays
  *
  * ARCHITECTURE ROLE:
- *   Marketing landing-page section under / (ADR-0007). Positioned after
- *   CustomerSolutionsSection; before PricingSection.
+ *   Marketing landing-page section under /. Positioned after
+ *   CustomerSolutionsSection; before SpatialMetricsStrip.
  *
  * KEY ELEMENTS:
  *   - FeatureCards (exported React.FC)
- *   - FEATURES array with 6 verified platform capabilities
+ *   - FEATURES array with 6 platform capabilities
  *
  * DEPENDENCIES:
  *   - motion/react (motion)
@@ -34,6 +34,12 @@
  *   Output: Rendered feature grid with interactive CTAs
  *
  * CHANGE NOTES:
+ *   - 2026-10-02: removed fabricated/unsupported claims — "ArcGIS Pro" (the
+ *     engine is Turf.js + MapLibre), "Salesforce Acquisition CRM" (no
+ *     Salesforce integration exists), "Sentinel-2 multispectral feeds" (Earth
+ *     Observation is architecture decision D11, not a shipped feature) and
+ *     "100% auditable provenance chain from Surveyor-General extracts".
+ *     Replaced `surface-*` and `text-surface-50` with `surface-*` tokens (AGENTS.md §9).
  *   - 2026-09-10: Redesigned with spatial UI primitives — SpatialCard,
  *     LayerChip, SpatialSectionHeader. Accent colours map to GIS domains.
  *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
@@ -82,8 +88,8 @@ interface FeatureItem {
 const FEATURES: FeatureItem[] = [
   {
     icon: Layers,
-    title: "ArcGIS Pro Spatial Geoprocessing",
-    desc: "Geodesic parametric buffer generation with Turf.js steps 64, polygon lasso multi-select, and real-time cadastral intersection matrices.",
+    title: "In-browser spatial geoprocessing",
+    desc: "Geodesic buffer generation with Turf.js (500 m default, 64 steps), polygon lasso multi-select, and cadastral intersection matrices — computed locally in EPSG:4326.",
     badge: "Interactive GIS",
     href: "/app/map",
     ctaText: "Launch Geoprocessing",
@@ -98,15 +104,15 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: Globe,
-    title: "Open Geospatial Hub & Earth Engine",
-    desc: "Direct live proxying across City of Cape Town statutory registries, Western Cape spatial data, and Sentinel-2 multispectral feeds.",
+    title: "Open geospatial data hub",
+    desc: "Live proxying to City of Cape Town statutory registries and Western Cape open spatial datasets, with OpenStreetMap overlays where they add context.",
     badge: "Open Data",
     href: "/app/map",
     ctaText: "Launch Open Data Hub",
     techMeta: [
-      { label: "STAC API", color: "cyan" },
-      { label: "Sentinel-2", color: "emerald" },
-      { label: "ArcGIS REST", color: "primary" },
+      { label: "ArcGIS REST", color: "cyan" },
+      { label: "OpenStreetMap", color: "emerald" },
+      { label: "CoCT Open Data", color: "primary" },
     ],
     accent: "cyan",
     iconBg: "bg-cyan-500/10",
@@ -130,8 +136,8 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: Building2,
-    title: "Salesforce-Grade 10-Stage Pipeline",
-    desc: "Full acquisition CRM lifecycle from Discovery to Transfer Registered, with deal valuation scoring and statutory rate overheads.",
+    title: "Acquisition deal pipeline",
+    desc: "Track a deal from discovery to transfer registered, with valuation scoring and statutory rate overheads carried alongside each opportunity.",
     badge: "Acquisition CRM",
     href: "/app/deals",
     ctaText: "Open Deal Pipeline",
@@ -162,15 +168,15 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: ShieldCheck,
-    title: "Cryptographic Provenance & OmniSearch",
-    desc: "100% auditable provenance chain from Surveyor-General extracts with instant Erf number and address resolution via Algolia.",
+    title: "Due-diligence search & audit seal",
+    desc: "Resolve an erf number or address instantly through Algolia, and see a SHA-256 digest generated live in your browser for the record you are viewing.",
     badge: "Audit & Search",
     href: "/app/deals",
     ctaText: "View Due Diligence",
     techMeta: [
       { label: "SHA-256 Digest", color: "emerald" },
       { label: "Algolia Cadastre", color: "primary" },
-      { label: "Google Places", color: "cyan" },
+      { label: "GeoJSON / CSV", color: "cyan" },
     ],
     accent: "emerald",
     iconBg: "bg-emerald-500/10",
@@ -186,8 +192,8 @@ export const FeatureCards: React.FC = () => {
           eyebrow="Enterprise Architecture & Workflows"
           title={
             <>
-              ArcGIS Pro Mapping Meets{" "}
-              <span className="text-primary-400">Salesforce Acquisition CRM.</span>
+              Everything behind an erf,{" "}
+              <span className="text-primary-400">in one working view.</span>
             </>
           }
           subtitle="A deterministic spatial intelligence platform purpose-built for property acquisitions, municipal planning, and statutory due diligence across Cape Town and the Western Cape."
@@ -218,15 +224,15 @@ export const FeatureCards: React.FC = () => {
                         aria-hidden="true"
                       />
                     </div>
-                    <span className="rounded bg-slate-800 border border-slate-700 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-slate-300">
+                    <span className="rounded bg-surface-800 border border-surface-700 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-300">
                       {feature.badge}
                     </span>
                   </div>
 
-                  <h3 className="mb-2 font-display text-lg font-semibold text-white transition-colors group-hover:text-primary-300">
+                  <h3 className="mb-2 font-display text-lg font-semibold text-surface-100 transition-colors group-hover:text-primary-300">
                     {feature.title}
                   </h3>
-                  <p className="mb-4 text-sm font-light leading-relaxed text-slate-300">
+                  <p className="mb-4 text-sm font-light leading-relaxed text-surface-300">
                     {feature.desc}
                   </p>
 
@@ -250,7 +256,7 @@ export const FeatureCards: React.FC = () => {
                   >
                     {feature.ctaText}
                     <ArrowRight
-                      className="h-3.5 w-3.5 transition-transform group-hover/link:translate-x-1 motion-reduce:transition-none"
+                      className="h-3.5 w-3.5 transition-transform group-hover/link:transurface-x-1 motion-reduce:transition-none"
                       aria-hidden="true"
                     />
                   </Link>

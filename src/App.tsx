@@ -55,6 +55,10 @@
  *     to prevent duplicate network contention during initial route paint.
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
+ *   - 2026-10-02 (overlay-store dedup): Removed the OverlayRegistryProvider wrapper and its
+ *     @/contexts/OverlayRegistryContext import. The canonical overlay authority is
+ *     @/store/overlayRegistryStore (useOverlayRegistry); the context had zero consumers (every
+ *     useOverlayRegistry call site imports the store, not the context), so the provider was inert.
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -136,7 +140,6 @@ const LoadingFallback = () => (
 );
 
 import { ThemeProvider } from '@/contexts/ThemeContext';
-import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { Toaster } from '@/components/ui/Toaster';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
 import { initializeMapsDiagnosticMonitor } from '@/utils/mapsDiagnostics';
@@ -194,7 +197,6 @@ export default function App() {
           <EnvironmentalProvider>
           <ImpersonationProvider>
             <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
-              <OverlayRegistryProvider>
                 <Toaster />
                 <BrowserRouter>
                 <Suspense fallback={<LoadingFallback />}>
@@ -292,7 +294,6 @@ export default function App() {
                   </Routes>
                 </Suspense>
               </BrowserRouter>
-              </OverlayRegistryProvider>
             </ThemeProvider>
           </ImpersonationProvider>
           </EnvironmentalProvider>

@@ -32,6 +32,11 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-10-01 TENANT ISOLATION HARDENING: Removed `isRequestOwnerMatch() ||`
+ *     from `isRequestTenantMatch()`. Previously, any authenticated user setting
+ *     their own UID as ownerUid could write documents across foreign tenant boundaries.
+ *     `isRequestTenantMatch()` now strictly enforces super_admin claims or an exact
+ *     match between `request.auth.token.tenantId` and `request.resource.data.tenantId`.
  *   - P0 TRUST (2026-09-27): `create` on /users and /user_profiles was
  *     `isOwner(uid) && isRequestUidMatch()` only, so any user could create their
  *     own document with `role: 'super_admin'` / `isSuperAdmin: true` and be
@@ -143,7 +148,6 @@ service cloud.firestore {
     function isRequestTenantMatch() {
       return isAuth() && (
         isSuperAdmin() ||
-        isRequestOwnerMatch() ||
         (
           request.auth.token.get('tenantId', '') != '' &&
           request.resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')

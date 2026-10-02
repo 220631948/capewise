@@ -32,6 +32,9 @@
  *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE, CadastreParcelRecord)
  *   - @/services/SpatialComputationService (SpatialComputationService)
  *   - @/lib/utils (cn)
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlayZone, MapOverlay)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *   - @/components/map/workspace/useWorkspaceEscapeDispatcher (ESCAPE_PRIORITY, useEscapeLayer)
  *
  * DATA FLOW:
  *   Input:
@@ -45,6 +48,15 @@
  *   - WCAG 2.2 AA accessible with full aria-labels and keyboard navigation
  *   - Guarded against re-render cascades with isOpen checks, primitive center coordinate deps, and ref tracking
  *   - Single-sourced CoCT rates math via SpatialComputationService.coctFY2025()
+ *   - 2026-10-02 (workspace composition): no longer `position: fixed` with per-component
+ *     pixel offsets (the old `md:left-[22rem]`/`md:left-24` left math). It is now placed in
+ *     the workspace `bottom-left` zone via MapOverlayZone/MapOverlay, sized against the
+ *     published `--map-safe-height` (never the raw viewport), reports
+ *     setSurfaceOpen('geoprocessing-hud', isOpen) so it participates in majorOverlay band
+ *     exclusivity (INV-03), and registers the `majorOverlay` Escape layer instead of any
+ *     private keydown. `isLeftPanelExpanded` is retained only for MapPage call-site
+ *     compatibility and no longer affects geometry. It stays a non-blocking region (no
+ *     scrim), so no aria-modal was added.
  *
  * AI AGENT NOTES:
  *   - Center coordinates must always be [longitude, latitude] EPSG:4326
@@ -78,6 +90,21 @@ import { useToast } from '@/components/ui/useToast';
 import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
+import { MapOverlay, MapOverlayZone } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import {
+  ESCAPE_PRIORITY,
+  useEscapeLayer,
+} from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
+
+/**
+ * Placement id declared in workspaceGeometry's OVERLAY_PLACEMENTS (category
+ * MAJOR_OVERLAY, zone bottom-left) and in MAJOR_OVERLAY_IDS. Reporting it to
+ * the overlay registry makes this HUD participate in majorOverlay band
+ * exclusivity (INV-03) so it yields to — and is yielded to by — the other
+ * major overlays instead of stacking arbitrarily.
+ */
+const GEOPROCESSING_PLACEMENT_ID = 'geoprocessing-hud';
 
 export interface AmenityScoreResult {
   category: string;
@@ -147,6 +174,12 @@ interface ArcGisSpatialGeoprocessingHUDProps {
   onSelectParcels?: (parcels: CadastreParcelRecord[]) => void;
   onOpenSpreadsheet?: (parcels: CadastreParcelRecord[]) => void;
   onCreateDeal?: (dealData: { parcelId: string; projectName: string; address: string; value: number; notes: string }) => void;
+  /**
+   * Retained for MapPage call-site compatibility only. It no longer drives any
+   * left offset: the workspace safe area (--map-safe-*, published by
+   * useWorkspaceGeometry) now owns this HUD's placement via MapOverlayZone.
+   */
+  isLeftPanelExpanded?: boolean;
 }
 
 const BUFFER_PRESETS = [50, 100, 250, 500, 1000, 2000];
@@ -159,13 +192,24 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   onBufferGenerated,
   onSelectParcels,
   onOpenSpreadsheet,
-  onCreateDeal
+  onCreateDeal,
 }) => {
   const { toast } = useToast();
   const [bufferRadiusMeters, setBufferRadiusMeters] = useState<number>(500);
   const [activeTab, setActiveTab] = useState<'geoprocess' | 'amenity' | 'parcels'>('geoprocess');
   const [selectedParcelIds, setSelectedParcelIds] = useState<string[]>([]);
   const [isMinimized, setIsMinimized] = useState(false);
+
+  // Report lifecycle to the overlay registry so this major overlay participates
+  // in band exclusivity; Escape is resolved by the single workspace dispatcher,
+  // not a private window listener (AppLayout owns that listener).
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(GEOPROCESSING_PLACEMENT_ID, isOpen);
+    return () => setSurfaceOpen(GEOPROCESSING_PLACEMENT_ID, false);
+  }, [isOpen, setSurfaceOpen]);
+
+  useEscapeLayer(GEOPROCESSING_PLACEMENT_ID, ESCAPE_PRIORITY.majorOverlay, onClose, isOpen);
 
   // Compute live geodesic buffer with Turf.js
   const bufferGeoJson = useMemo(() => {
@@ -507,16 +551,17 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   if (!isOpen) return null;
 
   return (
-    <div 
-      className={cn(
-        "fixed z-overlay transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-700 bg-surface-950/95 text-white flex flex-col font-sans",
-        isMinimized 
-          ? "bottom-6 left-6 w-80 rounded-2xl p-4" 
-          : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-3xl overflow-hidden"
-      )}
-      role="region"
-      aria-label="ArcGIS Pro Spatial Selection and Geoprocessing Engine"
-    >
+    <MapOverlayZone zone="bottom-left" className="z-overlay">
+      <MapOverlay id={GEOPROCESSING_PLACEMENT_ID}>
+        <div
+          style={{ maxHeight: 'var(--map-safe-height, 85vh)' }}
+          className={cn(
+            "flex flex-col transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-700 bg-surface-950/95 text-white font-sans overflow-hidden",
+            isMinimized ? "w-80 rounded-2xl p-4" : "w-full sm:w-[520px] rounded-3xl"
+          )}
+          role="region"
+          aria-label="ArcGIS Pro Spatial Selection and Geoprocessing Engine"
+        >
       {/* HUD Header */}
       <div className="p-4 border-b border-surface-800 bg-surface-900/90 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
@@ -599,7 +644,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
           </div>
 
           {/* Content Body */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 max-h-[58vh]">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
             {/* TAB 1: PARAMETRIC BUFFER ENGINE */}
             {activeTab === 'geoprocess' && (
               <div className="space-y-4">
@@ -902,6 +947,8 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
           </div>
         </>
       )}
-    </div>
+        </div>
+      </MapOverlay>
+    </MapOverlayZone>
   );
 };

@@ -26,7 +26,7 @@
  *
  * DEPENDENCIES:
  *   - @/contexts/AuthContext, @/contexts/useProfile
- *   - @/lib/firebase (db, auth.currentUser.getIdToken for insights Bearer), firebase/firestore (collection, getDocs, query, where)
+ *   - @/lib/firebase (db), firebase/firestore (collection, getDocs, query, where)
  *   - recharts (LineChart, ResponsiveContainer, ReferenceArea)
  *   - motion/react animations
  *
@@ -39,8 +39,6 @@
  * CHANGE NOTES:
  *   - Test data (PERMISSION_BITS, PREDICTIVE_SURVEYS) is static/simulated
  *   - TRACK R7: retitled to Diagnostics Lab with admin-lab DEMO banner (copy-only; routes preserved)
- *   - 2026-09-14 (TD-1): OSINT insights fetch forwards Firebase ID token;
- *     HTTP 401 throws into the existing failover/error UI
  *
  * AI AGENT NOTES:
  *   - Console log array is stateful; avoid unbounded growth on repeated runs
@@ -80,8 +78,9 @@ import {
 } from 'recharts';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
-import { auth, db } from '@/lib/firebase';
+import { db } from '@/lib/firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
+import { getAuthHeaders } from '@/utils/authHeaders';
 
 // 1. Bitmask Permission definition
 const PERMISSION_BITS = [
@@ -254,14 +253,9 @@ export const FeatureVerificationPage: React.FC = () => {
     appendLog("Submitting raw coordinates string to Gemini AI Agent for geocoding & spatial cross-reference verification...");
 
     try {
-      // TD-1: forward Firebase ID token; 401 throws into the existing
-      // failover/error UI in the catch block below.
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
       const response = await fetch('/api/gemini', {
         method: 'POST',
-        headers,
+        headers: await getAuthHeaders(),
         body: JSON.stringify({
           action: 'insights',
           payload: {

@@ -17,7 +17,9 @@
  * ARCHITECTURE ROLE:
  *   Consumed by MapPage.tsx to surface buffer-query output produced by
  *   the SpatialAnalysisBus. Coordinates flow through as EPSG:4326
- *   [lng, lat] pairs.
+ *   [lng, lat] pairs. Composition-wise it is a top-right analysis surface:
+ *   it renders inside MapOverlayZone(zone="top-right") and registers itself as
+ *   `radius-results`, the placement id still missing from OVERLAY_PLACEMENTS.
  *
  * KEY ELEMENTS:
  *   - RadiusResultsPanel (default component)
@@ -29,30 +31,50 @@
  *   - @turf/turf (circle, bbox) to derive the summary geometry
  *   - lucide-react icons (X, MapPin, Layers, Info, ChevronRight,
  *     Activity, Bot)
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlay, MapOverlayZone)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
  *
  * DATA FLOW:
  *   Input:
  *     Buffer results + radius + center from MapPage buffer state.
  *   Output:
  *     AI summary via server POST; onClose/onRadiusChange/row clicks
- *     notify MapPage.
+ *     notify MapPage; a `radius-results` open report to the overlay registry
+ *     for as long as the panel is mounted.
  *
  * CHANGE NOTES:
  *   - AI summary is best-effort; failures should not break the list.
  *   - Radius changes are pushed up, not applied locally.
  *   - 2026-09-05 responsive/a11y: width capped to 100vw-2rem (320px safe);
  *     close button labelled.
+ *   - 2026-10-02 (workspace composition): replaced `absolute top-4 right-4 …
+ *     z-50` with MapOverlayZone(zone="top-right") + MapOverlay, so the panel is
+ *     inset by the published --map-safe-* contract (it can no longer sit under
+ *     the app header band or the right dock) and stacks in the top-right column
+ *     instead of pinning its own corner. Stacking is the semantic `z-overlay`
+ *     level; width is `w-full max-w-[360px]` so the zone bounds it.
+ *   - `radius-results` has NO row in OVERLAY_PLACEMENTS yet (this file must not
+ *     add one), so MapOverlay degrades to an unstyled-but-tagged wrapper: the
+ *     panel still renders and is measurable via data-overlay-id, but yield and
+ *     mobileMode are inert until the placement lands.
  *
  * AI AGENT NOTES:
  *   - center must remain [lng, lat] WGS84 (AGENTS.md §2).
  *   - Guard against [0,0] buffers (Null-Island guardrail).
+ *   - This panel is the deprecated legacy radius path in MapPage (hidden, not
+ *     deleted); do not add new offsets here — add the placement row.
+ *   - No private Escape listener; the workspace dispatcher (mounted by
+ *     AppLayout) owns the key, and this panel already has explicit Close /
+ *     Clear Analysis actions.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, MapPin, Layers, Info, ChevronRight, Activity, Bot } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { cn } from '@/lib/utils';
+import { MapOverlay, MapOverlayZone } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import * as turf from '@turf/turf';
 
 interface RadiusResultsPanelProps {
@@ -63,6 +85,15 @@ interface RadiusResultsPanelProps {
   onRadiusChange?: (radius: number) => void;
   isLoading?: boolean;
 }
+
+/**
+ * Desired placement identity. workspaceGeometry.ts is owned elsewhere, so this
+ * file only claims the id; the recommended row is
+ * { id: 'radius-results', category: 'ANALYSIS', zone: 'top-right',
+ *   priority: 35, yieldsTo: [...major, 'omni-search', 'modal'],
+ *   mobileMode: 'sheet', maxWidth: 360 }.
+ */
+const RADIUS_RESULTS_PLACEMENT_ID = 'radius-results';
 
 export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   results,
@@ -75,6 +106,15 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const totalFeatures = results.reduce((acc, curr) => acc + curr.count, 0);
+
+  // Lifecycle: mounted == the analysis result is on screen. Reported even though
+  // the placement row is still missing so the occupancy bus already knows the id
+  // the moment workspaceGeometry gains it.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(RADIUS_RESULTS_PLACEMENT_ID, true);
+    return () => setSurfaceOpen(RADIUS_RESULTS_PLACEMENT_ID, false);
+  }, [setSurfaceOpen]);
 
   const handleGenerateSummary = async () => {
     try {
@@ -101,8 +141,13 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   };
 
   return (
-    <div className="absolute top-4 right-4 w-[360px] max-w-[calc(100vw-2rem)] bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] z-50 animate-in slide-in-from-right-4">
-      {/* max-w cap: fixed 360px overflows 320px viewports */}
+    <MapOverlayZone zone="top-right">
+      <MapOverlay
+        id={RADIUS_RESULTS_PLACEMENT_ID}
+        className="z-overlay flex max-h-[85vh] w-full max-w-[360px] flex-col rounded-2xl border border-surface-200 bg-surface-50/95 shadow-2xl backdrop-blur-md animate-in slide-in-from-right-4 dark:border-surface-800 dark:bg-surface-900/95"
+      >
+      {/* width cap is local (360px); the zone already bounds the column by
+          --map-safe-*, so a 320px viewport can no longer be overflowed */}
       {/* Header */}
       <div className="p-4 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between">
         <div>
@@ -211,6 +256,7 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
            Clear Analysis
          </Button>
       </div>
-    </div>
+      </MapOverlay>
+    </MapOverlayZone>
   );
 };

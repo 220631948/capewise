@@ -49,6 +49,11 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
+ *   - 2026-09-30 (P0 TRUST): search_parcels live-CoCT fallback no longer fabricates
+ *     valuationZar: 1450000. The CoCT Property FeatureServer publishes no valuation
+ *     fields (AGENTS.md §12), so a hardcoded figure on a REAL registry parcel is
+ *     fiction. valuationZar is now `number | null` and the live fallback sets it
+ *     to null ("not published in source"); downstream renders "Not available".
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -148,7 +153,8 @@ export function createCapewiseMcpServer(): McpServer {
         address: string;
         zoningCode: string;
         zoningDescription: string;
-        valuationZar: number;
+        // null means "the source does not publish one" — never fabricate a figure.
+        valuationZar: number | null;
         coordinates: [number, number];
         extentM2: number;
       }> = [];
@@ -199,7 +205,11 @@ export function createCapewiseMcpServer(): McpServer {
                 address: String(props.ADRS_STRT_NAME || props.STR_NAME || cleanQuery),
                 zoningCode: String(props.ZONING || 'SR1'),
                 zoningDescription: String(props.ZONING || 'Single Residential'),
-                valuationZar: 1450000,
+                // P0 TRUST: the CoCT Property FeatureServer publishes NO valuation
+                // fields (AGENTS.md §12; verified live). Hardcoding a figure here
+                // would present a fabricated statutory number on a REAL parcel.
+                // null = "not published in source" — downstream renders "Not available".
+                valuationZar: null,
                 coordinates: [coords[0], coords[1]],
                 extentM2: Number(props.Shape__Area || 540),
               });

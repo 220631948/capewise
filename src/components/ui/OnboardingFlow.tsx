@@ -10,9 +10,12 @@
  *   - Present a 3-step welcome/features/access onboarding sequence
  *   - Support step navigation with progress indicators and animated transitions
  *   - Offer guest exploration and sign-in entry points
+ *   - Register as the 'onboarding-flow' MODAL band member and answer Escape
  *
  * ARCHITECTURE ROLE:
- *   Onboarding UX overlay; a richer alternative to the GuidedTour.
+ *   Onboarding UX overlay; a richer alternative to the GuidedTour. Controlled
+ *   externally (isOpen/onClose) but self-reports occupancy to the overlay
+ *   registry so transient map surfaces yield while it is up.
  *
  * KEY ELEMENTS:
  *   - OnboardingFlow component
@@ -24,24 +27,32 @@
  *   - lucide-react (Map, ShieldCheck, Building, BarChart3, Layers, etc.)
  *   - @/components/ui/Button
  *   - react-router (Link)
+ *   - useOverlayRegistry from @/store/overlayRegistryStore
+ *   - ESCAPE_PRIORITY / useEscapeLayer from the workspace Escape dispatcher
  *
  * DATA FLOW:
  *   Input:
  *     isOpen/onClose/onStartExploration props
  *   Output:
- *     Animated onboarding modal; may navigate to /auth/signin
+ *     Animated onboarding dialog; may navigate to /auth/signin; writes
+ *     'onboarding-flow' open/closed into the overlay registry
  *
  * CHANGE NOTES:
  *   - Returns null when closed; modal is controlled externally
  *   - 2026-09-04: Added aria-label="Close onboarding" to the X close button
  *     and aria-hidden="true" to the icon to fix Lighthouse button-name audit.
+ *   - 2026-10-02: Adopted into the MODAL exclusive band — z-50 → z-modal,
+ *     role="dialog" + aria-modal + aria-labelledby on the step title, Escape
+ *     dismissal via the shared dispatcher, registry reporting.
  *
  * AI AGENT NOTES:
  *   - Edit the STEPS array to change onboarding content
  *   - All icon-only buttons MUST carry an aria-label for accessibility
+ *   - Its id must stay in MODAL_SURFACE_IDS (workspaceGeometry) for the
+ *     'modal' yield alias to fire; hooks must run before the `!isOpen` return
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Map,
@@ -60,6 +71,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Link } from 'react-router';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
 
 interface OnboardingFlowProps {
   isOpen: boolean;
@@ -73,6 +86,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   onStartExploration
 }) => {
   const [currentStep, setCurrentStep] = useState(0);
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSurfaceOpen('onboarding-flow', true);
+    return () => setSurfaceOpen('onboarding-flow', false);
+  }, [isOpen, setSurfaceOpen]);
+
+  useEscapeLayer('onboarding-flow', ESCAPE_PRIORITY.modal, onClose, isOpen);
 
   const STEPS = [
     {
@@ -130,11 +152,17 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/80 backdrop-blur-md">
+      <div
+        className="fixed inset-0 z-modal flex items-center justify-center p-4 bg-surface-950/80 backdrop-blur-md"
+        data-overlay-modal-lock="true"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="onboarding-flow-title"
           className="relative w-full max-w-2xl rounded-3xl bg-surface-900 border border-surface-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         >
           {/* Header Ambient Glow Banner */}
@@ -149,7 +177,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <span className="text-[10px] uppercase tracking-widest font-semibold text-white/80 bg-surface-950/30 px-2.5 py-0.5 rounded-full border border-white/10">
                   {step.badge || `Step ${currentStep + 1} of ${STEPS.length}`}
                 </span>
-                <h3 className="text-xl font-bold text-white mt-0.5">{step.title}</h3>
+                <h3 id="onboarding-flow-title" className="text-xl font-bold text-white mt-0.5">{step.title}</h3>
               </div>
             </div>
 

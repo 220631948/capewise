@@ -40,6 +40,7 @@
  *     motion-flavored copy overlay: headline, subtitle, CTA links, optional chips
  *
  * CHANGE NOTES:
+ *   - 2026-10-01: Updated subtitle to reflect climate resilience and walkability features.
  *   - 2026-09-10: Created as extraction of the hero narrative; uses plain
  *     Tailwind Link CTAs (no @/components/ui/Button dependency).
  *   - 2026-09-10: Chips show short label + stat only (headings too long).
@@ -74,7 +75,7 @@ export const HeroCopy: React.FC<HeroCopyProps> = ({ showChips = false }) => {
         initial={reduceMotion ? false : { opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.1 }}
-        className="pointer-events-none font-display text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold tracking-tight text-white mb-5 leading-[1.04] text-balance drop-shadow-md"
+        className="pointer-events-none font-display text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extrabold tracking-tight text-surface-50 mb-5 leading-[1.04] text-balance drop-shadow-md"
       >
         Cape Town,{" "}
         <span className="text-transparent bg-clip-text bg-gradient-to-br from-surface-50 via-primary-200 to-primary-400">
@@ -89,9 +90,7 @@ export const HeroCopy: React.FC<HeroCopyProps> = ({ showChips = false }) => {
         transition={{ delay: 0.2 }}
         className="pointer-events-none text-base sm:text-lg md:text-xl text-surface-200 mb-8 max-w-3xl leading-relaxed mx-auto font-light text-balance drop-shadow"
       >
-        Reconcile municipal property valuations, statutory zoning scheme constraints,
-        and deterministic spatial catchment buffers on one interactive intelligence
-        canvas across the City of Cape Town.
+        Navigate statutory valuations, zoning constraints, climate resilience metrics, and 15-minute walkability intelligence on one interactive spatial canvas — built for the City of Cape Town.
       </motion.p>
 
       {/* Primary call-to-action group */}
@@ -103,7 +102,7 @@ export const HeroCopy: React.FC<HeroCopyProps> = ({ showChips = false }) => {
       >
         <Link
           to="/app/map"
-          className="min-h-[46px] w-full sm:w-auto px-7 py-3.5 text-base rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 active:scale-95 border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="min-h-[46px] w-full sm:w-auto px-7 py-3.5 text-base rounded-xl bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 active:scale-95 border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           Launch Live Map Workspace <ArrowRight className="w-4 h-4 ml-2 inline" aria-hidden="true" />
         </Link>

@@ -10,9 +10,12 @@
  *   - Decide whether to show onboarding based on provider, localStorage flag, and profile.hasCompletedOnboarding.
  *   - Drive a 3-step slider with back/continue and skip controls.
  *   - Persist completion via localStorage and updateProfile({ hasCompletedOnboarding: true }).
+ *   - Own the 'onboarding-modal' MODAL band while open and answer Escape.
  *
  * ARCHITECTURE ROLE:
- *   First-run experience layer mounted in the authenticated layout.
+ *   First-run experience layer mounted in the authenticated layout (AppLayout).
+ *   It is a true blocking dialog, so it participates in the workspace overlay
+ *   registry rather than sitting outside the composition system.
  *
  * KEY ELEMENTS:
  *   - OnboardingModal (exported React.FC).
@@ -22,19 +25,27 @@
  * DEPENDENCIES:
  *   - @/contexts/AuthContext (useAuth), @/contexts/useProfile (useProfile).
  *   - motion/react; @/components/ui/Button; lucide-react.
+ *   - useOverlayRegistry from @/store/overlayRegistryStore.
+ *   - ESCAPE_PRIORITY / useEscapeLayer from the workspace Escape dispatcher.
  *
  * DATA FLOW:
  *   Input:
  *     user and profile from context.
  *   Output:
- *     Writes capewise_onboarded_{uid} localStorage key and Firestore profile field.
+ *     Writes capewise_onboarded_{uid} localStorage key and Firestore profile field;
+ *     writes 'onboarding-modal' open/closed into the overlay registry.
  *
  * CHANGE NOTES:
  *   - Returns null when not open.
  *   - Local flag keyed per user uid.
+ *   - 2026-10-02: z-emergency → z-modal, role="dialog" + aria-modal, Escape
+ *     dismissal via the shared dispatcher, MODAL-band registration. The escape
+ *     hook is declared after handleDismiss so the ref never sees a TDZ read.
  *
  * AI AGENT NOTES:
  *   - updateProfile call uses a cast (as any) for hasCompletedOnboarding.
+ *   - Its id must stay in MODAL_SURFACE_IDS (workspaceGeometry) for the 'modal'
+ *     yield alias to suppress transient surfaces while it is up.
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
@@ -43,6 +54,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { X, ChevronRight, ChevronLeft, Map, FolderKanban, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { ESCAPE_PRIORITY, useEscapeLayer } from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
 
 // High-fidelity Cape Town & Spatial visual assets represent actual GIS use cases
 const FLO_SCREENS = [
@@ -77,6 +90,7 @@ export const OnboardingModal = () => {
   const { profile, updateProfile } = useProfile();
   const [isOpen, setIsOpen] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
 
   useEffect(() => {
     if (!user) return;
@@ -140,6 +154,15 @@ export const OnboardingModal = () => {
     }
   };
 
+  // Owns the MODAL band while open so transient map surfaces yield (INV-04).
+  useEffect(() => {
+    if (!isOpen) return;
+    setSurfaceOpen('onboarding-modal', true);
+    return () => setSurfaceOpen('onboarding-modal', false);
+  }, [isOpen, setSurfaceOpen]);
+
+  useEscapeLayer('onboarding-modal', ESCAPE_PRIORITY.modal, () => void handleDismiss(), isOpen);
+
   if (!isOpen) return null;
 
   const activeScr = FLO_SCREENS[currentStep];
@@ -147,7 +170,10 @@ export const OnboardingModal = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-emergency flex items-center justify-center p-4">
+      <div
+        className="fixed inset-0 z-modal flex items-center justify-center p-4"
+        data-overlay-modal-lock="true"
+      >
         {/* Backdrop overlay */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -163,6 +189,9 @@ export const OnboardingModal = () => {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ type: "spring", damping: 30, stiffness: 350 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeScr.title}
           className="relative w-full max-w-4xl bg-surface-950 border border-surface-900 rounded-[2rem] overflow-hidden shadow-[0_0_50px_rgba(16,185,129,0.15)] flex flex-col md:flex-row h-[90vh] md:h-auto max-h-[640px] z-50 text-surface-100"
         >
           {/* Left Hero Graphic Section */}

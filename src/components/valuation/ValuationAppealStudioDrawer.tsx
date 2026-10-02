@@ -34,8 +34,12 @@
  *   - lucide-react icons
  *   - @/components/ui/Button, @/components/ui/Badge
  *   - @/components/ui/useToast (useToast)
+ *   - @/services/SpatialComputationService (coctFY2025 statutory matrix)
  *   - @/services/valuationAppealService (ValuationAppealService)
  *   - @/types/valuationAppeal (domain types)
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlayZone, MapOverlay)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *   - @/components/map/workspace/useWorkspaceEscapeDispatcher (ESCAPE_PRIORITY, useEscapeLayer)
  *
  * DATA FLOW:
  *   Input:
@@ -47,6 +51,13 @@
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Strictly utilizes surface-* and primary-* design tokens from index.css.
  *   - Adheres to zero raw alerts policy via useToast.
+ *   - 2026-10-02 (workspace composition): no longer `position: fixed` with an invalid
+ *     `z-40` and `max-w-[calc(100vw-2rem)]`. Placed in the workspace `top-right` zone via
+ *     MapOverlayZone/MapOverlay, sized against `--map-safe-height`, reports
+ *     setSurfaceOpen('valuation-appeal', isOpen) for majorOverlay band exclusivity (INV-03),
+ *     and dismisses via the `majorOverlay` Escape layer. Stacking is semantic `z-overlay`.
+ *     Now carries an accessible name (role=region + aria-label); it is a non-blocking region
+ *     (no scrim) so aria-modal was intentionally not added.
  *
  * AI AGENT NOTES:
  *   - Coordinates must adhere to EPSG:4326 standard [longitude, latitude].
@@ -56,6 +67,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import {
   Scale,
   TrendingUp,
@@ -77,6 +89,18 @@ import type {
   MpraObjectionPacketResponse,
   ComparableAppealEvidence
 } from '@/types/valuationAppeal';
+import { MapOverlay, MapOverlayZone } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import {
+  ESCAPE_PRIORITY,
+  useEscapeLayer,
+} from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
+
+/**
+ * Placement id declared in workspaceGeometry's OVERLAY_PLACEMENTS (category
+ * MAJOR_OVERLAY, zone top-right) and in MAJOR_OVERLAY_IDS.
+ */
+const VALUATION_APPEAL_PLACEMENT_ID = 'valuation-appeal';
 
 interface ValuationAppealStudioDrawerProps {
   isOpen: boolean;
@@ -104,6 +128,15 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   tenantId = 'capewise-demo-tenant'
 }) => {
   const { toast } = useToast();
+
+  // Report lifecycle to the overlay registry (majorOverlay band exclusivity,
+  // INV-03) and dismiss through the single workspace Escape dispatcher.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(VALUATION_APPEAL_PLACEMENT_ID, isOpen);
+    return () => setSurfaceOpen(VALUATION_APPEAL_PLACEMENT_ID, false);
+  }, [isOpen, setSurfaceOpen]);
+  useEscapeLayer(VALUATION_APPEAL_PLACEMENT_ID, ESCAPE_PRIORITY.majorOverlay, onClose, isOpen);
 
   const [activeTab, setActiveTab] = useState<'radar' | 'grounds' | 'packet'>('radar');
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
@@ -208,9 +241,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
         currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
         proposedRatesMonthlyZar: Math.round(
-          (analysis.currentRoll.isCommercial
-            ? (proposedValueInput || analysis.fairMarketEstimateZar) * 0.0126
-            : Math.max(0, (proposedValueInput || analysis.fairMarketEstimateZar) - 300000) * 0.0063) / 12
+          SpatialComputationService.coctFY2025(
+            proposedValueInput || analysis.fairMarketEstimateZar,
+            analysis.currentRoll.isCommercial ? 'GB1' : 'SR1'
+          ).monthlyPropertyRatesZar
         ),
         selectedGrounds,
         motivationNarrative: motivationText,
@@ -254,14 +288,19 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, x: 380 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: 380 }}
-        transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-        className="fixed top-16 right-4 bottom-8 w-[540px] max-w-[calc(100vw-2rem)] z-40 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md rounded-xl border border-surface-200 dark:border-surface-700 shadow-2xl flex flex-col overflow-hidden text-surface-900 dark:text-surface-100"
-      >
+    <MapOverlayZone zone="top-right" className="z-overlay">
+      <MapOverlay id={VALUATION_APPEAL_PLACEMENT_ID}>
+        <AnimatePresence>
+          <motion.div
+            initial={{ opacity: 0, x: 380 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 380 }}
+            transition={{ type: 'spring', damping: 26, stiffness: 280 }}
+            style={{ maxHeight: 'var(--map-safe-height, 85vh)' }}
+            className="flex flex-col w-[540px] max-w-full bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md rounded-xl border border-surface-200 dark:border-surface-700 shadow-2xl overflow-hidden text-surface-900 dark:text-surface-100"
+            role="region"
+            aria-label="Valuation Anomaly and MPRA Section 49 Appeal Studio"
+          >
         {/* Header */}
         <div className="p-4 border-b border-surface-200 dark:border-surface-700 bg-surface-100/70 dark:bg-surface-800/70 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
@@ -329,7 +368,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         </div>
 
         {/* Drawer Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           {!analysis ? (
             <div className="flex flex-col items-center justify-center h-64 text-center text-surface-500">
               <Scale className="w-10 h-10 text-surface-400 mb-2 opacity-50" />
@@ -796,6 +835,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
           )}
         </div>
       </motion.div>
-    </AnimatePresence>
+        </AnimatePresence>
+      </MapOverlay>
+    </MapOverlayZone>
   );
 };

@@ -101,6 +101,9 @@ export class DatasetAdapterService {
    * Validates coordinate values against EPSG:4326 boundaries and Null-Island guardrail.
    */
   public static validateCoordinates(coord: Wgs84Coord | [number, number]): void {
+    if (!coord) {
+      throw new Error('[Spatial Validation Error] Coordinates must be valid numeric values: received null or undefined');
+    }
     const lng = Array.isArray(coord) ? coord[0] : (coord as any).lng ?? (coord as any).longitude;
     const lat = Array.isArray(coord) ? coord[1] : (coord as any).lat ?? (coord as any).latitude;
 

@@ -24,7 +24,7 @@
  *   - generatePlanningFeasibility(assembly, proposed)
  *
  * DEPENDENCIES:
- *   - @turf/union, @turf/area, @turf/length (modular; never the barrel)
+ *   - @turf/turf (union, area, length)
  *   - @/utils/zoningLookup (getZoningDetails, ZoningRestrictionDetails)
  *   - @/services/geminiService (getGeminiClient)
  *   - @/types/siteAssembly (AssembledParcel, BulkScenario, StatutoryFeasibilityReport)
@@ -38,19 +38,14 @@
  * CHANGE NOTES:
  *   - Uses turf.union with featureCollection handling
  *   - Fallback calculation provides deterministic CoCT municipal statutory calculations
- *   - 2026-09-16 perf: modular @turf/union + @turf/area + @turf/length replace
- *     the @turf/turf barrel (zero call-site changes).
  *
  * AI AGENT NOTES:
- *   - Ensure standard residential tariff (0.0063) vs commercial tariff (0.0126) matches AGENTS.md §5
+ *   - Tariffs delegate to coctFY2025() band tables (AGENTS.md §5) — never hardcode factors
  * ============================================================
  */
 
-// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
-// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import union from '@turf/union';
-import area from '@turf/area';
-import length from '@turf/length';
+import { union, area, length } from '@turf/turf';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import type { 
@@ -59,6 +54,7 @@ import type {
   ScenarioComparison, 
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
+import { getAuthHeaders } from '@/utils/authHeaders';
 
 /**
  * Merges multiple parcel GeoJSON polygon geometries into a single combined boundary.
@@ -161,10 +157,9 @@ export function calculateScenarioBulk(
   const ratePerSqm = zoning.category === 'Commercial' ? 32000 : 28500;
   const estimatedGdvZar = Math.round(permissibleGlaSqm * ratePerSqm);
 
-  // Statutory CoCT property rates calculation (per AGENTS.md §5)
-  const rateFactor = zoning.category === 'Commercial' ? 0.0126 : 0.0063;
-  const taxableValuation = Math.max(0, estimatedGdvZar - (isResidential ? 300000 : 0));
-  const monthlyRatesZar = Math.round((taxableValuation * rateFactor) / 12);
+  // Statutory CoCT property rates calculation (per AGENTS.md §5): the
+  // canonical FY2025 matrix owns factors + R300k rebate (MU counts commercial).
+  const monthlyRatesZar = SpatialComputationService.coctFY2025(estimatedGdvZar, zoning.code).monthlyPropertyRatesZar;
 
   return {
     id: overrides?.id || `scenario-${zoningCode.toLowerCase()}`,
@@ -282,9 +277,11 @@ export async function generateStatutoryFeasibility(
   try {
     const response = await fetch('/api/gemini', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders(),
       body: JSON.stringify({
-        prompt: `You are CapeWise AI, an elite South African urban planning specialist and property valuation analyst.
+        action: 'insights',
+        payload: {
+          prompt: `You are CapeWise AI, an elite South African urban planning specialist and property valuation analyst.
 Evaluate this statutory multi-parcel site assembly in the City of Cape Town:
 - Assembled Erven: [${erfNumbers}] in ${suburb}
 - Combined Land Area: ${combinedArea} m²
@@ -293,50 +290,51 @@ Evaluate this statutory multi-parcel site assembly in the City of Cape Town:
 - Bulk Lift: +${comparison.glaDeltaSqm} m² (+${comparison.glaPercentageLift}%), Yield: ${proposed.estimatedResidentialUnits} units, Required Parking: ${proposed.requiredParkingBays} bays.
 
 Generate a structured statutory feasibility review JSON with overallFeasibilityScore (0-100), recommendationRating ('HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE'), summaryCommentary, recommendedMix (array of category, percentage, allocatedGlaSqm), statutoryHurdles (array of title, severity, byLawReference, description, mitigationStrategy), infrastructureImpact (waterSewerCapacity, electricalGridSupply, trafficAndAccessScore), and estimatedTimelineMonths.`,
-        responseSchema: {
-          type: "OBJECT",
-          properties: {
-            overallFeasibilityScore: { type: "INTEGER" },
-            recommendationRating: { type: "STRING" },
-            summaryCommentary: { type: "STRING" },
-            recommendedMix: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  category: { type: "STRING" },
-                  percentage: { type: "NUMBER" },
-                  allocatedGlaSqm: { type: "NUMBER" }
-                },
-                required: ["category", "percentage", "allocatedGlaSqm"]
-              }
-            },
-            statutoryHurdles: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  title: { type: "STRING" },
-                  severity: { type: "STRING" },
-                  byLawReference: { type: "STRING" },
-                  description: { type: "STRING" },
-                  mitigationStrategy: { type: "STRING" }
-                },
-                required: ["title", "severity", "byLawReference", "description", "mitigationStrategy"]
-              }
-            },
-            infrastructureImpact: {
-              type: "OBJECT",
-              properties: {
-                waterSewerCapacity: { type: "STRING" },
-                electricalGridSupply: { type: "STRING" },
-                trafficAndAccessScore: { type: "INTEGER" }
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              overallFeasibilityScore: { type: "INTEGER" },
+              recommendationRating: { type: "STRING" },
+              summaryCommentary: { type: "STRING" },
+              recommendedMix: {
+                type: "ARRAY",
+                items: {
+                  type: "OBJECT",
+                  properties: {
+                    category: { type: "STRING" },
+                    percentage: { type: "NUMBER" },
+                    allocatedGlaSqm: { type: "NUMBER" }
+                  },
+                  required: ["category", "percentage", "allocatedGlaSqm"]
+                }
               },
-              required: ["waterSewerCapacity", "electricalGridSupply", "trafficAndAccessScore"]
+              statutoryHurdles: {
+                type: "ARRAY",
+                items: {
+                  type: "OBJECT",
+                  properties: {
+                    title: { type: "STRING" },
+                    severity: { type: "STRING" },
+                    byLawReference: { type: "STRING" },
+                    description: { type: "STRING" },
+                    mitigationStrategy: { type: "STRING" }
+                  },
+                  required: ["title", "severity", "byLawReference", "description", "mitigationStrategy"]
+                }
+              },
+              infrastructureImpact: {
+                type: "OBJECT",
+                properties: {
+                  waterSewerCapacity: { type: "STRING" },
+                  electricalGridSupply: { type: "STRING" },
+                  trafficAndAccessScore: { type: "INTEGER" }
+                },
+                required: ["waterSewerCapacity", "electricalGridSupply", "trafficAndAccessScore"]
+              },
+              estimatedTimelineMonths: { type: "INTEGER" }
             },
-            estimatedTimelineMonths: { type: "INTEGER" }
-          },
-          required: ["overallFeasibilityScore", "recommendationRating", "summaryCommentary", "recommendedMix", "statutoryHurdles", "infrastructureImpact", "estimatedTimelineMonths"]
+            required: ["overallFeasibilityScore", "recommendationRating", "summaryCommentary", "recommendedMix", "statutoryHurdles", "infrastructureImpact", "estimatedTimelineMonths"]
+          }
         }
       })
     });
@@ -346,7 +344,15 @@ Generate a structured statutory feasibility review JSON with overallFeasibilityS
       return createFallbackReport();
     }
 
-    const data = await response.json();
+    const rawData = await response.json();
+    let data: any = rawData;
+    if (rawData?.text) {
+      try {
+        data = JSON.parse(rawData.text);
+      } catch {
+        data = rawData;
+      }
+    }
     if (!data || !data.overallFeasibilityScore) {
       return createFallbackReport();
     }

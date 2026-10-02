@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform</title>
-    <meta name="description" content="CapeWise Urban Property Intelligence & Enterprise WebGIS platform for the City of Cape Town statutory valuation, zoning DMS 2015, and spatial buffer analysis." />
+    <title>CapeWise — Urban Property Intelligence &amp; GIS for Cape Town</title>
+    <meta name="description" content="CapeWise is urban property intelligence and GIS for the City of Cape Town: search a property, read its zoning and statutory position, run spatial analysis, and see what surrounds it against live municipal and open spatial data." />
     <meta name="author" content="CapeWise Geospatial Technologies" />
-    <meta name="keywords" content="Cape Town GIS, Western Cape property valuation, cadastral parcels, DMS 2015, municipal rates, spatial analytics" />
+    <meta name="keywords" content="Cape Town GIS, Cape Town property, urban property intelligence, cadastral parcels, zoning, DMS 2015, municipal valuation, Western Cape property, spatial analysis, property due diligence" />
     <meta name="theme-color" content="#0e98d9" />
     
     <!-- Canonical URL -->
@@ -15,15 +15,15 @@
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://capewise.co.za/" />
-    <meta property="og:title" content="CapeWise GIS — Urban Property Intelligence" />
-    <meta property="og:description" content="Enterprise WebGIS and statutory municipal property valuation intelligence for Cape Town and the Western Cape." />
+    <meta property="og:title" content="CapeWise — Urban Property Intelligence & GIS for Cape Town" />
+    <meta property="og:description" content="Property intelligence for the City of Cape Town: cadastral search, zoning, statutory rates and spatial analysis against live municipal and open data." />
     <meta property="og:image" content="https://capewise.co.za/capewise-banner.png" />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://capewise.co.za/" />
-    <meta name="twitter:title" content="CapeWise GIS — Urban Property Intelligence" />
-    <meta name="twitter:description" content="Enterprise WebGIS and statutory municipal property valuation intelligence for Cape Town and the Western Cape." />
+    <meta name="twitter:title" content="CapeWise — Urban Property Intelligence & GIS for Cape Town" />
+    <meta name="twitter:description" content="Property intelligence for the City of Cape Town: cadastral search, zoning, statutory rates and spatial analysis." />
     <meta name="twitter:image" content="https://capewise.co.za/capewise-banner.png" />
 
     <!-- Preconnect & Fonts (non-blocking async load; falls back to system fonts when offline) -->
@@ -44,6 +44,32 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon.svg" />
+
+    <!-- Structured data: tells search engines this is a location-specific
+         software product for Cape Town, without making ranking promises. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "CapeWise",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web",
+        "description": "Urban property intelligence and GIS for the City of Cape Town: cadastral search, zoning, statutory rates and spatial analysis against live municipal and open spatial data.",
+        "areaServed": {
+          "@type": "City",
+          "name": "Cape Town",
+          "addressRegion": "Western Cape",
+          "addressCountry": "ZA"
+        },
+        "offers": {
+          "@type": "AggregateOffer",
+          "priceCurrency": "ZAR",
+          "lowPrice": "0",
+          "highPrice": "1999",
+          "offerCount": 4
+        }
+      }
+    </script>
     <!--
       ============================================================
       FILE: index.html

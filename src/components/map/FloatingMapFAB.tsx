@@ -12,7 +12,13 @@
  *   - Toggle heatmap mode (HeatmapMode)
  *
  * ARCHITECTURE ROLE:
- *   Map chrome shortcut layer for frequently used view modes.
+ *   Map chrome shortcut layer for frequently used view modes. Placed by the
+ *   map workspace in the bottom-right utility column through MapOverlayZone +
+ *   MapOverlay rather than by its own pixel offsets. (Not currently mounted by
+ *   MapPage: its responsibilities were consolidated into
+ *   controls/UnifiedMapControlStack, which owns the `map-control-stack`
+ *   placement. This component stays zone-composed so it can be re-mounted
+ *   without reintroducing private offsets.)
  *
  * KEY ELEMENTS:
  *   - FloatingMapFAB component
@@ -24,30 +30,61 @@
  *   - motion (framer-motion style animations)
  *   - lucide-react icons
  *   - Map state/store
+ *   - @/components/map/workspace/MapOverlayZone (MapOverlayZone, MapOverlay)
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *   - @/components/map/workspace/useWorkspaceEscapeDispatcher
+ *     (ESCAPE_PRIORITY, useEscapeLayer)
  *
  * DATA FLOW:
  *   Input:
  *     Current base style / heatmap mode.
  *   Output:
- *     View mode change events to map state.
+ *     View mode change events to map state; 'floating-map-fab' open/closed
+ *     reports to the overlay registry while the cluster is expanded.
  *
  * CHANGE NOTES:
  *   - Expand/collapse is animation-driven; keep actions idempotent.
  *   - Supports className and style props for responsive dynamic docking without collision.
- *   - Positioned absolute within map canvas container.
  *   - Enforces min 44x44px touch targets and aria-describedby tooltips.
  *   - 2026-09-04: tooltips show on keyboard focus (group-focus-within), submenu
- *     close buttons are 44px labeled targets, main toggle exposes aria-expanded.
+ *     close buttons are 44px labeled targets, the main cluster trigger exposes
+ *     aria-expanded.
  *   - 2026-09-04 review: all 9 action buttons + trigger carry focus-visible rings.
+ *   - 2026-10-02 (workspace composition): the fallback `absolute bottom-6 right-4`
+ *     offset is gone. The cluster renders inside
+ *     MapOverlayZone(zone="bottom-right") + MapOverlay(id="floating-map-fab"), so
+ *     the workspace puts it on the safe-area grid; stacking is the semantic
+ *     `z-overlay` level instead of the raw `z-40`. Escape no longer uses a
+ *     private window keydown listener: it registers with the workspace
+ *     dispatcher at ESCAPE_PRIORITY.primaryTool and only claims the key while the
+ *     cluster is open. The two-step dismissal (open submenu first, otherwise the
+ *     cluster) is preserved verbatim. The legacy
+ *     `capewise:hud:exclusive-expand` subscription is retained until that bus is
+ *     retired; it now only closes the fly-out, as before.
  *
  * AI AGENT NOTES:
- *   - Keep the FAB above map overlays in z-order.
+ *   - Keep the FAB above map overlays in z-order — via the semantic scale only
+ *     (`z-overlay`); never a raw integer.
+ *   - `floating-map-fab` has NO row in OVERLAY_PLACEMENTS yet, so MapOverlay
+ *     degrades to an unstyled-but-tagged wrapper: add the placement (bottom-right
+ *     / UTILITY) instead of inventing offsets here.
+ *   - Never mount a second Escape dispatcher; AppLayout owns the single one.
+ *   - The submenu/tooltip `z-50` values are deliberately untouched: they live
+ *     INSIDE this cluster's own stacking context (the MapOverlay root carries
+ *     `z-overlay`), so they only order siblings locally and are not
+ *     workspace-level positioned surfaces competing for a zone.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import type { UnifiedBaseStyle } from '@/types/spatial';
+import { MapOverlay, MapOverlayZone } from '@/components/map/workspace/MapOverlayZone';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import {
+  ESCAPE_PRIORITY,
+  useEscapeLayer,
+} from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
 import {
   Compass,
   Ruler,
@@ -92,6 +129,14 @@ interface FloatingMapFABProps {
   style?: React.CSSProperties;
 }
 
+/**
+ * Placement identity for the overlay registry / QA probes. There is no
+ * `floating-map-fab` row in OVERLAY_PLACEMENTS yet, so MapOverlay deliberately
+ * degrades to an unstyled-but-tagged wrapper; the recommended placement is
+ * bottom-right / UTILITY, alongside `map-control-stack`.
+ */
+const FLOATING_MAP_FAB_PLACEMENT_ID = 'floating-map-fab';
+
 export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
   is3D,
   onToggle3D,
@@ -117,7 +162,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
   const [activeSubMenu, setActiveSubMenu] = useState<'none' | 'layers' | 'heatmaps' | 'hotspots'>('none');
   const [wasOpenBeforeMinimize, setWasOpenBeforeMinimize] = useState(false);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (forceMinimize) {
       setWasOpenBeforeMinimize(isOpen);
       setIsOpen(false);
@@ -127,6 +172,30 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
       setWasOpenBeforeMinimize(false);
     }
   }, [forceMinimize]);
+
+  // Occupancy bus lifecycle: only the expanded cluster (plus its fly-out
+  // submenus) claims canvas, so that is what is reported. Cleanup releases it.
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  useEffect(() => {
+    setSurfaceOpen(FLOATING_MAP_FAB_PLACEMENT_ID, isOpen);
+    return () => setSurfaceOpen(FLOATING_MAP_FAB_PLACEMENT_ID, false);
+  }, [isOpen, setSurfaceOpen]);
+
+  // Escape goes through the single workspace dispatcher (mounted by AppLayout).
+  // Same precedence as before: the open submenu collapses first, otherwise the
+  // cluster closes; the layer is inactive while closed so it never steals the key.
+  useEscapeLayer(
+    FLOATING_MAP_FAB_PLACEMENT_ID,
+    ESCAPE_PRIORITY.primaryTool,
+    () => {
+      if (activeSubMenu !== 'none') {
+        setActiveSubMenu('none');
+      } else {
+        setIsOpen(false);
+      }
+    },
+    isOpen
+  );
 
   const HOTSPOTS = [
     { name: 'City Bowl & CBD', center: { lat: -33.9249, lng: 18.4241 }, zoom: 15 },
@@ -146,38 +215,33 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
     }
   };
 
-  React.useEffect(() => {
+  // Legacy HUD expansion-exclusion bus (retirement tracked in
+  // docs/ui-ux/map-workspace-composition.md §Deferred): another surface taking
+  // the canvas closes the fly-out, but never the cluster itself. Escape moved
+  // out of this listener into the workspace dispatcher above.
+  useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (activeSubMenu !== 'none') {
-          setActiveSubMenu('none');
-        } else {
-          setIsOpen(false);
-        }
-      }
-    };
     const handleExclusive = (e: any) => {
       if (e.detail?.source && e.detail.source !== 'fab-menu') {
         setActiveSubMenu('none');
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     };
-  }, [isOpen, activeSubMenu]);
+  }, [isOpen]);
 
   return (
-    <div 
-      style={style}
-      className={cn(
-        "z-40 flex flex-col items-end pointer-events-auto select-none transition-all duration-300 w-auto h-auto relative",
-        className ? className : "absolute bottom-6 right-4"
-      )}
-    >
+    <MapOverlayZone zone="bottom-right">
+      <MapOverlay
+        id={FLOATING_MAP_FAB_PLACEMENT_ID}
+        className={cn(
+          'z-overlay relative flex h-auto w-auto flex-col items-end select-none transition-all duration-300',
+          className
+        )}
+        style={style}
+      >
       {/* Expanded Sub-Menus */}
       <AnimatePresence>
         {isOpen && activeSubMenu !== 'none' && (
@@ -524,6 +588,7 @@ export const FloatingMapFAB: React.FC<FloatingMapFABProps> = ({
         </AnimatePresence>
       </motion.button>
       <span id="tooltip-fab-main" role="tooltip" className="sr-only">Toggle Geospatial Controls Menu</span>
-    </div>
+      </MapOverlay>
+    </MapOverlayZone>
   );
 };

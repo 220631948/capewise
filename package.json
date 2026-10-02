@@ -20,7 +20,8 @@
     "deploy:all": "./scripts/deploy-all.sh",
     "smoke": "tsx scripts/smoke-test-deployment.ts",
     "test:cct": "tsx --test scripts/cct-search-where.test.ts",
-    "test:planning": "tsx --test src/services/planning/networkWalkshedEngine.test.ts src/agent-core/tools/registry.parity.test.ts"
+    "test:planning": "tsx --test src/services/planning/networkWalkshedEngine.test.ts src/agent-core/tools/registry.parity.test.ts",
+    "test:workspace": "tsx --test src/components/map/workspace/*.test.ts"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.33.0",

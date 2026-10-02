@@ -29,6 +29,7 @@
  *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
  *   - @/hooks (useNetworkStatus, useNotifications)
  *   - @/components (compare, layout, admin, search)
+ *   - @/components/map/workspace/useWorkspaceEscapeDispatcher (shell-wide Escape)
  *
  * DATA FLOW:
  *   Input:
@@ -55,6 +56,9 @@
  *     guard to adhere strictly to React Rules of Hooks and prevent hook order mismatch.
  *   - 2026-09-14: Explicit role="main" attached to #main-content landmark for
  *     Lighthouse WCAG 2.1 compliance and screen-reader tree standardization.
+ *   - 2026-10-02: Owns the single Escape dispatcher (moved out of MapPage)
+ *     because the palette registers a `search` Escape layer and must dismiss
+ *     on every /app route. Call stays above the isAuthReady early return.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -87,6 +91,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
+import { useWorkspaceEscapeDispatcher } from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
 
 export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
@@ -100,6 +105,9 @@ export const AppLayout = () => {
   const { isMapFullscreen } = useTheme();
   const { services, checkAllServices } = useConnectionHealth();
   const { error: profileError } = useProfile();
+  // The shell owns the one Escape dispatcher: OmniSearchPalette is mounted
+  // here, so search dismissal must work on every /app route, not only /app/map.
+  useWorkspaceEscapeDispatcher();
 
   const isAnyOffline = services.some(s => s.status === 'offline');
   const isAnyDegraded = services.some(s => s.status === 'degraded');
@@ -252,8 +260,20 @@ export const AppLayout = () => {
             <div className="relative flex-1 min-w-0 max-w-[200px] xs:max-w-xs sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
-                    const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-                    const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
+                    let lng = hit.lng ?? hit.center?.lng;
+                    let lat = hit.lat ?? hit.center?.lat;
+                    if ((lng === undefined || lat === undefined) && hit.geometry) {
+                      if (hit.geometry.type === 'Point' && Array.isArray(hit.geometry.coordinates)) {
+                        lng = hit.geometry.coordinates[0];
+                        lat = hit.geometry.coordinates[1];
+                      } else if (hit.geometry.type === 'Polygon' && Array.isArray(hit.geometry.coordinates)) {
+                        const first = hit.geometry.coordinates[0]?.[0];
+                        if (Array.isArray(first)) {
+                          lng = first[0];
+                          lat = first[1];
+                        }
+                      }
+                    }
                     if (lng && lat) {
                       navigate('/app/map', { state: { focusErf: { ...hit, id: hit.objectID || hit.id, center: { lng, lat } } } });
                     }

@@ -21,7 +21,6 @@
  *
  * KEY ELEMENTS:
  *   - ParcelPlanningTab (exported React.FC)
- *   - DevelopmentRightsCard integration (statutory DMS 2015 rights & HPOZ)
  *   - Development proposal form state and pre-screen evaluation
  *   - Development potential breakdown bars
  *   - Statutory disclaimer card
@@ -31,7 +30,6 @@
  *   - @/types/planning (ScreeningAssessment, ParcelPotentialProfile)
  *   - @/services/planning/PlanningScreeningService
  *   - @/services/planning/ParcelPotentialService
- *   - ./DevelopmentRightsCard
  *   - lucide-react, @/components/ui/Button
  *
  * DATA FLOW:
@@ -51,7 +49,6 @@
  *   - 2026-09-04: Added Suitability & Cryptographic Dossier trigger button
  *     linking to SpatialSuitabilityStudioDrawer.
  *   - 2026-09-10: Added 1-click Link to /app/planning workspace passing focusErf state.
- *   - 2026-09-14: Mounted DevelopmentRightsCard at top of planning tab (Task 4).
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -64,8 +61,8 @@ import { ErfRecord } from '@/types/spatial';
 import { PlanningScreeningService } from '@/services/planning/PlanningScreeningService';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { DevelopmentProposalInput, ScreeningAssessment, ParcelPotentialProfile } from '@/types/planning';
+import { StatutoryDepartureCard } from './StatutoryDepartureCard';
 import { Button } from '@/components/ui/Button';
-import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import {
   Building2,
   AlertTriangle,
@@ -77,8 +74,11 @@ import {
   HelpCircle,
   FileCheck,
   RefreshCw,
-  ShieldCheck
+  ShieldCheck,
+  Map
 } from 'lucide-react';
+import { FifteenMinuteCityService } from '@/services/planning/FifteenMinuteCityService';
+import { PlanningQuickActions } from './PlanningQuickActions';
 
 export interface ParcelPlanningTabProps {
   feature: ErfRecord;
@@ -202,8 +202,14 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Statutory Development Rights & HPOZ Clearance Card */}
-      <DevelopmentRightsCard feature={feature} />
+      {/* Quick Actions */}
+      <PlanningQuickActions 
+        erfNumber={feature.erfNumber || feature.id}
+        parcelId={feature.id}
+        suburb={feature.suburb || feature.allotmentArea || 'Cape Town Metro'}
+        zoning={feature.zoning || 'GB1'}
+        coordinates={feature.center ? [feature.center.lng, feature.center.lat] : undefined}
+      />
 
       {/* 1. Development Potential Score Hero Card */}
       <div className="p-4 rounded-xl border border-primary-500/30 bg-gradient-to-br from-primary-500/10 via-surface-50 to-surface-100 dark:from-primary-950/40 dark:via-surface-900 dark:to-surface-950 shadow-sm relative overflow-hidden">
@@ -441,6 +447,14 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
         )}
       </div>
 
+      {/* 2b. Statutory Departure Copilot (MPBL Section 42) */}
+      <StatutoryDepartureCard
+        erfNumber={String(feature.erfNumber || feature.id)}
+        zoningCode={feature.zoning || 'SR1'}
+        suburb={feature.suburb || feature.allotmentArea || 'Cape Town Metro'}
+        parcelAreaSqm={Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 500)}
+      />
+
       {/* 3. 15-Minute City Snapshot (derived from evaluated profile, never hardcoded) */}
       <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 space-y-3 text-xs">
         <div className="flex items-center justify-between">
@@ -461,6 +475,59 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           <p role="status" className="text-[11px] text-surface-500 italic">[missing] Accessibility snapshot unavailable until potential evaluation completes.</p>
         )}
         <p className="text-[10px] text-surface-400 font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
+
+        {/* NEW ISOCHRONE VISUALIZATION */}
+        {(() => {
+          const coords = feature.center 
+            ? [feature.center.lng, feature.center.lat] as [number, number]
+            : (feature.properties as any)?.longitude && (feature.properties as any)?.latitude
+              ? [Number((feature.properties as any).longitude), Number((feature.properties as any).latitude)] as [number, number]
+              : null;
+          
+          if (!coords) return null;
+
+          const isochroneGeoJSON = FifteenMinuteCityService.getIsochronesGeoJSON(coords);
+          
+          return (
+            <div className="mt-4 pt-4 border-t border-surface-200 dark:border-surface-800">
+              <h5 className="text-[11px] font-bold text-surface-700 dark:text-surface-300 mb-3">Walkshed Analysis</h5>
+              <div className="space-y-2 mb-4">
+                {isochroneGeoJSON.features.map((f, i) => {
+                  const mins = f.properties?.minutes;
+                  const colorClass = mins === 5 ? 'bg-emerald-500' : mins === 10 ? 'bg-amber-500' : 'bg-cyan-500';
+                  const r = f.properties?.distanceM || 0;
+                  const areaHa = Math.round((Math.PI * r * r) / 10000);
+                  
+                  return (
+                    <div key={i} className="flex items-center justify-between bg-surface-100 dark:bg-surface-800/50 p-2 rounded-lg">
+                      <div className="flex items-center gap-2">
+                        <div className={`w-3 h-3 rounded-full ${colorClass}`} />
+                        <span className="font-semibold text-[11px] text-surface-800 dark:text-surface-200">{mins} Min Band</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-mono text-[11px] text-surface-600 dark:text-surface-400">{areaHa} ha</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('capewise:show-isochrone', {
+                    detail: { geojson: isochroneGeoJSON, coordinates: coords }
+                  }));
+                }}
+                className="w-full text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
+              >
+                <Map className="w-3.5 h-3.5" aria-hidden />
+                <span>View Full Walkshed on Map</span>
+              </Button>
+            </div>
+          );
+        })()}
       </div>
 
       {/* 4. Climate Resilience Snapshot (derived, never hardcoded) */}

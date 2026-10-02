@@ -290,7 +290,6 @@ import {
 } from "@/services/ZoningEnvelopeMassingService";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useWorkspaceGeometry } from "@/components/map/workspace/useWorkspaceGeometry";
-import { useWorkspaceEscapeDispatcher } from "@/components/map/workspace/useWorkspaceEscapeDispatcher";
 import { useWorkspaceGeometryStore } from "@/store/workspaceGeometryStore";
 import { MapOverlay, MapOverlayZone } from "@/components/map/workspace/MapOverlayZone";
 import { MapRightRail, type RightRailTab } from '@/components/map/rail/MapRightRail';
@@ -572,7 +571,9 @@ export const MapPage = () => {
 
   const rootContainerRef = useRef<HTMLDivElement | null>(null);
   useWorkspaceGeometry(rootContainerRef);
-  useWorkspaceEscapeDispatcher();
+  // Escape is dispatched by AppLayout for the whole /app shell; map surfaces
+  // register their own layers through useEscapeLayer() rather than mounting a
+  // second listener here.
   const workspaceInsets = useWorkspaceGeometryStore((s) => s.insets);
   const isDesktopWorkspace = useWorkspaceGeometryStore((s) => s.isDesktop);
 

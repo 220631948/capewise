@@ -37,6 +37,13 @@
  *   - Only shades 50-950 are valid; non-standard shades silently no-op
  *   - MapLibre controls: 44px touch targets + focus-visible outline via --focus-ring; responsive margins 768/390 (2026-09)
  *   - Landing dark-editorial pin: .dark MUST NOT invert landing surface-950 to #fff (see guard at file end)
+ *   - 2026-10-02 (landing QA): fixed dead `.dark main[class*="bg-surface-950"]`
+ *     guard — PublicLayout <main> carries no bg-surface-* class and the landing
+ *     root is div.landing-dark-editorial, so the guard never matched. Now
+ *     `.dark .landing-dark-editorial` re-pins BOTH --surface-* and
+ *     --color-surface-*: probed html.dark WITHOUT the fix → landing bg flipped
+ *     to rgb(255,255,255); WITH the fix → rgb(2,6,23). Do NOT simplify back
+ *     to --surface-* only (Tailwind v4 emits --color-surface-* literally).
  *   - translateZ/perspective: translate-z-* classes are no-ops; use inline translateZ in preserve-3d parent (see docs at file end)
  *   - 2026-09-05 perf: .landing-noise (file end) renders the landing texture
  *     from a same-origin inline SVG — no third-party image origin on first paint.
@@ -115,15 +122,21 @@
   --color-state-info: var(--state-info);
   --color-focus-ring: var(--focus-ring);
 
-  /* Semantic z-index scale (Decision P0.2, 2026-09-28) */
-  --z-canvas: 0;
-  --z-hud: 10;
-  --z-controls: 20;
-  --z-panel: 30;
-  --z-overlay: 40;
-  --z-modal: 50;
-  --z-toast: 60;
-  --z-emergency: 70;
+  /* Semantic z-index scale (Decision P0.2, 2026-09-28).
+     Tailwind v4 generates `z-<name>` ONLY from the `--z-index-*` namespace;
+     `--z-<name>` is not a registered theme key, so the old spelling produced
+     zero CSS and every z-modal/z-toast/z-hud in the app silently computed to
+     `auto`, leaving stacking to DOM order. Values sit alongside the numeric
+     z-50 used by the Radix primitives (Dialog/Sheet/Tooltip) so the semantic
+     and numeric scales rank the same way. */
+  --z-index-canvas: 0;
+  --z-index-hud: 10;
+  --z-index-controls: 20;
+  --z-index-panel: 30;
+  --z-index-overlay: 40;
+  --z-index-modal: 50;
+  --z-index-toast: 60;
+  --z-index-emergency: 70;
 
   /* Typography scale — semantic sizes (Tailwind v4 --text-* tokens).
      Generates utilities: text-display-xl/lg/md, text-h1/h2/h3,
@@ -178,14 +191,6 @@
   --shadow-elevation-1: var(--elevation-1);
   --shadow-elevation-2: var(--elevation-2);
   --shadow-elevation-3: var(--elevation-3);
-
-  /* Companion Z-Index names — structured spatial hierarchy (see semantic
-     scale above for z-canvas/z-controls/z-toast). Generates: z-overlays,
-     z-rail, z-drawer, z-dialog. */
-  --z-overlays: 10;
-  --z-rail: 30;
-  --z-drawer: 40;
-  --z-dialog: 50;
 }
 
 :root {
@@ -200,6 +205,19 @@
   --surface-800: #1E293B;
   --surface-900: #0F172A;
   --surface-950: #020617;
+  /* Tailwind v4 bridge vars (--color-surface-* → var(--surface-*)) live on the
+     same element so descendants inherit the indirection, not a literal. */
+  --color-surface-50: var(--surface-50);
+  --color-surface-100: var(--surface-100);
+  --color-surface-200: var(--surface-200);
+  --color-surface-300: var(--surface-300);
+  --color-surface-400: var(--surface-400);
+  --color-surface-500: var(--surface-500);
+  --color-surface-600: var(--surface-600);
+  --color-surface-700: var(--surface-700);
+  --color-surface-800: var(--surface-800);
+  --color-surface-900: var(--surface-900);
+  --color-surface-950: var(--surface-950);
 
   /* Semantic status colors (light mode) */
   --state-success: #16a34a;
@@ -220,6 +238,15 @@
 html,
 body {
   overflow-x: hidden;
+}
+
+/* Native anchor scrolling for the landing section links (Pricing, FAQ).
+   Deliberately NOT a scroll library: the page only needs in-page anchors,
+   and prefers-reduced-motion must keep jumps instant. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 /* Crafted Map Components */
@@ -277,6 +304,20 @@ body {
   --surface-800: #f1eee6;
   --surface-900: #f8f6f0;
   --surface-950: #ffffff;
+  /* Keep the bridge vars as indirections here too — Tailwind v4 re-emits them
+     as literals on html.dark at computed-value time otherwise, breaking the
+     .landing-dark-editorial pin for descendants. */
+  --color-surface-50: var(--surface-50);
+  --color-surface-100: var(--surface-100);
+  --color-surface-200: var(--surface-200);
+  --color-surface-300: var(--surface-300);
+  --color-surface-400: var(--surface-400);
+  --color-surface-500: var(--surface-500);
+  --color-surface-600: var(--surface-600);
+  --color-surface-700: var(--surface-700);
+  --color-surface-800: var(--surface-800);
+  --color-surface-900: var(--surface-900);
+  --color-surface-950: var(--surface-950);
 
   /* Semantic status colors (dark mode) */
   --state-success: #4ade80;
@@ -313,9 +354,11 @@ body {
   margin-right: 180px !important;
 }
 
-.maplibregl-ctrl-bottom-left {
-  margin-bottom: 30px !important;
-  margin-left: 12px !important;
+/* MapLibre's own control containers live inside the canvas, so they must clear
+   the workspace-reserved status rail instead of assuming the bottom is free. */
+#app-root-container .maplibregl-ctrl-bottom-left {
+  bottom: var(--map-safe-bottom, 3rem);
+  left: var(--map-safe-left, 1rem);
 }
 
 @media (max-width: 768px) {
@@ -324,13 +367,35 @@ body {
     margin-bottom: 72px !important;
   }
   .maplibregl-ctrl-bottom-left {
-    margin-bottom: 16px !important;
+    bottom: var(--map-safe-bottom, 1rem);
   }
 }
 @media (max-width: 390px) {
   .maplibregl-ctrl-bottom-right {
     margin-right: 12px !important;
     margin-bottom: 86px !important;
+  }
+}
+
+/* Portal-mounted SEARCH band. The command palette renders into <body>, so it
+   sits outside the workspace root and must add the dock widths itself. Reading
+   the published vars keeps one occupancy authority: opening the right drawer
+   moves the search band instead of the palette guessing an offset. Below the
+   desktop breakpoint the docks collapse, so the band becomes near-full width. */
+.map-search-band {
+  position: absolute;
+  top: calc(var(--map-safe-top, 72px) + 0.5rem);
+  left: var(--map-safe-left, 1rem);
+  right: var(--map-safe-right, 1rem);
+  max-height: calc(100% - var(--map-safe-top, 72px) - var(--map-safe-bottom, 3rem));
+}
+
+@media (min-width: 1024px) {
+  .map-search-band {
+    /* Corner rails are map-specific, so their fallback is 0: on /app routes
+       without a mounted workspace the band must span the full header width. */
+    left: calc(var(--dock-left-width, 0px) + var(--map-safe-left, 1rem) + var(--map-corner-left, 0px));
+    right: calc(var(--dock-right-width, 0px) + var(--map-safe-right, 1rem) + var(--map-corner-right, 0px));
   }
 }
 
@@ -379,13 +444,38 @@ body {
  *    Esri World_Imagery for satellite, OSM data via CARTO, attribution required).
  * ============================================================
  */
-.dark main[class*="bg-surface-950"] {
-  --surface-50: #F8FAFC;
-  --surface-100: #F1F5F9;
-  --surface-200: #E2E8F0;
-  --surface-300: #CBD5E1;
-  --surface-400: #94A3B8;
-  --surface-500: #64748B;
+/* Dark-mode shield (2026-10-02 landing QA): the plain .landing-dark-editorial
+   pin at file end is REQUIRED — it restores the editorial scale under .dark.
+   Tailwind v4 re-emits --color-surface-* as literals on html.dark at
+   computed-value time, which short-circuits the var(--surface-*) indirection
+   (probed: bg flipped to rgb(255,255,255) with the old guard). :root/.dark now
+   keep the bridge vars as indirections and this guard re-pins BOTH --surface-*
+   and --color-surface-*. Do NOT simplify back to --surface-* only. */
+.dark .landing-dark-editorial {
+  --surface-50: #020617;
+  --surface-100: #0b0f19;
+  --surface-200: #0f172a;
+  --surface-300: #1e293b;
+  --surface-400: #334155;
+  --surface-500: #64748b;
+  --surface-600: #94a3b8;
+  --surface-700: #cbd5e1;
+  --surface-800: #e2e8f0;
+  --surface-900: #0f172a;
+  --surface-950: #020617;
+  --color-surface-50: var(--surface-50);
+  --color-surface-100: var(--surface-100);
+  --color-surface-200: var(--surface-200);
+  --color-surface-300: var(--surface-300);
+  --color-surface-400: var(--surface-400);
+  --color-surface-500: var(--surface-500);
+  --color-surface-600: var(--surface-600);
+  --color-surface-700: var(--surface-700);
+  --color-surface-800: var(--surface-800);
+  --color-surface-900: var(--surface-900);
+  --color-surface-950: var(--surface-950);
+}
+:root {
   --surface-600: #475569;
   --surface-700: #334155;
   --surface-800: #1E293B;
@@ -509,11 +599,24 @@ body {
 .zoning-mixed-use   { background-color: #8b5cf6; }
 .zoning-open-space  { background-color: #22c55e; }
 
+/* Landing tech-badge marquee (spatial telemetry strip). A single ambient
+   ticker, RM-gated — replaces the inline <style> injection that previously
+   lived inside SpatialMetricsStrip.tsx. */
+@keyframes landing-marquee {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.landing-marquee {
+  animation: landing-marquee 30s linear infinite;
+}
+
 /* Motion-reduced overrides: pause all spatial animations */
 @media (prefers-reduced-motion: reduce) {
   .spatial-scan-line::after,
   .layer-shimmer,
-  .spatial-pulse-beacon::before {
+  .spatial-pulse-beacon::before,
+  .landing-marquee {
     animation: none !important;
   }
 }

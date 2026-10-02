@@ -22,6 +22,12 @@
  *   - @/components/landing/spatial/SpatialPrimitives (SpatialSectionHeader)
  *
  * CHANGE NOTES:
+ *   - 2026-10-02: removed fabricated telemetry ("340K+ Properties Indexed",
+ *     "22 GIS Data Layers", "6 Municipal Districts", "<2s", "Real-time … every
+ *     Cape Town parcel") — none of it was evidenced, and 340K even contradicted
+ *     docs/product/property-intelligence-walkthrough.md ("700k+"). Replaced with
+ *     verifiable capability counts derived from the feature registry. Moved the
+ *     inline <style dangerouslySetInnerHTML> marquee keyframe into index.css.
  *   - 2026-10-01: Created component to display animated spatial intelligence telemetry.
  * ============================================================
  */
@@ -90,7 +96,7 @@ const CountUp = ({ to, label, prefix = "", suffix = "", icon: Icon, delay }: Sta
       <div className="p-4 rounded-full bg-surface-900 border border-surface-800 mb-6">
         <Icon className="w-6 h-6 text-primary-400" aria-hidden="true" />
       </div>
-      <div className="text-4xl sm:text-5xl font-display font-extrabold text-white mb-3">
+      <div className="text-4xl sm:text-5xl font-display font-extrabold text-surface-100 mb-3">
         {prefix}{count}{suffix}
       </div>
       <div className="text-sm font-medium text-surface-400 text-center tracking-wide uppercase">
@@ -104,15 +110,15 @@ export const SpatialMetricsStrip = () => {
   const reduceMotion = useReducedMotion();
   
   const stats = [
-    { to: 340, suffix: "K+", label: "Properties Indexed", icon: Database },
-    { to: 22, label: "GIS Data Layers", icon: Layers },
-    { to: 2, prefix: "<", suffix: "s", label: "Spatial Query Response", icon: Zap },
-    { to: 6, label: "Municipal Districts", icon: Map },
+    { to: 12, label: "Capability domains shipped", icon: Database },
+    { to: 3, label: "Municipal valuation bands (FY2024–FY2026)", icon: Layers },
+    { to: 2, label: "Live cadastre & zoning layers", icon: Map },
+    { to: 1, label: "Shared statutory rate engine", icon: Zap },
   ];
 
   const badges = [
-    "MapLibre GL", "Turf.js", "EPSG:4326", "GeoJSON", 
-    "PMTiles", "ArcGIS REST", "CoCT Open Data", "Sentinel-2 NDVI"
+    "MapLibre GL", "Turf.js", "EPSG:4326", "GeoJSON",
+    "PMTiles", "ArcGIS REST", "CoCT Open Data", "OpenStreetMap"
   ];
 
   return (
@@ -122,7 +128,8 @@ export const SpatialMetricsStrip = () => {
         id="spatial-metrics"
         title={
           <>
-            Real-time urban intelligence across <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-400 to-primary-200">every Cape Town parcel.</span>
+            Built on verified capability,{" "}
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-400 to-primary-200">not marketing maths.</span>
           </>
         }
       />
@@ -138,7 +145,7 @@ export const SpatialMetricsStrip = () => {
       </div>
 
       <div className="mt-20 overflow-hidden relative py-6 bg-surface-950/80 backdrop-blur-xl border border-surface-800/50 rounded-2xl pointer-events-none">
-        <div className={`flex gap-8 items-center px-4 ${reduceMotion ? 'flex-wrap justify-center' : 'animate-marquee w-fit'} whitespace-nowrap`}>
+        <div className={`flex gap-8 items-center px-4 ${reduceMotion ? 'flex-wrap justify-center' : 'landing-marquee w-fit'} whitespace-nowrap`}>
           {reduceMotion ? (
             badges.map((badge, i) => (
               <span key={i} className="inline-flex items-center px-4 py-2 rounded-full bg-surface-900 border border-surface-700 text-sm font-medium text-surface-300">
@@ -154,15 +161,8 @@ export const SpatialMetricsStrip = () => {
           )}
         </div>
         
-        <style dangerouslySetInnerHTML={{__html: `
-          @keyframes marquee {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-50%); }
-          }
-          .animate-marquee {
-            animation: marquee 30s linear infinite;
-          }
-        `}} />
+        {/* Marquee keyframes live in src/index.css (.landing-marquee) so the
+            stylesheet stays the single source of animation truth. */}
       </div>
     </section>
   );

@@ -40,8 +40,8 @@
  *
  * CHANGE NOTES:
  *   - Priority numbers intentionally mirror the existing semantic z-scale in
- *     src/index.css (--z-hud/-controls/-panel/-overlay/-modal/-toast) so no new
- *     z-index values are invented; stacking is decided AFTER spatial
+ *     src/index.css (--z-index-hud/-controls/-panel/-overlay/-modal/-toast) so
+ *     no new z-index values are invented; stacking is decided AFTER spatial
  *     composition, never instead of it.
  *   - `right-drawer` and `osint-drawer` are DOCKs, not floating overlays: they
  *     reserve real viewport width and therefore change everyone else's bounds.
@@ -482,12 +482,52 @@ export function buildWorkspaceCssVars(m: WorkspaceMeasurements, insets: SafeArea
 }
 
 /**
+ * Bands in which only one member may occupy the workspace at a time. This is
+ * the machine-readable form of INV-01/02/03/05/06, and the single source both
+ * `resolveExclusiveGroups` and `resolveYields` derive from — a band member that
+ * loses the election yields even when it does not name the winner in its own
+ * `yieldsTo` list, because sibling surfaces cannot be expected to know about
+ * each other (§7C.21 Forbidden A).
+ */
+/**
+ * Concrete blocking-dialog surfaces. Placements declare `yieldsTo: ['modal']`
+ * against the MODAL *category*, so a real modal id has to be promoted to that
+ * alias before yield resolution — otherwise a boot dialog would suppress
+ * nothing and INV-04 would only look enforced.
+ */
+export const MODAL_SURFACE_IDS: readonly string[] = [
+  'onboarding-modal',
+  'guided-tour',
+  'onboarding-flow',
+];
+
+export const EXCLUSIVE_BANDS: Readonly<Record<string, readonly string[]>> = {
+  primaryTool: ['spatial-action-pill', 'draw-toolbar'],
+  search: ['omni-search', 'spatial-command-bar'],
+  contextualTool: ['buffer-panel', 'measurement-hud', 'intersection-panel', 'spatial-action-hud', 'time-series-hud'],
+  majorOverlay: MAJOR_OVERLAY_IDS,
+  modal: MODAL_SURFACE_IDS,
+};
+
+/** Highest priority wins; equal priority resolves on id so the result is stable. */
+function compareBandMembers(a: string, b: string): number {
+  const byPriority = (getPlacement(b)?.priority ?? 0) - (getPlacement(a)?.priority ?? 0);
+  return byPriority !== 0 ? byPriority : a.localeCompare(b);
+}
+
+/** The ids open in `band`, in deterministic winner-first order. */
+function openBandMembers(band: readonly string[], open: ReadonlySet<string>): string[] {
+  return band.filter((id) => open.has(id)).sort(compareBandMembers);
+}
+
+/**
  * Deterministic yield resolution: given the ids currently open, return the ids
- * that must hide. A surface yields when any open id is in its yieldsTo list,
- * except that it never yields to itself.
+ * that must hide. A surface yields when any open id is in its yieldsTo list, or
+ * when it lost its exclusive band to a higher-ranked open member.
  */
 export function resolveYields(openIds: Iterable<string>): Set<string> {
   const open = new Set(openIds);
+  if (MODAL_SURFACE_IDS.some((id) => open.has(id))) open.add('modal');
   const yielding = new Set<string>();
   for (const placement of OVERLAY_PLACEMENTS) {
     for (const target of placement.yieldsTo) {
@@ -497,24 +537,24 @@ export function resolveYields(openIds: Iterable<string>): Set<string> {
       }
     }
   }
+  for (const band of Object.values(EXCLUSIVE_BANDS)) {
+    for (const loser of openBandMembers(band, open).slice(1)) {
+      yielding.add(loser);
+    }
+  }
   return yielding;
 }
 
 /**
  * Enforce the one-owner-per-band invariants. Returns the winner for each
- * exclusive group so the registry can close the losers.
+ * exclusive group so the registry can close or hide the losers. The winner is
+ * also never present in `resolveYields`, so ownership and visibility agree.
  */
 export function resolveExclusiveGroups(openIds: Iterable<string>): Record<string, string | null> {
-  const open = [...openIds];
-  const byPriority = (a: string, b: string) =>
-    (getPlacement(b)?.priority ?? 0) - (getPlacement(a)?.priority ?? 0);
-  const pick = (group: readonly string[]) =>
-    open.filter((id) => group.includes(id)).sort(byPriority)[0] ?? null;
-
-  return {
-    primaryTool: pick(['spatial-action-pill', 'draw-toolbar']),
-    search: pick(['omni-search', 'spatial-command-bar']),
-    contextualTool: pick(['buffer-panel', 'measurement-hud', 'intersection-panel', 'spatial-action-hud', 'time-series-hud']),
-    majorOverlay: pick(MAJOR_OVERLAY_IDS),
-  };
+  const open = new Set(openIds);
+  const owners: Record<string, string | null> = {};
+  for (const [band, members] of Object.entries(EXCLUSIVE_BANDS)) {
+    owners[band] = openBandMembers(members, open)[0] ?? null;
+  }
+  return owners;
 }

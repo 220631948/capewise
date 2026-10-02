@@ -140,7 +140,7 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
 
   openSurfaces: [],
   yielding: [],
-  exclusiveOwners: { primaryTool: null, search: null, contextualTool: null, majorOverlay: null },
+  exclusiveOwners: { primaryTool: null, search: null, contextualTool: null, majorOverlay: null, modal: null },
   setSurfaceOpen: (id, open) => {
     const current = get().openSurfaces;
     const has = current.includes(id);

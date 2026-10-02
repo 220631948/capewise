@@ -35,8 +35,7 @@
  *   - getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
  *
  * DEPENDENCIES:
- *   - @turf/helpers (point), @turf/buffer, @turf/centroid, @turf/rewind,
- *     @turf/clean-coords (modular; never the @turf/turf barrel)
+ *   - @turf/turf (rewind, cleanCoords, point, buffer, centroid)
  *   - ../lib/robustFetch (fetchJson with retry/backoff)
  *
  * DATA FLOW:
@@ -110,8 +109,16 @@
  *         stamped __truncated, because it means "ambiguous", not "all matches".
  *         Verified: PRTY_NMBR='1029' matches 48 parcels city-wide, so a bare
  *         Erf alone must never be presented as one authoritative parcel.
- *   - 2026-09-16 perf: modular @turf/* imports replace the @turf/turf barrel
- *     (zero call-site changes via `turf` shim).
+ *   - 2026-09-30: Added countCCTParcelMatches() — an ArcGIS returnCountOnly
+ *         probe that reports the AUTHORITATIVE total match count for a search
+ *         (verified live: '1029' -> 48, '81889-RE' -> 1, '82272' -> 1).
+ *         searchCCTParcels now stamps __matchedCount (the true total, NOT the
+ *         capped page length) and __matchedCountKnown (false when the count
+ *         probe fails, so the total is UNKNOWN rather than silently 0). The
+ *         count is only probed when the page comes back full, because a short
+ *         page is provably exhaustive. The old __resultCount (page length)
+ *         field was removed — it had no consumers and conflated "rows fetched"
+ *         with "parcels matched".
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to EPSG:4326 [lng, lat] format
@@ -129,15 +136,7 @@
  * ============================================================
  */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-useless-assignment */
-// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
-// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import { point } from '@turf/helpers';
-import buffer from '@turf/buffer';
-import centroid from '@turf/centroid';
-import rewind from '@turf/rewind';
-import cleanCoords from '@turf/clean-coords';
-
-const turf = { point, buffer, centroid, rewind, cleanCoords };
+import * as turf from '@turf/turf';
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
 
@@ -488,8 +487,11 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // ============================================================
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
-import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
-export { CCT_OPEN_DATA_CONFIG };
+export const CCT_OPEN_DATA_CONFIG = {
+  parcelsEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
+  zoningEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
+  openDataPortalQueryUrl: 'https://opendata.arcgis.com/api/v3/datasets',
+};
 
 async function proxiedFetch(
   url: string,
@@ -656,7 +658,9 @@ const COCT_SEARCH_TIMEOUT_MS = 5000;
  * This is a payload cap, NOT a claim about how many parcels matched. Erf numbers
  * are not unique city-wide (a bare "1029" resolves to 48 real parcels, verified
  * 2026-09-27), so a full page is ambiguous rather than exhaustive and the result
- * is stamped `__truncated` to say so.
+ * is stamped `__truncated` to say so. The authoritative total comes from
+ * countCCTParcelMatches() (ArcGIS returnCountOnly) and is stamped as
+ * `__matchedCount` / `__matchedCountKnown` — never inferred from the page length.
  */
 const COCT_SEARCH_RESULT_CAP = 10;
 
@@ -789,6 +793,39 @@ export function buildCoctSearchWhere(term: string): string {
 }
 
 /**
+ * Authoritative total number of parcels matching a search `where` clause.
+ *
+ * WHY THIS EXISTS: `searchCCTParcels` fetches at most COCT_SEARCH_RESULT_CAP (10)
+ * feature rows. The page length therefore CANNOT be used as a match count — for
+ * '1029' the live register reports 48 while the page holds 10. Counting the page
+ * would be false precision. ArcGIS `returnCountOnly=true` answers the count
+ * question directly and cheaply (verified live 2026-09-30: PRTY_NMBR='1029' ->
+ * {"count":48}, PRTY_NMBR='81889-RE' -> {"count":1}).
+ *
+ * Returns `null` on any failure. Callers MUST treat null as "total unknown", not
+ * as 0, and must not silently degrade an unknown total into a confident
+ * "exactly N matches" claim.
+ */
+async function countCCTParcelMatches(whereClause: string): Promise<number | null> {
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=json&where=${encodeURIComponent(
+    whereClause
+  )}&returnCountOnly=true`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), COCT_SEARCH_TIMEOUT_MS);
+  try {
+    const data = await proxiedFetch(url, { signal: controller.signal }, { throwOnError: true });
+    const count = data?.count;
+    return typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : null;
+  } catch {
+    // Unknown total is an acceptable outcome; a fabricated one is not.
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Searches CoCT open data. The live FeatureServer is always attempted FIRST; the
  * bundled Tier-2 fixture store is only a labelled demo fallback. Callers must read
  * `__source` and must never present a `tier2-fixture` result as a live record.
@@ -802,6 +839,8 @@ export async function searchCCTParcels(searchTerm: string) {
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(
     buildCoctSearchWhere(cleanTerm)
   )}&outFields=${encodeURIComponent(COCT_LIVE_OUT_FIELDS)}&outSR=4326&returnGeometry=true&resultRecordCount=${COCT_SEARCH_RESULT_CAP}`;
+
+  const whereClause = buildCoctSearchWhere(cleanTerm);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), COCT_SEARCH_TIMEOUT_MS);
@@ -820,8 +859,21 @@ export async function searchCCTParcels(searchTerm: string) {
       // Erf numbers are not unique city-wide, so a full page means "ambiguous",
       // not "these are all the matches". Record the truth so the UI can ask the
       // user to refine with a suburb instead of implying an exhaustive answer.
-      normalized.__resultCount = normalized.features.length;
-      normalized.__truncated = normalized.features.length >= COCT_SEARCH_RESULT_CAP;
+      //
+      // __matchedCount is the AUTHORITATIVE total from returnCountOnly, NOT the
+      // page length. Only probe for a count when the page came back full, because
+      // a short page is provably exhaustive (matchedCount === page length) and
+      // does not need the extra round-trip.
+      const pageFull = normalized.features.length >= COCT_SEARCH_RESULT_CAP;
+      if (pageFull) {
+        const authoritativeTotal = await countCCTParcelMatches(whereClause);
+        normalized.__matchedCount = authoritativeTotal;
+        normalized.__matchedCountKnown = authoritativeTotal !== null;
+      } else {
+        normalized.__matchedCount = normalized.features.length;
+        normalized.__matchedCountKnown = true;
+      }
+      normalized.__truncated = pageFull;
       geoJsonQueryCache.set(cacheKey, normalized);
       return normalized;
     }

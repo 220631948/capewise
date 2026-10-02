@@ -32,6 +32,7 @@
  *   - @/lib/utils (cn)
  *   - @/store/agentScratchpadStore (useAgentScratchpadStore)
  *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *   - @/components/map/workspace/useWorkspaceEscapeDispatcher (ESCAPE_PRIORITY, useEscapeLayer)
  *   - @/agent-core/types (AgentPlan, AgentStreamEvent, EvidenceItem)
  *
  * DATA FLOW:
@@ -44,6 +45,17 @@
  *     architectural plan for streaming intelligence.
  *   - 2026-09-10 (Boost P0): Added initialQuery prop and capewise:gis-agent:query event listener
  *     to enable 1-click parcel due diligence prompt injection from RightDetailDrawer.
+ *   - 2026-10-02 (workspace composition): no longer `position: fixed top-16 right-0
+ *     h-[calc(100vh-4rem)] w-[500px]` (a viewport-locked rail that escaped its
+ *     MapRightRail host and covered the right detail drawer). It is now a genuine dock
+ *     child (`relative h-full w-full`) that fills the MapRightRail box, which is placed
+ *     against the workspace safe area. Registers setSurfaceOpen('gis-agent', isOpen) so
+ *     the rail participates in majorOverlay band exclusivity and hides itself when the
+ *     registry says it yields (useOverlayRegistry.yielding), and dismisses through the
+ *     single workspace Escape dispatcher (majorOverlay priority) instead of any private
+ *     keydown. ID MISMATCH (reported, not edited): 'gis-agent' IS in MAJOR_OVERLAY_IDS
+ *     (workspaceGeometry.ts:120) but has NO OVERLAY_PLACEMENTS record — it is a dock, so
+ *     it is placed by MapRightRail rather than a canvas zone; no data-overlay-id is set.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -78,8 +90,21 @@ import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import {
+  ESCAPE_PRIORITY,
+  useEscapeLayer,
+} from '@/components/map/workspace/useWorkspaceEscapeDispatcher';
 import type { Feature, FeatureCollection } from 'geojson';
 import type { AgentPlan, AgentStreamEvent, EvidenceItem } from '@/agent-core/types';
+
+/**
+ * Overlay identity. 'gis-agent' is listed in workspaceGeometry's
+ * MAJOR_OVERLAY_IDS (so it participates in majorOverlay band exclusivity), but
+ * it is a DOCK rail hosted inside MapRightRail, NOT a canvas-zone floating
+ * overlay — there is intentionally no OVERLAY_PLACEMENTS record for it. See the
+ * file header for the reported mismatch.
+ */
+const GIS_AGENT_PLACEMENT_ID = 'gis-agent';
 
 interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
@@ -155,14 +180,19 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   } = useAgentScratchpadStore();
 
   const { setActiveMajorOverlay } = useOverlayRegistry();
+  const setSurfaceOpen = useOverlayRegistry((s) => s.setSurfaceOpen);
+  const isYielding = useOverlayRegistry((s) => s.yielding.includes(GIS_AGENT_PLACEMENT_ID));
 
   useEffect(() => {
-    if (isOpen) {
-      setActiveMajorOverlay('gis-agent');
-    } else {
-      setActiveMajorOverlay('none');
-    }
-  }, [isOpen, setActiveMajorOverlay]);
+    setActiveMajorOverlay(isOpen ? 'gis-agent' : 'none');
+    // Report open state to the workspace overlay registry so the gis-agent
+    // participates in majorOverlay band exclusivity (INV-03); the registry — not
+    // this rail — decides who yields. Escape is resolved by the one dispatcher.
+    setSurfaceOpen(GIS_AGENT_PLACEMENT_ID, isOpen);
+    return () => setSurfaceOpen(GIS_AGENT_PLACEMENT_ID, false);
+  }, [isOpen, setActiveMajorOverlay, setSurfaceOpen]);
+
+  useEscapeLayer(GIS_AGENT_PLACEMENT_ID, ESCAPE_PRIORITY.majorOverlay, onClose, isOpen);
 
   const toggleSection = (key: string) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -336,13 +366,13 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     onSaveToWorkspace(scratchpadFeatures, title);
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || isYielding) return null;
 
   return (
     <aside
       aria-label="Unified Intelligence Rail"
       className={cn(
-        'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
+        'relative h-full w-full z-overlay',
         'bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200 dark:border-surface-800',
         'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text animate-in slide-in-from-right'
       )}

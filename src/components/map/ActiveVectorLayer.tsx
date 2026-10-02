@@ -58,6 +58,8 @@
  *   - 2026-09-20 (Task 2): Removed intrusive floating center schema error banner;
  *     schema diagnostics are now dispatched via window events and stored in
  *     window.vectorActiveLayersDiagnostics so the map canvas remains clear.
+ *   - 2026-10-02 (Zero-Collision Polish): Repositioned error alert banner to bottom-14
+ *     to prevent visual collision with top-center SpatialActionPill and dropdown menus.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -215,7 +217,7 @@ export const ActiveVectorLayer: React.FC<{
     return (
       <div
         role="alert"
-        className="pointer-events-auto absolute top-14 left-1/2 z-30 flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50 dark:bg-surface-900 px-3.5 py-2 shadow-xl"
+        className="pointer-events-auto absolute bottom-14 left-1/2 z-30 flex max-w-md -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md px-3.5 py-2 shadow-xl"
       >
         <AlertCircle className="h-5 w-5 shrink-0 text-state-error" />
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-surface-700 dark:text-surface-200">

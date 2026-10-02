@@ -53,6 +53,8 @@
  *     rendered as children of the MapLibre <Map> element.
  *
  * CHANGE NOTES:
+ *   - 2026-10-02: dropped the duplicate MapLibre NavigationControl — the bottom-right
+ *     corner had two zoom/compass groups (this one + UnifiedMapControlStack).
  *   - Never use beforeId overlay positioning — raster mounts first via
  *     source order, then vector, then draw (AGENTS.md §2).
  *   - moveLayer draw-on-top is kept but gated behind
@@ -76,7 +78,7 @@
  * ============================================================
  */
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
+import { GeolocateControl, FullscreenControl, ScaleControl } from 'react-map-gl/maplibre';
 import { Loader2, AlertTriangle, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
@@ -101,13 +103,12 @@ export const MAP_HIERARCHY = {
 } as const;
 
 // ============================================================
-// Professional GIS control chrome — positioned per GIS convention
-// Search / LayerPanel occupy top-left + left rail, so controls live
-// bottom-right (zoom/compass/locate/fullscreen) and bottom-left (scale)
-// with clearance margins that avoid FAB / legend overlap.
+// Professional GIS control chrome — non-duplicated map controls only.
+// The workspace-owned UnifiedMapControlStack is the single camera-control
+// group (zoom / bearing / pitch / reset / 2D-3D), so this surface contributes
+// geolocate + fullscreen + scale and no longer mounts a second NavigationControl.
 // ============================================================
 export interface MapCanvasControlsProps {
-  showNavigation?: boolean;
   showGeolocate?: boolean;
   showFullscreen?: boolean;
   showScale?: boolean;
@@ -118,16 +119,12 @@ export interface MapCanvasControlsProps {
 }
 
 export const MapCanvasControls: React.FC<MapCanvasControlsProps> = ({
-  showNavigation = true,
   showGeolocate = true,
   showFullscreen = true,
   showScale = true,
 }) => {
   return (
     <>
-      {showNavigation && (
-        <NavigationControl position="bottom-right" showCompass showZoom visualizePitch />
-      )}
       {showGeolocate && (
         <GeolocateControl
           position="bottom-right"

@@ -22,6 +22,9 @@
  * KEY ELEMENTS:
  *   - useWorkspaceGeometry(rootRef)
  *   - PANEL_IDS (the data-panel-id contract this observer depends on)
+ *   - applyVars writes each custom property twice: on the workspace root for
+ *     in-tree surfaces, and on documentElement for portal-mounted surfaces
+ *     (command palette, modals) that are DOM children of <body>.
  *
  * DEPENDENCIES:
  *   - react (useEffect, useRef, useLayoutEffect)
@@ -39,6 +42,10 @@
  *     mount after first paint behind React.lazy.
  *   - Measurement is synchronous on layout effect so the first paint already
  *     has correct offsets and does not flash misplaced overlays.
+ *   - Every var is written twice (workspace root + documentElement). The
+ *     documentElement copy is what lets the body-level OmniSearch portal
+ *     compose against dock occupancy; do not remove it without giving portals
+ *     another way to read the bus.
  *
  * AI AGENT NOTES:
  *   - This file must not import overlay lifecycle state; geometry and overlay
@@ -70,6 +77,11 @@ export function useWorkspaceGeometry(rootRef: RefObject<HTMLElement | null>): vo
     const { insets } = useWorkspaceGeometryStore.getState();
     const vars = buildWorkspaceCssVars(useWorkspaceGeometryStore.getState(), insets);
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+    // Portal-mounted surfaces (command palette, modals) render into <body>, so
+    // they are outside `root` and cannot inherit the vars. Mirroring them on
+    // <html> keeps one occupancy authority instead of letting portals invent
+    // their own offsets.
+    for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty(name, value);
   }, []);
 
   const measure = useCallback(() => {
@@ -142,6 +154,11 @@ export function useWorkspaceGeometry(rootRef: RefObject<HTMLElement | null>): vo
       observedRef.current = new WeakSet();
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
+      // Leaving /app/map must not leave stale dock widths on <html>; other
+      // pages' portals would compose against a map that is no longer mounted.
+      const { insets } = useWorkspaceGeometryStore.getState();
+      const vars = buildWorkspaceCssVars(useWorkspaceGeometryStore.getState(), insets);
+      for (const name of Object.keys(vars)) document.documentElement.style.removeProperty(name);
     };
   }, [publish, scheduleMeasure]);
 }

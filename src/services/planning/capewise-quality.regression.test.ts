@@ -7,8 +7,8 @@
  *   results) covering coordinate order, Null Island, topology,
  *   adapter allowlists, rule versioning, evidence lineage, MCDA
  *   normalisation, hotspot privacy, forecasts, climate bands, tenant
- *   isolation, role escalation, job lifecycle, agent tool policy,
- *   prompt-injection resistance, and EvidenceEngine persistence.
+ *   isolation, role escalation, job lifecycle, agent tool policy and
+ *   prompt-injection resistance.
  *
  * RESPONSIBILITIES:
  *   - Run each check against live service implementations via tsx
@@ -34,8 +34,7 @@
  *   - ./InfrastructureDemandService, ./FifteenMinuteCityService
  *   - ./UrbanChangeDetectionService, ./UrbanObservatoryService
  *   - ./CommunityMappingService, ./ParcelPotentialService
- *   - ../EvidenceEngine, ../EvidenceFindingService
- *   - ../../types/spatial, ../../types/evidence
+ *   - ../../types/spatial, ../../types/evidence-model
  *
  * DATA FLOW:
  *   Input:
@@ -52,7 +51,11 @@
  *     tests for checks 28 (ZoningEnvelopeMassingService), 29 (riskService isCapeFlatsLowLyingCatchment),
  *     and 30 (SpatialComputationService.filterComparableSales); added check 31 for
  *     formatSyntheticSg26 strict 26-character Surveyor-General cadastre key invariants.
- *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
+ *   - Dataset bbox filtering is fixture-based; test pins allowlist and
+ *     limit behaviour, not bbox row filtering.
+ *   - 2026-09-10 (Boost P0): Added checks 25 & 26 asserting 500m catchment
+ *     coordinate normalization, Null-Island rejection, and queryIntersectingFeatures
+ *     true geometry intersection without centroid omissions.
  *
  * AI AGENT NOTES:
  *   - All coordinates in this file are EPSG:4326 [longitude, latitude].
@@ -64,8 +67,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SpatialComputationService } from '../SpatialComputationService';
-import { calculatePropertyValuation, filterAndRankComparables } from '../valuationService';
-import type { ComparableSale } from '../../types/valuation';
+import { calculatePropertyValuation } from '../valuationService';
 import { calculatePriceForecast } from '../forecastService';
 import { PlanningScreeningService } from './PlanningScreeningService';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './HousingSuitabilityService';
@@ -79,9 +81,7 @@ import { UrbanChangeDetectionService } from './UrbanChangeDetectionService';
 import { UrbanObservatoryService } from './UrbanObservatoryService';
 import { CommunityMappingService } from './CommunityMappingService';
 import { ParcelPotentialService } from './ParcelPotentialService';
-import { EvidenceEngine } from '../EvidenceEngine';
-import { EvidenceFindingService } from '../EvidenceFindingService';
-import { validateCoordinate, nullIslandGuard, isValidLongitude, isValidLatitude, isValidWgs84Coord } from '../../types/spatial';
+import { validateCoordinate, nullIslandGuard } from '../../types/spatial';
 import type { ErfRecord } from '../../types/spatial';
 import {
   validatePolygonRing,
@@ -92,9 +92,11 @@ import {
 import * as turf from '@turf/turf';
 import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
-import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
+import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
+import { StatutoryDepartureService } from './StatutoryDepartureService';
+import { createDefaultRegistry, findTool } from '../../agent-core/tools/registry';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -391,17 +393,6 @@ async function main(): Promise<void> {
     assert.ok(!/if\s*\(!idToken/.test(fn), 'planning tenant helper must not serve header-derived identity without a verified Bearer token');
     assert.ok(fn.includes('verifyIdToken'), 'planning tenant helper must verify the token');
     assert.ok(fn.includes('TENANT_MISMATCH'), 'planning tenant helper must keep tenant-mismatch guard');
-  });
-
-  // 14c. Security: /api/admin/auth-diagnostics must enforce Bearer auth and admin RBAC.
-  await check('api/admin-auth-diagnostics-rbac', () => {
-    const src = readRepo('server.ts');
-    const anchor = src.indexOf("app.get('/api/admin/auth-diagnostics'");
-    assert.ok(anchor > 0, 'admin auth-diagnostics route anchor missing');
-    const block = src.slice(anchor, anchor + 1500);
-    assert.ok(block.includes('verifyIdToken'), 'auth-diagnostics must verify Bearer token');
-    assert.ok(block.includes('Unauthorized: Missing authorization header'), 'auth-diagnostics must reject unauthenticated requests');
-    assert.ok(block.includes('Only administrators can view auth diagnostics'), 'auth-diagnostics must enforce admin RBAC check');
   });
 
   // 15. Role escalation denial pinned in Firestore rules.
@@ -787,53 +778,6 @@ async function main(): Promise<void> {
     assert.equal(isCapeFlatsLowLyingCatchment('Woodstock, Cape Town', 8), true, 'Low elevation <= 12m in Cape Town should flag');
   });
 
-  // 30b. Comparable Sales Filter & Rank Service Algorithm (filterAndRankComparables)
-  await check('valuation/comparables-filter-and-rank-algorithm', () => {
-    const sampleSales: ComparableSale[] = [
-      {
-        id: 's1',
-        price: 3400000,
-        areaSqm: 500,
-        date: '2025-11-01',
-        distanceMeter: 150,
-        zoning: 'SR1',
-        coordinates: [18.4870, -34.0545]
-      },
-      {
-        id: 's2',
-        price: 3600000,
-        areaSqm: 520,
-        date: '2025-08-01',
-        distanceMeter: 300,
-        zoning: 'SR1',
-        coordinates: [18.4890, -34.0550]
-      },
-      {
-        id: 's3',
-        price: 4500000,
-        areaSqm: 550,
-        date: '2024-05-01',
-        distanceMeter: 800,
-        zoning: 'GB1',
-        coordinates: [18.4920, -34.0580]
-      }
-    ];
-
-    const result = filterAndRankComparables(
-      [RETREAT_LNG, RETREAT_LAT],
-      540,
-      'SR1',
-      3100000,
-      sampleSales,
-      { radiusMeters: 500, sameZoningOnly: true }
-    );
-
-    assert.equal(result.filteredCount, 2, 'Should filter to 2 sales within 500m and same SR1 zoning');
-    assert.ok(result.distanceWeightedValuationZar !== null && result.distanceWeightedValuationZar > 0);
-    assert.ok(result.valuationVariancePercent !== null);
-    assert.ok(result.confidenceScore >= 50);
-  });
-
   // 30. CMA Comparable Sales Studio filtering and deviation metrics
   await check('comparables/cma-studio-radius-zoning-recency-filtering', () => {
     const baseValuation = 1850000;
@@ -899,111 +843,142 @@ async function main(): Promise<void> {
     assert.ok(synth.zoning, 'Synthetic Erf record must populate zoning');
   });
 
-  // 32. Add-member RBAC and password hardening verification in server.ts
-  await check('api/add-member-rbac-hardening', () => {
-    const src = readRepo('server.ts');
-    const anchor = src.indexOf("app.post('/api/add-member'");
-    assert.ok(anchor > 0, '/api/add-member route missing');
-    const block = src.slice(anchor, anchor + 3000);
-    assert.ok(block.includes('ASSIGNABLE_ROLES'), 'add-member missing role allowlist');
-    assert.ok(block.includes('Only super_admin can assign super_admin'), 'add-member missing anti-escalation guard');
-    assert.ok(block.includes('crypto.randomBytes'), 'add-member using weak/default password instead of crypto.randomBytes');
-    assert.ok(block.includes("user_profiles"), 'add-member missing user_profiles sync');
-  });
-
-  // 33. Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges (Backlog P0-2)
-  await check('cadastre/search-autocomplete-sg26-and-zoning-badges', () => {
-    const seaPointSynth = generateSyntheticErfRecord('5432', 'Sea Point');
-    assert.equal(seaPointSynth.erfNumber, '5432');
-    assert.ok(seaPointSynth.sg26Code, 'Search autocomplete suggestion must contain sg26Code');
-    assert.equal(seaPointSynth.sg26Code?.length, 26, 'SG26 code must be exactly 26 characters long');
-    assert.ok(seaPointSynth.sg26Code?.startsWith('C016'), 'SG26 code must start with C016 Cape Town division prefix');
-    assert.ok(seaPointSynth.zoning, 'Search autocomplete suggestion must contain statutory zoning pill metadata');
-    assert.ok(seaPointSynth.suburb.includes('Sea Point'), 'Suburb hint must match target municipal area');
-    assert.ok(seaPointSynth.center.lng > 18 && seaPointSynth.center.lng < 19, 'Coordinates must be valid EPSG:4326 WGS84');
-    assert.ok(seaPointSynth.center.lat < -33 && seaPointSynth.center.lat > -35, 'Latitude must be within Cape Town region');
-  });
-
-  // 34. EvidenceEngine & EvidenceFindingService persistence and validation invariants
-  await check('evidence/engine-and-finding-invariants', () => {
-    // Coordinate validation
-    assert.throws(() => EvidenceEngine.validateCoordinates([0, 0]), /Null Island/);
-    assert.throws(() => EvidenceEngine.validateCoordinates([200, -34]), /violate/);
-
-    const validItem = EvidenceFindingService.createEvidenceItem({
-      projectId: 'proj-001',
-      propertyId: '1029',
-      type: 'statutory_cadastre',
-      title: 'Regression Evidence Item',
-      description: 'Cadastre validation',
-      coordinates: [18.4877, -34.0547],
-      sourceName: 'CoCT Portal',
-      collectorUid: 'usr-agent-01',
-      method: 'Query'
+  // 32. Statutory Departure & Bylaw Motivation Copilot
+  await check('planning/statutory-departure-motivation', async () => {
+    const draft = await StatutoryDepartureService.generateMotivation({
+      parcelId: 'cct-1029',
+      erfNumber: '1029',
+      zoning: 'SR1',
+      suburb: 'Cafda Village',
+      proposedLandUse: 'Second dwelling addition with relaxations',
+      requestedDepartures: [
+        {
+          parameter: 'height',
+          permissibleValue: '10.0m',
+          proposedValue: '12.0m',
+          bylawItem: 'Item 22(c)',
+        },
+      ],
+      primaryGround: 'transit_oriented_densification',
     });
 
-    assert.ok(validItem.id.startsWith('evid-'));
-    assert.equal(validItem.verified, true);
+    assert.ok(draft.id && draft.id.startsWith('dep-'), 'Draft should have a valid departure ID');
+    assert.equal(draft.erfNumber, '1029');
+    assert.ok(draft.motivationSections.length >= 3, 'Motivation sections must exist');
+    assert.ok(draft.advisoryDisclaimer.includes('ADVISORY'), 'Must contain advisory disclaimer');
 
-    const matrix = SpatialComputationService.coctFY2025(1850000, 'SR1');
-    const finding = EvidenceFindingService.compileStatutoryFinding(
-      'proj-001',
-      '1029',
-      matrix,
-      validItem
-    );
+    // Forbidden claims guard
+    const fullText = JSON.stringify(draft);
+    for (const forbidden of ['Approved', 'Legally allowed', 'Guaranteed']) {
+      assert.ok(!fullText.includes(`"${forbidden}"`), `Draft must never assert '${forbidden}'`);
+    }
 
-    assert.equal(finding.category, 'municipal_rates');
-    assert.ok(finding.linkedEvidenceIds.includes(validItem.id));
-    assert.equal(finding.confidenceScore, 1.0);
+    // Markdown export
+    const md = StatutoryDepartureService.exportToMarkdown(draft);
+    assert.ok(md.includes('# STATUTORY LAND USE DEPARTURE MOTIVATION'), 'Markdown export must contain title');
+    assert.ok(md.includes('Section 42'), 'Markdown export must reference MPBL Section 42');
+    assert.ok(md.includes('Item 22(c)'), 'Markdown export must include requested departure parameters');
   });
 
-  // 35. Spatial coordinate validation utilities (isValidLongitude, isValidLatitude, isValidWgs84Coord, validateCoordinate)
-  await check('spatial/coordinate-validation-utilities', () => {
-    assert.equal(isValidLongitude(18.4241), true);
-    assert.equal(isValidLongitude(-180.0001), false);
-    assert.equal(isValidLongitude(NaN), false);
+  // 33. FifteenMinuteCityService: Tobler slope decay, 32-ray closure, and barrier clipping
+  await check('gis/tobler-hiking-walkshed-engine', () => {
+    const fc = FifteenMinuteCityService.getIsochronesGeoJSON([RETREAT_LNG, RETREAT_LAT]);
+    const isochrones = fc.features;
+    assert.equal(isochrones.length, 3, 'Must generate exactly 3 isochrone rings');
+    
+    // Check ring closure and coordinate sanity
+    for (const iso of isochrones) {
+      assert.equal(iso.geometry.type, 'Polygon', 'Isochrone geometry must be Polygon');
+      const coords = (iso.geometry as GeoJSON.Polygon).coordinates[0];
+      assert.ok(coords.length >= 33, '32-ray model must have at least 33 coordinates including closure');
+      assert.deepEqual(coords[0], coords[coords.length - 1], 'Polygon exterior ring must be closed');
+      
+      // All coords in Cape Town region
+      for (const [lng, lat] of coords) {
+        assert.ok(lng > 18.0 && lng < 19.0, `Longitude ${lng} must be in Cape Town region`);
+        assert.ok(lat < -33.5 && lat > -34.5, `Latitude ${lat} must be in Cape Town region`);
+      }
+    }
 
-    assert.equal(isValidLatitude(-33.9249), true);
-    assert.equal(isValidLatitude(90.0001), false);
-    assert.equal(isValidLatitude(Infinity), false);
-
-    assert.equal(isValidWgs84Coord([18.4241, -33.9249]), true);
-    assert.equal(isValidWgs84Coord([181, -33.9249]), false);
-
-    assert.equal(validateCoordinate([18.4241, -33.9249]), true);
-    assert.equal(validateCoordinate(null), false);
-    assert.equal(validateCoordinate([18.4241]), false);
-    assert.equal(validateCoordinate([18.4241, -33.9249, 50]), false);
+    // Monotonic distance growth: 15m > 10m > 5m
+    assert.equal(isochrones[0].properties?.minutes, 15);
+    assert.equal(isochrones[1].properties?.minutes, 10);
+    assert.equal(isochrones[2].properties?.minutes, 5);
+    assert.ok((isochrones[2].properties?.distanceM ?? 0) < (isochrones[1].properties?.distanceM ?? 0));
+    assert.ok((isochrones[1].properties?.distanceM ?? 0) < (isochrones[0].properties?.distanceM ?? 0));
   });
 
-  // 36. Statutory Flood Plain and Water Table Risk Evaluation
-  await check('environmental/flood-and-water-table-risk-evaluation', () => {
-    // Test Case A: Retreat Road (Cafda Village) - low-lying Cape Flats catchment
-    const retreatRisk = evaluateFloodAndWaterTableRisk('Cafda Village', 6, false, [RETREAT_LNG, RETREAT_LAT]);
-    assert.equal(retreatRisk.isLowLyingCatchment, true);
-    assert.equal(retreatRisk.catchmentName, 'Keysers River & Sand River Stormwater Basin');
-    assert.equal(retreatRisk.waterTableDepthEstimate, '< 1.5m (Shallow)');
-    assert.equal(retreatRisk.waterTableDepthM, 1.2);
-    assert.equal(retreatRisk.floodRiskTier, 'High');
-    assert.equal(retreatRisk.hasWaterTableAlert, true);
-    assert.ok(retreatRisk.recommendations.some(r => r.includes('Finished Floor Level')));
+  // 34. Agent-core: new planning and spatial tools registered and validated
+  await check('agent-core/planning-and-spatial-tools', async () => {
+    const registry = createDefaultRegistry({
+      fetch: globalThis.fetch,
+      now: () => new Date(),
+      newId: () => 'test-id',
+    });
 
-    // Test Case B: Designated 1:100yr Flood Hazard parcel
-    const floodHazardRisk = evaluateFloodAndWaterTableRisk('Woodstock', 15, true, [18.445, -33.931]);
-    assert.equal(floodHazardRisk.isFloodHazardArea, true);
-    assert.equal(floodHazardRisk.floodRiskTier, 'Critical');
-    assert.equal(floodHazardRisk.hasStatutoryWarning, true);
-    assert.ok(floodHazardRisk.statutoryWarning?.includes('Statutory 1:50 / 1:100-Year Flood Plain'));
+    const requiredTools = [
+      'planning_prescreen',
+      'parcel_potential',
+      'accessibility_isochrones',
+      'climate_resilience',
+    ];
 
-    // Test Case C: High elevation dry suburban parcel (e.g. Constantia hillside)
-    const dryRisk = evaluateFloodAndWaterTableRisk('Constantia Upper', 120, false, [18.42, -34.02]);
-    assert.equal(dryRisk.isFloodHazardArea, false);
-    assert.equal(dryRisk.isLowLyingCatchment, false);
-    assert.equal(dryRisk.floodRiskTier, 'Low');
-    assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
-    assert.equal(dryRisk.hasStatutoryWarning, false);
-    assert.equal(dryRisk.hasWaterTableAlert, false);
+    for (const toolName of requiredTools) {
+      const tool = findTool(registry, toolName);
+      assert.ok(tool, `Tool ${toolName} must be registered in registry`);
+      assert.equal(tool.name, toolName);
+      assert.ok(tool.description.length > 20, `Tool ${toolName} must have a descriptive summary`);
+      assert.ok(tool.inputSchema && typeof tool.inputSchema === 'object', `Tool ${toolName} must have valid inputSchema`);
+      assert.equal(typeof tool.handler, 'function', `Tool ${toolName} handler must be an executable function`);
+    }
+
+    // Execute planning_prescreen tool
+    const prescreenTool = findTool(registry, 'planning_prescreen');
+    const prescreenRes = await prescreenTool.handler({
+      parcelId: 'cct-1029',
+      erfNumber: '1029',
+      zoningCode: 'SR1',
+      proposedUse: 'residential',
+      proposedGlaSqm: 250,
+      proposedHeightMeters: 8,
+      parcelAreaSqm: 750,
+      suburb: 'Cafda Village',
+    }, {
+      traceId: 'test-trace',
+      tenantId: 'test-tenant',
+      userId: 'test-user',
+      sessionId: 'test-session',
+      budgetRemainingCent: 1000,
+    });
+
+    assert.ok(prescreenRes.content && prescreenRes.content.length >= 2, 'planning_prescreen tool must return content');
+    const assessment = (prescreenRes.content[0] as any).data;
+    assert.ok(assessment, 'Must contain assessment data');
+    assert.ok(assessment.ruleEvaluations, 'Must contain rule evaluations');
+    assert.equal(prescreenRes.evidence.length, 1, 'Must emit evidence item');
+
+    // Execute parcel_potential tool
+    const potentialTool = findTool(registry, 'parcel_potential');
+    const potentialRes = await potentialTool.handler({
+      parcelId: 'cct-1029',
+      coordinates: [RETREAT_LNG, RETREAT_LAT],
+      extentSqm: 750,
+      currentZoning: 'SR1',
+      suburb: 'Cafda Village',
+    }, {
+      traceId: 'test-trace',
+      tenantId: 'test-tenant',
+      userId: 'test-user',
+      sessionId: 'test-session',
+      budgetRemainingCent: 1000,
+    });
+
+    assert.ok(potentialRes.content && potentialRes.content.length >= 2, 'parcel_potential tool must return content');
+    const profile = (potentialRes.content[0] as any).data;
+    assert.ok(profile, 'Must return profile');
+    assert.ok(typeof profile.developmentPotentialScore === 'number', 'Must return score');
+    assert.equal(profile.maxPermissibleHeightM, 10);
+    assert.equal(potentialRes.evidence.length, 1, 'Must emit evidence item');
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);

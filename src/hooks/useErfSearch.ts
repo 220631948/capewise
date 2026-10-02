@@ -28,7 +28,7 @@
  *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
  *
  * DEPENDENCIES:
- *   - @turf/centroid (modular; never the @turf/turf barrel)
+ *   - @turf/turf (centroid)
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
  *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
@@ -68,13 +68,16 @@
  *     live CoCT row lacking SG26_CODE; a genuine 26-char code is passed through
  *     and the field is omitted otherwise. formatSyntheticSg26 remains in use on
  *     the Tier-2 demo paths (lines ~387, ~465) where the row is labelled demo.
- *   - 2026-09-22 (swarm P0): corrected stale (0,0)-default agent note; toValidGeoPoint() returns null per guards.
- *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without suburb-as-allotment misuse.
- *   - 2026-09-16 perf: modular @turf/centroid replaces the @turf/turf barrel
- *     (zero call-site changes via `turf` shim).
+ *   - 2026-09-30: Added an `ambiguity` return value carrying the authoritative
+ *     live-registry match count from the connector (__matchedCount /
+ *     __matchedCountKnown). Both searchByErfNumber and searchSuggestions
+ *     populate it; a failed count probe yields matchedCountKnown=false so the
+ *     total is reported as UNKNOWN, never as 0 or as the capped page length.
+ *     Consumers (OmniSearchCommandPalette) must gate a definitive single-parcel
+ *     selection on `ambiguous === false`.
  *
  * AI AGENT NOTES:
- *   - Parsing is defensive; toValidGeoPoint() returns null for Null Island / out-of-range / NaN (never defaults to (0,0)).
+ *   - Parsing is defensive; coordinates default to (0,0) when geometry is absent.
  *   - Do NOT re-declare ErfRecord inline — import ParcelRecord from domain.ts.
  *   - Only connector __source === 'coc-live' may map to status 'live'. A
  *     'tier2-fixture', 'none', or 'unreachable-*' source must surface as 'demo'
@@ -89,11 +92,7 @@ import { getDocs, getDoc } from '@/lib/safeFirestore';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-// Modular @turf import (tree-shaken): same v7 centroid the @turf/turf barrel
-// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import centroid from '@turf/centroid';
-
-const turf = { centroid };
+import * as turf from '@turf/turf';
 import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
@@ -127,6 +126,20 @@ export function useErfSearch() {
   const [results, setResults] = useState<ErfRecord[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Authoritative ambiguity state for the most recent live CoCT query.
+   *
+   * `matchedCount` is the true registry total (from ArcGIS returnCountOnly), NOT
+   * the length of the returned page. `matchedCountKnown === false` means the count
+   * probe failed, so the total is UNKNOWN and the UI must not claim a number.
+   * `ambiguous` is true when more than one parcel matched, which is the normal,
+   * expected outcome for a bare Erf such as '1029' (48 real matches).
+   */
+  const [ambiguity, setAmbiguity] = useState<{
+    ambiguous: boolean;
+    matchedCount: number | null;
+    matchedCountKnown: boolean;
+  }>({ ambiguous: false, matchedCount: null, matchedCountKnown: false });
   const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
@@ -298,6 +311,7 @@ export function useErfSearch() {
   const searchByErfNumber = async (erfNumber: string, allotmentArea?: string) => {
     if (!erfNumber) {
       setResults([]);
+      setAmbiguity({ ambiguous: false, matchedCount: null, matchedCountKnown: false });
       return;
     }
 
@@ -314,6 +328,16 @@ export function useErfSearch() {
            // unreachable registry. Only 'coc-live' may become status 'live'.
            const isLive = liveData.__source === 'coc-live';
            const liveStatus = liveData.__liveStatus ?? null;
+           // P0 TRUST (ambiguity): a bare Erf can match many parcels across the
+           // city. Record the authoritative total so callers can refuse to treat
+           // the first hit as definitive until the user disambiguates.
+           const cctMatchedCount: number | null = liveData.__matchedCount ?? null;
+           const cctMatchedCountKnown: boolean = liveData.__matchedCountKnown === true;
+           setAmbiguity({
+             ambiguous: cctMatchedCountKnown ? cctMatchedCount > 1 : liveData.__truncated === true,
+             matchedCount: cctMatchedCountKnown ? cctMatchedCount : null,
+             matchedCountKnown: cctMatchedCountKnown,
+           });
            const parsed = (liveData.features.map((f: any) => {
               const props = f.properties;
               let lat = 0, lng = 0;
@@ -412,7 +436,8 @@ export function useErfSearch() {
             const valid = toValidGeoPoint(m.center.lng, m.center.lat);
             if (!valid) return null;
             const rawErf = m.erfNumber || '';
-            const sg26Code = rawErf ? formatSyntheticSg26(rawErf) : undefined;
+            const suburbName = m.suburb || m.allotmentArea || 'Cape Town';
+            const sg26Code = rawErf ? formatSyntheticSg26(rawErf, suburbName) : undefined;
             return {
               id: m.id,
               erfNumber: m.erfNumber,
@@ -531,6 +556,18 @@ export function useErfSearch() {
           // demo parcel is standing in; `none` means a genuine registry no-match.
           const cctSource = (liveData as { __source?: string }).__source ?? 'none';
           const cctLiveStatus = (liveData as { __liveStatus?: string }).__liveStatus ?? null;
+          // P0 TRUST (ambiguity): surface the AUTHORITATIVE registry total so the
+          // UI can block a definitive pick and ask the user to disambiguate, instead
+          // of silently treating the first of 48 live '1029' matches as the answer.
+          // A failed count probe sets matchedCountKnown=false — the total is then
+          // UNKNOWN and must be reported as such, never as 0 or as the page length.
+          const cctMatchedCount = (liveData as { __matchedCount?: number | null }).__matchedCount ?? null;
+          const cctMatchedCountKnown = (liveData as { __matchedCountKnown?: boolean }).__matchedCountKnown === true;
+          setAmbiguity({
+            ambiguous: cctMatchedCountKnown ? cctMatchedCount > 1 : (liveData as { __truncated?: boolean }).__truncated === true,
+            matchedCount: cctMatchedCountKnown ? cctMatchedCount : null,
+            matchedCountKnown: cctMatchedCountKnown,
+          });
           const cctParsed = (liveData.features.map((f: any) => {
             const props = f.properties;
             let lat = 0, lng = 0;
@@ -692,7 +729,21 @@ export function useErfSearch() {
     }
   }, []);
 
-  const clearResults = useCallback(() => setResults([]), []);
+  const clearResults = useCallback(() => {
+    setResults([]);
+    setAmbiguity({ ambiguous: false, matchedCount: null, matchedCountKnown: false });
+  }, []);
 
-  return { results, isSearching, error, searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails };
+  return {
+    results,
+    isSearching,
+    error,
+    searchByErfNumber,
+    searchSuggestions,
+    clearResults,
+    fetchErfDetails,
+    // Authoritative ambiguity metadata for the last live CoCT query. Consumers
+    // MUST gate a definitive single-parcel selection on `ambiguous === false`.
+    ambiguity,
+  };
 }

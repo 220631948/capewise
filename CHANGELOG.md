@@ -2,17 +2,48 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased] — GitHub Enterprise Automation + Docs Refresh (2026-09-13)
+## [Unreleased] — CapeWise Urban Intelligence Expansion & Hardening (2026-10-01)
 ### Added
-- **Reusable composite actions (`.github/actions/`)**: `setup-node-npm` (Node 22 + npm cache + `npm ci`) and `run-gates` (ESLint + `tsc --noEmit`).
-- **PR governance**: `pr-labeler.yml` + `labeler.yml` (path-based `area:*` labels), `pr-title-lint.yml` (Conventional Commits titles).
-- **Security automation**: `security-scan.yml` (PR dependency review + weekly `npm audit` failing on high+); `SECURITY.md` disclosure policy; `security_report.yml` private-report redirect.
-- **Bot maintenance**: `dependabot-automerge.yml` (squash auto-merge for patch/minor Dependabot bumps after green checks; majors stay manual).
-- **Releases**: `release.yml` (manual tag + GitHub Release) plus `release.yml` notes categories.
-- **Standards**: `ISSUE_TEMPLATE/` (bug/feature/security forms), `PULL_REQUEST_TEMPLATE/` checklist, `copilot-instructions.md` distilled agent rules.
-- **README refresh**: mermaid topology + CI diagrams, install profiles, Automation section, dependency truth (MapLibre 6.9, React Router 8).
-### Changed
-- Concurrency guards added to `ci.yml`, `codeql.yml`, `firebase-hosting-merge.yml` (cancel superseded) and `deploy-production.yml` (serialize, never cancel live deploys); stale action pins refreshed in `ci.yml` header docs.
+- **Feature 1: Integrated Planning & Spatial Copilot in `agent-core`**:
+  - Implemented 4 stateless planning tools registered in `src/agent-core/tools/registry.ts`:
+    - `planning_prescreen`: Evaluates statutory zoning, FAR, height, and setback compliance under CoCT Development Management Scheme (DMS).
+    - `parcel_potential`: Evaluates parcel development potential score (0-100), densification yield, and statutory opportunities.
+    - `accessibility_isochrones`: Computes multi-band pedestrian accessibility isochrones (5, 10, 15 min) with amenity counts.
+    - `climate_resilience`: Evaluates environmental and multi-hazard risk profiles (Keysers River, flood, coastal erosion, fire).
+  - Wired into `src/agent-core/planner/dagValidator.ts` and `src/agent-core/planner/llmPlanner.ts` dual-mode hybrid planner.
+- **Feature 2: True Multimodal Pedestrian & Transit Isochrone Walkshed Engine (`FifteenMinuteCityService.ts`)**:
+  - Replaced synthetic sine-wave rings with a 32-radial ray topological walkshed model.
+  - Implemented Tobler's Hiking Function ($W = 6 \cdot e^{-3.5 \cdot |\tan(\theta) + 0.05|}$) for slope-adjusted walking velocity.
+  - Modeled 7 Cape Peninsula elevation massifs (Table Mountain, Lion's Head, Signal Hill, Devil's Peak, Constantiaberg, Vlakkenberg, Muizenberg Peak).
+  - Integrated barrier clipping for coastlines (Atlantic, False Bay, Table Bay) and transport corridors (N1, N2, M5).
+- **Feature 3: Statutory Departure & Bylaw Motivation Copilot (`StatutoryDepartureService.ts` & `StatutoryDepartureCard.tsx`)**:
+  - Formulates structured, statutorily grounded motivation dossiers for Section 42 departure applications under the CoCT Municipal Planning By-Law (MPBL 2015, as amended).
+  - Evaluates motivations against Section 99(2) decision criteria: socio-economic impact, built form compatibility, engineering infrastructure capacity, resident health/wellbeing, environmental/heritage conservation, and traffic/parking impacts.
+  - Dual-engine generation: AI-powered synthesis via `POST /api/planning/departure/draft` in `server.ts` with guaranteed deterministic statutory planning fallback.
+  - Mounted in `RightDetailDrawer` under `intelligence` tab and in `ParcelPlanningTab.tsx`.
+  - Professional Markdown exporter with copy-to-clipboard and disclaimer citing Section 42 advisory status.
+- **Feature 4: Viewport-Grounded Infill Housing Suitability Screener (`InfillSuitabilityScreenerPanel.tsx`)**:
+  - Viewport and buffer-grounded 8-criteria Multi-Criteria Decision Analysis (MCDA) screening across candidate erven.
+  - Ranks candidate parcels by composite suitability score and estimated housing unit yield.
+  - Synchronizes color-coded candidate vector features directly into `useAgentScratchpadStore` for rendering on MapLibre canvas via `AgentScratchpadLayers`.
+  - Mounted floating HUD in `MapPage.tsx` with 1-click parcel fly-to and selection, triggered from RightDetailDrawer catchment intelligence.
+- **Hardening & Security Package**:
+  - Hardened `firestore.rules` helper `isRequestTenantMatch()`: removed `isRequestOwnerMatch() ||` to strictly prevent cross-tenant writes by regular authenticated users. Delegated and verified via `firestore-rules-author` subagent.
+  - Created centralized `getAuthHeaders()` in `src/utils/authHeaders.ts`.
+  - Added `Authorization: Bearer <token>` to all frontend `POST /api/gemini` callers (`geminiService.ts`, `firebaseAi.ts`, `AIZoningPanel.tsx`, `siteAssemblyService.ts`, `FeatureVerificationPage.tsx`).
+  - Removed duplicate 500m buffer controls and duplicate stormwater banner from `src/components/map/RightDetailDrawer.tsx`.
+  - Fixed Enter-key layer activation and added WAI-ARIA `role="option"`, `aria-selected`, and keyboard toggling to layer cards in `src/components/search/OmniSearchPalette.tsx`.
+  - Made `appStore.ts`, `adminEmails.ts`, `firebase.ts`, and `DatasetAdapterService.ts` completely Node/SSR and test-runner safe with inMemoryPersistence and environment guards.
+- **Landing Page Overhaul**:
+  - Removed `PricingSection` from landing page (component preserved for future `/pricing` route).
+  - Created `SpatialMetricsStrip` — animated spatial intelligence telemetry section with scroll-triggered count-up counters (340K+ properties, 22 GIS layers, <2s query time, 6 districts) and infinite-scroll tech badge marquee (MapLibre GL, Turf.js, EPSG:4326, GeoJSON, PMTiles, ArcGIS REST, CoCT Open Data, Sentinel-2 NDVI). Respects `prefers-reduced-motion`.
+  - Updated `HeroCopy.tsx` subtitle to reflect climate resilience and 15-minute walkability features.
+- **Planning Component Enhancements & MapPage Event Integration**:
+  - Enhanced `ParcelPlanningTab.tsx` with interactive FifteenMinuteCity isochrone mini-visualization showing 3 concentric walking bands (5/10/15 min) with area coverage and "View Full Walkshed" map dispatch.
+  - Created `PlanningQuickActions.tsx` — compact command palette with 4 quick-action buttons (Pre-Screen Development, Climate Risk Audit, Walkability Assessment, Section 42 Departure) dispatching domain CustomEvents.
+  - Enhanced `InfillSuitabilityScreenerPanel.tsx` with aggregate statistics summary (candidate count, total developable area, average score) and markdown screening report generator with download.
+  - Wired `capewise:show-isochrone` on `MapPage.tsx` to automatically render 15-minute pedestrian catchment isochrones directly on the MapLibre `AgentScratchpadLayers` with fitBounds camera zoom.
+  - Wired `capewise:open-departure-copilot` on `MapPage.tsx` to mount the `StatutoryDepartureCard` in a floating spatial drawer with priority-3 Escape key handling.
 
 ## [Unreleased] — Production Deployment Pipeline (Firebase & Azure) (2026-09-13)
 ### Added

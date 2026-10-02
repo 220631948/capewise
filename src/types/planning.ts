@@ -26,8 +26,8 @@
  *
  * KEY ELEMENTS:
  *   - ScreeningAssessment, ScreeningRuleResult, DevelopmentProposal
- *   - UrbanChangeObservation, SettlementChangeResult
- *   - AccessibilityIsochrone, DestinationCategory, FifteenMinuteScore
+ *   - StatutoryDepartureRequest, StatutoryDepartureMotivation, DepartureGround
+ *   - IsochroneCalculationParams, NetworkWalkshedResult, AccessibilityIsochrone
  *   - HousingSuitabilityCriteria, HousingSuitabilityScenario, McdaScore
  *   - InfrastructureDemandScenario, InfrastructureImpactResult, UtilityCoefficients
  *   - ClimateRiskAssessment, HazardExposure, ClimateHazardType
@@ -46,10 +46,14 @@
  *   Input:
  *     User proposal parameters, spatial feature geometries, dataset registry metadata
  *   Output:
- *     Typed assessments, scenarios, isochrones, risk profiles, and evidence payloads
+ *     Typed assessments, scenarios, isochrones, departure motivations, risk profiles, and evidence payloads
  *
  * CHANGE NOTES:
  *   - Initialized 2026-09-03 for CapeWise Urban Planning Intelligence multi-agent mission.
+ *   - 2026-10-01: Added StatutoryDepartureRequest, StatutoryDepartureMotivation, DepartureGround,
+ *     and IsochroneCalculationParams domain contracts for the Multi-Feature Expansion Program.
+ *   - 2026-10-01: NetworkWalkshedResult extended with 'topological_network_flat'
+ *     computation method and annotations for honesty metadata (Feature 2).
  *   - Complies with EPSG:4326 spatial invariants and CoCT statutory schemas.
  *
  * AI AGENT NOTES:
@@ -535,4 +539,95 @@ export interface PlanningAgentActivity {
   status: 'started' | 'success' | 'warning' | 'rejected_policy';
   message: string;
   evidenceRefId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// 11. Statutory Departure & Bylaw Motivation Copilot (MPBL Section 42)
+// ---------------------------------------------------------------------------
+
+export type DepartureGround =
+  | 'transit_oriented_densification'
+  | 'spatial_equity_and_inclusion'
+  | 'micro_enterprise_economic_resilience'
+  | 'heritage_and_character_preservation'
+  | 'topographic_and_environmental_efficiency';
+
+export interface StatutoryDepartureRequest {
+  parcelId: string;
+  erfNumber: string;
+  zoning: string;
+  suburb?: string;
+  proposedLandUse: string;
+  requestedDepartures: Array<{
+    parameter: 'floor_factor' | 'height' | 'setback' | 'parking' | 'coverage';
+    permissibleValue: string | number;
+    proposedValue: string | number;
+    bylawItem: string; // e.g. "Item 22(c)"
+  }>;
+  primaryGround: DepartureGround;
+  additionalJustifications?: string[];
+}
+
+export interface StatutoryDepartureMotivation {
+  id: string;
+  parcelId: string;
+  erfNumber: string;
+  generatedAt: string;
+  advisoryDisclaimer: string;
+  executiveSummary: string;
+  statutoryContext: {
+    bylawCitation: string; // "City of Cape Town Municipal Planning By-Law (2015), Section 42"
+    zoningScheme: string;
+    targetErf: string;
+    suburb: string;
+  };
+  departureSchedule: Array<{
+    bylawItem: string;
+    parameterName: string;
+    permissible: string;
+    proposed: string;
+    varianceMagnitude: string;
+  }>;
+  motivationSections: Array<{
+    heading: string;
+    statutoryObjective: string;
+    arguments: string[];
+    precedentReferences?: string[];
+  }>;
+  mitigationAndConditions: string[];
+  formalSignoffPlaceholder: {
+    applicantRole: string;
+    date: string;
+    declaration: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 12. Multimodal Network Walkshed & Isochrone Contracts
+// ---------------------------------------------------------------------------
+
+export interface IsochroneCalculationParams {
+  origin: Wgs84Coord; // [lon, lat]
+  intervalsMinutes: number[]; // e.g. [5, 10, 15]
+  speedKmH?: number; // Defaults to 4.5 km/h (pedestrian)
+  slopeDecayEnabled?: boolean; // Tobler's Hiking Function
+  avoidBarriers?: boolean; // Railways, expressways
+}
+
+export interface NetworkWalkshedResult {
+  origin: Wgs84Coord;
+  isochrones: Array<{
+    intervalMinutes: number;
+    polygonGeoJson: GeoJSON.Polygon | GeoJSON.MultiPolygon;
+    areaHectares: number;
+    amenityCounts: Record<string, number>;
+  }>;
+  barrierCorridorsEncountered: string[];
+  computationMethod:
+    | 'topological_network_tobler'
+    | 'topological_network_flat'
+    | 'deterministic_network_fallback';
+  calculatedAt: string;
+  /** Honesty metadata: fallback reason, node-cap state, slope status, network fetch time. */
+  annotations?: Record<string, unknown>;
 }

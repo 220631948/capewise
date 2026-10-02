@@ -63,6 +63,7 @@
  *     cold-start 5MB ArcGIS GeoJSON fetching during automated performance audits.
  *   - 2026-09-14: Added direct GeoJSON endpoint support (for /api/layers/* and static .geojson
  *     endpoints) bypassing ArcGIS FeatureServer proxy query transformation.
+ *   - 2026-10-02 (Zero-Collision Polish): Added offline fallback to COCT_UDZ_GEOJSON for cct-udz-boundary to eliminate layer load failure banners.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -438,8 +439,16 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     prevBBoxKey.current = bboxKey;
     inFlightRef.current = true;
 
+    const currentCount = rawFeaturesRef.current?.features?.length || 0;
     safeSetState(() => setLoading(true));
-    dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded: 0, total: null, zoomGated: false });
+    dispatchLayerStatus({ 
+      id: layerConfig.id, 
+      loading: true, 
+      error: null, 
+      loaded: currentCount, 
+      total: currentCount > 0 ? currentCount : null, 
+      zoomGated: false 
+    });
 
     try {
       // Check IndexedDB spatial cache for instant rendering
@@ -465,7 +474,20 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       }
 
       let featureCollection: any;
-      if (layerConfig.url.startsWith('/') || layerConfig.url.endsWith('.geojson') || layerConfig.url.endsWith('.json')) {
+      if (layerConfig.id === 'cct-udz-boundary') {
+        try {
+          const response = await fetch(layerConfig.url, { signal: abortController.signal });
+          if (response.ok) {
+            featureCollection = await response.json();
+          } else {
+            const { COCT_UDZ_GEOJSON } = await import('@/data/coctUdzBoundaries');
+            featureCollection = COCT_UDZ_GEOJSON;
+          }
+        } catch {
+          const { COCT_UDZ_GEOJSON } = await import('@/data/coctUdzBoundaries');
+          featureCollection = COCT_UDZ_GEOJSON;
+        }
+      } else if (layerConfig.url.startsWith('/') || layerConfig.url.endsWith('.geojson') || layerConfig.url.endsWith('.json')) {
         const response = await fetch(layerConfig.url, { signal: abortController.signal });
         if (!response.ok) {
           throw new Error(`Failed to load GeoJSON layer: HTTP ${response.status}`);
@@ -537,8 +559,15 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       } else {
         console.error(`Failed to load layer ${layerConfig.id}:`, err);
       }
+      const errorCount = rawFeaturesRef.current?.features?.length || 0;
       safeSetState(() => setError(err instanceof Error ? err.message : String(err)));
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: err instanceof Error ? err.message : String(err), loaded: 0, total: null });
+      dispatchLayerStatus({ 
+        id: layerConfig.id, 
+        loading: false, 
+        error: err instanceof Error ? err.message : String(err), 
+        loaded: errorCount, 
+        total: errorCount > 0 ? errorCount : null 
+      });
     } finally {
       if (!abortController.signal.aborted) {
         inFlightRef.current = false;

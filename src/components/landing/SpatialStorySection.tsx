@@ -3,11 +3,10 @@
  * FILE: src/components/landing/SpatialStorySection.tsx
  * PURPOSE:
  *   Scroll-synced "spatial story" section (id="spatial-story") of the
- *   CapeWise landing page. On desktop + full motion, a pinned MapLibre
- *   canvas stays fixed behind the chapter text and the camera eases
- *   between six real Cape Town chapter coordinates as the reader scrolls.
- *   On mobile or prefers-reduced-motion, the same six chapters render as
- *   stacked content cards with a static isometric SVG motif instead.
+ *   CapeWise landing page. On desktop + full motion, a pinned ZERO-WEBGL
+ *   vector scene stays fixed behind the chapter text while the active
+ *   chapter advances with scroll. On mobile or prefers-reduced-motion, the
+ *   same six chapters render as stacked content cards — information parity.
  *
  * RESPONSIBILITIES:
  *   - Pin the SpatialStoryMap canvas (sticky, h-full viewport) behind the
@@ -21,8 +20,8 @@
  *     summary band
  *
  * ARCHITECTURE ROLE:
- *   Landing section between PricingSection and AnalyticsPreview; owns a
- *   lazy SpatialStoryMap instance (separate from TerrainHeroMap hero map).
+ *   Landing section between SpatialMetricsStrip and SpatialWorkflowStrip; owns
+ *   a lazy SpatialStoryMap instance that is deliberately NOT a MapLibre map.
  *
  * KEY ELEMENTS:
  *   - SpatialStorySection (exported React.FC)
@@ -41,12 +40,18 @@
  *     Active chapter index -> camera easeTo (desktop) or static cards
  *
  * CHANGE NOTES:
+ *   - 2026-10-02: corrected stale header — this section no longer pins a
+ *     MapLibre canvas. SpatialStoryMap was rewritten (Phase 6) to a
+ *     zero-overhead renderer specifically to preserve the single-WebGL-budget
+ *     invariant; the old description was left behind and was misleading.
  *   - 2026-09-05: pinned-canvas story section rebuilt per approved spec
  *     (question round 2: "Pinned canvas + camera states"). Old ornamental
  *     FlythroughScrollScene compositing removed; scroll drives map easeTo.
  *
  * AI AGENT NOTES:
- *   - SpatialStoryMap must stay lazy; StoryChapter coordinates are EPSG:4326.
+ *   - SpatialStoryMap must stay lazy AND must never import maplibre-gl (the
+ *     landing page may construct exactly one MapLibre map: TerrainHeroMap).
+ *     StoryChapter coordinates are EPSG:4326.
  *   - DO NOT remove the aria-hidden role/presentation split: chapter text
  *     is the accessible substance; the map canvas does not convey content.
  *   - Vignette fallback must use surface and primary token families only.
@@ -221,7 +226,7 @@ export const SpatialStorySection: React.FC = () => {
           </span>
           <h2
             id="spatial-story-title"
-            className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 font-display text-balance"
+            className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-surface-50 mb-4 font-display text-balance"
           >
             Read Cape Town <span className="text-primary-400">layer by layer.</span>
           </h2>
@@ -271,7 +276,7 @@ export const SpatialStorySection: React.FC = () => {
                             <p className="text-xs font-semibold uppercase tracking-wider text-primary-300">
                               {String(i + 1).padStart(2, "0")} — {ch.label}
                             </p>
-                            <h3 className="text-base sm:text-lg font-semibold text-white">
+                            <h3 className="text-base sm:text-lg font-semibold text-surface-50">
                               {ch.heading}
                             </h3>
                             {active && (
@@ -302,7 +307,7 @@ export const SpatialStorySection: React.FC = () => {
                     <p className="text-xs font-semibold uppercase tracking-wider text-primary-300">
                       {String(i + 1).padStart(2, "0")} — {ch.label}
                     </p>
-                    <h3 className="text-base sm:text-lg font-semibold text-white">{ch.heading}</h3>
+                    <h3 className="text-base sm:text-lg font-semibold text-surface-50">{ch.heading}</h3>
                     <p className="mt-1 text-sm leading-relaxed text-surface-200">{ch.description}</p>
                   </div>
                 </div>

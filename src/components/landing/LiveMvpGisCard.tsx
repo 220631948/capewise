@@ -210,7 +210,7 @@ export const LiveMvpGisCard: React.FC = () => {
             </span>
             <span className="text-surface-400 text-xs font-mono">City of Cape Town Spatial Cadastre</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-white font-display">Interactive Property Intelligence Sandbox</h2>
+          <h2 className="text-xl sm:text-2xl font-bold text-surface-50 font-display">Interactive Property Intelligence Sandbox</h2>
           <p className="text-surface-300 text-xs sm:text-sm mt-0.5">
             Test real municipal statutory rates, 500m geodesic buffers, and zoning rules in real-time.
           </p>
@@ -226,8 +226,8 @@ export const LiveMvpGisCard: React.FC = () => {
               aria-label={`Select ${f.address}, ${f.suburb}`}
               className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                 activeFixtureIndex === idx
-                  ? "bg-primary-600 text-white shadow-md shadow-primary-600/20"
-                  : "text-surface-300 hover:text-white hover:bg-surface-800"
+                  ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/20"
+                  : "text-surface-300 hover:text-surface-50 hover:bg-surface-800"
               }`}
             >
               {f.address.split(" ")[0]} {f.address.split(" ")[1]}
@@ -238,7 +238,7 @@ export const LiveMvpGisCard: React.FC = () => {
 
       {/* Active Parcel Headline Banner */}
       <div className="py-4 flex flex-wrap items-center justify-between gap-3 text-xs border-b border-surface-800/60 relative z-10">
-        <div className="flex items-center gap-2 text-white">
+        <div className="flex items-center gap-2 text-surface-50">
           <MapPin className="w-4 h-4 text-primary-400 shrink-0" />
           <span className="font-bold text-sm sm:text-base">
             {current.address}, {current.suburb}
@@ -281,7 +281,7 @@ export const LiveMvpGisCard: React.FC = () => {
             <div className="mt-3 grid grid-cols-2 gap-3">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Buffer</div>
-                <div className="text-sm font-bold text-white font-mono">500 m geodesic</div>
+                <div className="text-sm font-bold text-surface-50 font-mono">500 m geodesic</div>
                 <div className="text-[11px] text-surface-300 font-mono">steps 64 - Turf.js</div>
               </div>
               <div>
@@ -293,7 +293,7 @@ export const LiveMvpGisCard: React.FC = () => {
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Buffer Area</div>
-                <div className="text-sm font-bold text-white font-mono">{bufferAreaSqm.toLocaleString()} m2</div>
+                <div className="text-sm font-bold text-surface-50 font-mono">{bufferAreaSqm.toLocaleString()} m2</div>
                 <div className="text-[11px] text-surface-300 font-mono">EPSG:4326</div>
               </div>
               <div>
@@ -328,8 +328,8 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("rates")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "rates"
-              ? "bg-primary-600 text-white shadow-md shadow-primary-600/20"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
+              ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/20"
+              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-surface-50"
           }`}
         >
           <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Statutory Rates (GV2025)
@@ -341,8 +341,8 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("buffer")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "buffer"
-              ? "bg-state-info text-white shadow-md shadow-state-info/20"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
+              ? "bg-state-info text-surface-50 shadow-md shadow-state-info/20"
+              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-surface-50"
           }`}
         >
           <Layers className="w-3.5 h-3.5" aria-hidden="true" /> 500m Buffer and Amenities
@@ -354,8 +354,8 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("zoning")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "zoning"
-              ? "bg-state-warning text-white shadow-md shadow-state-warning/20"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
+              ? "bg-state-warning text-surface-50 shadow-md shadow-state-warning/20"
+              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-surface-50"
           }`}
         >
           <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> Zoning Feasibility ({current.zoningCode})
@@ -367,8 +367,8 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("hotspots")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "hotspots"
-              ? "bg-rose-600 text-white shadow-md shadow-rose-600/20"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
+              ? "bg-rose-600 text-surface-50 shadow-md shadow-rose-600/20"
+              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-surface-50"
           }`}
         >
           <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Observatory (C3)
@@ -380,8 +380,8 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("seal")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "seal"
-              ? "bg-state-success text-white shadow-md shadow-state-success/20"
-              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
+              ? "bg-state-success text-surface-50 shadow-md shadow-state-success/20"
+              : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-surface-50"
           }`}
         >
           <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> SHA-256 Audit Seal
@@ -402,7 +402,7 @@ export const LiveMvpGisCard: React.FC = () => {
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                 <div>
                   <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Statutory Market Valuation</span>
-                  <div className="text-2xl font-bold text-white font-mono mt-1">R {current.valuationZar.toLocaleString()}</div>
+                  <div className="text-2xl font-bold text-surface-50 font-mono mt-1">R {current.valuationZar.toLocaleString()}</div>
                   <p className="text-surface-300 text-[11px] mt-1">City of Cape Town General Valuation Roll (GV2025).</p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
@@ -423,7 +423,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span>Annual Rates:</span>
-                  <span className="font-mono text-white font-semibold">R {annualRates.toLocaleString()}</span>
+                  <span className="font-mono text-surface-50 font-semibold">R {annualRates.toLocaleString()}</span>
                 </div>
               </div>
 
@@ -463,7 +463,7 @@ export const LiveMvpGisCard: React.FC = () => {
 
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5">
                 <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">500m Geodesic Services</span>
-                <div className="text-2xl font-bold text-white font-mono mt-1">{current.amenitiesCount} Essential POIs</div>
+                <div className="text-2xl font-bold text-surface-50 font-mono mt-1">{current.amenitiesCount} Essential POIs</div>
                 <p className="text-surface-300 text-[11px] mt-1">
                   Computed using Turf.js spherical distance vectors against verified provincial databases.
                 </p>
@@ -498,7 +498,7 @@ export const LiveMvpGisCard: React.FC = () => {
 
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5">
                 <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Development Potential</span>
-                <div className="text-sm font-bold text-white mt-1">
+                <div className="text-sm font-bold text-surface-50 mt-1">
                   {current.zoningCode === "SR1"
                     ? "Second Dwelling / Home Occupation"
                     : current.zoningCode === "MU2"
@@ -588,12 +588,12 @@ export const LiveMvpGisCard: React.FC = () => {
                   City of Cape Town C3 notifications & spatial multi-criteria decision analysis (MCDA).
                 </span>
                 <div className="flex items-center gap-2">
-                  <Button asChild size="sm" variant="outline" className="h-8 text-xs font-semibold border-surface-700 hover:bg-surface-800 text-white">
+                  <Button asChild size="sm" variant="outline" className="h-8 text-xs font-semibold border-surface-700 hover:bg-surface-800 text-surface-50">
                     <Link to="/app/map" state={{ focusErf: { id: current.id, erfNumber: current.erfNumber, address: current.address, suburb: current.suburb, center: { lng: current.coordinates[0], lat: current.coordinates[1] } }, activateLayers: ['planning_hotspots', 'planning_floodlines'], targetCoordinates: current.coordinates, targetZoom: 15 }}>
                       Inspect on Map
                     </Link>
                   </Button>
-                  <Button asChild size="sm" className="h-8 text-xs font-bold bg-primary-600 hover:bg-primary-500 text-white">
+                  <Button asChild size="sm" className="h-8 text-xs font-bold bg-primary-600 hover:bg-primary-500 text-surface-50">
                     <Link to="/app/planning" state={{ selectedErf: { id: current.id, erfNumber: current.erfNumber, address: current.address, suburb: current.suburb, center: { lng: current.coordinates[0], lat: current.coordinates[1] } } }}>
                       Open in Planning Studio <ArrowRight className="w-3.5 h-3.5 ml-1" />
                     </Link>
@@ -616,7 +616,7 @@ export const LiveMvpGisCard: React.FC = () => {
                   <ShieldCheck className="w-7 h-7" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-surface-50 flex items-center gap-2">
                     Cryptographic Due Diligence Seal Verified
                     <span className="text-[10px] bg-state-success/20 text-state-success px-2 py-0.5 rounded font-mono">SHA-256</span>
                   </h3>
@@ -640,13 +640,13 @@ export const LiveMvpGisCard: React.FC = () => {
         <div className="flex items-center gap-3 w-full sm:w-auto">
           <Link
             to="/app/map"
-            className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs sm:text-sm transition-all inline-flex items-center justify-center gap-2 shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs sm:text-sm transition-all inline-flex items-center justify-center gap-2 shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Launch Interactive Map <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>
           <Link
             to="/register-tenant"
-            className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-100 hover:text-white font-semibold text-xs sm:text-sm transition-all border border-surface-700 text-center inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-100 hover:text-surface-50 font-semibold text-xs sm:text-sm transition-all border border-surface-700 text-center inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Start Tenant Free Trial
           </Link>

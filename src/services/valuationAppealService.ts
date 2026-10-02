@@ -44,10 +44,11 @@
  *
  * AI AGENT NOTES:
  *   - Do NOT invent fake municipal rolls; preserve transparent provenance and disclaimers.
- *   - Ensure rate factor 0.0063 (residential) and 0.0126 (commercial) remain single-sourced.
+ *   - Rate factors come from COCT_TEMPORAL_VALUATION_BANDS (FY2024/FY2025) — never hardcoded.
  * ============================================================
  */
 
+import { COCT_TEMPORAL_VALUATION_BANDS } from '@/services/SpatialComputationService';
 import type {
   ValuationRollCycle,
   ValuationRollRecord,
@@ -64,8 +65,8 @@ import type {
 export class ValuationAppealService {
   /**
    * Computes statutory CoCT property rates according to AGENTS.md §5.
-   * Residential: (taxable - R300,000 rebate) * 0.0063 / 12
-   * Commercial: taxable * 0.0126 / 12
+   * Residential: (taxable - R300,000 rebate) * band.residentialRateFactor / 12
+   * Commercial: taxable * band.commercialRateFactor / 12 (temporal band table)
    */
   public static computeValuationRollRecord(
     rollCycle: ValuationRollCycle,
@@ -76,7 +77,12 @@ export class ValuationAppealService {
     effectiveDateOverride?: string
   ): ValuationRollRecord {
     const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoningCode.trim());
-    const rateFactor = isCommercial ? 0.0126 : 0.0063;
+    // AGENTS.md §5: rate factors are sourced from the temporal band tables —
+    // never hardcoded. GV2022 roll models FY2024 tariffs; GV2025 models FY2025.
+    const bands = COCT_TEMPORAL_VALUATION_BANDS[rollCycle === 'GV2022' ? '2024' : '2025'];
+    const band = bands.find((b) => marketValueZar >= b.minValZar && marketValueZar <= b.maxValZar)
+      ?? bands[bands.length - 1];
+    const rateFactor = isCommercial ? band.commercialRateFactor : band.residentialRateFactor;
     const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, 300000);
     const taxableValueZar = Math.max(0, marketValueZar - exemptValueZar);
     const monthlyRatesZar = Math.round((taxableValueZar * rateFactor) / 12);
@@ -240,7 +246,7 @@ export class ValuationAppealService {
         label: 'Rating Category Misclassification (Section 49(1)(b))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
         description: hasCategoryMismatch 
-          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor 0.0063.`
+          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${currentRoll.rateFactor}.`
           : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
         strength: hasCategoryMismatch ? 'STRONG' : 'EVIDENTIARY',
         recommendedEvidence: 'Approved zoning certificate and primary municipal utility account showing residential usage.',
