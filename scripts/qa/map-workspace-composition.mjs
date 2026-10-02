@@ -113,8 +113,14 @@ function controlCandidates(page, spec) {
  * animates continuously, which is why the old name-only driver reported states
  * as unreached. Returns true when some mechanism ran; the state is still verified
  * afterwards by its own DOM markers.
+ *
+ * `effect` is the caller's marker group. Playwright can time out *after* it has
+ * already delivered the input, so the escalation re-reads the effect before
+ * trying the next mechanism — otherwise a toggling control (the legend pill)
+ * would be opened by the failed click and closed again by the press.
  */
-async function activateControl(page, spec, notes) {
+async function activateControl(page, spec, notes, effect = null) {
+  const effectSeen = async () => (effect ? Boolean(await readMarkers(page, effect)) : false);
   let probed = 0;
   for (const loc of controlCandidates(page, spec)) {
     let count = 0;
@@ -131,6 +137,10 @@ async function activateControl(page, spec, notes) {
       return true;
     } catch (err) {
       notes.push(`${spec.label}: accessibility-click not actionable (${String(err).split('\n')[0].slice(0, 60)})`);
+      if (await effectSeen()) {
+        notes.push(`${spec.label}: effect already present after the timed-out click — not repeating it`);
+        return true;
+      }
     }
     try {
       await loc.evaluate((el) => {
@@ -148,7 +158,7 @@ async function activateControl(page, spec, notes) {
           el.dispatchEvent(new Ctor(type, init));
         }
       });
-      notes.push(`${spec.label}: synthetic-press`);
+      notes.push((await effectSeen()) ? `${spec.label}: synthetic-press (effect visible)` : `${spec.label}: synthetic-press (no effect yet)`);
       return true;
     } catch (err) {
       notes.push(`${spec.label}: synthetic-press failed (${String(err).split('\n')[0].slice(0, 60)})`);
