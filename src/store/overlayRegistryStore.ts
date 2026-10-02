@@ -53,6 +53,7 @@
  */
 import { create } from 'zustand';
 import type { DrawMode } from '@/components/map/DrawToolbar';
+import { resolveExclusiveGroups, resolveYields } from '@/components/map/workspace/workspaceGeometry';
 
 export type MajorOverlayId = 
   | 'right-drawer' 
@@ -96,6 +97,31 @@ interface OverlayRegistryStore {
   setMode: (mode: MapMode) => void;
   setDrawTool: (tool: DrawMode) => void;
   resetMode: () => void;
+
+  /**
+   * Ids of surfaces currently open, using the placement ids declared in
+   * workspaceGeometry. MapPage reports these from its own booleans; the store
+   * never owns the underlying feature state.
+   */
+  openSurfaces: string[];
+  /** Ids that must yield because a higher-priority surface is open. */
+  yielding: string[];
+  /** Which surface won each exclusive band (primaryTool/search/contextual/major). */
+  exclusiveOwners: Record<string, string | null>;
+  setSurfaceOpen: (id: string, open: boolean) => void;
+  syncSurfaces: (openIds: Iterable<string>) => void;
+  isSurfaceOpen: (id: string) => boolean;
+  isYielding: (id: string) => boolean;
+}
+
+/** Recompute derived coordination from the open set. Pure per call. */
+function coordinate(openSurfaces: string[]) {
+  const set = new Set(openSurfaces);
+  return {
+    openSurfaces,
+    yielding: [...resolveYields(set)],
+    exclusiveOwners: resolveExclusiveGroups(set) as Record<string, string | null>,
+  };
 }
 
 export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
@@ -111,4 +137,23 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
   },
   setDrawTool: (tool) => set({ mapMode: drawToolToMapMode(tool) }),
   resetMode: () => set({ mapMode: 'select' }),
+
+  openSurfaces: [],
+  yielding: [],
+  exclusiveOwners: { primaryTool: null, search: null, contextualTool: null, majorOverlay: null },
+  setSurfaceOpen: (id, open) => {
+    const current = get().openSurfaces;
+    const has = current.includes(id);
+    if (has === open) return;
+    const next = open ? [...current, id] : current.filter((x) => x !== id);
+    set(coordinate(next));
+  },
+  syncSurfaces: (openIds) => {
+    const next = [...new Set(openIds)].sort();
+    const current = get().openSurfaces;
+    if (next.length === current.length && next.every((id, i) => id === current[i])) return;
+    set(coordinate(next));
+  },
+  isSurfaceOpen: (id) => get().openSurfaces.includes(id),
+  isYielding: (id) => get().yielding.includes(id),
 }));

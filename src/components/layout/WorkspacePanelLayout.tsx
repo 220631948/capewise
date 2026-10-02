@@ -49,6 +49,13 @@
  * CHANGE NOTES:
  *   - 2026-09-29 (Decisions D10, D18): Integrated Vaul Modal Bottom Sheet on mobile viewports (<768px)
  *     with snap points [0.4, 0.75, 0.95], strict handle-only drag zone, and overscroll-contain.
+ *   - 2026-10-02 (dock occupancy): the right dock is now mounted only while
+ *     `isDetailOpen`, so opening it reserves real width and closing it hands that
+ *     width back to `map-viewport`. The previous controlled-sync effect drove the
+ *     detail panel's imperative handle from `isDetailOpen`; measurement showed it
+ *     never fired, so the dock kept its default 28% grow with no drawer content.
+ *     `detailCollapsed` state was removed with it. Dragging the dock to
+ *     `collapsedSize` is translated into a close request via `onResize`.
  *   - 2026-09-13: Initial implementation of react-resizable-panels layout system
  *     per specification with the persisted "map-workspace-layout" Group, hybrid storage
  *     adapter, MapLibre pointer shield, and WCAG AA accessible resize handles.
@@ -68,14 +75,13 @@
  *     applied accessible inert attribute to collapsed content, and sanitized
  *     workspaceLayoutStorage deserialization to direct unallocated delta to map-viewport.
  *
- *   - 2026-10-01 (merge into origin/main): migrated the layout system to the
- *     react-resizable-panels v4 API already pinned in package.json. PanelGroup ->
- *     Group (direction -> orientation, autoSaveId/storage -> useDefaultLayout +
- *     defaultLayout, onLayout -> onLayoutChange), PanelResizeHandle -> Separator
- *     (no onDragging callback: drag state is derived from pointer events and
- *     cleared on window pointerup), and Panel `order` props were dropped. Collapse
- *     state that previously relied on onCollapse/onExpand is now derived inside
- *     onResize from PanelImperativeHandle.isCollapsed().
+ *   - 2026-10-02 (dependency ground truth): package.json declared
+ *     react-resizable-panels ^4.12.4 but node_modules carries 2.1.7, whose exports are
+ *     the v2 names this file actually imports (PanelGroup, Panel, PanelResizeHandle,
+ *     ImperativePanelHandle, PanelGroupStorage). The declared range was corrected to the
+ *     pinned 2.1.7 rather than migrating the code, and the earlier "migrated to the v4
+ *     API (Group / Separator)" note was removed because it never described this file.
+ *     onCollapse/onExpand do exist in 2.1.7; collapsed state is still derived in onResize.
  * AI AGENT NOTES:
  *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
  *   - Design system tokens only: primary-*, surface-*, state-*, fynbos-*, focus-ring.
@@ -353,11 +359,13 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   const effectiveLeftOpen = isLeftOpen ?? (isLayerOpen || isSidebarOpen);
   const effectiveToggleLeft = onToggleLeft ?? onToggleLayer ?? onToggleSidebar;
 
-  // Track collapsed state of panels to show edge affordances
+  // Track collapsed state of panels to show edge affordances. The detail dock is
+  // not tracked here: it is mounted only while open, so its occupancy is the
+  // presence of the panel itself rather than a collapsed flag that has to be
+  // chased onto an imperative handle.
   const [leftCollapsed, setLeftCollapsed] = useState(!effectiveLeftOpen);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(!isSidebarOpen);
   const [layerCollapsed, setLayerCollapsed] = useState(!isLayerOpen);
-  const [detailCollapsed, setDetailCollapsed] = useState(!isDetailOpen);
 
   useEffect(() => {
     setIsMounted(true);
@@ -384,35 +392,18 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     }
   }, [isDraggingHandle]);
 
-  // Synchronize controlled `isDetailOpen` prop with imperative panel handle synchronously before paint
+  // Decision E (2026-09-28): opening the detail dock yields the layer panel on
+  // constrained viewports. The dock's own occupancy is expressed by mounting it,
+  // so this effect must not drive the detail panel handle.
   useIsomorphicLayoutEffect(() => {
     if (!isMounted || !isDesktop) return;
-    const handle = activeDetailDrawerRef.current;
-    if (!handle) return;
-
-    if (isDetailOpen) {
-      if (handle.isCollapsed()) {
-        handle.expand();
-      }
-      setDetailCollapsed(false);
-      // Decision E (2026-09-28): On constrained viewports (<1280px),
-      // opening detail drawer auto-collapses layer panel
-      if (typeof window !== 'undefined' && window.innerWidth < 1280) {
-        if (!layerCollapsed) {
-          activeLayerPanelRef.current?.collapse();
-          setLayerCollapsed(true);
-          onToggleLayer?.();
-        }
-      }
-      triggerMapResize();
-    } else {
-      if (!handle.isCollapsed() || handle.getSize() > 0) {
-        handle.collapse();
-      }
-      setDetailCollapsed(true);
-      triggerMapResize();
+    if (isDetailOpen && typeof window !== 'undefined' && window.innerWidth < 1280 && !layerCollapsed) {
+      activeLayerPanelRef.current?.collapse();
+      setLayerCollapsed(true);
+      onToggleLayer?.();
     }
-  }, [isDetailOpen, isMounted, isDesktop, activeDetailDrawerRef, layerCollapsed, activeLayerPanelRef, onToggleLayer]);
+    triggerMapResize();
+  }, [isDetailOpen, isMounted, isDesktop, layerCollapsed, activeLayerPanelRef, onToggleLayer]);
 
   // Synchronize controlled `isSidebarOpen` prop with imperative panel handle synchronously before paint
   useIsomorphicLayoutEffect(() => {
@@ -446,14 +437,10 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         handle.expand();
       }
       setLayerCollapsed(false);
-      // Decision E (2026-09-28): On constrained viewports (<1280px),
-      // opening layer panel auto-collapses detail drawer
-      if (typeof window !== 'undefined' && window.innerWidth < 1280) {
-        if (!detailCollapsed) {
-          activeDetailDrawerRef.current?.collapse();
-          setDetailCollapsed(true);
-          onToggleDetail?.(false);
-        }
+      // Decision E (2026-09-28): opening the layer panel yields the detail dock.
+      // The dock unmounts when its owner releases it, so this only makes the request.
+      if (isDetailOpen && typeof window !== 'undefined' && window.innerWidth < 1280) {
+        onToggleDetail?.(false);
       }
       triggerMapResize();
     } else {
@@ -463,7 +450,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       setLayerCollapsed(true);
       triggerMapResize();
     }
-  }, [isLayerOpen, isMounted, isDesktop, activeLayerPanelRef, detailCollapsed, activeDetailDrawerRef, onToggleDetail]);
+  }, [isLayerOpen, isMounted, isDesktop, activeLayerPanelRef, isDetailOpen, onToggleDetail]);
 
   // Synchronize controlled `effectiveLeftOpen` prop with imperative panel handle synchronously before paint
   useIsomorphicLayoutEffect(() => {
@@ -718,46 +705,40 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             </div>
           </Panel>
 
-          {/* RESIZE HANDLE 2: Map Viewport <-> RightDetailDrawer */}
-          <WorkspaceResizeHandle
-            id="handle-detail-drawer"
-            label="Resize context intelligence drawer"
-            disabled={detailCollapsed}
-            onDragging={setIsDraggingHandle}
-          />
+          {/* RESIZE HANDLE 2 + PANEL 3: the right dock exists only while it is
+              open, so opening it reserves real width and closing it hands that
+              width back to the map viewport. */}
+          {isDetailOpen && (
+            <>
+              <WorkspaceResizeHandle
+                id="handle-detail-drawer"
+                label="Resize context intelligence drawer"
+                onDragging={setIsDraggingHandle}
+              />
 
-          {/* PANEL 3: Right Context Intelligence Drawer */}
-          <Panel
-            id="detail-drawer"
-            minSize={20}
-            maxSize={45}
-            defaultSize={28}
-            collapsible={true}
-            collapsedSize={0}
-            ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle | null>}
-            onResize={() => {
-              // v4 has no onCollapse/onExpand: derive the state from the handle.
-              const collapsed = activeDetailDrawerRef.current?.isCollapsed() ?? false;
-              if (collapsed !== detailCollapsed) {
-                setDetailCollapsed(collapsed);
-                onToggleDetail?.(!collapsed);
-              }
-              triggerMapResize();
-            }}
-            className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 shadow-xl transition-colors',
-              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
-              isDraggingHandle && 'pointer-events-none'
-            )}
-          >
-            <div 
-              className="h-full w-full flex flex-col overflow-hidden"
-              aria-hidden={detailCollapsed || undefined}
-              inert={detailCollapsed || undefined}
-            >
-              {detailDrawerContent}
-            </div>
-          </Panel>
+              <Panel
+                id="detail-drawer"
+                minSize={20}
+                maxSize={45}
+                defaultSize={28}
+                collapsible={true}
+                collapsedSize={0}
+                ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle | null>}
+                onResize={() => {
+                  // Dragging the dock to its collapsed size is a close request; the
+                  // owning surface unmounts the dock by clearing isDetailOpen.
+                  if (activeDetailDrawerRef.current?.isCollapsed()) onToggleDetail?.(false);
+                  triggerMapResize();
+                }}
+                className={cn(
+                  'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 shadow-xl border-l border-surface-200 dark:border-surface-800 transition-colors',
+                  isDraggingHandle && 'pointer-events-none'
+                )}
+              >
+                <div className="h-full w-full flex flex-col overflow-hidden">{detailDrawerContent}</div>
+              </Panel>
+            </>
+          )}
         </PanelGroup>
       ) : (
         /* LEGACY 4-PANEL LAYOUT (Fallback) */
@@ -897,46 +878,37 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             </div>
           </Panel>
 
-          {/* RESIZE HANDLE 3: Map Viewport <-> RightDetailDrawer */}
-          <WorkspaceResizeHandle
-            id="handle-detail-drawer"
-            label="Resize property details drawer"
-            disabled={detailCollapsed}
-            onDragging={setIsDraggingHandle}
-          />
+          {/* RESIZE HANDLE 3 + PANEL 4: the right dock exists only while it is
+              open, so closing it returns its width to the map viewport. */}
+          {isDetailOpen && (
+            <>
+              <WorkspaceResizeHandle
+                id="handle-detail-drawer"
+                label="Resize property details drawer"
+                onDragging={setIsDraggingHandle}
+              />
 
-          {/* PANEL 4: RightDetailDrawer */}
-          <Panel
-            id="detail-drawer"
-            minSize={20}
-            maxSize={45}
-            defaultSize={30}
-            collapsible={true}
-            collapsedSize={0}
-            ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle | null>}
-            onResize={() => {
-              // v4 has no onCollapse/onExpand: derive the state from the handle.
-              const collapsed = activeDetailDrawerRef.current?.isCollapsed() ?? false;
-              if (collapsed !== detailCollapsed) {
-                setDetailCollapsed(collapsed);
-                onToggleDetail?.(!collapsed);
-              }
-              triggerMapResize();
-            }}
-            className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 shadow-xl transition-colors',
-              detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
-              isDraggingHandle && 'pointer-events-none'
-            )}
-          >
-            <div 
-              className="h-full w-full flex flex-col overflow-hidden"
-              aria-hidden={detailCollapsed || undefined}
-              inert={detailCollapsed || undefined}
-            >
-              {detailDrawerContent}
-            </div>
-          </Panel>
+              <Panel
+                id="detail-drawer"
+                minSize={20}
+                maxSize={45}
+                defaultSize={30}
+                collapsible={true}
+                collapsedSize={0}
+                ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle | null>}
+                onResize={() => {
+                  if (activeDetailDrawerRef.current?.isCollapsed()) onToggleDetail?.(false);
+                  triggerMapResize();
+                }}
+                className={cn(
+                  'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 shadow-xl border-l border-surface-200 dark:border-surface-800 transition-colors',
+                  isDraggingHandle && 'pointer-events-none'
+                )}
+              >
+                <div className="h-full w-full flex flex-col overflow-hidden">{detailDrawerContent}</div>
+              </Panel>
+            </>
+          )}
         </PanelGroup>
       )}
     </div>

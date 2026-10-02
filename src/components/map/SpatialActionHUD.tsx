@@ -47,6 +47,14 @@
  *     toasts for status feedback.
  *
  * CHANGE NOTES:
+ *   - 2026-10-02 (workspace composition): the HUD no longer positions itself.
+ *     It used to render `absolute bottom-6 left-1/2 -translate-x-1/2 z-20`,
+ *     which put a 710px bar on top of the MapLibre scale control, the
+ *     bottom-right control column and the viewport status rail, and let it slip
+ *     under the right dock. MapPage now mounts it inside
+ *     MapOverlayZone(zone="bottom-center") + MapOverlay(id="spatial-action-hud")
+ *     so the workspace owns its position and width cap. Keep `pointer-events-auto`
+ *     here: the zone container is pointer-events-none and each surface opts in.
  *   - 2026-09-29 (Decisions D13, D17, D19): Evolved from ContextualSpatialActionBar into
  *     canvas-relative SpatialActionHUD with ergonomic primary tools + Actions popover,
  *     mounted directly inside map canvas container for dynamic responsive centering.
@@ -237,7 +245,7 @@ export const SpatialActionHUD: React.FC<SpatialActionHUDProps> = ({
   return (
     <div
       className={cn(
-        "absolute bottom-6 left-1/2 -translate-x-1/2 z-20 pointer-events-auto",
+        "pointer-events-auto w-full",
         "bg-surface-900/95 dark:bg-surface-900/95 backdrop-blur-md",
         "border border-surface-700/80 shadow-2xl rounded-2xl p-2 sm:p-2.5",
         "flex items-center gap-2 sm:gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200 text-white max-w-[calc(100%-2rem)]",

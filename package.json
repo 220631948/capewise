@@ -19,7 +19,8 @@
     "deploy:azure": "./scripts/deploy-azure.sh",
     "deploy:all": "./scripts/deploy-all.sh",
     "smoke": "tsx scripts/smoke-test-deployment.ts",
-    "test:cct": "tsx --test scripts/cct-search-where.test.ts"
+    "test:cct": "tsx --test scripts/cct-search-where.test.ts",
+    "test:planning": "tsx --test src/services/planning/networkWalkshedEngine.test.ts src/agent-core/tools/registry.parity.test.ts"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.33.0",
@@ -88,7 +89,7 @@
     "react-is": "^19.2.8",
     "react-map-gl": "^8.1.2",
     "react-markdown": "^10.1.0",
-    "react-resizable-panels": "^4.12.4",
+    "react-resizable-panels": "2.1.7",
     "react-router": "^8.3.1",
     "react-router-dom": "^7.18.3",
     "react-to-print": "^3.3.0",

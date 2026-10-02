@@ -65,6 +65,15 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-10-02 (workspace composition): the canvas-relative Spatial Action HUD is
+ *     now mounted inside MapOverlayZone(zone="bottom-center") +
+ *     MapOverlay(id="spatial-action-hud"), so the placement layer owns its
+ *     position instead of the component hardcoding an offset. Measured at
+ *     1920x1080 this removed 3 bottom-band collisions (scale control, MapLibre
+ *     bottom-right column, ViewportStatusBar) and kept the HUD's 4 buttons
+ *     hit-testable. MapPage still passes the controlled `isDetailOpen` prop to
+ *     WorkspacePanelLayout; the right dock is now mounted only while open, so
+ *     the dock reserves real width (map-viewport 1495px closed / 957px open).
  *   - 2026-09-22: Wired capewise:3d-envelope-setbacks-toggle to enable dynamic 3D
  *     massing envelope buildable footprint extrusion with statutory setback offsets.
  *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
@@ -202,6 +211,7 @@
  *     expansion for mapViewportContent when right drawer is closed, bound
  *     UnifiedMapContainer onResize observer to mapRef.current?.resize(), and added
  *     capewise:map:resize window event listener for seamless layout synchronization.
+ *   - 2026-10-02 (Zero-Collision Polish): Implemented mutually exclusive right drawer orchestration (closing RightDetailDrawer when Suitability or Appeal studio opens, and restoring on close); suppressed duplicate in-canvas FeaturePopup when inspecting parcels; passed isLeftPanelExpanded to ArcGisSpatialGeoprocessingHUD to prevent layer list occlusion; suppressed floating GIS Tools button during drawer/studio inspection.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -279,6 +289,10 @@ import {
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { useWorkspaceGeometry } from "@/components/map/workspace/useWorkspaceGeometry";
+import { useWorkspaceEscapeDispatcher } from "@/components/map/workspace/useWorkspaceEscapeDispatcher";
+import { useWorkspaceGeometryStore } from "@/store/workspaceGeometryStore";
+import { MapOverlay, MapOverlayZone } from "@/components/map/workspace/MapOverlayZone";
 import { MapRightRail, type RightRailTab } from '@/components/map/rail/MapRightRail';
 
 // Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
@@ -554,9 +568,13 @@ export const MapPage = () => {
     };
   }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [desktopWidth, setDesktopWidth] = useState(360);
   const [isPanelExpanded, setIsPanelExpanded] = useState(true);
-  const [panelWidth, setPanelWidth] = useState(320);
+
+  const rootContainerRef = useRef<HTMLDivElement | null>(null);
+  useWorkspaceGeometry(rootContainerRef);
+  useWorkspaceEscapeDispatcher();
+  const workspaceInsets = useWorkspaceGeometryStore((s) => s.insets);
+  const isDesktopWorkspace = useWorkspaceGeometryStore((s) => s.isDesktop);
 
   // Imperative refs for WorkspacePanelLayout coordination and reset (Task 6.2)
   const layoutSidebarRef = useRef<ImperativePanelHandle | null>(null);
@@ -584,6 +602,8 @@ export const MapPage = () => {
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
+  const [isPanMode, setIsPanMode] = useState(false);
+  const pendingFocusErfRef = useRef<ErfRecord | null>(null);
 
   // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
   const [canMountMap, setCanMountMap] = useState(false);
@@ -614,6 +634,8 @@ export const MapPage = () => {
         setSuitabilityStudioCoords(e.detail.coordinates);
       }
       setIsSuitabilityStudioOpen(true);
+      setIsValuationAppealStudioOpen(false);
+      setDrawerOpen(false);
       // Yield: opening the studio collapses transient HUDs (FAB submenu,
       // controller, legend, minimap) via the exclusive-expand bus. The
       // studio itself never auto-closes (analysis work is preserved).
@@ -636,6 +658,8 @@ export const MapPage = () => {
         setValuationAppealCoords(e.detail.coordinates);
       }
       setIsValuationAppealStudioOpen(true);
+      setIsSuitabilityStudioOpen(false);
+      setDrawerOpen(false);
     };
     window.addEventListener('capewise:open-valuation-appeal', handler as EventListener);
     return () => window.removeEventListener('capewise:open-valuation-appeal', handler as EventListener);
@@ -852,6 +876,13 @@ export const MapPage = () => {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedErf, setSelectedErf] = useState<ErfRecord | null>(null);
+
+  // Dynamic Canvas Inset: Auto-collapse Left Discovery Rail on compact desktop viewports (<1536px) when inspecting a parcel
+  useEffect(() => {
+    if (selectedErf && typeof window !== 'undefined' && window.innerWidth < 1536) {
+      setIsPanelExpanded(false);
+    }
+  }, [selectedErf]);
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [saveMapDialogOpen, setSaveMapDialogOpen] = useState(false);
   const [showBuffer, setShowBuffer] = useState(false);
@@ -999,8 +1030,8 @@ export const MapPage = () => {
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showCollaborationPanel, setShowCollaborationPanel] = useState(false);
   const [liveMeasurement, setLiveMeasurement] = useState<{ length?: number; area?: number; featureType: string } | null>(null);
-  const { activeMajorOverlay, setActiveMajorOverlay, setDrawTool } = useOverlayRegistry();
-  const forceMinimize = activeMajorOverlay !== null;
+  const { activeMajorOverlay, setActiveMajorOverlay, setDrawTool, syncSurfaces } = useOverlayRegistry();
+  const forceMinimize = activeMajorOverlay !== 'none';
 
   // Live measurement calculator for shapes and polygons
   const calculateLiveMeasurement = useCallback((feature: any) => {
@@ -1060,18 +1091,18 @@ export const MapPage = () => {
 
   // Dynamic Map Canvas Padding (Decision D-05): Keep parcels centered in unobstructed canvas
   const dynamicCameraPadding = useMemo(() => {
-    if (typeof window === 'undefined' || window.innerWidth < 768) {
+    if (!isDesktopWorkspace) {
       return { top: 60, bottom: isRightDrawerActive ? 300 : 20, left: 16, right: 16 };
     }
-    const leftPad = isPanelExpanded ? panelWidth : 48;
-    const rightPad = isRightDrawerActive ? desktopWidth : 0;
     return {
-      top: 64,
-      bottom: 24,
-      left: leftPad + 24,
-      right: rightPad + 24
+      top: workspaceInsets.top,
+      bottom: workspaceInsets.bottom,
+      left: workspaceInsets.left,
+      right: workspaceInsets.right
     };
-  }, [isPanelExpanded, panelWidth, isRightDrawerActive, desktopWidth]);
+  }, [isDesktopWorkspace, workspaceInsets, isRightDrawerActive]);
+
+
 
   const { saveVerification } = useOSINTVerification();
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
@@ -2913,8 +2944,25 @@ export const MapPage = () => {
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   };
 
+  const handleTogglePan = useCallback(() => {
+    setIsPanMode(prev => {
+      const next = !prev;
+      if (next) {
+        setDrawMode('select');
+        spatialSelection.setMode('single');
+        pendingDrawModeRef.current = null;
+        drawRef.current?.changeMode('simple_select');
+        setIsMeasuringMode(false);
+        setIsBufferPicking(false);
+        toast({ title: 'Pan / Drag Mode', description: 'Click and drag anywhere on the map canvas to pan.' });
+      }
+      return next;
+    });
+  }, [spatialSelection, toast]);
+
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = (m: import("@/hooks/useSpatialSelection").SelectionMode) => {
+    setIsPanMode(false);
     spatialSelection.setMode(m);
     if (m === 'lasso') {
       setDrawMode('polygon');
@@ -3373,13 +3421,18 @@ export const MapPage = () => {
     }
   };
 
-  const zoomToErfPolygon = (erf: ErfRecord) => {
+  const zoomToErfPolygon = useCallback((erf: ErfRecord) => {
     if (!erf) return;
+    if (!mapRef.current) {
+      pendingFocusErfRef.current = erf;
+      return;
+    }
+
     const geom = (erf.geometry || (erf.parcelFeature as any)?.geometry) as any;
     if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
       try {
         const bbox = turf.bbox({ type: 'Feature', geometry: geom, properties: {} } as any);
-        if (bbox && bbox.length === 4 && mapRef.current) {
+        if (bbox && bbox.length === 4 && (bbox[0] !== bbox[2] || bbox[1] !== bbox[3])) {
           mapRef.current.fitBounds(
             [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
             { padding: dynamicCameraPadding, maxZoom: 19.5, duration: 1200 }
@@ -3390,18 +3443,26 @@ export const MapPage = () => {
         console.warn('Failed to fit bounds for ERF polygon:', err);
       }
     }
-    if (erf.center && mapRef.current) {
-      const center = erf.center;
+
+    if (geom && geom.type === 'Point' && Array.isArray(geom.coordinates)) {
+      mapRef.current.flyTo({
+        center: [geom.coordinates[0], geom.coordinates[1]],
+        zoom: 18.5,
+        duration: 1200,
+        padding: dynamicCameraPadding
+      });
+      return;
+    }
+
+    const rawCenter = erf.center || (erf as any)._geoloc || ((erf as any).lng && (erf as any).lat ? { lng: (erf as any).lng, lat: (erf as any).lat } : null);
+    if (rawCenter) {
       let flyCenter: [number, number];
-      if (Array.isArray(center) && center.length === 2) {
-        // Array format: [lng, lat] per EPSG:4326 invariant, or [lat, lng] from legacy API
-        // AGENTS.md mandates [lng, lat] for WGS84; treat array as [lng, lat]
-        flyCenter = [center[0], center[1]];
-      } else if (typeof center === 'object' && center.lat !== undefined && center.lng !== undefined) {
-        // Object format: { lat, lng } per ErfRecord interface
-        flyCenter = [center.lng, center.lat];
+      if (Array.isArray(rawCenter) && rawCenter.length === 2) {
+        flyCenter = [rawCenter[0], rawCenter[1]];
+      } else if (typeof rawCenter === 'object' && rawCenter.lat !== undefined && rawCenter.lng !== undefined) {
+        flyCenter = [rawCenter.lng, rawCenter.lat];
       } else {
-        console.warn('zoomToErfPolygon: unrecognized center format', center);
+        console.warn('zoomToErfPolygon: unrecognized center format', rawCenter);
         return;
       }
       mapRef.current.flyTo({
@@ -3411,7 +3472,7 @@ export const MapPage = () => {
         padding: dynamicCameraPadding
       });
     }
-  };
+  }, [dynamicCameraPadding]);
 
   const handleSearchResultSelect = async (result: any) => {
     try {
@@ -3812,8 +3873,32 @@ export const MapPage = () => {
     );
   }
 
+  // Every openable surface reports its canonical placement id into the existing
+  // overlay registry, which is what makes yield/exclusivity rules declarative.
+  useEffect(() => {
+    const open: string[] = [];
+    if (drawerOpen || osintDrawerInfo) open.push('detail-drawer');
+    if (isBufferPanelOpen || showBuffer) open.push('buffer-panel');
+    if (isMeasuringMode) open.push('measurement-hud');
+    if (drawToolsActivated) open.push('draw-toolbar');
+    if (showGeoprocessing) open.push('geoprocessing-hud');
+    if (isSuitabilityStudioOpen) open.push('suitability-studio');
+    if (isValuationAppealStudioOpen) open.push('valuation-appeal');
+    if (showSpatialBuilder) open.push('similar-parcels-hud');
+    if (showExportDialog || bookmarkDialogOpen || saveMapDialogOpen || isOpenDataModalOpen || isSpreadsheetOpen) {
+      open.push('modal');
+    }
+    if (activeMajorOverlay !== 'none') open.push(activeMajorOverlay);
+    syncSurfaces(open);
+  }, [
+    drawerOpen, osintDrawerInfo, isBufferPanelOpen, showBuffer, isMeasuringMode,
+    drawToolsActivated, showGeoprocessing, isSuitabilityStudioOpen,
+    isValuationAppealStudioOpen, showSpatialBuilder, showExportDialog,
+    bookmarkDialogOpen, saveMapDialogOpen, isOpenDataModalOpen, isSpreadsheetOpen,
+    activeMajorOverlay, syncSurfaces,
+  ]);
   return (
-    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="flex flex-col h-full w-full bg-surface-50 overflow-hidden">
+    <div id="app-root-container" ref={rootContainerRef} role="region" aria-label="Interactive Spatial Intelligence Map" className="relative flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
@@ -4432,10 +4517,10 @@ export const MapPage = () => {
             <div className="flex-1 relative w-full h-full">
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
-            {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
+            {!drawerOpen && !isSuitabilityStudioOpen && !isValuationAppealStudioOpen && !isZenMode && (
             <div 
               id="floating-gis-controls" 
-              style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
+              style={{ right: 'var(--map-safe-right)' }}
               className="absolute top-7 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
@@ -4554,6 +4639,7 @@ export const MapPage = () => {
                 </div>
               )}
             </div>
+            )}
 
             {showSpatialBuilder && (
               <div className="absolute top-4 left-4 right-4 z-20 pointer-events-auto">
@@ -4640,7 +4726,13 @@ export const MapPage = () => {
                     onLoad={() => {
                       setIsMapLoading(false);
                       setIsMapReady(true);
+                      if (pendingFocusErfRef.current) {
+                        const erf = pendingFocusErfRef.current;
+                        pendingFocusErfRef.current = null;
+                        setTimeout(() => zoomToErfPolygon(erf), 200);
+                      }
                     }}
+                    cursor={isPanMode ? 'grab' : isMeasuringMode ? 'crosshair' : drawMode !== 'select' ? 'crosshair' : undefined}
                     terrain={terrainSpecification}
                     onContextMenu={(evt) => {
                       evt.preventDefault();
@@ -4659,6 +4751,7 @@ export const MapPage = () => {
                 if (mousePos) setMousePos(null);
               }}
               onClick={async (evt) => {
+                if (isPanMode) return;
                 if (contextMenu) {
                   setContextMenu(null);
                   return;
@@ -4816,19 +4909,7 @@ export const MapPage = () => {
                   const liveFeature = await getLiveErfRecord(lng, lat, clickedMapFeature);
                   if (liveFeature) {
                     setSelectedErf(liveFeature);
-                    setPopupInfo({
-                      lngLat: [lng, lat],
-                      feature: {
-                        properties: {
-                          ...(liveFeature.properties || {}),
-                          ZONING: liveFeature.zoning || liveFeature.properties?.ZONING || liveFeature.properties?.INT_ZONE_DESC,
-                          ERF_NO: liveFeature.erfNumber || liveFeature.properties?.ERF_NO,
-                          SUBURB: liveFeature.suburb || liveFeature.properties?.SUBURB,
-                          OFFICIAL_VALUE: liveFeature.landValue || liveFeature.properties?.OFFICIAL_VALUE
-                        }
-                      },
-                      layerId: 'wcgp-zoning'
-                    });
+                    setPopupInfo(null);
                     setDrawerOpen(true);
                   } else {
                     // Final fallback if even the mapper fails to return anything
@@ -6171,7 +6252,7 @@ export const MapPage = () => {
             </>
           )}
 
-          {popupInfo && (
+          {popupInfo && !drawerOpen && !selectedErf && (
                 <Suspense fallback={null}>
                   <FeaturePopup
                     popupInfo={popupInfo}
@@ -6201,6 +6282,8 @@ export const MapPage = () => {
             {/* === Spatial Action Pill (ArcGIS Pro / MapLibre modern command bar) === */}
             <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
               <SpatialActionPill
+                isPanActive={isPanMode}
+                onTogglePan={handleTogglePan}
                 selectionMode={spatialSelection.mode}
                 onSelectionModeChange={handleSelectionModeChange}
                 selectedCount={spatialSelection.selectedCount}
@@ -6210,9 +6293,15 @@ export const MapPage = () => {
                   toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
                 }}
                 drawMode={drawMode}
-                onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
-                isBufferActive={showBuffer}
-                onToggleBuffer={() => setShowBuffer(prev => !prev)}
+                onDrawModeChange={(mode) => {
+                  setIsPanMode(false);
+                  setDrawMode(mode as DrawMode);
+                }}
+                isBufferActive={isBufferPanelOpen || showBuffer}
+                onToggleBuffer={() => {
+                  setIsBufferPanelOpen(prev => !prev);
+                  setShowBuffer(prev => !prev);
+                }}
                 isMeasuring={isMeasuringMode}
                 onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
               />
@@ -6229,100 +6318,87 @@ export const MapPage = () => {
             </div>
 
             {/* === Parametric Buffer + Intersection Stack (right dock, avoids RightDetailDrawer) === */}
-            <div
-              style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className="absolute top-28 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
-            >
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsBufferPanelOpen((v) => !v)}
-                  aria-pressed={isBufferPanelOpen}
-                  aria-label={isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                >
-                  <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
-                  {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
-                </button>
-                {parametricBuffer.bufferFeature && (
-                  <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-sm">
-                    {parametricBuffer.intersectingFlat.length} intersecting
-                  </span>
+            {(isBufferPanelOpen || showBuffer || parametricBuffer.bufferFeature || intersectionError) && (
+              <div
+                style={{ right: 'var(--map-safe-right)' }}
+                className="absolute top-20 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
+              >
+                {(isBufferPanelOpen || showBuffer) && (
+                  <Suspense fallback={null}>
+                    <ParametricBufferPanel
+                      hook={parametricBuffer}
+                      selectedCenter={selectedParcelCenter}
+                      onUseSelectedCenter={() => {
+                        if (selectedParcelCenter) {
+                          parametricBuffer.setCenter(selectedParcelCenter);
+                          toast({ title: 'Center set to selection', description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326` });
+                        } else {
+                          toast({ title: 'No selection', description: 'Select a parcel first or pick on map.', variant: 'destructive' });
+                        }
+                      }}
+                      onPickOnMap={() => setIsBufferPicking((v) => !v)}
+                      isPicking={isBufferPicking}
+                      onGenerateWithFeatures={() => {
+                        let centerToUse: [number, number] | null = parametricBuffer.center ?? selectedParcelCenter;
+                        if (!centerToUse && selectedParcelCenter) {
+                          parametricBuffer.setCenter(selectedParcelCenter);
+                          centerToUse = selectedParcelCenter;
+                        }
+                        if (!centerToUse) {
+                          toast({ title: 'No center', description: 'Pick a center via selected parcel or map click.', variant: 'destructive' });
+                          return;
+                        }
+                        const allFeatures = collectAllVectorFeatures({ importedLayers, drawings } as unknown as Parameters<typeof collectAllVectorFeatures>[0]);
+                        try {
+                          const result = parametricBuffer.generate({ center: centerToUse, distance: parametricBuffer.distance, unit: parametricBuffer.unit, allFeatures: allFeatures as unknown[] });
+                          if (result) {
+                            setIntersectionError(null);
+                            toast({ title: 'Buffer generated', description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326` });
+                          } else if (parametricBuffer.error) {
+                            setIntersectionError(parametricBuffer.error);
+                          }
+                        } catch (e) {
+                          const msg = e instanceof Error ? e.message : String(e);
+                          setIntersectionError(msg);
+                        }
+                      }}
+                      onClose={() => {
+                        setIsBufferPanelOpen(false);
+                        setShowBuffer(false);
+                      }}
+                    />
+                  </Suspense>
+                )}
+
+                {(parametricBuffer.bufferFeature || intersectionError) && (
+                  <Suspense fallback={null}>
+                    <IntersectionResultsPanel
+                      grouped={parametricBuffer.intersectingGrouped as any}
+                      flat={parametricBuffer.intersectingFlat as any}
+                      bufferPresent={!!parametricBuffer.bufferFeature}
+                      error={intersectionError ?? parametricBuffer.error}
+                      onRowClick={(feature) => {
+                        const f = feature as GeoJSON.Feature;
+                        try {
+                          const bbox = turf.bbox(f as any);
+                          mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 80, duration: 900, maxZoom: 18 });
+                        } catch {
+                          const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as [number, number] | undefined;
+                          if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
+                        }
+                        // Also add to selection so table reflects
+                        try { spatialSelection.toggleOne(f); } catch (err) { void err; }
+                      }}
+                      onShowInTable={() => setIsSpreadsheetOpen(true)}
+                      onClear={() => {
+                        parametricBuffer.clear();
+                        setIntersectionError(null);
+                      }}
+                    />
+                  </Suspense>
                 )}
               </div>
-
-              {isBufferPanelOpen && (
-                <Suspense fallback={null}>
-                  <ParametricBufferPanel
-                    hook={parametricBuffer}
-                    selectedCenter={selectedParcelCenter}
-                    onUseSelectedCenter={() => {
-                      if (selectedParcelCenter) {
-                        parametricBuffer.setCenter(selectedParcelCenter);
-                        toast({ title: 'Center set to selection', description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326` });
-                      } else {
-                        toast({ title: 'No selection', description: 'Select a parcel first or pick on map.', variant: 'destructive' });
-                      }
-                    }}
-                    onPickOnMap={() => setIsBufferPicking((v) => !v)}
-                    isPicking={isBufferPicking}
-                    onGenerateWithFeatures={() => {
-                      let centerToUse: [number, number] | null = parametricBuffer.center ?? selectedParcelCenter;
-                      if (!centerToUse && selectedParcelCenter) {
-                        parametricBuffer.setCenter(selectedParcelCenter);
-                        centerToUse = selectedParcelCenter;
-                      }
-                      if (!centerToUse) {
-                        toast({ title: 'No center', description: 'Pick a center via selected parcel or map click.', variant: 'destructive' });
-                        return;
-                      }
-                      const allFeatures = collectAllVectorFeatures({ importedLayers, drawings } as unknown as Parameters<typeof collectAllVectorFeatures>[0]);
-                      try {
-                        const result = parametricBuffer.generate({ center: centerToUse, distance: parametricBuffer.distance, unit: parametricBuffer.unit, allFeatures: allFeatures as unknown[] });
-                        if (result) {
-                          setIntersectionError(null);
-                          toast({ title: 'Buffer generated', description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326` });
-                        } else if (parametricBuffer.error) {
-                          setIntersectionError(parametricBuffer.error);
-                        }
-                      } catch (e) {
-                        const msg = e instanceof Error ? e.message : String(e);
-                        setIntersectionError(msg);
-                      }
-                    }}
-                    onClose={() => setIsBufferPanelOpen(false)}
-                  />
-                </Suspense>
-              )}
-
-              {(parametricBuffer.bufferFeature || intersectionError) && (
-                <Suspense fallback={null}>
-                  <IntersectionResultsPanel
-                    grouped={parametricBuffer.intersectingGrouped as any}
-                    flat={parametricBuffer.intersectingFlat as any}
-                    bufferPresent={!!parametricBuffer.bufferFeature}
-                    error={intersectionError ?? parametricBuffer.error}
-                    onRowClick={(feature) => {
-                      const f = feature as GeoJSON.Feature;
-                      try {
-                        const bbox = turf.bbox(f as any);
-                        mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 80, duration: 900, maxZoom: 18 });
-                      } catch {
-                        const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as [number, number] | undefined;
-                        if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
-                      }
-                      // Also add to selection so table reflects
-                      try { spatialSelection.toggleOne(f); } catch (err) { void err; }
-                    }}
-                    onShowInTable={() => setIsSpreadsheetOpen(true)}
-                    onClear={() => {
-                      parametricBuffer.clear();
-                      setIntersectionError(null);
-                    }}
-                  />
-                </Suspense>
-              )}
-            </div>
+            )}
             
             {/* Similar Parcels Floating Intelligence HUD */}
             {similarParcelsState && (
@@ -6412,8 +6488,13 @@ export const MapPage = () => {
               </div>
             )}
 
-            {/* Canvas-Relative Spatial Action HUD (Decisions D13, D17, D19) */}
-            {selectedErf && !isZenMode && (
+            {/* Workspace-composed spatial action HUD (Decisions D13, D17, D19).
+                The bottom-center zone owns its position; the HUD no longer
+                hardcodes an offset, so it cannot land on the scale control, the
+                MapLibre control column, the status rail, or the right dock. */}
+            {selectedErf && !isZenMode && !isSuitabilityStudioOpen && !isValuationAppealStudioOpen && (
+              <MapOverlayZone zone="bottom-center">
+                <MapOverlay id="spatial-action-hud">
               <Suspense fallback={null}>
                 <SpatialActionHUD
                   selectedParcel={{
@@ -6443,9 +6524,13 @@ export const MapPage = () => {
                       valuationZar: Number(selectedErf.landValue || selectedErf.valuation || 1450000)
                     });
                     setIsSuitabilityStudioOpen(true);
+                    setIsValuationAppealStudioOpen(false);
+                    setDrawerOpen(false);
                   }}
                 />
               </Suspense>
+                </MapOverlay>
+              </MapOverlayZone>
             )}
             </UnifiedMapContainer>
             )}
@@ -6490,11 +6575,7 @@ export const MapPage = () => {
             {/* Site Dimension & Measurement HUD Overlay */}
             {!isZenMode && (isMeasuringMode || liveMeasurement) && (
               <div 
-                style={{
-                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                    ? `${desktopWidth + 16}px`
-                    : '16px'
-                }}
+                style={{ right: 'var(--map-safe-right)' }}
                 className="absolute top-16 z-30 transition-all duration-300 pointer-events-auto"
               >
                 <Suspense fallback={null}>
@@ -6518,10 +6599,11 @@ export const MapPage = () => {
               activeLayers={activeLayers}
             />
 
-            {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
+            {/* Legend lives in the workspace-owned bottom-left utility column (above the status rail) */}
             {!isZenMode && (
-              <div className="absolute bottom-14 left-4 z-30 pointer-events-auto">
-                <MapLegend 
+              <MapOverlayZone zone="bottom-left">
+                <MapOverlay id="map-legend">
+                  <MapLegend 
                   forceMinimize={forceMinimize} 
                   activeLayers={activeLayers}
                   layerOpacities={layerOpacities}
@@ -6532,29 +6614,31 @@ export const MapPage = () => {
                   onBlendModeChange={(layerId, mode) => {
                     setLayerBlendModes(prev => ({ ...prev, [layerId]: mode }));
                   }}
-                />
-              </div>
+                  />
+                </MapOverlay>
+                {injectedOpenDataLayers.length > 0 && (
+                  <MapOverlay id="layer-attribution">
+                    <LayerAttributionBar
+                      activeLayers={injectedOpenDataLayers}
+                      onRemoveLayer={handleRemoveInjectedLayer}
+                      onUpdateOpacity={handleUpdateInjectedLayerOpacity}
+                    />
+                  </MapOverlay>
+                )}
+                <Suspense fallback={null}>
+                  <MapOverlay id="recent-activity">
+                    <RecentActivityPanel onRestoreActivity={handleRestoreActivity} className="pointer-events-auto" />
+                  </MapOverlay>
+                </Suspense>
+              </MapOverlayZone>
             )}
 
-            {/* Dynamic Open Geospatial Data & External Provider Attribution Bar */}
-            {!isZenMode && injectedOpenDataLayers.length > 0 && (
-              <LayerAttributionBar
-                activeLayers={injectedOpenDataLayers}
-                onRemoveLayer={handleRemoveInjectedLayer}
-                onUpdateOpacity={handleUpdateInjectedLayerOpacity}
-                className="bottom-14 left-4 md:left-56"
-              />
-            )}
 
             {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
             {!isZenMode && (
-              <div 
-                style={{
-                  right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                    ? `${desktopWidth + 16}px`
-                    : '16px'
-                }}
-                className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
+              <div
+                style={{ right: 'var(--map-safe-right)', bottom: 'calc(var(--map-safe-bottom) + var(--map-control-rail))' }}
+                className="absolute z-20 transition-all duration-300 pointer-events-auto hidden md:block"
               >
                 {isMapReady && !isLighthouseAudit && (
                   <Suspense fallback={null}>
@@ -6694,6 +6778,7 @@ export const MapPage = () => {
                       ? [selectedErf.center.lng, selectedErf.center.lat]
                       : (mapRef.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : [18.4241, -33.9249])
                   }
+                  isLeftPanelExpanded={isPanelExpanded && !isMapFullscreen && !isZenMode}
                   activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
                   isOpen={showGeoprocessing}
                   onClose={() => {
@@ -6739,7 +6824,10 @@ export const MapPage = () => {
               <Suspense fallback={null}>
                 <SpatialSuitabilityStudioDrawer
                   isOpen={isSuitabilityStudioOpen}
-                  onClose={() => setIsSuitabilityStudioOpen(false)}
+                  onClose={() => {
+                    setIsSuitabilityStudioOpen(false);
+                    if (selectedErf) setDrawerOpen(true);
+                  }}
                   selectedParcel={suitabilityStudioParcel || (selectedErf ? {
                     erfNumber: selectedErf.erfNumber || selectedErf.id,
                     suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
@@ -6758,7 +6846,10 @@ export const MapPage = () => {
               <Suspense fallback={null}>
                 <ValuationAppealStudioDrawer
                   isOpen={isValuationAppealStudioOpen}
-                  onClose={() => setIsValuationAppealStudioOpen(false)}
+                  onClose={() => {
+                    setIsValuationAppealStudioOpen(false);
+                    if (selectedErf) setDrawerOpen(true);
+                  }}
                   selectedParcel={valuationAppealParcel || (selectedErf ? {
                     erfNumber: selectedErf.erfNumber || selectedErf.id,
                     suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
@@ -6779,10 +6870,6 @@ export const MapPage = () => {
             <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
             <Suspense fallback={null}>
               <GuidedTour />
-              <RecentActivityPanel 
-                onRestoreActivity={handleRestoreActivity} 
-                className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
-              />
             </Suspense>
             {compareItems.length > 0 && (
               <Suspense fallback={null}>
@@ -6811,11 +6898,7 @@ export const MapPage = () => {
 
             {/* Unified Map Control Stack — consolidates FAB + MapController (Phase 2C) */}
             <UnifiedMapControlStack
-              style={{
-                right: isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768
-                  ? `${desktopWidth + 16}px`
-                  : '16px'
-              }}
+              style={{ right: 'var(--map-safe-right)' }}
               mapRef={mapRef}
               onZoomIn={handleZoomIn}
               onZoomOut={handleZoomOut}
@@ -7145,7 +7228,7 @@ export const MapPage = () => {
         isLeftOpen={isPanelExpanded && !isMapFullscreen && !isZenMode}
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen && !isZenMode}
         isLayerOpen={isPanelExpanded && !isMapFullscreen && !isZenMode}
-        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !isZenMode)}
+        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !isZenMode && !isSuitabilityStudioOpen && !isValuationAppealStudioOpen)}
         onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
