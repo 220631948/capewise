@@ -33,8 +33,9 @@ use the resolved ref.
 ## Required gates before merge
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
-authoritative gate. Its required job is named `gate`; the workflow requires the
-`ubuntu-latest` runner and Node 22, and checks out with:
+authoritative gate. It defines two jobs: `validate` (which does the real work) and `gate`
+(a thin `needs: validate` confirmation job). The `validate` job runs on `ubuntu-latest` with
+Node 22, and checks out with:
 
 | Action | Version (verified 2026-10-02) |
 | ------ | ----------------------------- |
@@ -42,15 +43,18 @@ authoritative gate. Its required job is named `gate`; the workflow requires the
 | `actions/setup-node` | `@v4` (Node 22) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
-Steps that must be green in `gate`:
+Steps that must be green in `validate`:
 
 | Step | Command | Purpose |
 | ---- | ------- | ------- |
 | ESLint | `npx eslint "src/" --quiet` | Zero unused/stale imports are compile failures |
 | TypeScript | `npx tsc --noEmit` | Must emit zero errors |
-| Security tests | `npm run test:security` | Test suite covering security invariants |
 | Build | `npm run build` | `vite build` succeeds (Vite `^8.2.2`) |
-| Quality regression | `npx tsx src/services/planning/capewise-quality.regression.test.ts` | Pins FY band outputs and planning quality baselines |
+| Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
+
+**Composite action note:** `.github/actions/run-gates/action.yml` bundles eslint + tsc so
+gate definitions cannot drift, but `ci.yml` currently inlines those two steps instead of
+calling it. Verified 2026-10-02.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
 SAST. Verify it too before merge.

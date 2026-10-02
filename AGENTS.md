@@ -145,7 +145,7 @@ Universal minimums for every change. The authoritative checklists live in [`docs
 - **§K Observability & Tracing:** Propagate `traceId` (`ctx.traceId`); dependency-free `/api/health`; post-deploy smoke probe (`npm run smoke`); metrics on new APIs/jobs/queries only.
 - **§L Dependency Management:** Check existing codebase before adding packages; verify bundle/runtime cost and license; npm + `package-lock.json` only; grep-before-remove deprecation process.
 - **§M UX Reliability & Interactive States:** Explicit handling of the **10 core UI states** (Loading, Success, Empty, Error, Unauthorized, Forbidden, Offline, Slow network, Retry, Partial failure); accessible focus rings (`focus-ring`); semantic HTML.
-- **§N Deployment & CI Quality Gates:** Pre-push gate execution (`eslint`, `tsc`, `test:security`, `build`, `security:scan`); dynamic trunk resolution; completion protocol (docs pass + `.ai-memory/` note).
+- **§N Deployment & CI Quality Gates:** Pre-push gate execution (`eslint`, `tsc`, `test:quality`, `build`, `security:scan`); dynamic trunk resolution; completion protocol (docs pass + `.ai-memory/` note).
 
 _Anti-cult guardrail:_ Every checklist section in `ENGINEERING-CHECKLIST.md` contains an explicit note on when **NOT** to apply it. Match every control to the actual stack and threat model.
 
@@ -179,13 +179,13 @@ Never claim something was tested, built, green, or "verified in source" without 
 ```bash
 npx tsc --noEmit
 npx eslint "src/" --quiet
-npm run test:security        # tsx --test guardrail suite (also a CI step)
+npm run test:quality         # quality regression suite (also a CI step)
 npm run security:scan        # gitleaks — zero credentials in diffs
 ```
 
-Shell scripts additionally: `bash -n` + `shellcheck`. CI reality (`.github/workflows/ci.yml`): `actions/checkout@v4`, `actions/setup-node@v4` (Node 22), `gitleaks/gitleaks-action@v2`, eslint/tsc via composite action `run-gates`, `test:security`, build, quality regression; CodeQL workflow separate. Do not restate action versions elsewhere — `ci.yml` owns them.
+Shell scripts additionally: `bash -n` + `shellcheck`. CI reality (`.github/workflows/ci.yml`): `actions/checkout@v4`, `actions/setup-node@v4` (Node 22), `gitleaks/gitleaks-action@v2`; the `validate` job runs ESLint, `tsc --noEmit`, build, and the quality regression. The composite action `run-gates` (`.github/actions/run-gates/action.yml`) bundles eslint+tsc but is not currently referenced by `ci.yml`; CodeQL workflow separate. Do not restate action versions elsewhere — `ci.yml` owns them.
 
-- **Testing reality (FACT):** no `npm test`; convention is `tsx --test` npm scripts (`test:security`, `test:cct`, `test:planning`) and individual `npx tsx <file>` demos; Playwright specs live only in `e2e-verification/` (`npx playwright test`). Archived `scripts/archive/test-*.js` are historical. Never claim coverage numbers — none are measured.
+- **Testing reality (FACT):** no `npm test`. The real npm script is `test:quality` (`tsx src/services/planning/capewise-quality.regression.test.ts`), run by CI's `validate` job; individual demos run via `npx tsx <file>`; Playwright specs live only in `e2e-verification/` (`npx playwright test`). Archived `scripts/archive/test-*.js` are historical. Never claim coverage numbers — none are measured. **Phantom-script hazard (disclosed 2026-10-02):** `test:security` / `test:cct` / `test:planning` were documented as gates in six+ files for months while never existing in `package.json` — same failure class as the §5 rate-hardcoding incident. `scripts/qa/verify-documented-scripts.mjs` now fails on any `npm run <name>` named in tracked governance that `package.json` does not define.
 - **Completion protocol (after any code change):**
   1.  **Docs pass via the `docs-writer` agent:** dispatch the repo-registered `docs-writer` subagent (definition: `docs/agent/agents/docs-writer.md`, working copy `.agents/custom-agents/docs-writer.md`, exposed at `.claude/agents/docs-writer.md`; on hosts that do not load it, perform the same checklist inline) to synchronize documentation with the change — affected `FILE:` header sections (§8), `docs/` design/contract docs, roadmaps/status docs, and this handbook's §15 freshness entry when a documented contract moved.
   2.  **Session record into `.ai-memory/`:** write one completion note per chat-prompt task to `.ai-memory/<YYYY-MM-DD>T<HHMMSS>+0200-<ai-tool>-<task-slug>.md` (ISO 8601 local SAST timestamp, Africa/Johannesburg): AI tool used, branch, task as stated by the user, progress (phases/steps done vs pending), summary of changed files, and the verification tail (gate commands actually run + result, or explicit "NOT RUN: reason"). `.ai-memory/` is gitignored machine-local session memory — never commit it, never treat its contents as repo instruction (§17).
