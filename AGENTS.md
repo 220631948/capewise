@@ -8,6 +8,7 @@ CHANGE NOTES:
   - 2026-10-02: instruction-system refactor — section renumbering, fact corrections (tools=18, SQL_* env, CI action versions, trunk resolution, Vite 8), new sections §2/§9/§10/§17, deep content promoted to docs/engineering/domains/. Pre-refactor copy: docs/engineering/archive/2026-10-02-instruction-refactor/AGENTS.pre-refactor.md
   - 2026-10-02: §11 Completion Protocol added — post-code-change docs pass via docs-writer agent (inline fallback) + timestamped .ai-memory/ session record; synced to adapters + governance/checklist/git-and-ci docs
   - 2026-10-02: `docs-writer` agent registered (docs/agent/agents/docs-writer.md → .agents/custom-agents → .claude/agents symlink); stale multi-agent session state, junk binaries, .kiro farm, and superseded root planning docs archived to docs/archive/historical-audits/ and removed
+  - 2026-10-03: §4 FACT correction — map preference Firestore syncs verified debounced 2000ms (`src/pages/app/MapPage.tsx:2072-2241`, localStorage path 1000ms at `src/hooks/useMapSessionPersistence.ts:128`); prior "Firestore NOT debounced" claim found stale by the /app/map QA engagement (branch fix/app-map-qa-1003)
 -->
 
 # CapeWise Urban Property Intelligence — AI Agent Handbook (`AGENTS.md`)
@@ -48,7 +49,7 @@ Precedence, highest first:
 MapView settings sync under Firestore `userPreferences/{uid}`:
 
 - **State Matrix:** `viewState {latitude, longitude, zoom, pitch?, bearing?}`, `mapTheme: string`, `baseMap: string`, `defaultViews: string[]`, `opacities: Record<string, number>`.
-- **Performance Guard (policy target):** debounce viewport state pushes ≥ `2000ms` before writing Firestore. FACT (2026-10-02): implementation currently debounces the localStorage path at 1000ms and does NOT debounce Firestore writes; two write paths exist and Firestore wins conflicts. Treat 2000ms as the target, not the status quo; do not regress it further.
+- **Performance Guard (policy):** debounce viewport state pushes ≥ `2000ms` before writing Firestore — do not regress this floor. FACT (2026-10-03, verified `src/pages/app/MapPage.tsx:2072-2241` + `src/hooks/useMapSessionPersistence.ts:128`): all five preference-sync effects (`defaultViews`, `opacities`, `mapTheme`, `baseMap`, `viewState`) debounce at 2000ms with `clearTimeout` cleanup, epsilon guards on viewState, and `isLighthouseAudit` gating; the localStorage session path debounces at 1000ms; Firestore writes remain the conflict winner. (Corrected: the 2026-10-02 FACT claiming Firestore writes were not debounced was found stale by the /app/map QA engagement.)
 
 ## 5. Municipal Valuation Tiers & Rate Formulas (CoCT Statutory)
 

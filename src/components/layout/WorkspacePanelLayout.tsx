@@ -65,6 +65,8 @@
  *     switched to useIsomorphicLayoutEffect for synchronous pre-paint synchronization,
  *     applied accessible inert attribute to collapsed content, and sanitized
  *     workspaceLayoutStorage deserialization to direct unallocated delta to map-viewport.
+ *   - 2026-10-03: Right detail drawer width reclamation: set defaultSize={isDetailOpen ? 28 : 0}
+ *     and added post-settle collapse guard when isDetailOpen is false to expand map canvas to 100% of remaining width.
  *
  * AI AGENT NOTES:
  *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
@@ -363,6 +365,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       }
       setDetailCollapsed(true);
       triggerMapResize();
+      const timer = setTimeout(() => {
+        if (handle && !handle.isCollapsed() && !isDetailOpen) {
+          handle.collapse();
+          setDetailCollapsed(true);
+          triggerMapResize();
+        }
+      }, 50);
+      return () => clearTimeout(timer);
     }
   }, [isDetailOpen, isMounted, isDesktop, activeDetailDrawerRef]);
 
@@ -651,7 +661,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             order={3}
             minSize={20}
             maxSize={45}
-            defaultSize={28}
+            defaultSize={isDetailOpen ? 28 : 0}
             collapsible={true}
             collapsedSize={0}
             ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
