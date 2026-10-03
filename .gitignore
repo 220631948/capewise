@@ -137,3 +137,4 @@ test-results/
 *.sqlite3
 artifacts/composition/
 artifacts/landing-qa/
+artifacts/qa/

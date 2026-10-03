@@ -65,6 +65,7 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-10-03: GIS floating controls layout and a11y: positioned #floating-gis-controls to top-16 to clear SpatialActionPill; upgraded Open Data and Table View buttons to text-emerald-700 and text-primary-700 for WCAG AA contrast.
  *   - 2026-09-22: Wired capewise:3d-envelope-setbacks-toggle to enable dynamic 3D
  *     massing envelope buildable footprint extrusion with statutory setback offsets.
  *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
@@ -3694,7 +3695,7 @@ export const MapPage = () => {
                         onClick={() => setIsOpenDataModalOpen(true)}
                         title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
                         aria-label="Open Data — Open Data Portal Explorer"
-                        className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 flex items-center gap-1 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-lg border border-emerald-500/30 transition-all hover:scale-105"
+                        className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-lg border border-emerald-500/30 transition-all hover:scale-105"
                       >
                         <Globe className="w-3.5 h-3.5" />
                         <span>Open Data</span>
@@ -3704,7 +3705,7 @@ export const MapPage = () => {
                         onClick={() => setIsSpreadsheetOpen(true)}
                         title="Open Cadastre Spreadsheet (Excel View)"
                         aria-label="Table View — Open Cadastre Spreadsheet"
-                        className="text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:text-primary-500 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
+                        className="text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5" />
                         <span>Table View</span>
@@ -4199,7 +4200,7 @@ export const MapPage = () => {
             <div 
               id="floating-gis-controls" 
               style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
-              className="absolute top-7 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
+              className="absolute top-16 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
               {!isToolsOpen ? (
