@@ -98,3 +98,12 @@ Developers can trace custom claim injection by outputting the decoded base64 tok
 
 1.  **Audit Query Guards:** Review all custom hooks (`useProjects`, `useSavedMaps`, `useDrawings`) to ensure their Firestore queries are gated behind `enabled: !!user?.tenantId`.
 2.  **Verify Context Wrapping:** Ensure that `TenantAuthGuard` wrapper covers the entire sidebar widget hierarchy in `MapPage.tsx` to prevent early queries on load.
+
+---
+
+## 7. Identity Reconciliation & Auto-Stubbing Operations
+
+To support seamless administrative impersonation and identity reconciliation across heterogeneous data sources (Firebase Auth, Cloud SQL, and Firestore), `server.ts` exposes helper routines:
+- `verifyOrProvisionUser(targetUid)`: Verifies user existence across Firebase Auth, Cloud SQL, and Firestore before completing impersonation pre-flight checks.
+- If a target UID (such as legacy alias `usr-3`) is requested and missing from Firebase Auth, a stub user account is automatically provisioned with custom claims (`role: 'tenant_admin'`, `tenantId: 'tenant_companya'`), a SQL user mirror record, and a Firestore `user_profiles` document.
+- Auto-stubbing operations are tagged in audit logs with `[AUTO_PROVISION]` and `[verifyOrProvisionUser]` for complete observability.

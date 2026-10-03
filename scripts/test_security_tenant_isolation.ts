@@ -124,6 +124,36 @@ async function main() {
     true
   );
 
+  assertEqual(
+    'contract/onboard-role-anti-escalation',
+    serverCode.includes("app.post('/api/onboard'") &&
+    serverCode.includes("Forbidden: Only super_admin can assign super_admin role"),
+    true
+  );
+
+  assertEqual(
+    'contract/seed-if-empty-production-and-auth-guard',
+    serverCode.includes("app.post('/api/auth/seed-if-empty'") &&
+    serverCode.includes("Seeding is disabled in production") &&
+    serverCode.includes("Missing ID token for seed-if-empty operation"),
+    true
+  );
+
+  assertEqual(
+    'contract/spatial-analyze-auth-and-limiter',
+    serverCode.includes("app.post('/api/spatial-analyze', geminiLimiter") &&
+    serverCode.includes("Unauthorized: Missing ID token for spatial analysis"),
+    true
+  );
+
+  assertEqual(
+    'contract/bootstrap-secret-and-role-allowlist',
+    serverCode.includes("app.post('/api/admin/bootstrap'") &&
+    serverCode.includes("ADMIN_BOOTSTRAP_SECRET is not configured on this server") &&
+    serverCode.includes("Invalid role: must be standard_user, tenant_admin, or super_admin"),
+    true
+  );
+
   // Firestore Rules Contract Verification Tests
   const firestoreRules = fs.readFileSync('firestore.rules', 'utf8');
   assertEqual(
@@ -135,6 +165,24 @@ async function main() {
   assertEqual(
     'contract/firestore-verified-locations-ownership-update',
     firestoreRules.includes("request.resource.data.get('verifiedBy', '') == request.auth.uid"),
+    true
+  );
+
+  assertEqual(
+    'contract/firestore-property-notes-tenant-scoped',
+    firestoreRules.includes("match /property_notes/{noteId}") &&
+    firestoreRules.includes("match /field_observations/{obsId}") &&
+    firestoreRules.includes("match /property_leads/{leadId}"),
+    true
+  );
+
+  // Operations DB Scoping Contract Verification Tests
+  const operationsCode = fs.readFileSync('src/db/operations.ts', 'utf8');
+  assertEqual(
+    'contract/operations-tenant-scoping-supported',
+    operationsCode.includes("getPropertyNotes(propertyId: string, firestoreDb: any, tenantId?: string)") &&
+    operationsCode.includes("getFieldObservations(propertyId: string, firestoreDb: any, tenantId?: string)") &&
+    operationsCode.includes("getPropertyLeads(propertyId: string, firestoreDb: any, tenantId?: string)"),
     true
   );
 

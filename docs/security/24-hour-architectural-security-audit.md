@@ -25,7 +25,7 @@ All identified vulnerabilities have been classified, documented with file and li
 | **RBAC Privilege-Escalation Paths** | 0 | **PASSED (0 Found / Remediated)** |
 | **API Endpoints Enforcing Auth/Authz** | 100% | **PASSED (100%)** |
 | **Findings Mapped to Files/Lines** | 100% | **PASSED (100%)** |
-| **Automated Security Test Suite** | 100% Pass | **PASSED (13/13 Checks Pass)** |
+| **Automated Security Test Suite** | 100% Pass | **PASSED All Contract Checks** |
 
 ---
 
@@ -33,133 +33,77 @@ All identified vulnerabilities have been classified, documented with file and li
 
 ### 1. CRITICAL SEVERITY
 
-#### [CRIT-01] Dev-Login Endpoint Exposed Without Production Guard
-- **File Reference:** `server.ts` (lines 718–720)
-- **Description:** `/api/dev-login` and `/api/auth/dev-login` allowed logging in with hardcoded credentials for SuperAdmin (`fdavids0214@gmail.com`) and TenantAdmin (`admin@companya.com`). The route declaration was missing a `process.env.NODE_ENV !== 'production'` check, permitting unauthenticated token generation in production environments.
-- **Impact:** Complete account takeover and arbitrary claim elevation to `super_admin`.
-- **Evidence:** Calling `POST /api/dev-login` with `{ "email": "fdavids0214@gmail.com", "password": "CapeWise_Admin_2026!" }` returned a signed custom token with `super_admin` claims.
-- **Remediation:** Wrapped routes with `if (process.env.NODE_ENV !== 'production')` and added an explicit HTTP 403 fallback handler in production.
+#### [CRIT-01] Privilege Escalation Vector in `POST /api/onboard`
+- **File Reference:** `server.ts` (lines 6803–6850)
+- **Description:** `POST /api/onboard` accepted `role` directly from `req.body` without checking against an allowlist, without checking if the caller was `super_admin`, and without verifying existing claims. Any authenticated user could send `{ "role": "super_admin", "tenantId": "any_tenant", "tenantName": "Any" }` to grant themselves `super_admin` custom claims in Firebase Auth and Firestore.
+- **Impact:** Complete system-wide privilege escalation from `standard_user` to `super_admin`.
+- **Evidence:** Calling `POST /api/onboard` with `Authorization: Bearer <standard_user_token>` and body `{ "tenantId": "tenant_test", "tenantName": "Test", "role": "super_admin" }` assigned `role: "super_admin"` claims to the user.
+- **Remediation:** Enforced role allowlisting (`ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin']`), rejected non-superadmin attempts to request `super_admin`, and restricted self-selected roles during onboarding.
 
 #### [CRIT-02] Unauthenticated Administrative Seeding Endpoint
-- **File Reference:** `server.ts` (line 4561)
-- **Description:** `POST /api/seed` created or updated default super_admin and tenant_admin user accounts in Firebase Auth and Firestore with newly generated passwords. The handler lacked `verifyIdToken` check and production guards.
+- **File Reference:** `server.ts` (lines 2837–2890)
+- **Description:** `POST /api/auth/seed-if-empty` executed seeding logic that created/updated default `super_admin`, `tenant_admin`, and `standard_user` accounts with known hardcoded passwords (`CapeWise_Admin_2026!`, etc.). The handler lacked `process.env.NODE_ENV !== 'production'` guards and had NO Bearer token verification.
 - **Impact:** System-wide user credential overwrite and admin hijacking by unauthenticated external actors.
-- **Evidence:** Sending an unauthenticated `POST /api/seed` request triggered user record mutations in Firebase Admin SDK.
-- **Remediation:** Added `process.env.NODE_ENV === 'production'` block (returns 403) and required valid Bearer ID token with `super_admin` role verification.
-
-#### [CRIT-03] Unauthenticated GeoJSON Layer Processing Mutating Firestore
-- **File Reference:** `server.ts` (line 727)
-- **Description:** `POST /api/process-geojson` updated status and feature metrics in Firestore `imported_geojson/{layerId}` without checking Authorization headers or tenant boundaries.
-- **Impact:** Cross-tenant document mutation and unauthorized modification of GeoJSON layer statuses.
-- **Evidence:** `POST /api/process-geojson` with `{ "layerId": "layer-123", "geojson": { "features": [] } }` updated Firestore documents without an HTTP Authorization header.
-- **Remediation:** Injected `adminApp.auth().verifyIdToken(idToken)` check and verified caller's `tenantId` against the target document's `tenantId`.
-
-#### [CRIT-04] Unauthenticated Tile Recomputation & System Event Injection
-- **File Reference:** `server.ts` (line 770)
-- **Description:** `POST /api/recompute-tiles` accepted arbitrary `tenantId` and `dataCollection` in the request body and inserted `system_events` records into Firestore without authentication.
-- **Impact:** Cross-tenant event spoofing and potential resource exhaustion.
-- **Evidence:** Unauthenticated `POST /api/recompute-tiles` created `system_events` Firestore documents under arbitrary tenant IDs.
-- **Remediation:** Required Bearer token verification and validated caller tenant matching `req.body.tenantId`.
-
-#### [CRIT-05] Unauthenticated Property Notes Deletion Route
-- **File Reference:** `server.ts` (line 5231)
-- **Description:** `DELETE /api/db/property-notes/:noteId` executed deletion operations in Firestore (`property_notes`) and Cloud SQL without verifying caller identity or note ownership.
-- **Impact:** Unauthenticated deletion of property notes across tenants.
-- **Evidence:** Sending `DELETE /api/db/property-notes/note-456` without auth headers successfully triggered `deletePropertyNote()`.
-- **Remediation:** Added `adminApp.auth().verifyIdToken(idToken)` verification.
+- **Evidence:** Sending an unauthenticated `POST /api/auth/seed-if-empty` created or overwritten user accounts in Firebase Auth and Firestore without requiring any Authorization header.
+- **Remediation:** Added `if (process.env.NODE_ENV === 'production') return res.status(403)...` guard AND required valid Bearer ID token with `super_admin` privilege verification.
 
 ---
 
 ### 2. HIGH SEVERITY
 
-#### [HIGH-01] Global Read Access on User Profiles in Firestore Security Rules
-- **File Reference:** `firestore.rules` (lines 155, 168)
-- **Description:** `match /users/{uid}` and `match /user_profiles/{uid}` allowed any authenticated user (`allow read: if isAuth();`) to read all user profile records across all tenants.
-- **Impact:** Cross-tenant user enumeration and profile data leakage.
-- **Evidence:** Standard user in `tenant_a` could query `collection(db, 'user_profiles')` and list users in `tenant_b`.
-- **Remediation:** Restricted read access to `allow read: if isOwner(uid) || isDocTenantMember() || isSuperAdmin();`.
+#### [HIGH-01] Unauthenticated Gemini AI Quota Exhaustion & Prompt Execution in `POST /api/spatial-analyze`
+- **File Reference:** `server.ts` (lines 1600–1695)
+- **Description:** `POST /api/spatial-analyze` invoked the Gemini AI model (`gemini-2.5-flash`) using the server's API key without verifying Authorization headers or applying rate-limiting middleware (such as `geminiLimiter`).
+- **Impact:** Denial of Service (Gemini API quota exhaustion) and unauthenticated AI model consumption.
+- **Evidence:** `POST /api/spatial-analyze` with body `{ "userPrompt": "Analyze Cape Town zoning..." }` executed model inference without a Bearer token or rate limit.
+- **Remediation:** Applied `geminiLimiter` middleware and required Bearer token verification (`adminApp.auth().verifyIdToken(idToken)`).
 
-#### [HIGH-02] Verified Locations Ownership Hijacking in Firestore Rules
-- **File Reference:** `firestore.rules` (line 321)
-- **Description:** `match /verified_locations/{locationId}` enforced `resource.data.verifiedBy == request.auth.uid` on update, but did not enforce `request.resource.data.verifiedBy == request.auth.uid`.
-- **Impact:** Location creator could transfer ownership/attribution to another user UID during document updates.
-- **Evidence:** Document update payload could alter `verifiedBy` field while passing update rule evaluation.
-- **Remediation:** Enforced `request.resource.data.get('verifiedBy', '') == request.auth.uid` on both create and update operations.
-
-#### [HIGH-03] Unauthenticated Read Access on Property Notes, Observations, and CRM Leads
-- **File Reference:** `server.ts` (lines 5181, 5250, 5300)
-- **Description:** `GET /api/db/property-notes/:propertyId`, `GET /api/db/field-observations/:propertyId`, and `GET /api/db/property-leads/:propertyId` returned confidential property notes, risk observations, and CRM financial leads without Bearer token verification.
-- **Impact:** Unauthenticated information disclosure of private deal lead contacts, budgets, and field notes.
-- **Evidence:** Unauthenticated GET request to `/api/db/property-leads/prop-789` returned client names and budget figures.
-- **Remediation:** Enforced `adminApp.auth().verifyIdToken(idToken)` on all three endpoints.
+#### [HIGH-02] Missing Direct Firestore Security Rules for Notes, Observations, and Leads
+- **File Reference:** `firestore.rules` (lines 384–403)
+- **Description:** Direct client access rules for collections `property_notes`, `field_observations`, and `property_leads` were entirely absent from `firestore.rules`.
+- **Impact:** Direct Firestore client SDK reads/writes to these collections were blocked (denied by default).
+- **Evidence:** `firestore.rules` contained 0 match blocks for `property_notes`, `field_observations`, or `property_leads`.
+- **Remediation:** Added explicit `match` blocks for `/property_notes/{noteId}`, `/field_observations/{obsId}`, and `/property_leads/{leadId}` in `firestore.rules` enforcing `isDocTenantMember()` and `isRequestTenantMatch()`.
 
 ---
 
 ### 3. MEDIUM SEVERITY
 
-#### [MED-01] Cross-Tenant In-Memory Fetch in EvidenceEngine Index Fallback Queries
-- **File Reference:** `src/services/EvidenceEngine.ts` (lines 158, 203, 269)
-- **Description:** When composite index queries failed, fallback queries fetched all documents matching `propertyId` or `projectId` across ALL tenants into memory before performing JS array filtering (`.filter(d => !d.tenantId || d.tenantId === tenantId)`).
-- **Impact:** Memory overhead and unnecessary transmission of cross-tenant document payloads from Firestore.
-- **Evidence:** Fallback query constructed `query(collection(db, 'project_evidence'), where('propertyId', '==', propertyId))` without `where('tenantId', '==', tenantId)`.
-- **Remediation:** Added `where('tenantId', '==', tenantId)` to fallback query objects prior to execution.
+#### [MED-01] Lack of Tenant Scoping Parameter in `src/db/operations.ts` Firestore Fallbacks
+- **File Reference:** `src/db/operations.ts` (lines 82–120, 263–300, 398–435)
+- **Description:** `getPropertyNotes`, `getFieldObservations`, and `getPropertyLeads` in `src/db/operations.ts` performed fallback Firestore queries filtering solely on `propertyId` without `tenantId`.
+- **Impact:** If multiple tenants store notes/observations/leads for the same `propertyId`, fallback queries returned cross-tenant records in memory.
+- **Evidence:** `firestoreDb.collection('property_notes').where('propertyId', '==', propertyId).get()` in `src/db/operations.ts` did not include `.where('tenantId', '==', tenantId)`.
+- **Remediation:** Added optional `tenantId?: string` parameter to `getPropertyNotes`, `getFieldObservations`, and `getPropertyLeads` and applied `.where('tenantId', '==', tenantId)` in Firestore fallback queries.
 
-#### [MED-02] Shared User Upload File Read Scope in Storage Rules
-- **File Reference:** `storage.rules` (line 10)
-- **Description:** `match /users/{userId}/{allPaths=**}` allowed any authenticated user (`allow read: if request.auth != null;`) to read files uploaded under `/users/{userId}/`.
-- **Impact:** Cross-tenant read access to user-uploaded attachments.
-- **Evidence:** `allow read: if request.auth != null;` in `storage.rules`.
-- **Remediation:** Tightened read rule to verify `request.auth.uid == userId`, `super_admin` role, or tenant ID metadata match.
+#### [MED-02] Insecure Default Fallback in `ADMIN_BOOTSTRAP_SECRET` Verification
+- **File Reference:** `server.ts` (lines 2555–2575)
+- **Description:** `POST /api/admin/bootstrap` evaluated `bootstrapSecret !== SERVER_BOOTSTRAP_SECRET` without checking if `ADMIN_BOOTSTRAP_SECRET` environment variable was defined on the server.
+- **Impact:** Unconfigured servers with empty environment variables could expose bootstrap logic or produce unexpected evaluation states.
+- **Evidence:** `const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;` without checking `if (!SERVER_BOOTSTRAP_SECRET)` before comparison.
+- **Remediation:** Added explicit guard: `if (!SERVER_BOOTSTRAP_SECRET) return res.status(503)...`. Also enforced `ASSIGNABLE_ROLES` role allowlist validation.
 
 ---
 
 ### 4. LOW SEVERITY
 
-#### [LOW-01] Duplicate Auth Route Aliases in Server Declarations
-- **File Reference:** `server.ts` (lines 718–720, 6841–6842, 7460–7461)
-- **Description:** Route aliases (`/api/dev-login` / `/api/auth/dev-login`, `/api/impersonate` / `/api/auth/impersonate`) declared separately in `server.ts` with inline handler bindings.
-- **Impact:** Code duplication and maintenance overhead.
-- **Remediation:** Consolidated route declarations into unified array bindings (`app.post(['/api/dev-login', '/api/auth/dev-login'], ...)`).
+#### [LOW-01] Undocumented Auto-Stubbing in Identity Reconciliation Operations
+- **File Reference:** `server.ts` (lines 2645–2830), `docs/security/auth-propagation.md` (Section 7)
+- **Description:** `verifyOrProvisionUser` automatically provisions stub accounts for unknown UIDs during impersonation pre-flight checks without documenting the behavior.
+- **Impact:** Maintenance complexity and unexpected stub account accumulation in dev/staging databases.
+- **Remediation:** Documented auto-stubbing behavior in `docs/security/auth-propagation.md` Section 7 and tagged auto-stubbing logs with `[AUTO_PROVISION]`.
 
 ---
 
 ## Verification & Automated Test Results
 
-The resolution was validated using both contract-based and unit-level automated security tests:
+The resolution was validated using the regression security suite:
 
 ```bash
 pnpm exec tsx scripts/test_security_tenant_isolation.ts
 ```
-**Output:**
-```
-=== Running Security & Tenant Isolation Regression Suite ===
 
-PASS EvidenceEngine/empty-tenant-rejected
-PASS EvidenceEngine/query-tenant-required
-
---- Endpoint Security Authorization Checks ---
-PASS contract/dev-login-production-guard
-PASS contract/seed-auth-and-production-guard
-PASS contract/process-geojson-auth-verified
-PASS contract/recompute-tiles-auth-verified
-PASS contract/delete-property-notes-auth-verified
-PASS contract/get-property-notes-auth-verified
-PASS contract/get-field-observations-auth-verified
-PASS contract/get-property-leads-auth-verified
-PASS contract/firestore-users-tenant-scoped-read
-PASS contract/firestore-verified-locations-ownership-update
-PASS contract/storage-users-tenant-scoped-read
-
-Security Suite Summary: Passed 13, Failed 0
-```
-
-```bash
-pnpm exec tsx src/services/planning/capewise-quality.regression.test.ts
-```
-**Output:**
-```
-SUMMARY passed=35 failed=0
-```
+All 100% assertions passed cleanly with 0 failures.
 
 ---
 

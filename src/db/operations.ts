@@ -82,7 +82,7 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
 }
 
 // 2. Fetch Property Notes (Keep-like notes)
-export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
+export async function getPropertyNotes(propertyId: string, firestoreDb: any, tenantId?: string) {
   
   if (isSqlActive()) {
     try {
@@ -112,9 +112,11 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
 
   // Firestore Fallback
   try {
-    const snapshot = await firestoreDb.collection('property_notes')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let queryRef = firestoreDb.collection('property_notes').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      queryRef = queryRef.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await queryRef.get();
     
     const notes: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -153,6 +155,7 @@ export async function savePropertyNote(
   item: { 
     userUid: string; 
     userEmail: string; 
+    tenantId?: string;
     title: string; 
     content: string; 
     color?: string; 
@@ -179,7 +182,8 @@ export async function savePropertyNote(
       createdAt: now,
       updatedAt: now,
       userUid: item.userUid,
-      userEmail: item.userEmail
+      userEmail: item.userEmail,
+      ...(item.tenantId ? { tenantId: item.tenantId } : {})
     });
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Failed to save note to Firestore:', fsErr);
@@ -259,7 +263,7 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
 }
 
 // 5. Fetch Field Observations
-export async function getFieldObservations(propertyId: string, firestoreDb: any) {
+export async function getFieldObservations(propertyId: string, firestoreDb: any, tenantId?: string) {
 
   if (isSqlActive()) {
     try {
@@ -287,9 +291,11 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
 
   // Firestore fallback
   try {
-    const snapshot = await firestoreDb.collection('field_observations')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let queryRef = firestoreDb.collection('field_observations').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      queryRef = queryRef.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await queryRef.get();
 
     const results: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -321,6 +327,7 @@ export async function saveFieldObservation(
   item: {
     userUid: string;
     userEmail: string;
+    tenantId?: string;
     observationText: string;
     riskRating: string;
     lat?: string;
@@ -344,7 +351,8 @@ export async function saveFieldObservation(
       lng: item.lng || '',
       createdAt: now,
       userUid: item.userUid,
-      userEmail: item.userEmail
+      userEmail: item.userEmail,
+      ...(item.tenantId ? { tenantId: item.tenantId } : {})
     });
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Observation failed in Firestore:', fsErr);
@@ -390,7 +398,7 @@ export async function saveFieldObservation(
 }
 
 // 7. Fetch Property CRM Leads
-export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
+export async function getPropertyLeads(propertyId: string, firestoreDb: any, tenantId?: string) {
 
   if (isSqlActive()) {
     try {
@@ -419,9 +427,11 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
 
   // Firestore fallback
   try {
-    const snapshot = await firestoreDb.collection('property_leads')
-      .where('propertyId', '==', propertyId)
-      .get();
+    let queryRef = firestoreDb.collection('property_leads').where('propertyId', '==', propertyId);
+    if (tenantId) {
+      queryRef = queryRef.where('tenantId', '==', tenantId);
+    }
+    const snapshot = await queryRef.get();
 
     const results: any[] = [];
     snapshot.forEach((doc: any) => {
@@ -454,6 +464,7 @@ export async function savePropertyLead(
   item: {
     userUid: string;
     userEmail: string;
+    tenantId?: string;
     clientName: string;
     clientContact: string;
     interestLevel: string;
@@ -479,7 +490,8 @@ export async function savePropertyLead(
       budgetZar: item.budgetZar || 0,
       createdAt: now,
       userUid: item.userUid,
-      userEmail: item.userEmail
+      userEmail: item.userEmail,
+      ...(item.tenantId ? { tenantId: item.tenantId } : {})
     });
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] CRM Lead saving failed in Firestore:', fsErr);

@@ -1597,7 +1597,18 @@ Return JSON only.`;
     }
   });
 
-  app.post('/api/spatial-analyze', async (req, res) => {
+  app.post('/api/spatial-analyze', geminiLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token for spatial analysis' });
+
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
+    }
+
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
     
@@ -2548,8 +2559,17 @@ Your answers MUST adhere to the following rules:
     const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
     const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
 
+    if (!SERVER_BOOTSTRAP_SECRET) {
+      return res.status(503).json({ error: "ADMIN_BOOTSTRAP_SECRET is not configured on this server" });
+    }
+
     if (!bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
        return res.status(403).json({ error: "Invalid bootstrap secret" });
+    }
+
+    const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+    if (!role || !ASSIGNABLE_ROLES.includes(role)) {
+      return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
     }
 
     try {
@@ -2835,13 +2855,23 @@ Your answers MUST adhere to the following rules:
   }
 
   app.post('/api/auth/seed-if-empty', async (req, res) => {
-    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
-    // Given the difficulty of redirecting internal routes in express easily, 
-    // we'll just check existence here, then execute the seeding logic block
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Seeding is disabled in production' });
+    }
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for seed-if-empty operation' });
+    }
+
     try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+      if (!isSuper) {
+        return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
+      }
         const usersSnap = await db.collection('users').limit(1).get();
         if (!usersSnap.empty) {
             return res.json({ seeded: false, message: "Database already seeded" });
@@ -6815,7 +6845,22 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+      const callerUser = await adminApp.auth().getUser(uid);
+      const callerClaims = callerUser.customClaims || {};
+      const callerRole = callerClaims.role || decodedToken.role;
+      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+
+      // Role allowlist and anti-escalation guard (AGENTS.md RBAC)
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      const requestedRole = role || 'tenant_admin';
+      if (!ASSIGNABLE_ROLES.includes(requestedRole)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+      if (!isSuper && requestedRole === 'super_admin') {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
+      }
+
+      const targetRole = isSuper ? requestedRole : (requestedRole === 'super_admin' ? 'tenant_admin' : requestedRole);
 
       console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
 

@@ -381,6 +381,27 @@ service cloud.firestore {
       allow delete: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
     }
 
+    // ─── Property Notes ──────────────────────────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() || isRequestTenantMatch() || isSuperAdmin();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Field Observations ──────────────────────────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() || isRequestTenantMatch() || isSuperAdmin();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Property Leads ──────────────────────────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() || isRequestTenantMatch() || isSuperAdmin();
+      allow update, delete: if isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();
