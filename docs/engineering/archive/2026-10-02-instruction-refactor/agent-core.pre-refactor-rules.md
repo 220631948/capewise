@@ -1,0 +1,113 @@
+---
+description: Rule-based spatial agent loop contract, planner input references, evidence tiers, and proxy egress enforcement
+paths:
+  - "src/agent-core/**"
+  - "server.ts"
+  - "scripts/poc6-demo.ts"
+---
+
+# Agent Core Contracts
+
+The rule-based spatial agent is dependency-free TypeScript under `src/agent-core/`. It is
+framework-free and does not touch global `fetch` directly. It is shared by `server.ts`
+(`POST /api/agent/run`) and `scripts/poc6-demo.ts`.
+
+## Entry point and injection
+
+`createEngine({ fetch, now, newId, parcelLookup? })` returns `{ run(nlQuery, ctx) }`. Construct
+one engine per request; the tool registry is cheap and the engine is stateless.
+
+Every dependency is injected so no Node or global assumptions leak into the package.
+
+Run context:
+
+```ts
+ctx = { userId, tenantId, sessionId, traceId, budgetRemainingCent }
+```
+
+`server.ts` passes `userId: 'anonymous'`, `tenantId: 'default'`, `sessionId: 'cli'`, a fresh
+`traceId`, and `budgetRemainingCent: 200`.
+
+## Loop semantics
+
+- `MAX_STEPS = 8` (`loop.ts`). The planner is deterministic; the loop slices
+  `planned.steps.slice(0, MAX_STEPS)` and warns when a plan overruns.
+- The planner references earlier step output with `{ $step: '2' }` and may narrow to a
+  subfield with `{ $step: '1', field: 'geometry' }`.
+- A missing referenced step must fail fast. Never fabricate an input that a `$step` ref
+  points at.
+- Result JSON contains `steps[] { toolName, status, content }`, `evidence[]`, `costs`,
+  `badges` (`'partial'` on step failure, `'budget-limited'`), `converged` (all steps ok), and
+  `answer` (text citations per step).
+
+## Evidence tiers
+
+| Tier | Meaning | `source` values |
+| ---- | ------- | --------------- |
+| 0 | Computed locally (buffer, intersection, isochrone) | `computed` |
+| 1 | External open data over the wire | `cct-open-data`, `osm` |
+| 2 | Proprietary intelligence | `ana-intelligence` |
+
+External wire data is always Tier 1, never Tier 0. Label answers as evidence-backed or
+`[general knowledge]`; never let a Tier 1 source imply local computation.
+
+## Tool-specific contracts
+
+`cct_valuations` resolves only the parcel registry record: erf, zoning, address, ward. The
+Property FeatureServer carries no valuation fields, so statutory and market figures must come
+from the municipal valuation roll via `coctFY2025()`. Do not re-add `VALUATION` or
+`MARKET_VALUATION` to `outFields`.
+
+`osm_query` posts Overpass QL as `data=` to `overpass-api.de`, falling back to
+`overpass.kumi.systems`. Elements cap at 500 and timeout clamps to 180s. A `remark` with no
+`elements` is a structured error, not an empty result.
+
+`osm_geocoder` uses Nominatim forward (`/search`) or reverse (`/reverse`). Both must send an
+identifying `User-Agent` and `Referer` per the Nominatim usage policy. Reverse mode rejects
+`[0,0]` and out-of-range lat/lon. `limit` clamps to 5 and an empty result set throws. Never
+fabricate coordinates.
+
+Both OSM tools assert ODbL attribution: `OSM data is © OpenStreetMap contributors (ODbL)`.
+
+## Egress enforcement
+
+Each tool declares hosts in `tool.egress`. Those declarations must stay in sync with the
+`/api/proxy` `allowedDomains` allowlist in `server.ts` (around line 610) — that allowlist is
+the enforcement boundary for browser-gateway traffic.
+
+Current allowlist:
+
+```
+gis.westerncape.gov.za
+citymaps.capetown.gov.za
+services6.arcgis.com
+esapqa.capetown.gov.za
+opendata.arcgis.com
+arcgis.com
+nominatim.openstreetmap.org
+overpass-api.de
+overpass.kumi.systems
+api.opencagedata.com
+earth-search.aws.element84.com
+planetarycomputer.microsoft.com
+api.open-meteo.com
+air-quality-api.open-meteo.com
+api.openaq.org
+earthquake.usgs.gov
+firms.modaps.eosdis.nasa.gov
+```
+
+The proxy also rejects URLs carrying embedded credentials. Adding a host in one place and not
+the other produces a tool that looks configured but fails at runtime.
+
+## Build gate
+
+```
+npx eslint --quiet src/agent-core server.ts scripts/poc6-demo.ts
+npx tsc --noEmit
+npx tsx scripts/poc6-demo.ts
+```
+
+`npx tsc --noEmit` must report 0 errors. Every agent-core file needs the `FILE:` header. When
+a change alters runtime contracts, update statuses in
+`docs/product/implementation-roadmap.md`.

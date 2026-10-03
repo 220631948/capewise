@@ -20,25 +20,10 @@ pnpm-debug.log*
 !.env.example
 seeded_credentials.json
 credentials_export.md
-*.pem
-*.key
-*.cert
-*.pfx
-*.pkcs12
-*.secret
 # NOTE: firebase-applet-config.json is intentionally TRACKED (not ignored):
 # src/lib/firebase.ts imports it at build time, so CI/build breaks without it.
 # Contents are public Firebase *web client* config (same values ship in the
 # client bundle + appear in auth URLs); server secrets stay in .env (ignored).
-
-# Databases & SQLite
-*.db
-*.sqlite
-*.sqlite3
-
-# Alternate Lockfiles (npm is canonical single source of truth)
-pnpm-lock.yaml
-yarn.lock
 
 # Local Worktrees & Tooling
 .claude/worktrees/
@@ -58,21 +43,27 @@ test-results/
 # committed tooling dirs requires an explicit `git rm --cached` decision,
 # never do that to .github/).
 .serena/
-.claude/.cc-writes/
-.claude/settings.local.json
-.claude/.claude/
+.claude/*
 .codebuddy/
 .continue/
 .junie/
-.kilo/
 .kiro/
-.hermes/
-.jules/
-.superpowers/
-.logs/
 .vscode/
 .idea/
 .mcp.json
+
+# Retired per-tool agent config directories (consolidated into .agents/ on
+# 2026-10-01). These tools keep recreating their local state dirs, so the
+# ignore rules are retained as a guard rail: nothing under them may be
+# committed, and no agent may treat them as a config source. The single
+# source of truth for agent config is .agents/ (AGENTS.md §15).
+# All eight must stay listed: .continue/ .qoder/ .junie/ .codebuddy/
+# .hermes/ .jules/ .kilo/ .superpowers/ (see CLAUDE.md §"Retired per-tool dirs").
+.qoder/
+.kilo/
+.hermes/
+.jules/
+.superpowers/
 
 # Agent state & artifacts (large, non-source)
 .agents/
@@ -88,21 +79,61 @@ test-results/
 !GEMINI.md
 !CLAUDE.md
 !docs/**/*.md
-!.claude/rules/*.md
 !HANDOVER.md
-!PROJECT_CONTEXT.md
-!FRONTEND_APPLICATION_INTELLIGENCE.md
 # Tracked product docs must stay committable even though *.md is ignored above
 # (tracked files are unaffected by ignore rules; these negations protect
 # against accidental untracking and document intent).
 !README.md
 !CHANGELOG.md
-!.github/*.md
-!.github/**/*.md
+# Root governance docs are tracked; these negations protect against
+# accidental untracking under the blanket *.md ignore (AGENTS.md §16).
+!PROJECT_CONTEXT.md
+!SECURITY.md
+!ARCHITECTURE.md
+# Copilot path-scoped instruction adapters are tracked governance; without
+# this negation the blanket *.md above silently untracks them.
+!.github/instructions/*.md
+
+# Claude Code: commit the portable project surface, keep machine-local state
+# out of the repo. `.claude/*` above hides every direct child of .claude, so
+# the portable pieces are re-included explicitly below. The directory-level
+# negation must precede the file-level one: git cannot re-include a path whose
+# parent directory is still excluded. These rules must stay AFTER the `*.md`
+# ignore above, otherwise the rule mirrors never become visible.
+# `.claude/rules/*` is a defensive layer: it keeps any future NON-.md file
+# under rules/ hidden, so only the thirteen approved Markdown rule mirrors
+# stay committable (see AGENTS.md §16). `!.claude/rules/*.md` then re-includes the mirrors themselves.
+!.claude/rules/
+.claude/rules/*
+!.claude/rules/*.md
+# Project permissions/hooks are portable config; the sibling
+# .claude/settings.local.json and .claude/.gitignore keep local state out.
+!.claude/settings.json
 
 # Firebase emulator persistence
 .firebase/
 .firestore/
+# NOTE: `/.github` was removed on 2026-10-01. It hid new workflow/Copilot
+# files even though five .github files are already tracked. GitHub YAML stays
+# committable via the `!.github/**/*.yml` / `!.github/*.yml` negations above;
+# other extensions remain subject to the blanket patterns further down.
 
-# Worktrees
-.worktrees/
+# /dev/null char devices placed at repo root by tooling (stat: `crw-rw-rw- 1,3`).
+# They are unreadable, and `git add .` aborts fatally on them
+# ("can only add regular files, symbolic links or git-directories"),
+# which would block committing the whole tree. Nothing here is real content.
+/.bash_profile
+/.bashrc
+/.gitconfig
+/.gitmodules
+/.profile
+/.ripgreprc
+/.zprofile
+/.zshrc
+
+# Local SQLite databases & ephemeral QA artifacts
+*.db
+*.sqlite
+*.sqlite3
+artifacts/composition/
+artifacts/landing-qa/

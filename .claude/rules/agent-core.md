@@ -1,0 +1,18 @@
+---
+description: Rule-based spatial agent loop contract, planner input references, evidence tiers, and proxy egress enforcement
+paths:
+  - "src/agent-core/**"
+  - "server.ts"
+  - "scripts/poc6-demo.ts"
+---
+
+# Agent Core (adapter)
+
+- Stateless engine per request: `createEngine({ fetch, now, newId, parcelLookup? })`; `MAX_STEPS = 8`; a missing `$step` ref fails fast — never fabricate input.
+- Evidence ladder: Tier 0 `computed`, Tier 1 wire data (`cct-open-data`, `osm`), Tier 2 `ana-intelligence`. External wire data is never Tier 0.
+- Egress dual-write: `tool.egress` declarations MUST stay in sync with the `/api/proxy` `allowedDomains` allowlist in `server.ts`; adding to one place only yields a runtime-failing tool.
+- Tool registry: `src/agent-core/tools/registry.ts` is the canonical list (18 tools as of 2026-10-02; verify there, never write "9").
+- Gates: `npx eslint --quiet src/agent-core server.ts scripts/poc6-demo.ts` + `npx tsc --noEmit` (0 errors) + `npx tsx scripts/poc6-demo.ts`.
+
+Read `docs/engineering/domains/agent-core.md` before editing these paths.
+Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowhere else upstream.
