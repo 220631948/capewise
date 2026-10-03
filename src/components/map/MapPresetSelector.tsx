@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Shortcuts registered globally; avoid conflicts with inputs.
  *   - Firestore writes are debounced to limit churn.
+ *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: index badge updated to text-surface-300 bg-surface-800.
  *
  * AI AGENT NOTES:
  *   - Guard Firestore writes on auth state.
@@ -261,7 +262,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                   >
                     <div className="flex flex-col min-w-0 pr-2">
                       <span className="font-semibold truncate text-[11px] flex items-center gap-1">
-                        <span className="text-[10px] uppercase font-mono text-surface-600 bg-surface-900 px-1 py-0.5 rounded shrink-0">
+                        <span className="text-[10px] uppercase font-mono text-surface-300 bg-surface-800 px-1 py-0.5 rounded shrink-0">
                           {idx + 1}
                         </span>
                         {preset.name}

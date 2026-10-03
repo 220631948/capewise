@@ -407,7 +407,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
         aria-label={label}
         aria-describedby={tooltipId}
         className={cn(
-          "h-10 w-10 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-xl transition-all relative font-sans active:scale-95 cursor-pointer",
+          "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-all relative font-sans active:scale-95 cursor-pointer",
           active 
             ? "bg-primary-600 text-white shadow-xl shadow-primary-500/30 scale-105 ring-2 ring-primary-300 ring-offset-2 z-10" 
             : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
