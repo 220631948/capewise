@@ -73,6 +73,10 @@
  * CHANGE NOTES:
  *   - projectId resolved from config file first, then GOOGLE_CLOUD_PROJECT / GCLOUD_PROJECT env
  *   - Contains hardcoded demo passwords (dev seed only)
+ *   - 2026-10-03: all initializeApp calls pass distinct app name SEED_APP_NAME
+ *     ('capewise-seed') — the imported ../src/server/functions/seedDatabase runs a
+ *     module-scope initializeApp() that claims [DEFAULT]; re-init with different
+ *     options crashed the seed (app/invalid-app-options)
  *
  * AI AGENT NOTES:
  *   - Run with FIREBASE_SERVICE_ACCOUNT_KEY set; do not target production
@@ -90,6 +94,12 @@ import { resolveSeedPasswords } from '../src/server/functions/seedDatabase';
 // Force load envs if using dotenv (optional, but good practice for local scripts)
 // import * as dotenv from 'dotenv';
 // dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
+
+// App name must be distinct from [DEFAULT]: importing ../src/server/functions/seedDatabase
+// executes a module-scope initializeApp() with no options, which claims the [DEFAULT] app
+// with a different configuration — this script's own initializeApp then throws
+// app/invalid-app-options and the catch-block fallback re-throws the same error.
+const SEED_APP_NAME = 'capewise-seed';
 
 async function seedDatabase() {
   console.log("Starting database seeding process...");
@@ -141,17 +151,17 @@ async function seedDatabase() {
       adminApp = initializeApp({
         credential: cert(serviceAccount),
         projectId
-      });
+      }, SEED_APP_NAME);
       console.log(`Initialized via Service Account for project: ${projectId}`);
     } else {
       const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-      adminApp = initializeApp({ projectId });
+      adminApp = initializeApp({ projectId }, SEED_APP_NAME);
       console.log(`Initialized via Default Application Credentials for project: ${projectId}`);
     }
   } catch (err: any) {
     console.error("Failed to parse Service Account, falling back to Default Application Credentials:", err.message);
     const projectId = firebaseConfig?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
-    adminApp = initializeApp({ projectId });
+    adminApp = initializeApp({ projectId }, SEED_APP_NAME);
     console.log("Initialized via Default Application Credentials for project: " + projectId);
   }
 
