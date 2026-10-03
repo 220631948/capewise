@@ -167,49 +167,72 @@ export function filterAndRankComparables(
 
   const now = new Date();
 
-  // 1. Filter sales based on spatial, recency, zoning, and valid numbers
-  const filtered = sales.filter((s) => {
-    if (!s.price || s.price <= 0 || !s.areaSqm || s.areaSqm <= 0) return false;
+  // Hoist subject reference point outside the filter loop to eliminate O(N) GeoJSON allocations
+  const hasSubjectCoords =
+    parcelCoordinates &&
+    parcelCoordinates[0] !== 0 &&
+    parcelCoordinates[1] !== 0;
+  const subjectPoint = hasSubjectCoords ? turf.point(parcelCoordinates!) : null;
 
-    // Calculate/verify distance meter
-    let distance = s.distanceMeter;
-    if (
-      parcelCoordinates &&
-      s.coordinates &&
-      parcelCoordinates[0] !== 0 &&
-      parcelCoordinates[1] !== 0 &&
-      s.coordinates[0] !== 0 &&
-      s.coordinates[1] !== 0
-    ) {
-      const from = turf.point(parcelCoordinates);
-      const to = turf.point(s.coordinates);
-      distance = Math.round(turf.distance(from, to, { units: 'meters' }));
-    }
+  // Pre-calculate latitude-exact bounding box delta limits for fast spatial filtering
+  // Uses conservative 110,000 m/deg floor to ensure zero false negatives near radius boundary
+  const radiusMeters = defaultOptions.radiusMeters;
+  const maxLatDelta = radiusMeters / 110000;
+  const latRad = hasSubjectCoords ? Math.abs(parcelCoordinates![1]) * (Math.PI / 180) : 0;
+  const maxLngDelta = hasSubjectCoords ? radiusMeters / (110000 * Math.max(0.01, Math.cos(latRad))) : 0;
 
-    if (distance > defaultOptions.radiusMeters) return false;
+  // 1. Filter sales using cheap non-spatial predicates & AABB delta guard before Turf distance calculations
+  const filtered: ComparableSale[] = [];
 
-    // Recency filter
-    if (defaultOptions.maxRecencyMonths !== null && s.date) {
-      const saleDate = new Date(s.date);
-      if (!isNaN(saleDate.getTime())) {
-        const monthsDiff =
-          (now.getFullYear() - saleDate.getFullYear()) * 12 +
-          (now.getMonth() - saleDate.getMonth());
-        if (monthsDiff > defaultOptions.maxRecencyMonths) return false;
-      }
-    }
+  for (const s of sales) {
+    // Cheap predicate: valid price and area
+    if (!s.price || s.price <= 0 || !s.areaSqm || s.areaSqm <= 0) continue;
 
-    // Zoning filter
+    // Cheap predicate: zoning filter
     if (defaultOptions.sameZoningOnly && zoning && s.zoning) {
       const targetZoning = zoning.trim().toUpperCase();
       const saleZoning = s.zoning.trim().toUpperCase();
       if (targetZoning !== saleZoning && !saleZoning.startsWith(targetZoning) && !targetZoning.startsWith(saleZoning)) {
-        return false;
+        continue;
       }
     }
 
-    return true;
-  });
+    // Cheap predicate: recency filter
+    if (defaultOptions.maxRecencyMonths !== null && (s.date || (s as any).saleDate)) {
+      const saleDateStr = s.date || (s as any).saleDate;
+      const saleDate = new Date(saleDateStr);
+      if (!isNaN(saleDate.getTime())) {
+        const monthsDiff =
+          (now.getFullYear() - saleDate.getFullYear()) * 12 +
+          (now.getMonth() - saleDate.getMonth());
+        if (monthsDiff > defaultOptions.maxRecencyMonths) continue;
+      }
+    }
+
+    // Distance calculation with fast AABB delta guard
+    let distance = s.distanceMeter;
+    if (
+      subjectPoint &&
+      s.coordinates &&
+      s.coordinates[0] !== 0 &&
+      s.coordinates[1] !== 0
+    ) {
+      const dLat = Math.abs(s.coordinates[1] - parcelCoordinates![1]);
+      const dLng = Math.abs(s.coordinates[0] - parcelCoordinates![0]);
+
+      if (dLat > maxLatDelta || dLng > maxLngDelta) {
+        continue;
+      }
+
+      const salePoint = turf.point(s.coordinates);
+      distance = Math.round(turf.distance(subjectPoint, salePoint, { units: 'meters' }));
+    }
+
+    if (distance > radiusMeters) continue;
+
+    // Preserve updated distance without mutating original input sale object
+    filtered.push(distance === s.distanceMeter ? s : { ...s, distanceMeter: distance });
+  }
 
   // Sort by distance meter ascending
   filtered.sort((a, b) => a.distanceMeter - b.distanceMeter);
