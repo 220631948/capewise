@@ -71,6 +71,14 @@
  *   - 2026-10-04 (app-map QA F1): Basemap-mode pill shows only when zero
  *     layers are active (was: hid only for VECTOR/EE ids, so planning
  *     overlays showed a false "No analytical layers active").
+ *   - 2026-10-04: #floating-gis-controls horizontal placement corrected. Its inline style
+ *     compensated for the right drawer via `desktopWidth + 16`, but setDesktopWidth was never
+ *     called anywhere, so the value was pinned at its 360 initial and the surface was pushed
+ *     a constant 376px left of the true edge — into the centred SpatialActionPill band —
+ *     regardless of drawer state. The map viewport already excludes the drawer (the sibling
+ *     map-controls stack anchors at right-4 and lands correctly), so the phantom coupling is
+ *     removed in favour of right-4. Raising `top` alone could not fix this: measured overlap
+ *     moved from 618px2 against the toolbar to 2884px2 against the basemap-status pill.
  *   - 2026-10-03: GIS floating controls layout and a11y: positioned #floating-gis-controls to top-16 to clear SpatialActionPill; upgraded Open Data and Table View buttons to text-emerald-700 and text-primary-700 for WCAG AA contrast.
  *   - 2026-09-22: Wired capewise:3d-envelope-setbacks-toggle to enable dynamic 3D
  *     massing envelope buildable footprint extrusion with statutory setback offsets.
@@ -537,7 +545,6 @@ export const MapPage = () => {
     };
   }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [desktopWidth, setDesktopWidth] = useState(360);
   // Panel starts expanded on desktop (>=1024px, the WorkspacePanelLayout
   // slide-over threshold) and collapsed on smaller viewports so the map
   // and toolbar controls are usable on load (app-map QA Gate 1 P2).
@@ -4215,8 +4222,7 @@ export const MapPage = () => {
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             <div 
               id="floating-gis-controls" 
-              style={{ right: '16px' }}
-              className="absolute top-16 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
+              className="absolute top-16 right-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
               {!isToolsOpen ? (
