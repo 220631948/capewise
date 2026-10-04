@@ -39,7 +39,7 @@
  */
 
 import React, { createContext, useContext, useMemo, ReactNode } from 'react';
-import { useOverlayRegistry as useOverlayStore, MajorOverlayId } from '@/store/overlayRegistryStore';
+import { useOverlayRegistry as useOverlayStore } from '@/store/overlayRegistryStore';
 
 export type OverlayId = 
   | 'detail_drawer' 
