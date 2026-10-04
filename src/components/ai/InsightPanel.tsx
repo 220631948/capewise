@@ -42,6 +42,8 @@
  * CHANGE NOTES:
  *   - Insight regeneration is keyed on `[feature.id, engine]`.
  *   - Nearby places are capped to the top 5 to bound prompt context.
+ *   - 2026-10-04 (app-map QA F2): engine `<select>` carries
+ *     `id="insight-engine-select"` + `name="engine"` (a11y form-field gate).
  *
  * AI AGENT NOTES:
  *   - Validate `feature.center` before making network calls.
@@ -166,6 +168,8 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
             />
           )}
           <select
+            id="insight-engine-select"
+            name="engine"
             value={engine}
             onChange={(e) => setEngine(e.target.value as 'gemini' | 'local')}
             aria-label="Select AI synthesis engine"
