@@ -2548,8 +2548,24 @@ Your answers MUST adhere to the following rules:
     const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
     const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
 
+    // Security check: require ADMIN_BOOTSTRAP_SECRET to be configured on server
+    if (!SERVER_BOOTSTRAP_SECRET) {
+      return res.status(503).json({ error: "Bootstrap secret not configured on server" });
+    }
+
     if (!bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
        return res.status(403).json({ error: "Invalid bootstrap secret" });
+    }
+
+    if (!email || typeof email !== 'string' || !tenantId || typeof tenantId !== 'string') {
+      return res.status(400).json({ error: "Missing required fields: email and tenantId" });
+    }
+
+    // Role allowlist: restrict assigned role to allowlisted RBAC roles
+    const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+    const assignedRole = role || 'tenant_admin';
+    if (!ASSIGNABLE_ROLES.includes(assignedRole)) {
+      return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
     }
 
     try {
@@ -2568,12 +2584,12 @@ Your answers MUST adhere to the following rules:
         }
       }
 
-      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+      await adminApp.auth().setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
       
       await db.collection('tenants').doc(tenantId).collection('users').doc(user.uid).set({
         email,
         displayName,
-        role,
+        role: assignedRole,
         isBootstrap: true,
         mustResetPassword: true,
         createdAt: FieldValue.serverTimestamp()
