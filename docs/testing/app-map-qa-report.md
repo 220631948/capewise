@@ -1,9 +1,10 @@
 <!--
 FILE: docs/testing/app-map-qa-report.md
 PURPOSE: Comprehensive QA, Browser Automation, Accessibility, and Performance Hardening Report for /app/map and src/components/map/**.
-LAST-VERIFIED: 2026-10-03
+LAST-VERIFIED: 2026-10-04
 CHANGE NOTES:
   - 2026-10-03: Full execution of Playwright test suite, Axe accessibility remediation (0 violations), dual Lighthouse benchmarking (Desktop SLA 82/100, Mobile 36/100), and layout width reclamation fix.
+  - 2026-10-04: Production remote guest matrix + bounded fixes F1/F2/F5/F6 and AppLayout React-#310 hook fix (commits f58b5aa, e0478eb, 1268972; all gates green; 2 hosting deploys); new findings F9 3D crash, silent guest bookmark failure, / landing 116x decode errors; instrumentation-proven session-restore analysis.
 -->
 
 # /app/map QA Report — Browser Automation, Accessibility & Performance Hardening
@@ -383,3 +384,53 @@ Count: 0
 Remaining Issues:
 Count: 0
 ```
+
+---
+
+# Engagement 2026-10-04 — Production Remote QA + Bounded Fixes (branch `fix/app-map-qa-1003`)
+
+**Test Date:** 2026-10-04
+**Target:** Production `https://capewise-fd-dev.web.app/app/map` (guest, read-only) + local QA-worktree dev server `:3020` (write paths)
+**Commits:** `f58b5aa` (F1/F2/F5/F6), `e0478eb` (F1 pill), `1268972` (AppLayout #310)
+**Gates (all green at deploy):** `tsc` 0 · `eslint` 0 · `test:quality` 40/40 · `build` 0 · `gitleaks` 0 leaks (548 commits)
+
+## A. Guest component matrix (all PASS unless noted)
+
+Layers expand/toggle · Analytical Filters · Saved Bookmarks · Open Data Portal · Live ArcGIS · Dialog closure (Escape hierarchy verified on basemap menu + ⌘K palette) · Table View 6/6 parcels R28,150,000 (`qa-2026-10-04-table-view.png`) · ⌘K palette 5 modes (`qa-2026-10-04-cmdk.png`) · Buffer/Measure/Draw panels · Rail collapse/reopen round-trip · Theme round-trip light→dark→light · Basemap menu 11 styles + overlays + heatmap + presets + 7 nodes (`qa-2026-10-04-basemap-menu.png`) · History empty-state · F2 watch on every dialog (no new unnamed fields).
+
+## B. Findings fixed (verified on deployed build)
+
+- **F6 `/api/tiles` 404 — FIXED + VERIFIED.** FACT: `window.fetch` interceptor rewrote `/api/`→Azure but `XMLHttpRequest` was unpatched; MapLibre issues tiles via XHR (`maplibre-gl-shared.mjs`). Proven live: XHR relative pbf/png → 404 `web.app`, fetch relative → 200 Azure. Fix: mirror rewrite in `XMLHttpRequest.prototype.open` (`src/utils/apiConfig.ts`). Re-verify: XHR relative pbf → **200 `azurewebsites.net`** on deployed build.
+- **F1 layer-state inconsistency — FIXED + VERIFIED.** (a) Legend `ACTIVE (N)` badge counted groups via substring matching (`MapLegend.tsx`); now exact id/alias/canonical only. Verified: 3 planning layers active → `ACTIVE (0)` + honest `Active on canvas · no legend symbology: planning_isochrones, planning_floodlines, planning_hotspots`. (b) MapPage "Basemap mode • No analytical layers active" pill hid only for VECTOR/EE ids, showing falsely with planning overlays active (`MapPage.tsx:6787`); now shows iff zero layers active. Verified: shows at 0, gone at 3/3.
+- **F2 a11y form field — FIXED** (source + gates; panel renders only with parcel selected). Engine `<select>` at `src/components/ai/InsightPanel.tsx:171` now `id="insight-engine-select"` + `name="engine"`.
+- **F5 search/projects fallback — FIXED + VERIFIED.** `LeftDiscoveryRail.tsx:148/:154` rendered the layer panel under "SPATIAL SEARCH"/"PROJECT DRAWINGS" headings (MapPage passes no `searchContent`/`projectsContent`; no such panel components exist). Now honest empty states (⌘K pointer / Draw-tools pointer). Verified live, no layer leak.
+- **React #310 guest-load crash — FIXED + VERIFIED (new, pre-existing).** FACT: `src/layouts/AppLayout.tsx` called `useState` (sidebarCollapsed) after the `!isAuthReady` early return → hook-count mismatch on every guest load, caught by ErrorBoundary (2/2 audit runs + manual console). Fix: hook moved above the return. Verified: fresh prod load console = 8 messages, **0 errors** (was: #310 + boundary stack).
+
+## C. Investigated, no fix (report-only)
+
+- **Legend toolbar toggle** — exonerated: it toggles the HUD mini-legend ("ACTIVE LAYER SYMBOLOGY"), not the main panel. Works correctly; earlier no-op verdict was a probe error.
+- **F4 safeFirestore anomaly** — benign: `updateDoc` throws when unauthenticated + diagnostic log (`src/lib/safeFirestore.ts:294-324`); msgid-22 was a legitimate write. Stale `capewise_cached_claims`/`capewise_last_token_refresh` survive sign-out (clearing lives only in `resetFirestorePersistence`).
+- **F8 placesNearby 403** (upstream Google status passthrough, `server.ts:3865-3869`), **msgid-24 invalid ACAO value** (P3), **overpass CORS** (external OSM P3) — report-only per disposition.
+- **Guest bookmark save** fails silently: dialog opens, Save enables after label, click → console `Must be logged in`, **no user-facing toast**. Minor UX gap, recorded.
+- **`/` desktop 116× `InvalidStateError: The source image could not be decoded`** (INFERENCE: landing mini-map demotiles sprite decode; only `pdfGenerator.ts` uses drawImage in src). Mobile `/`: 0 errors. Report-only.
+- **59-layer session-restore provenance.** FACT: storage held 59 ids; restore caps at 5 (`MapPage.tsx:1638`); sole writer `useMapSessionPersistence.ts` (proven at runtime via `Storage.prototype` instrumentation: 6,966 `get`s from `useRef()` re-evaluation, `docstart n=59`, single-writer stack). `navigator.webdriver=true` forces `activeLayers=[]` (`MapPage.tsx:1630-1632`), so automated sessions write `n=0` (proven: restore-59 → reload → single `set n=0`, no remover). CONCLUSION: the 59 accumulated in a non-automated session (write side has no cap); post-clear "59 reappears" was an old-page debounce rewrite race. Full id list + `__sessLog` analysis in session notes. Mass-enable anomaly also observed live (~40 in-memory, storage 0; mechanism unattributed — candidate: Project Pulse/default-view effect; `defaultViews:["wcgp-zoning"]` on record).
+- **3D toggle crash (F9, pre-existing, UNFIXED — needs disposition).** FACT: guest "Switch to 3D view" → error boundary `Error: <Map3D> can only be used inside an <APIProvider> component` (`@vis.gl/react-google-maps`; screenshot `qa-2026-10-04-3d-crash.png`). Recovered via Try Again (canvas back). Fix (wrap 3D branch in APIProvider) NOT applied — unapproved scope.
+
+## D. Lighthouse (deployed build, this engagement's config has no Perf category — Agentic instead)
+
+| Page | Device | A11y | BP | SEO | Agentic | CLS | Console errs |
+|---|---|---|---|---|---|---|---|
+| /app/map | desktop (3 runs) | 96/96/96 | 73/73/77 | 100 | 100 | ~0 | 3 → 3 → **0** (#310 fixed) |
+| /app/map | mobile (1 run) | 91 | 77 | 100 | 100 | 0 | 0 (fails: contrast, heading-order, label-mismatch, target-size, 3P-cookies) |
+| / | desktop (1 run) | 100 | 73 | 100 | 81 | 0.274 | 116 (decode, §C) |
+| / | mobile (1 run) | 100 | 77 | 100 | 100 | 0 | 0 |
+
+Perf trace (`/app/map`, desktop, no throttle): **LCP 4,552ms** (TTFB 57ms + render delay 4,495ms), CLS 0.00. Render delay dominates (vendor-gis ~1,065kB parse/exec). Prior baselines for context: desktop Perf 82 / mobile 36 (LCP 8.7s, TBT 2,060ms) per 2026-10-03 config; current INP 238ms / CLS 0.02 field numbers. Perf ≥80 desktop gate: not directly scoreable in this config — LCP budget work remains (code-split vendor-gis, defer 3P).
+
+## E. Open / deferred
+
+- **F3:** main-repo `.env.local:1` `VITE_USE_FIREBASE_EMULATOR="false"` overrides `.env:95=true` → main `:3000` seeds prod Firebase. Fix = flip line 1 to `"true"` (user must apply: secret-file guard blocked agent edit; Sep-30 `VITE_E2E_ALLOW_LAYERS` block must be preserved).
+- **F9 3D crash** fix approval pending.
+- Branch is behind trunk by 3 (rebase at PR time); coordination comment for `fix/map-workspace-composition-remediation` still has no PR target; 12 Dependabot alerts untouched (report-only); demotiles glyph/sprite regression untouched (report-only).
+- Lighthouse runs after the last two redeploys are single-run except desktop `/app/map` (documented deviation from 3-run median convention).
+- Phase B deep items (seeded-login matrix, SAS upload, admin guard, CoCT CORS fix-or-document) deferred; local `:3020` boot + canvas + health + emulator reachability verified only.
