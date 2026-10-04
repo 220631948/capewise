@@ -104,6 +104,15 @@ async function main() {
   );
 
   assertEqual(
+    'contract/admin-bootstrap-security-hardened',
+    serverCode.includes("app.post('/api/admin/bootstrap'") &&
+    serverCode.includes("Bootstrap secret not configured on server") &&
+    serverCode.includes("Missing required fields: email and tenantId") &&
+    serverCode.includes("ASSIGNABLE_ROLES.includes(assignedRole)"),
+    true
+  );
+
+  assertEqual(
     'contract/get-property-notes-auth-verified',
     serverCode.includes("app.get('/api/db/property-notes/:propertyId'") &&
     serverCode.includes("Unauthorized: Missing ID token"),
