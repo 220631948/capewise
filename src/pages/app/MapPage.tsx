@@ -65,6 +65,9 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-10-04 (app-map QA F1): Basemap-mode pill shows only when zero
+ *     layers are active (was: hid only for VECTOR/EE ids, so planning
+ *     overlays showed a false "No analytical layers active").
  *   - 2026-10-03: GIS floating controls layout and a11y: positioned #floating-gis-controls to top-16 to clear SpatialActionPill; upgraded Open Data and Table View buttons to text-emerald-700 and text-primary-700 for WCAG AA contrast.
  *   - 2026-09-22: Wired capewise:3d-envelope-setbacks-toggle to enable dynamic 3D
  *     massing envelope buildable footprint extrusion with statutory setback offsets.
@@ -6784,7 +6787,7 @@ export const MapPage = () => {
             )}
           </AnimatePresence>
 
-          {!isFetchingFeature && !activeLayers.filter(l => VECTOR_LAYERS.map(v => v.id).includes(l)).length && !eeActiveLayers.length && (
+          {!isFetchingFeature && activeLayers.length === 0 && eeActiveLayers.length === 0 && (
             <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-full px-4 py-1.5 text-xs font-semibold text-surface-600 shadow-surface-900/5">
               Basemap mode • No analytical layers active
             </div>
