@@ -17,7 +17,7 @@
 
 # CapeWise Technical Debt & Architecture Audit
 
-**Last Updated:** 2026-09-22  
+**Last Updated:** October 2026
 **Repository:** CapeWise / GeoVerity Urban Property Intelligence Platform  
 **Target Runtime:** Node 22 + React 19 + Vite 6 + Express (Azure App Service / Firebase Hosting)  
 **Audit Scope:** Full codebase scan (`src/`, `server.ts`, `docs/`, `scripts/`, `functions/`)
@@ -31,6 +31,7 @@ This document provides a systematic, data-driven audit of technical debt, dead c
 All findings are evaluated using a standardized **Business Impact (1–5) × Remediation Effort (1–5)** scoring framework to establish the **Top 10 Debt-Reduction Opportunities** and track remediation progress across engineering sprints.
 
 Recent Autonomous Swarm accomplishments integrated into this audit:
+- **P0 Canonical `@turf/turf` Package Standard**: Refactored 11 service, hook, component, and source connector files from uninstalled `@turf/*` sub-packages to canonical `@turf/turf`, resolving module resolution failures and achieving 40/40 passing quality regression test assertions (`pnpm run test:quality`).
 - **P0 Enhanced Search Autocomplete**: Sub-16ms query relevance ranking, synthetic SG26 cadastral parsing, zoning badges, and suburb tags in `OmniSearchPalette.tsx`.
 - **P0 Flood Risk Surface Visibility**: `evaluateFloodAndWaterTableRisk` service engine and `FloodWaterTableRiskCard` wired across `EnvironmentTab.tsx`, `ZoningTab.tsx`, and `RightDetailDrawer.tsx` surfacing statutory 1:50/1:100yr flood line corridors, Cape Flats low-lying stormwater catchment basins, seasonal shallow water table depth alerts (<1.5m), and Finished Floor Level (FFL) civil engineering controls.
 - **P1 Unified Right Context Rail**: `MapRightRail.tsx` consolidated floating GIS agent and market chat overlays into an accessible, tabbed container.
@@ -43,6 +44,7 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
+| **Uninstalled Turf Sub-packages** | `@turf/*` subpackage imports in `SpatialComputationService`, `spatialAnalysisBus`, `UdzTaxService`, `ZoningEnvelopeMassingService`, `HeritageService`, `siteAssemblyService`, `BufferAnalysisTool`, `useSpatialSelection`, `useProjectHeatmap`, `useErfSearch`, `cctOpenDataClient` | Caused runtime module resolution errors due to uninstalled subpackages | Standardized all 11 files to import directly from canonical `@turf/turf` package | **RESOLVED** (40/40 quality tests pass) |
 | **Root Scratch Scripts** | `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js`, `update_map.js`, `update_map.cjs` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. | Documented Candidate |
 | **Ad-Hoc Root Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js`, `test_urls.ts` | Moderate maintenance noise; duplicated by `scripts/` and quality regression suites | Consolidate into `scripts/` or standard regression test runners (`npx tsx scripts/...`). | Documented Candidate |
 | **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, etc.) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. | Documented Candidate |
