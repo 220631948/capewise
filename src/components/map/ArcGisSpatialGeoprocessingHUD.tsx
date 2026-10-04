@@ -45,6 +45,8 @@
  *   - WCAG 2.2 AA accessible with full aria-labels and keyboard navigation
  *   - Guarded against re-render cascades with isOpen checks, primitive center coordinate deps, and ref tracking
  *   - Single-sourced CoCT rates math via SpatialComputationService.coctFY2025()
+ *   - 2026-10-03 (Workspace Composition Remediation): Attached data-overlay-id="geoprocessing-hud"
+ *     for canonical major-overlay exclusivity coordination and composition tracking.
  *
  * AI AGENT NOTES:
  *   - Center coordinates must always be [longitude, latitude] EPSG:4326
@@ -508,8 +510,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
   return (
     <div 
+      data-overlay-id="geoprocessing-hud"
       className={cn(
-        "fixed z-[120] transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-700 bg-surface-950/95 text-white flex flex-col font-sans",
+        "fixed z-tool-strip transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-700 bg-surface-950/95 text-white flex flex-col font-sans",
         isMinimized 
           ? "bottom-6 left-6 w-80 rounded-2xl p-4" 
           : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-3xl overflow-hidden"

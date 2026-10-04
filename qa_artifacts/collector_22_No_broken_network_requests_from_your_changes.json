@@ -1,10 +1,101 @@
 {
   "consoleErrors": [],
   "consoleWarnings": [],
-  "pageErrors": [
-    "Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\nSecurityError: Failed to read the 'localStorage' property from 'Window': Access is denied for this document.\n    at <anonymous>:45:5\n    at <anonymous>:46:7"
-  ],
+  "pageErrors": [],
   "unhandledRejections": [],
   "networkFails": [],
-  "consoleAll": []
+  "consoleAll": [
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
+    },
+    {
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
+      "type": "log",
+      "text": "MapPage location.state updated: null"
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    },
+    {
+      "type": "log",
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connecting..."
+    },
+    {
+      "type": "debug",
+      "text": "[vite] connected."
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase] Initializing Firestore with Database ID Input: (default), Resolved: (default)"
+    },
+    {
+      "type": "log",
+      "text": "[Firebase Persistence] Initializing Firestore with memoryLocalCache to prevent stream assertion conflicts."
+    },
+    {
+      "type": "log",
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
+    }
+  ]
 }

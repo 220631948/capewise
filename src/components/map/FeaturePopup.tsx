@@ -267,7 +267,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       className="z-50 !p-0"
       maxWidth="380px"
     >
-      <div className="flex flex-col w-[300px] sm:w-[350px] max-h-[80vh] sm:max-h-[520px] overflow-hidden -m-px rounded-2xl bg-surface-950 text-surface-100 shadow-2xl border border-surface-800 pointer-events-auto">
+      <div data-overlay-id="feature-popup" className="flex flex-col w-[300px] sm:w-[350px] max-h-[80vh] sm:max-h-[520px] overflow-hidden -m-px rounded-2xl bg-surface-950 text-surface-100 shadow-2xl border border-surface-800 pointer-events-auto">
         {/* Header */}
         <div className="bg-surface-900 border-b border-surface-800 p-3.5 flex items-start justify-between shrink-0">
           <div>
@@ -686,7 +686,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       {/* Full Interactive Google Street View Window Modal */}
       {showStreetViewModal && (
         <div 
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-surface-950/90 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-950/90 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
           onClick={() => setShowStreetViewModal(false)}
         >
           <div 
