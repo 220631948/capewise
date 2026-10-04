@@ -70,7 +70,7 @@ export const PropertyComparisonModal: React.FC = () => {
         </div>
         <p className="text-xs text-surface-500 hidden sm:block">Select another property to compare</p>
         <div className="flex items-center gap-2 pl-4 border-l border-surface-200">
-          <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-600 hover:bg-primary-700 text-white rounded-full px-4">
+          <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
             Compare
           </Button>
           <button onClick={clearCompare} className="p-1 hover:bg-surface-200 rounded-full text-surface-400 transition-colors">
