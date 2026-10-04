@@ -70,6 +70,7 @@ test-results/
 .omg/
 .ai-memory/
 *.png
+!docs/testing/assets/**/*.png
 *.yml
 !.github/**/*.yml
 !.github/*.yml
