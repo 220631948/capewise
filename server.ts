@@ -1598,6 +1598,19 @@ Return JSON only.`;
   });
 
   app.post('/api/spatial-analyze', async (req, res) => {
+    // Require Firebase Bearer ID Token authentication to protect Gemini AI quota
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for spatial analysis' });
+    }
+    try {
+      if (adminApp) {
+        await adminApp.auth().verifyIdToken(idToken);
+      }
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
+    }
+
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
     

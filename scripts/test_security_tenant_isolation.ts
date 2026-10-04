@@ -97,6 +97,13 @@ async function main() {
   );
 
   assertEqual(
+    'contract/spatial-analyze-auth-verified',
+    serverCode.includes("app.post('/api/spatial-analyze'") &&
+    serverCode.includes("Unauthorized: Missing ID token for spatial analysis"),
+    true
+  );
+
+  assertEqual(
     'contract/delete-property-notes-auth-verified',
     serverCode.includes("app.delete('/api/db/property-notes/:noteId'") &&
     serverCode.includes("Unauthorized: Missing ID token"),
