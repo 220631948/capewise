@@ -48,7 +48,9 @@
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import { union, area, length } from '@turf/turf';
+import union from '@turf/union';
+import area from '@turf/area';
+import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import type { 
