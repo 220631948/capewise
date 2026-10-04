@@ -1,0 +1,166 @@
+{
+  "config": {
+    "argv": [
+      "/home/mr/.nvm/versions/node/v24.15.0/bin/node",
+      "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/node_modules/.bin/playwright",
+      "test",
+      "--config=playwright.appmap.config.ts",
+      "-g",
+      "axe-core"
+    ],
+    "configFile": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/playwright.appmap.config.ts",
+    "rootDir": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/e2e-verification",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/qa_artifacts/app-map/test-output",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium-map",
+        "name": "chromium-map",
+        "testDir": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/e2e-verification",
+        "testIgnore": [],
+        "testMatch": [
+          "app-map-*.spec.ts"
+        ],
+        "timeout": 180000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "qa_artifacts/app-map/results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "app-map-probe.spec.ts",
+      "file": "app-map-probe.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "/app/map — evidence collection",
+          "file": "app-map-probe.spec.ts",
+          "line": 271,
+          "column": 6,
+          "specs": [
+            {
+              "title": "axe-core accessibility (desktop + mobile)",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 180000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium-map",
+                  "projectName": "chromium-map",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 98624,
+                      "error": {
+                        "message": "Error: critical/serious axe violations: desktop-1440:color-contrast(2), mobile-390:color-contrast(1)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31m2\u001b[39m",
+                        "stack": "Error: critical/serious axe violations: desktop-1440:color-contrast(2), mobile-390:color-contrast(1)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31m2\u001b[39m\n    at /home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/e2e-verification/app-map-probe.spec.ts:372:86",
+                        "location": {
+                          "file": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/e2e-verification/app-map-probe.spec.ts",
+                          "column": 86,
+                          "line": 372
+                        },
+                        "snippet": "  370 |     const serious = Object.entries(runs).flatMap(([k, r]: any) =>\n  371 |       r.violations.filter((v: any) => v.impact === 'critical' || v.impact === 'serious').map((v: any) => `${k}:${v.id}(${v.nodes})`));\n> 372 |     expect(serious.length, `critical/serious axe violations: ${serious.join(', ')}`).toBe(0);\n      |                                                                                      ^\n  373 |   });\n  374 |\n  375 |   test('performance signal: vitals, long tasks, transfer weight', async ({ page, context }) => {"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/e2e-verification/app-map-probe.spec.ts",
+                            "column": 86,
+                            "line": 372
+                          },
+                          "message": "Error: critical/serious axe violations: desktop-1440:color-contrast(2), mobile-390:color-contrast(1)\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31m2\u001b[39m\n\n  370 |     const serious = Object.entries(runs).flatMap(([k, r]: any) =>\n  371 |       r.violations.filter((v: any) => v.impact === 'critical' || v.impact === 'serious').map((v: any) => `${k}:${v.id}(${v.nodes})`));\n> 372 |     expect(serious.length, `critical/serious axe violations: ${serious.join(', ')}`).toBe(0);\n      |                                                                                      ^\n  373 |   });\n  374 |\n  375 |   test('performance signal: vitals, long tasks, transfer weight', async ({ page, context }) => {\n    at /home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/e2e-verification/app-map-probe.spec.ts:372:86"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-10-03T11:17:03.963Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/qa_artifacts/app-map/test-output/app-map-probe--app-map-—-e-2ceb7-cessibility-desktop-mobile--chromium-map/error-context.md"
+                        },
+                        {
+                          "name": "trace",
+                          "contentType": "application/zip",
+                          "path": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/qa_artifacts/app-map/test-output/app-map-probe--app-map-—-e-2ceb7-cessibility-desktop-mobile--chromium-map/trace.zip"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/home/mr/Desktop/firebase-project/.qoder/worktrees/app-map-qa-verify/e2e-verification/app-map-probe.spec.ts",
+                        "column": 86,
+                        "line": 372
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "90af74abcc2799811f9d-4a9b410a9a894c51f04f",
+              "file": "app-map-probe.spec.ts",
+              "line": 352,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-10-03T11:17:01.239Z",
+    "duration": 106189.866,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}
