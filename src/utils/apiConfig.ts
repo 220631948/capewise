@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/utils/apiConfig.ts
  * PURPOSE:
- *   Centralized API base URL resolver and browser fetch interceptor
+ *   Centralized API base URL resolver and browser fetch/XHR interceptor
  *   enabling seamless communication between the Firebase-hosted SPA
  *   (capewise-fd-dev.web.app) and the production backend API running
  *   on Azure App Service (capewise-fd-dev-api.azurewebsites.net).
@@ -13,6 +13,8 @@
  *   - Install an automatic browser fetch proxy interceptor that re-routes
  *     relative `/api/*` and same-origin `/api/*` calls to the configured
  *     production backend host.
+ *   - Mirror the same rewrite in XMLHttpRequest.prototype.open so XHR
+ *     clients (MapLibre GL tile requests) also reach the backend host.
  *   - Preserve same-origin behavior during local development when
  *     VITE_API_BASE_URL is unset.
  *
@@ -39,9 +41,13 @@
  *   - Handles string URLs, relative paths, and Request objects.
  *   - 2026-09-09: Strictly return empty base URL when origin is localhost or 127.0.0.1
  *     so local dev hits the local Express server on port 3000 directly.
+ *   - 2026-10-04 (app-map QA F6): patch XMLHttpRequest.prototype.open with
+ *     the same `/api/` rewrite (MapLibre tiles use XHR and bypassed fetch).
  *
  * AI AGENT NOTES:
  *   - In local development, localhost/127.0.0.1 always uses same-origin routes.
+ *   - installApiFetchInterceptor() is single-shot (interceptorInstalled);
+ *     the XHR rewrite is idempotent for already-rewritten absolute URLs.
  * ============================================================
  */
 
@@ -104,6 +110,31 @@ export function installApiFetchInterceptor(): void {
     }
 
     return originalFetch(resolvedInput, init);
+  };
+
+  // Mirror the same rewrite for XMLHttpRequest: MapLibre GL issues vector/
+  // raster tile requests via XHR (maplibre-gl-shared), which bypasses the
+  // window.fetch patch above and 404s on Firebase Hosting for `/api/tiles/*`.
+  // Only the URL argument of open() is rewritten; method, body, and headers
+  // pass through untouched.
+  const originalXhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (
+    method: string,
+    url: string | URL,
+    ...rest: any[]
+  ): void {
+    let resolvedUrl: string | URL = url;
+    if (typeof url === 'string') {
+      if (url.startsWith('/api/')) {
+        resolvedUrl = `${base}${url}`;
+      } else if (
+        typeof window !== 'undefined' &&
+        url.startsWith(window.location.origin + '/api/')
+      ) {
+        resolvedUrl = url.replace(window.location.origin, base);
+      }
+    }
+    return (originalXhrOpen as any).call(this, method, resolvedUrl, ...rest);
   };
 
   interceptorInstalled = true;

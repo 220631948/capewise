@@ -37,6 +37,9 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-10-04 (app-map QA): moved sidebarCollapsed useState above the
+ *     !isAuthReady early return — hooks after a conditional return caused
+ *     React #310 (more hooks than previous render) on every guest load.
  *   - 'use client' directive preserved at line 1 (header inserted after it)
  *   - 2026-09-13 (Panel Layout Refactor): Delegated sidebar rendering to WorkspacePanelLayout
  *     on isMapRoute so the 4 panels (sidebar, layer-panel, map-viewport, detail-drawer)
@@ -91,6 +94,10 @@ export const AppLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Collapsed Sidebar state (Jakob's Law) — declared before any early
+  // return: hooks after a conditional return change the hook count between
+  // renders (React #310). App-map QA 2026-10-04.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const { isImpersonating, stopImpersonation } = useImpersonation();
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
@@ -129,9 +136,7 @@ export const AppLayout = () => {
     statusColorDot = 'bg-sky-400 animate-pulse';
   }
 
-  // Collapsed Sidebar state (Jakob's Law)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  
+  // (sidebarCollapsed state is declared with the other hooks above.)
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 

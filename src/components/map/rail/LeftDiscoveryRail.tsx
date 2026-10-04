@@ -42,6 +42,9 @@
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 4). Eliminates duplicate outer sidebar
  *     on /app/map and consolidates discovery tools into a 48px rail.
+ *   - 2026-10-04 (app-map QA F5): search/projects panes render an honest
+ *     empty state when no content is wired instead of the layer panel
+ *     fallback (MapPage passes no searchContent/projectsContent).
  *
  * AI AGENT NOTES:
  *   - Strictly use surface-*, primary-*, state-* tokens
@@ -145,13 +148,37 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
       case 'layers':
         return layerPanelContent;
       case 'search':
-        return searchContent || layerPanelContent;
+        return (
+          searchContent || (
+            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-950">
+              <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+                Universal search lives in the command palette.
+              </p>
+              <p className="text-xs text-surface-500 dark:text-surface-400">
+                Press ⌘K (Ctrl+K) or use the top search bar for addresses,
+                erven, places, AI queries, and layer filtering.
+              </p>
+            </div>
+          )
+        );
       case 'filters':
         return filterContent || layerPanelContent;
       case 'bookmarks':
         return bookmarksContent || layerPanelContent;
       case 'projects':
-        return projectsContent || layerPanelContent;
+        return (
+          projectsContent || (
+            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-950">
+              <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+                No project drawings yet.
+              </p>
+              <p className="text-xs text-surface-500 dark:text-surface-400">
+                Use the Draw tools on the map toolbar to create parcels,
+                buffers, and annotations for your projects.
+              </p>
+            </div>
+          )
+        );
       case 'history':
         return layerPanelContent;
       default:
