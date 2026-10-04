@@ -1,0 +1,310 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/map/MapStatusZone.tsx
+ * PURPOSE:
+ *   Domain orchestrator zone for map status surfaces, bottom controls,
+ *   telemetry displays, attribution bars, and the collapsible legend on /app/map.
+ *   Slice 1 toolbar hierarchy: Unified stack owns camera+layers+nav only;
+ *   this zone owns the canonical time-series utility trigger.
+ *
+ * RESPONSIBILITIES:
+ *   - Render UnifiedMapControlStack in bottom-right zone of canvas (camera/nav/layers only)
+ *   - Render time-series utility trigger in bottom-right zone above the control stack
+ *   - Render ViewportStatusBar at canvas bottom (EPSG:4326 coordinates, zoom, scale)
+ *   - Render ViewportStatusBar at canvas bottom (EPSG:4326 coordinates, zoom, scale)
+ *   - Render MapLegend in bottom-left zone with collapsible utility state
+ *   - Render orientation telemetry (bearing/pitch) in top-left zone
+ *   - Render OverviewMiniMap in bottom-right zone above the control stack
+ *   - Render LayerAttributionBar for active injected open-data layers
+ *   - Apply isolation: isolate and semantic z-index tokens (--z-controls, --z-status)
+ *
+ * ARCHITECTURE ROLE:
+ *   One of 4 extracted zone orchestrators composing MapPage.tsx.
+ *
+ * KEY ELEMENTS:
+ *   - MapStatusZone (exported functional component)
+ *   - MapStatusZoneProps interface
+ *
+ * DEPENDENCIES:
+ *   - react (Suspense), lucide-react
+ *   - @/components/map/controls/UnifiedMapControlStack
+ *   - @/components/map/controls/MapStatusHUD
+ *   - @/components/map/MapLegend
+ *   - @/components/map/OverviewMiniMap
+ *   - @/components/map/LayerAttributionBar
+ *   - @/components/map/SpatialDiagnosticsOverlay
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *
+ * DATA FLOW:
+ *   Input: Viewport coordinates, map theme, active layer states, callbacks
+ *   Output: Camera resets, style toggles, layer attribution removals
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
+ *
+ * AI AGENT NOTES:
+ *   - Never mount floating controls using fixed window offsets.
+ *   - Keep all elements contained within the parent map viewport panel.
+ * ============================================================
+ */
+
+import React, { Suspense, type RefObject } from "react";
+import type { MapRef } from "react-map-gl/maplibre";
+import { Car, Compass, X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { MapLegend } from "@/components/map/MapLegend";
+import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
+import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
+import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
+import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
+import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
+import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
+
+export interface MapStatusZoneProps {
+  viewState: {
+    latitude: number;
+    longitude: number;
+    zoom: number;
+    pitch?: number;
+    bearing?: number;
+  };
+  activeLayers: string[];
+  setActiveLayers: React.Dispatch<React.SetStateAction<string[]>>;
+  is3D: boolean;
+  onToggle3D: () => void;
+  onResetNorth: () => void;
+  isMapFullscreen: boolean;
+  setIsMapFullscreen: (fs: boolean) => void;
+  showCrosshair: boolean;
+  onToggleCrosshair: () => void;
+  isTimeSeriesActive: boolean;
+  onToggleTimeSeries: () => void;
+  isTrafficActive: boolean;
+  currentBaseMap: UnifiedBaseStyle;
+  onSelectBaseMap: (id: UnifiedBaseStyle) => void;
+  activeHeatmap: HeatmapMode;
+  onSelectHeatmap: (hm: HeatmapMode) => void;
+  mapRef: RefObject<MapRef | null>;
+  injectedOpenDataLayers: any[];
+  onRemoveInjectedLayer: (id: string) => void;
+  onUpdateInjectedLayerOpacity: (id: string, opacity: number) => void;
+  viewportBBox: [number, number, number, number] | null;
+  mapTheme: string;
+  getMapStyle: () => any;
+  handleMiniMapClick: (center: [number, number]) => void;
+  isMapReady: boolean;
+  isLighthouseAudit?: boolean;
+  isPanelExpanded: boolean;
+  showGeoprocessing?: boolean;
+}
+
+export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
+  viewState,
+  activeLayers,
+  setActiveLayers,
+  is3D,
+  onToggle3D,
+  onResetNorth,
+  isMapFullscreen,
+  setIsMapFullscreen,
+  showCrosshair,
+  onToggleCrosshair,
+  isTimeSeriesActive,
+  onToggleTimeSeries,
+  isTrafficActive,
+  currentBaseMap,
+  onSelectBaseMap,
+  activeHeatmap,
+  onSelectHeatmap,
+  mapRef,
+  injectedOpenDataLayers,
+  onRemoveInjectedLayer,
+  onUpdateInjectedLayerOpacity,
+  viewportBBox,
+  mapTheme,
+  getMapStyle,
+  handleMiniMapClick,
+  isMapReady,
+  isLighthouseAudit = false,
+  isPanelExpanded,
+  showGeoprocessing = false,
+}) => {
+  const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
+
+  // If mobile sheet is open (<1024px), hide floating HUDs per INV-04 mobile policy
+  if (isMobileSheetOpen) {
+    return null;
+  }
+
+  return (
+    <div
+      data-zone="map-status"
+      className="absolute inset-0 pointer-events-none isolate z-[var(--z-controls,20)]"
+    >
+      {/* Top-Left Orientation Telemetry & Traffic Container (Slice 1: MapCompass retired;
+          reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
+      <div
+        className={cn(
+          "absolute top-4 flex flex-col gap-2.5 pointer-events-auto max-w-xs transition-all duration-300",
+          !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
+        )}
+      >
+        <div
+          data-overlay-id="map-orientation-telemetry"
+          className="flex items-center gap-2.5 rounded-2xl border border-surface-800/80 bg-surface-950/90 px-3 py-2 text-white shadow-2xl backdrop-blur-md"
+          aria-label="Spatial orientation telemetry"
+        >
+          <Compass
+            className="h-4 w-4 shrink-0 text-primary-400 transition-transform duration-300"
+            style={{ transform: `rotate(${-(viewState.bearing || 0)}deg)` }}
+            aria-hidden="true"
+          />
+          <div className="flex flex-col leading-tight">
+            <span className="font-mono text-xs font-bold tracking-tight text-white">
+              {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
+            </span>
+            <span className="text-[11px] text-surface-400">
+              {(() => {
+                const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
+                if (deg >= 337.5 || deg < 22.5) return 'North';
+                if (deg < 67.5) return 'North-East';
+                if (deg < 112.5) return 'East';
+                if (deg < 157.5) return 'South-East';
+                if (deg < 202.5) return 'South';
+                if (deg < 247.5) return 'South-West';
+                if (deg < 292.5) return 'West';
+                return 'North-West';
+              })()}
+            </span>
+          </div>
+          {(viewState.pitch || 0) > 0 && (
+            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono text-[9px] font-bold text-primary-300">
+              {Math.round(viewState.pitch || 0)}° 3D
+            </span>
+          )}
+        </div>
+
+        {/* Live Traffic Overlay Status Pill */}
+        {activeLayers.includes("google-traffic") && (
+          <div className="flex items-center gap-2 bg-surface-950/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+            <Car className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="flex flex-col min-w-0">
+              <span className="text-[11px] font-bold text-white leading-none truncate">
+                Google Live Traffic
+              </span>
+              <span className="text-[11px] text-emerald-400 font-mono mt-0.5 truncate">
+                Real-Time Flow Active
+              </span>
+            </div>
+            <button
+              onClick={() =>
+                setActiveLayers(
+                  activeLayers.filter((l) => l !== "google-traffic"),
+                )
+              }
+              className="text-surface-400 hover:text-white ml-2 p-1 rounded-md hover:bg-surface-900 transition-colors shrink-0 cursor-pointer"
+              title="Disable Traffic Overlay"
+              aria-label="Disable Traffic Overlay"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Fullscreen Telemetry HUD */}
+      {isMapFullscreen && (
+        <MapStatusHUD
+          latitude={viewState.latitude}
+          longitude={viewState.longitude}
+          zoom={viewState.zoom}
+          activeLayers={activeLayers}
+        />
+      )}
+
+      {/* Collapsible Active Layers Map Legend (Bottom-Left) */}
+      {!showGeoprocessing && (
+        <div className="absolute bottom-28 left-4 pointer-events-auto">
+          <MapLegend activeLayers={activeLayers} />
+        </div>
+      )}
+
+      {/* Layer Attribution Bar */}
+      {injectedOpenDataLayers.length > 0 && (
+        <LayerAttributionBar
+          activeLayers={injectedOpenDataLayers}
+          onRemoveLayer={onRemoveInjectedLayer}
+          onUpdateOpacity={onUpdateInjectedLayerOpacity}
+          className="bottom-14 left-4 md:left-56 pointer-events-auto"
+        />
+      )}
+
+      {/* Overview Mini-Map (Bottom-Right, above control stack) */}
+      <div className="absolute bottom-32 right-4 pointer-events-auto hidden md:block">
+        {isMapReady && !isLighthouseAudit && (
+          <Suspense fallback={null}>
+            <OverviewMiniMap
+              mainViewState={viewState}
+              viewportBBox={viewportBBox}
+              mapTheme={mapTheme}
+              getMapStyle={getMapStyle}
+              onMiniMapClick={(lng, lat) => handleMiniMapClick([lng, lat])}
+            />
+          </Suspense>
+        )}
+      </div>
+
+      {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
+      <div className="absolute bottom-6 right-4 pointer-events-auto">
+        <UnifiedMapControlStack
+          currentViewport={viewState}
+          is3D={is3D}
+          onToggle3D={onToggle3D}
+          onResetNorth={onResetNorth}
+          onZoomIn={() => mapRef.current?.zoomIn()}
+          onZoomOut={() => mapRef.current?.zoomOut()}
+          currentBaseMap={currentBaseMap}
+          onSelectBaseMap={onSelectBaseMap}
+          activeHeatmap={activeHeatmap}
+          onToggleHeatmap={onSelectHeatmap}
+          isMapFullscreen={isMapFullscreen}
+          onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
+          showCrosshair={showCrosshair}
+          onToggleCrosshair={onToggleCrosshair}
+          isTrafficActive={isTrafficActive}
+          onToggleTraffic={() => {
+            if (activeLayers.includes("google-traffic")) {
+              setActiveLayers(
+                activeLayers.filter((l) => l !== "google-traffic"),
+              );
+            } else {
+              setActiveLayers([...activeLayers, "google-traffic"]);
+            }
+          }}
+          mapRef={mapRef}
+          activeLayers={activeLayers}
+          setActiveLayers={setActiveLayers}
+        />
+        {/* Canonical time-series utility trigger (Slice 1: owned by status zone, not Unified stack) */}
+        <button
+          type="button"
+          onClick={onToggleTimeSeries}
+          aria-pressed={isTimeSeriesActive}
+          aria-label={isTimeSeriesActive ? 'Close time-series slider' : 'Open spatial time-series slider'}
+          title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
+          className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/90 bg-surface-50/95 text-surface-700 shadow-elevation-2 backdrop-blur-md transition-colors hover:bg-surface-200/60 hover:text-surface-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-800/90 dark:bg-surface-900/95 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white"
+        >
+          <span className="text-xs font-mono font-bold" aria-hidden="true">Yr</span>
+        </button>
+      </div>
+
+      {/* Spatial Diagnostics Overlay */}
+      <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 pointer-events-auto" />
+    </div>
+  );
+};

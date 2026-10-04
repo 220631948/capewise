@@ -3,9 +3,11 @@
  * FILE: src/components/map/toolbars/SpatialActionPill.tsx
  * PURPOSE:
  *   Consolidated top-center spatial action pill for CapeWise GIS canvas.
- *   Unifies inspection, spatial selection (single, multi, lasso, box),
+ *   Unifies spatial selection (single, multi, lasso, box),
  *   vector drawing (point, line, polygon, rectangle), parametric buffering,
  *   and distance/area measurement into an aerodynamic floating control.
+ *   Slice 1 toolbar hierarchy: Pill owns select/draw/buffer/measure.
+ *   Hover inspect is always-on (no toggle); time-series lives in status zone.
  *
  * RESPONSIBILITIES:
  *   - Provide 1-click mode switching across core spatial operations
@@ -25,15 +27,14 @@
  *   - Active tool indicators with primary-500 styling
  *
  * DEPENDENCIES:
- *   - react, lucide-react (MousePointer2, Users, Hexagon, Square, Eye, Ruler, Pencil, X, ChevronDown)
+ *   - react, lucide-react (MousePointer2, Users, Hexagon, Square, Pencil, X, ChevronDown)
  *   - @/lib/utils (cn)
  *   - @/hooks/useSpatialSelection (SelectionMode)
  *   - motion/react (AnimatePresence, motion)
  *
  * DATA FLOW:
  *   Input:
- *     selectionMode, selectedCount, drawMode, isBufferActive, isMeasuring,
- *     isHoverInspectActive via props.
+ *     selectionMode, selectedCount, drawMode, isBufferActive, isMeasuring via props.
  *   Output:
  *     Callbacks for tool activations, mode mutations, and selection clearing.
  *
@@ -41,6 +42,9 @@
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3). Consolidates SelectionToolbar, DrawToolbar,
  *     and measurement HUD triggers into a unified top-center pill.
+ *   - 2026-10-04 (Slice 1 toolbar hierarchy): Removed hover-inspect toggle
+ *     (hover now always-on, state stays local to MapPage); Pill retains
+ *     select/draw/buffer/measure exclusively.
  *
  * AI AGENT NOTES:
  *   - Strictly use design system tokens (primary-*, surface-*, state-*)
@@ -50,15 +54,14 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  MousePointer2, 
-  Users, 
-  Hexagon, 
-  Square, 
-  Eye, 
-  Ruler, 
-  Pencil, 
-  X, 
+import {
+  MousePointer2,
+  Users,
+  Hexagon,
+  Square,
+  Ruler,
+  Pencil,
+  X,
   ChevronDown,
   Layers,
   CircleDot,
@@ -89,10 +92,6 @@ export interface SpatialActionPillProps {
   isMeasuring?: boolean;
   /** Toggle measurement mode */
   onToggleMeasure?: () => void;
-  /** Whether hover inspection mode is active */
-  isHoverInspectActive?: boolean;
-  /** Toggle hover inspection */
-  onToggleHoverInspect?: () => void;
   className?: string;
 }
 
@@ -107,8 +106,6 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
   onToggleBuffer,
   isMeasuring = false,
   onToggleMeasure,
-  isHoverInspectActive = false,
-  onToggleHoverInspect,
   className,
 }) => {
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
@@ -176,29 +173,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
         className
       )}
     >
-      {/* 1. Inspect Tool Toggle */}
-      {onToggleHoverInspect && (
-        <button
-          type="button"
-          onClick={onToggleHoverInspect}
-          aria-pressed={isHoverInspectActive}
-          title={isHoverInspectActive ? 'Disable hover inspection' : 'Enable hover inspection'}
-          className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer select-none',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            isHoverInspectActive
-              ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
-          )}
-        >
-          <Eye className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">Inspect</span>
-        </button>
-      )}
-
-      <div className="h-5 w-px bg-surface-200 dark:bg-surface-800 my-auto" aria-hidden="true" />
-
-      {/* 2. Selection Mode Button & Menu */}
+      {/* 1. Selection Mode Button & Menu */}
       <div className="relative">
         <div className="flex items-center">
           <button
@@ -359,7 +334,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
 
       <div className="h-5 w-px bg-surface-200 dark:bg-surface-800 my-auto" aria-hidden="true" />
 
-      {/* 3. Drawing Tools Button & Menu */}
+      {/* 2. Drawing Tools Button & Menu */}
       {onDrawModeChange && (
         <div className="relative">
           <button
@@ -464,7 +439,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
         </div>
       )}
 
-      {/* 4. Parametric Buffer Tool */}
+      {/* 3. Parametric Buffer Tool */}
       {onToggleBuffer && (
         <button
           type="button"
@@ -484,7 +459,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
         </button>
       )}
 
-      {/* 5. Measurement Mode */}
+      {/* 4. Measurement Mode — canonical PRIMARY_TOOL trigger (Unified stack holds no GIS toggles) */}
       {onToggleMeasure && (
         <button
           type="button"

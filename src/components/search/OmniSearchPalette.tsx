@@ -71,6 +71,9 @@
  *     containing the visible text (programmatic name for AT + e2e control hook).
  *   - 2026-09-21 (P0-2): Canonical SG26 via formatSyntheticSg26 + visible SG badge;
  *     dropped hardcoded 25-char template and suburb-as-allotment misuse.
+ *   - 2026-10-03 (Workspace Composition Remediation): Attached data-overlay-modal-lock
+ *     to backdrop scrim and data-overlay-id="omni-search" to dialog card for
+ *     deterministic modal exclusivity and collision exemption.
  *
  * AI AGENT NOTES:
  *   - Do not create second algoliasearch client; import from @/lib/algolia only
@@ -924,11 +927,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-[100] flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+          data-overlay-modal-lock="true"
+          className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setIsOpen(false)}
         >
           <div
             ref={paletteRef}
+            data-overlay-id="omni-search"
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
           >

@@ -27,11 +27,11 @@
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
@@ -44,6 +44,22 @@
     {
       "type": "log",
       "text": "MapPage location.state updated: null"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x22c00be2600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x22c00be2600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x22c00be2600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x22c00be2600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
     }
   ]
 }

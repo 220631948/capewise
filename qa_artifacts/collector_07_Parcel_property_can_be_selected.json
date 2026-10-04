@@ -1,26 +1,9 @@
 {
-  "consoleErrors": [
-    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
-    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
-    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
-    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
-    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
-    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
-    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
-    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
-    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
-  ],
+  "consoleErrors": [],
   "consoleWarnings": [],
   "pageErrors": [],
   "unhandledRejections": [],
-  "networkFails": [
-    "503 http://localhost:3100/api/maps/solar",
-    "503 http://localhost:3100/api/maps/solar",
-    "401 http://localhost:3100/api/gemini",
-    "401 http://localhost:3100/api/gemini",
-    "503 http://localhost:3100/api/maps/solar",
-    "401 http://localhost:3100/api/gemini"
-  ],
+  "networkFails": [],
   "consoleAll": [
     {
       "type": "debug",
@@ -44,11 +27,11 @@
     },
     {
       "type": "log",
-      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+      "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
     },
     {
       "type": "log",
@@ -56,63 +39,27 @@
     },
     {
       "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
-    },
-    {
-      "type": "log",
       "text": "MapPage location.state updated: null"
     },
     {
+      "type": "log",
+      "text": "[FirebaseAI] Connection verified to active server backend."
+    },
+    {
       "type": "warning",
-      "text": "Map cannot fit within canvas with the given bounds, padding, and/or offset."
+      "text": "[.WebGL-0xf6400c9d800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
     },
     {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      "type": "warning",
+      "text": "[.WebGL-0xf6400c9d800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
     },
     {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      "type": "warning",
+      "text": "[.WebGL-0xf6400c9d800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
     },
     {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
-    },
-    {
-      "type": "info",
-      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
-    },
-    {
-      "type": "info",
-      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
-    },
-    {
-      "type": "error",
-      "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
-    },
-    {
-      "type": "info",
-      "text": "[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine."
+      "type": "warning",
+      "text": "[.WebGL-0xf6400c9d800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
     }
   ]
 }

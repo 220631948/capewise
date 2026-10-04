@@ -5,13 +5,14 @@
  *   Unified bottom-right map control stack for CapeWise GIS canvas.
  *   Consolidates the former FloatingMapFAB and MapController into a single,
  *   streamlined, ergonomic vertical cluster with zoom, 3D tilt, compass reset,
- *   crosshair toggle, fullscreen, measure tool, hover inspect, time series,
- *   quota monitor, map presets, and a basemap & overlays flyout popover.
+ *   crosshair toggle, fullscreen, quota monitor, map presets, and a basemap
+ *   & overlays flyout popover.
  *
  * RESPONSIBILITIES:
  *   - Provide primary map viewport navigation (zoom in/out, 3D/2D toggle, reset north)
  *   - Host Basemap & Overlays popover (basemap selector, traffic, heatmaps, quick location jumps)
- *   - Provide fullscreen, crosshair, measure, hover inspect, and time series toggles
+ *   - Provide fullscreen and crosshair toggles
+ *   - Display compass bearing readout merged from MapCompass (Slice 1 toolbar hierarchy)
  *   - Display API quota monitor gauge (useQuotaMonitor)
  *   - Embed MapPresetSelector for saved view presets
  *   - Eliminate visual HUD sprawl in bottom-right corner of map canvas
@@ -21,7 +22,26 @@
  *   Primary map control surface mounted bottom-right inside MapPage.
  *   Directly coordinates map camera manipulation, base style switching,
  *   and overlay toggles with react-map-gl / MapLibre.
- *   Replaces both FloatingMapFAB and MapController components.
+ *   Replaces FloatingMapFAB, MapController, AND MapCompass components.
+ *   GIS tool triggers (measure/hover/time-series) live elsewhere:
+ *   measure via SpatialActionPill, hover always-on, time-series via status zone.
+ *
+ * KEY ELEMENTS:
+ *   - UnifiedMapControlStack (exported functional component)
+ *   - UnifiedMapControlStackProps (interface contract)
+ *   - Basemap & Overlays flyout popover with glassmorphic cards
+ *   - Quota monitor gauge section
+ *   - MapPresetSelector integration
+ *
+ * DEPENDENCIES:
+ *   - react, lucide-react (ZoomIn, ZoomOut, Compass, Layers, Maximize2,
+ *     Minimize2, Target, Check, Car, Flame, MapPin, X,
+ *     ShieldAlert, AlertTriangle, Sparkles)
+ *
+ * ARCHITECTURE ROLE:
+ *   Primary map control surface mounted bottom-right inside MapPage.
+ *   Directly coordinates map camera manipulation, base style switching,
+ *   and overlay toggles with react-map-gl / MapLibre.
  *
  * KEY ELEMENTS:
  *   - UnifiedMapControlStack (exported functional component)
@@ -44,11 +64,9 @@
  * DATA FLOW:
  *   Input:
  *     currentViewport, is3D, currentBaseMap, activeHeatmap, isMapFullscreen,
- *     showCrosshair, isTrafficActive, isMeasuring, isHoverInspectActive,
- *     isTimeSeriesActive, mapRef, activeLayers, callbacks.
+ *     showCrosshair, mapRef, activeLayers, callbacks.
  *   Output:
- *     Zoom commands, style selection, overlay toggles, camera pitch mutations,
- *     measure/hover/timeseries toggle events.
+ *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
@@ -57,13 +75,17 @@
  *   - 2026-09-15 (Phase 2B): Enhanced to full feature parity — added measure
  *     tool, hover inspect, time series toggles, quota monitor gauge, map
  *     presets, and comprehensive basemap list from BASE_STYLES registry.
+ *   - 2026-10-03 (Workspace Composition Remediation): Attached data-overlay-id="map-controls" for canonical bottom-right workstation anchoring.
+ *   - 2026-10-04 (Slice 1 toolbar hierarchy): Stripped measure/hover/time-series toggles;
+ *     GIS triggers now live in SpatialActionPill (measure), always-on hover, status-zone time-series.
  *
  * AI AGENT NOTES:
  *   - Use surface-*, primary-*, state-* tokens; never raw hex
  *   - Touch targets >=44px for WCAG 2.5.5 / 2.5.8 compliance
  *   - Positioned absolute in bottom-right corner of canvas
  *   - Basemap IDs must match BASE_STYLES in mapLayerRegistry (canonical)
- *   - This component replaces BOTH FloatingMapFAB and MapController
+ *   - This component replaces FloatingMapFAB, MapController, AND MapCompass
+ *   - Slice 1 toolbar hierarchy: no GIS tool triggers here (measure/hover/time-series removed)
  * ============================================================
  */
 
@@ -80,9 +102,6 @@ import {
   Check,
   Car,
   MapPin,
-  Ruler,
-  Eye,
-  Clock,
   X,
   ShieldAlert,
   AlertTriangle,
@@ -134,18 +153,6 @@ export interface UnifiedMapControlStackProps {
   onToggleTraffic?: () => void;
   /** Jump to predefined Cape Town coordinates */
   onJumpToLocation?: (center: { lat: number; lng: number }, zoom?: number) => void;
-  /** Whether measure tool is active */
-  isMeasuring?: boolean;
-  /** Toggle measure tool */
-  onToggleMeasure?: () => void;
-  /** Whether hover parcel inspect is active */
-  isHoverInspectActive?: boolean;
-  /** Toggle hover parcel inspect */
-  onToggleHoverInspect?: () => void;
-  /** Whether time series slider is open */
-  isTimeSeriesActive?: boolean;
-  /** Toggle time series slider */
-  onToggleTimeSeries?: () => void;
   /** Active layer IDs for presets */
   activeLayers: string[];
   /** Set active layers */
@@ -200,12 +207,6 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   isTrafficActive = false,
   onToggleTraffic,
   onJumpToLocation,
-  isMeasuring = false,
-  onToggleMeasure,
-  isHoverInspectActive = false,
-  onToggleHoverInspect,
-  isTimeSeriesActive = false,
-  onToggleTimeSeries,
   activeLayers,
   setActiveLayers,
   currentViewport,
@@ -247,8 +248,9 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
     <div
       ref={menuRef}
       style={style}
+      data-overlay-id="map-controls"
       className={cn(
-        'absolute bottom-6 right-4 z-30 flex flex-col items-end gap-2 pointer-events-auto transition-all duration-300',
+        'absolute bottom-16 right-4 z-30 flex flex-col items-end gap-2 pointer-events-auto transition-all duration-300',
         className
       )}
     >
@@ -260,7 +262,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
-            className="w-72 max-h-[calc(100vh-10rem)] overflow-y-auto rounded-2xl border border-surface-200/90 bg-surface-50/95 p-3 shadow-elevation-3 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/95 dark:shadow-surface-950/70"
+            data-overlay-id="basemap-flyout"
+            className="absolute top-0 right-full mr-3 w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-2xl border border-surface-200/90 bg-surface-50/95 p-3 shadow-elevation-3 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/95 dark:shadow-surface-950/70"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-surface-200 dark:border-surface-800">
               <span className="text-xs font-bold text-surface-950 dark:text-white uppercase tracking-wider font-display">
@@ -435,7 +438,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="w-48 rounded-xl border border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 p-2.5 backdrop-blur-md shadow-elevation-2 overflow-hidden"
+              data-overlay-id="quota-monitor-flyout"
+              className="absolute bottom-0 right-full mr-3 w-48 rounded-xl border border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 p-2.5 backdrop-blur-md shadow-elevation-2 overflow-hidden"
             >
               <div className="flex items-center justify-between text-[10px] text-surface-400 font-mono mb-1.5">
                 <span className="flex items-center gap-1 font-semibold text-surface-600 dark:text-surface-300">
@@ -504,12 +508,13 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           <span className="text-xs font-mono font-bold">{is3D ? '3D' : '2D'}</span>
         </button>
 
-        {/* Reset North / Compass */}
+        {/* Reset North / Compass — canonical orientation readout merged from MapCompass.
+            Bearing rotates the icon; 3D pitch state surfaces via the 2D/3D toggle above. */}
         <button
           type="button"
           onClick={onResetNorth}
-          aria-label="Reset orientation to north"
-          title="Reset orientation to north"
+          aria-label={bearing !== 0 ? `Reset orientation to north (currently ${Math.round(bearing)} degrees)` : 'Reset orientation to north'}
+          title={bearing !== 0 ? `Reset orientation to north (${Math.round(bearing)}°)` : 'Reset orientation to north'}
           className={cn(
             'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
@@ -552,60 +557,6 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         </button>
 
         <div className="h-px w-6 bg-surface-200 dark:bg-surface-800 my-0.5" aria-hidden="true" />
-
-        {/* Measure Tool Toggle */}
-        {onToggleMeasure && (
-          <button
-            type="button"
-            onClick={onToggleMeasure}
-            aria-pressed={isMeasuring}
-            aria-label={isMeasuring ? 'Disable measuring tool' : 'Enable distance & area measurement'}
-            title={isMeasuring ? 'Disable measuring' : 'Measure distance & area'}
-            className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-              isMeasuring && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-            )}
-          >
-            <Ruler className="w-4 h-4" />
-          </button>
-        )}
-
-        {/* Hover Parcel Inspect Toggle */}
-        {onToggleHoverInspect && (
-          <button
-            type="button"
-            onClick={onToggleHoverInspect}
-            aria-pressed={isHoverInspectActive}
-            aria-label={isHoverInspectActive ? 'Disable parcel hover tooltips' : 'Enable parcel hover tooltips'}
-            title={isHoverInspectActive ? 'Disable hover inspect' : 'Enable hover inspect'}
-            className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-              isHoverInspectActive && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-            )}
-          >
-            <Eye className="w-4 h-4" />
-          </button>
-        )}
-
-        {/* Time Series Toggle */}
-        {onToggleTimeSeries && (
-          <button
-            type="button"
-            onClick={onToggleTimeSeries}
-            aria-pressed={isTimeSeriesActive}
-            aria-label={isTimeSeriesActive ? 'Close time-series slider' : 'Open spatial time-series slider'}
-            title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
-            className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-              isTimeSeriesActive && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-            )}
-          >
-            <Clock className="w-4 h-4" />
-          </button>
-        )}
 
         {/* Optional Secondary Toggles */}
         {(onToggleCrosshair || onToggleFullscreen) && (

@@ -169,14 +169,19 @@
   --shadow-elevation-3: var(--elevation-3);
 
   /* Canvas Z-Index tokens — structured spatial hierarchy
-     Generates utilities: z-canvas, z-overlays, z-controls, z-rail, z-drawer, z-dialog, z-toast. */
+     Generates utilities: z-canvas, z-status, z-controls, z-tool-strip, z-dock, z-drawer, z-modal, z-toast
+     plus legacy aliases (z-overlays, z-rail, z-dialog) for complete backward compatibility. */
   --z-canvas: 0;
+  --z-status: 10;
   --z-overlays: 10;
   --z-controls: 20;
+  --z-tool-strip: 30;
   --z-rail: 30;
-  --z-drawer: 40;
-  --z-dialog: 50;
-  --z-toast: 60;
+  --z-dock: 40;
+  --z-drawer: 50;
+  --z-dialog: 100;
+  --z-modal: 100;
+  --z-toast: 200;
 }
 
 :root {
@@ -296,7 +301,7 @@ body {
 /* MapLibre Controls Clearance & Accessibility Target Sizing */
 .maplibregl-ctrl-bottom-right {
   margin-bottom: 8px !important;
-  margin-right: 180px !important;
+  margin-right: 12px !important;
 }
 
 .maplibregl-ctrl-bottom-left {
