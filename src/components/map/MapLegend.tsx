@@ -70,6 +70,9 @@
  *     active layers without legend symbology get a no-legend note.
  *   - 2026-09-08: Default MapLegend to collapsed to maximize initial map canvas; added Escape key dismissal handler and 44px min-touch-target toggle rail.
  *   - 2026-09-09: Restored and persisted open state via localStorage (capewise_map_legend_open); added dedicated 44px close (X) and minimize (ChevronDown) buttons.
+ *   - 2026-10-04 (app-map QA F1): Active-tab badge uses exact id / alias /
+ *     canonical matching only; substring fallbacks removed (they inflated
+ *     the badge by fuzzy-matching unrelated groups).
  *
  * AI AGENT NOTES:
  *   - To change a zoning color, edit ThematicStyles.ZONING_PALETTE only;
@@ -332,15 +335,15 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
   ];
 
   // Helper check for layer inclusion: canonical registry resolution first,
-  // then alias and substring fallbacks for legacy saved-view layer ids.
+  // then exact id and alias matching for legacy saved-view layer ids.
+  // (No substring fallbacks: they inflated the Active tab badge by matching
+  // unrelated groups, e.g. app-map QA F1.)
   const isLayerActive = (item: LegendGroup) => {
     return activeLayers.some(l => {
       if (resolveCanonicalId(l) === item.id) return true;
       if (l === item.id) return true;
       if (item.aliases && item.aliases.includes(l)) return true;
       if (item.aliases && item.aliases.includes(resolveCanonicalId(l))) return true;
-      if (l.includes(item.id) || item.id.includes(l)) return true;
-      if (item.aliases && item.aliases.some(alias => l.includes(alias) || alias.includes(l))) return true;
       return false;
     });
   };
@@ -354,8 +357,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       if (resolveCanonicalId(l) === item.id) return true;
       if (l === item.id) return true;
       if (item.aliases.includes(l)) return true;
-      if (l.includes(item.id) || item.id.includes(l)) return true;
-      return item.aliases.some((alias) => l.includes(alias) || alias.includes(l));
+      return false;
     })
   );
 
