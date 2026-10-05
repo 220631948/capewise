@@ -173,8 +173,10 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           </div>
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="text-surface-400 hover:text-white p-1 rounded-lg hover:bg-surface-800 transition-colors"
+          aria-label="Close Site Dimension Calculator"
+          className="text-surface-400 hover:text-white p-1 rounded-lg hover:bg-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           title="Close Measurement Tool"
         >
           <X className="w-4 h-4" />
@@ -182,11 +184,13 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       </div>
 
       {/* Mode Switcher Tabs */}
-      <div className="grid grid-cols-3 gap-1 bg-surface-900/80 p-1 rounded-xl border border-surface-800/80 mb-3">
+      <div className="grid grid-cols-3 gap-1 bg-surface-900/80 p-1 rounded-xl border border-surface-800/80 mb-3" role="toolbar" aria-label="Drawing mode selection">
         <button
+          type="button"
+          aria-pressed={activeMode === 'line'}
           onClick={() => onModeChange('line')}
           className={cn(
-            "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all",
+            "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             activeMode === 'line'
               ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
               : "text-surface-400 hover:text-white hover:bg-surface-800/50"
@@ -197,9 +201,11 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           Line
         </button>
         <button
+          type="button"
+          aria-pressed={activeMode === 'polygon'}
           onClick={() => onModeChange('polygon')}
           className={cn(
-            "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all",
+            "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             activeMode === 'polygon'
               ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
               : "text-surface-400 hover:text-white hover:bg-surface-800/50"
@@ -210,9 +216,11 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           Polygon
         </button>
         <button
+          type="button"
+          aria-pressed={activeMode === 'square'}
           onClick={() => onModeChange('square')}
           className={cn(
-            "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all",
+            "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             activeMode === 'square'
               ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
               : "text-surface-400 hover:text-white hover:bg-surface-800/50"
@@ -227,16 +235,20 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       {/* Units Switcher */}
       <div className="flex items-center justify-between text-[10px] text-surface-400 mb-2 px-1">
         <span className="uppercase font-mono font-semibold tracking-wider text-surface-500">Units</span>
-        <div className="flex gap-1 bg-surface-900 rounded-md p-0.5 border border-surface-800">
+        <div className="flex gap-1 bg-surface-900 rounded-md p-0.5 border border-surface-800" role="toolbar" aria-label="Measurement units system">
           <button
+            type="button"
+            aria-pressed={unitSystem === 'metric'}
             onClick={() => setUnitSystem('metric')}
-            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors", unitSystem === 'metric' ? "bg-surface-700 text-white font-bold" : "text-surface-400 hover:text-surface-200")}
+            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500", unitSystem === 'metric' ? "bg-surface-700 text-white font-bold" : "text-surface-400 hover:text-surface-200")}
           >
             Metric (m / m²)
           </button>
           <button
+            type="button"
+            aria-pressed={unitSystem === 'imperial'}
             onClick={() => setUnitSystem('imperial')}
-            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors", unitSystem === 'imperial' ? "bg-surface-700 text-white font-bold" : "text-surface-400 hover:text-surface-200")}
+            className={cn("px-2 py-0.5 rounded text-[9px] font-mono transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500", unitSystem === 'imperial' ? "bg-surface-700 text-white font-bold" : "text-surface-400 hover:text-surface-200")}
           >
             Imperial (ft / sq ft)
           </button>
@@ -296,22 +308,31 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       {/* Action Footer */}
       <div className="flex items-center gap-2 mt-3 pt-3 border-t border-surface-800">
         <button
+          type="button"
           onClick={handleCopy}
           disabled={!measurement}
-          className="flex-1 flex items-center justify-center gap-1.5 bg-surface-800 hover:bg-surface-700 disabled:opacity-40 text-xs text-surface-200 font-medium py-2 rounded-xl border border-surface-700 transition-colors"
+          aria-label={copied ? "Site measurement metrics copied to clipboard" : "Copy site measurement metrics summary to clipboard"}
+          className="flex-1 flex items-center justify-center gap-1.5 bg-surface-800 hover:bg-surface-700 disabled:opacity-40 text-xs text-surface-200 font-medium py-2 rounded-xl border border-surface-700 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         >
           {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-surface-400" />}
           {copied ? 'Copied!' : 'Copy Metrics'}
         </button>
         <button
+          type="button"
           onClick={onClear}
           disabled={!measurement}
-          className="flex items-center justify-center gap-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 disabled:opacity-40 text-xs font-medium px-3 py-2 rounded-xl border border-rose-500/30 transition-colors"
+          aria-label="Clear active site drawing"
+          className="flex items-center justify-center gap-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 disabled:opacity-40 text-xs font-medium px-3 py-2 rounded-xl border border-rose-500/30 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           title="Clear current active drawing"
         >
           <Trash2 className="w-3.5 h-3.5" />
           Clear
         </button>
+      </div>
+
+      {/* Screen reader status announcement for clipboard operations */}
+      <div className="sr-only" role="status" aria-live="polite">
+        {copied ? "Measurement summary copied to clipboard" : ""}
       </div>
     </div>
   );
