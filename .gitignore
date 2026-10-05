@@ -139,3 +139,4 @@ test-results/
 artifacts/composition/
 artifacts/landing-qa/
 artifacts/qa/
+docs/testing/lighthouse-full.json

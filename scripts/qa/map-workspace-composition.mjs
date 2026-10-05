@@ -708,8 +708,24 @@ page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text().sl
 page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${String(e).slice(0, 200)}`));
 
 await page.addInitScript(() => {
+  const devUser = {
+    uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
+    email: 'fdavids0214@gmail.com',
+    displayName: 'Super Admin',
+    role: 'super_admin',
+    tenantId: null,
+    isSuperAdmin: true,
+  };
+  localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
+  localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
+  localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'super_admin', tenantId: null, organizationName: 'CapeWise Platform', activeTenantId: null, permissions: ['*'] }));
+  localStorage.setItem('capewise_active_role', 'super_admin');
+  localStorage.setItem('capewise_force_bypass_errors', 'true');
+  localStorage.setItem('capewise_browse_mode', 'general');
   localStorage.setItem('capewise_onboarding_completed', 'true');
+  localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
   localStorage.setItem('capewise_tour_completed', 'true');
+  localStorage.setItem('vite-ui-theme', 'light');
 });
 await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
 try {

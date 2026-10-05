@@ -47,7 +47,7 @@
  */
 
 import React, { useState } from 'react';
-import { Sparkles, Loader2, AlertCircle, Target } from 'lucide-react';
+import { Sparkles, Loader2, AlertCircle, Target, X } from 'lucide-react';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/utils';
@@ -56,11 +56,13 @@ import { useWorkspace } from '@/contexts/WorkspaceContext';
 
 interface SpatialCommandBarProps {
   onFiltersApplied: (filters: SpatialQueryFilters) => void;
+  onClose?: () => void;
   className?: string;
 }
 
 export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
   onFiltersApplied,
+  onClose,
   className
 }) => {
   const [query, setQuery] = useState('');
@@ -106,7 +108,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
   };
 
   return (
-    <div className="w-full flex flex-col gap-2">
+    <div data-overlay-id="spatial-command-bar" className="w-full flex flex-col gap-2">
       <div className={cn(
         "relative z-30 shadow-2xl rounded-full overflow-hidden border bg-surface-50/90 backdrop-blur-xl w-full max-w-2xl mx-auto flex items-center p-1.5 transition-all focus-within:ring-2 focus-within:ring-primary-500/50", 
         error ? "border-rose-300 ring-rose-100" : "border-surface-200/50",
@@ -133,6 +135,17 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
            >
              Query AI
            </Button>
+           {onClose && (
+             <button
+               type="button"
+               onClick={onClose}
+               className="min-h-[40px] min-w-[40px] p-2 rounded-full text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors flex items-center justify-center cursor-pointer"
+               aria-label="Close spatial command bar"
+               title="Close spatial command bar"
+             >
+               <X className="w-4 h-4" />
+             </button>
+           )}
          </form>
          <style>{`
            @keyframes shake {

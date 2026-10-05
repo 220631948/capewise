@@ -2,28 +2,31 @@
  * ============================================================
  * FILE: src/components/map/CoreMapViewer.tsx
  * PURPOSE:
- *   Core interactive map viewport that hosts the MapLibre GL instance and
- *   coordinates basemap rendering, view state, and overlay composition for the
- *   whole application.
+ *   Google Maps (@vis.gl/react-google-maps) 2D/3D viewport used for the
+ *   MapPage 3D alternative view and Map3DPage. Renders <Map> or <Map3D>
+ *   inside an <APIProvider> (required by the library); shows a graceful
+ *   fallback when VITE_GOOGLE_MAPS_PLATFORM_KEY is unset.
  *
  * RESPONSIBILITIES:
- *   - Initialize and own the MapLibre GL map instance
+ *   - Provide the APIProvider + API-key gate for Google Maps surfaces
  *   - Drive view state (center, zoom, pitch, bearing) and user navigation
- *   - Mount basemap tiles and the global map chrome/overlays
+ *   - Load dynamic GeoJSON into map.data with emerald/cyan styling
  *
  * ARCHITECTURE ROLE:
- *   Central map host shared by the app shell; all map layers and tools compose
- *   onto this instance.
+ *   3D-alternative host composed by MapCanvasZone (is3DMap) and Map3DPage;
+ *   the MapLibre 2D canvas lives elsewhere.
  *
  * KEY ELEMENTS:
- *   - CoreMapViewer component
+ *   - CoreMapViewer component (provider wrapper + key gate)
+ *   - CoreMapViewerInner (map content; uses useMap, must stay under provider)
  *   - MapLibre GL / react-map-gl map instance
  *   - View state model
  *   - Basemap source configuration
  *
  * DEPENDENCIES:
- *   - react-map-gl / maplibre-gl
- *   - @vis.gl/react-google-maps (google map overlays where used)
+ *   - @vis.gl/react-google-maps (APIProvider, Map, Map3D, useMap)
+ *   - VITE_GOOGLE_MAPS_PLATFORM_KEY (never commit a real key)
+ *   - @/utils/webgl (isWebGL2Available)
  *   - Map state store/context
  *
  * DATA FLOW:
@@ -35,14 +38,20 @@
  * CHANGE NOTES:
  *   - Single shared instance; avoid re-initialization on re-render.
  *   - Layer ordering must keep raster basemaps under vector overlays.
+ *   - 2026-10-04 (app-map QA F9): wrap content in <APIProvider> — Map3D
+ *     outside a provider crashed the 3D toggle into the error boundary;
+ *     render a graceful fallback when the platform key is unset.
  *
  * AI AGENT NOTES:
  *   - Use the map context to access the instance rather than re-creating it.
  * ============================================================
  */
 import React, { useEffect, useState } from 'react';
-import { Map, Map3D, useMap } from '@vis.gl/react-google-maps';
+import { APIProvider, Map, Map3D, useMap } from '@vis.gl/react-google-maps';
 import { isWebGL2Available } from '@/utils/webgl';
+
+const GOOGLE_MAPS_API_KEY =
+  (import.meta.env?.VITE_GOOGLE_MAPS_PLATFORM_KEY as string | undefined) || '';
 
 export interface CoreMapViewerProps {
   mapState: {
@@ -58,6 +67,27 @@ export interface CoreMapViewerProps {
 }
 
 export function CoreMapViewer({ mapState, onMapStateChange, geoJsonData }: CoreMapViewerProps) {
+  if (!GOOGLE_MAPS_API_KEY) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-950 p-6">
+        <p className="text-xs text-surface-500 dark:text-surface-400 text-center leading-relaxed">
+          3D map unavailable — the Google Maps platform key is not configured.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <APIProvider apiKey={GOOGLE_MAPS_API_KEY}>
+      <CoreMapViewerInner
+        mapState={mapState}
+        onMapStateChange={onMapStateChange}
+        geoJsonData={geoJsonData}
+      />
+    </APIProvider>
+  );
+}
+
+function CoreMapViewerInner({ mapState, onMapStateChange, geoJsonData }: CoreMapViewerProps) {
   const map = useMap();
   const [webglAvailable] = useState(() => isWebGL2Available());
 

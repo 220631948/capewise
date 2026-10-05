@@ -27,19 +27,11 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
       "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Connection verified to active server backend."
     },
     {
       "type": "debug",
@@ -63,15 +55,11 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
       "text": "⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions."
-    },
-    {
-      "type": "log",
-      "text": "[FirebaseAI] Initialised with config: {\"provider\":\"Gemini Developer API\",\"mode\":\"prefer_on_device\",\"defaultModel\":\"gemini-2.5-flash\",\"onDeviceFallbackEnabled\":true}"
     },
     {
       "type": "debug",
@@ -95,7 +83,7 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
@@ -112,6 +100,22 @@
     {
       "type": "log",
       "text": "MapPage location.state updated: null"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x34dc03b96a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x34dc03b96a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x34dc03b96a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+    },
+    {
+      "type": "warning",
+      "text": "[.WebGL-0x34dc03b96a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
     }
   ]
 }

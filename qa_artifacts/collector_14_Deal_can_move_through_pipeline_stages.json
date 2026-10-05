@@ -27,7 +27,7 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
@@ -46,12 +46,12 @@
       "text": "[safeFirestore] updateDoc write start on path: \"deals/deal-1928\" | User UID: \"eKcr8xABVOR2STqPaptsMP3nAUZ2\" | Tenant ID Claim: \"tenant_companya\""
     },
     {
-      "type": "warning",
-      "text": "Firestore stage update failed, applying locally: Error: [SafeFirestore Error] Operation: update, Path: deals/deal-1928, UID: eKcr8xABVOR2STqPaptsMP3nAUZ2, Tenant ID: tenant_companya. Details: Missing or insufficient permissions.\n    at handleFirestoreError (http://localhost:3100/src/lib/safeFirestore.ts:142:8)\n    at updateDoc (http://localhost:3100/src/lib/safeFirestore.ts:246:3)\n    at async updateDealStage (http://localhost:3100/src/hooks/useDeals.ts:165:5)\n    at async handleSetDirectStage (http://localhost:3100/src/pages/app/DealsPage.tsx:676:4)"
-    },
-    {
       "type": "log",
       "text": "[safeFirestore] updateDoc write start on path: \"deals/deal-5509\" | User UID: \"eKcr8xABVOR2STqPaptsMP3nAUZ2\" | Tenant ID Claim: \"tenant_companya\""
+    },
+    {
+      "type": "warning",
+      "text": "Firestore stage update failed, applying locally: Error: [SafeFirestore Error] Operation: update, Path: deals/deal-1928, UID: eKcr8xABVOR2STqPaptsMP3nAUZ2, Tenant ID: tenant_companya. Details: Missing or insufficient permissions.\n    at handleFirestoreError (http://localhost:3000/src/lib/safeFirestore.ts:142:8)\n    at updateDoc (http://localhost:3000/src/lib/safeFirestore.ts:246:3)\n    at async updateDealStage (http://localhost:3000/src/hooks/useDeals.ts:165:5)\n    at async handleSetDirectStage (http://localhost:3000/src/pages/app/DealsPage.tsx:687:4)"
     }
   ]
 }

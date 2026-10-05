@@ -586,6 +586,14 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
 
     return (
       <div className="group">
+        {/*
+          A11y fix (axe "nested-interactive", 8 serious nodes on /app/map): the group
+          header used to be a <div role="button"> that *contained* the Enable/Disable
+          All <button>. role=button may not have interactive descendants, so the inner
+          control was unreachable as a distinct accessible node. The header is now a
+          real <button> and the batch control is its sibling, which also removes the
+          e.target!==e.currentTarget keyboard guard this structure used to need.
+        */}
         <div className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 flex items-center gap-2">
           <button
             type="button"
@@ -597,7 +605,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             {icon}
             <span className="truncate">{groupName}</span>
             <span className={cn(
-              "text-[10px] font-semibold px-1.5 py-0.2 rounded-full font-mono shrink-0",
+              "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0",
               activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800"
             )}>
               {activeInGroupCount}/{layersToRender.length}

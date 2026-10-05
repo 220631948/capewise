@@ -1,0 +1,95 @@
+{
+  "vitals": {
+    "lcp": {
+      "value": 33540,
+      "element": "P",
+      "cls": "text-base text-surface-300 leading-relaxed font-light"
+    },
+    "cls": 0.0003,
+    "longTaskCount": 14,
+    "longTasks": [
+      {
+        "duration": 183
+      },
+      {
+        "duration": 275
+      },
+      {
+        "duration": 57
+      },
+      {
+        "duration": 180
+      },
+      {
+        "duration": 127
+      },
+      {
+        "duration": 3880
+      },
+      {
+        "duration": 52
+      },
+      {
+        "duration": 329
+      },
+      {
+        "duration": 206
+      },
+      {
+        "duration": 55
+      },
+      {
+        "duration": 112
+      },
+      {
+        "duration": 18301
+      }
+    ]
+  },
+  "navigation": {
+    "ttfbMs": 21,
+    "dclMs": 1140,
+    "loadMs": 2859,
+    "paints": [
+      {
+        "name": "first-paint",
+        "at": 3236
+      },
+      {
+        "name": "first-contentful-paint",
+        "at": 3236
+      }
+    ],
+    "byType": {
+      "link": {
+        "count": 3,
+        "bytes": 46545
+      },
+      "script": {
+        "count": 48,
+        "bytes": 879484
+      },
+      "other": {
+        "count": 11,
+        "bytes": 414390
+      },
+      "fetch": {
+        "count": 9,
+        "bytes": 838
+      }
+    },
+    "totalTransferBytes": 1341257
+  },
+  "cdp": {
+    "JSHeapUsedSize": 15737028,
+    "Nodes": 3160,
+    "JSEventListeners": 408,
+    "TaskDuration": 35.894126,
+    "LayoutCount": 12
+  },
+  "observed": {
+    "requests": 75,
+    "consoleErrors": 1
+  },
+  "caveat": "Absolute timings under multi-agent host load are not certification-grade; see load average captured alongside."
+}

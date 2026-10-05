@@ -67,6 +67,9 @@
  *   - 2026-09-11: Empty-state overlay is pointer-events-none — it is purely
  *     informational (icon + skeletons) and must never swallow map controls,
  *     pan/zoom gestures, or the harness zoom-in click on the default map.
+ *   - 2026-10-03 (Workspace Composition Remediation): Converted full-canvas inset-0
+ *     blocking empty state into a compact, non-occluding floating chip at top-24 with
+ *     data-overlay-id="map-empty-state" to prevent baseline viewport occlusion.
  *
  * AI AGENT NOTES:
  *   - Add new layers via registry — do not hard-code paint here beyond
@@ -80,7 +83,6 @@ import { NavigationControl, GeolocateControl, FullscreenControl, ScaleControl } 
 import { Loader2, AlertTriangle, Layers, RefreshCw, Compass, Crosshair, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
-import { Skeleton } from '@/components/ui/Skeleton';
 import { getLayer } from '@/registry/mapLayerRegistry';
 
 // ============================================================
@@ -236,8 +238,9 @@ export interface LayerFetchStatus {
 export const MapCanvasStatusOverlay: React.FC<{
   activeLayers: string[];
   emptyTitle?: string;
+  hasSelection?: boolean;
   onRetry?: (layerId: string) => void;
-}> = ({ activeLayers, emptyTitle, onRetry }) => {
+}> = ({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
   const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
   const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
 
@@ -272,7 +275,7 @@ export const MapCanvasStatusOverlay: React.FC<{
   );
   const hasActiveLayers = activeLayers.length > 0;
   const isAnyLoading = loadingLayers.length > 0 || isInitialMapLoading;
-  const isEmpty = !hasActiveLayers && !isAnyLoading;
+  const isEmpty = !hasActiveLayers && !isAnyLoading && !hasSelection;
 
   // Error banner — always surfaced when any WFS fails, with retry affordance
   const activeError = errorLayers[0];
@@ -342,7 +345,7 @@ export const MapCanvasStatusOverlay: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+          className="pointer-events-none absolute top-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
             Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
@@ -352,29 +355,14 @@ export const MapCanvasStatusOverlay: React.FC<{
 
       {/* Empty state when no layers visible and not loading */}
       {isEmpty && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-surface-50/60 dark:bg-surface-950/60 p-6 backdrop-blur-[1px]">
-          <div className="w-full max-w-md rounded-2xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-6 shadow-xl">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary-500/10 border border-primary-500/20">
-              <Layers className="h-6 w-6 text-primary-500" />
-            </div>
-            <h3 className="mt-4 text-center text-sm font-semibold text-surface-900 dark:text-surface-50">
-              {emptyTitle ?? 'No layers visible'}
-            </h3>
-            <p className="mt-1 text-center text-xs leading-relaxed text-surface-600 dark:text-surface-400">
-              Enable a layer from the left panel to start exploring cadastre, zoning, and land-use overlays. Parcel boundaries and zoning fills will render here with full thematic styling.
-            </p>
-            <div className="mt-4 space-y-2">
-              <Skeleton className="h-9 w-full rounded-xl" />
-              <div className="grid grid-cols-3 gap-2">
-                <Skeleton className="h-20 rounded-xl" />
-                <Skeleton className="h-20 rounded-xl" />
-                <Skeleton className="h-20 rounded-xl" />
-              </div>
-            </div>
-            <p className="mt-3 text-center text-[10px] font-mono uppercase tracking-widest text-surface-500">
-              Cadastre · Zoning · Land use · Infrastructure · Environment · Risk · Transport
-            </p>
-          </div>
+        <div
+          data-overlay-id="map-empty-state"
+          className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md"
+        >
+          <Layers className="h-4 w-4 text-primary-500 shrink-0" />
+          <span className="text-xs font-medium text-surface-700 dark:text-surface-300">
+            {emptyTitle ?? 'Basemap mode • Enable layers in Property Intelligence panel'}
+          </span>
         </div>
       )}
     </>

@@ -37,6 +37,7 @@
  * CHANGE NOTES:
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3).
+ *   - 2026-10-03 (Workspace Composition Remediation): Attached data-overlay-id="map-status-hud" for deterministic bottom-left telemetry docking.
  *
  * AI AGENT NOTES:
  *   - Always label CRS as EPSG:4326 (statutory DB boundary)
@@ -79,6 +80,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
   return (
     <div
       style={style}
+      data-overlay-id="map-status-hud"
       className={cn(
         'absolute bottom-4 left-4 z-20 flex flex-col items-start gap-1.5 pointer-events-auto select-none',
         className

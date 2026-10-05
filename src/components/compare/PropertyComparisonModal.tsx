@@ -61,7 +61,7 @@ export const PropertyComparisonModal: React.FC = () => {
 
   if (isMinimized) {
     return (
-      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-[100] bg-surface-50 rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5">
+      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-dock bg-surface-50 rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5">
         <div className="flex items-center gap-2">
           <div className="p-1.5 bg-primary-100 text-primary-700 rounded-full animate-pulse">
             <Scale className="w-4 h-4" />
@@ -70,7 +70,7 @@ export const PropertyComparisonModal: React.FC = () => {
         </div>
         <p className="text-xs text-surface-500 hidden sm:block">Select another property to compare</p>
         <div className="flex items-center gap-2 pl-4 border-l border-surface-200">
-          <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-600 hover:bg-primary-700 text-white rounded-full px-4">
+          <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
             Compare
           </Button>
           <button onClick={clearCompare} className="p-1 hover:bg-surface-200 rounded-full text-surface-400 transition-colors">
@@ -83,7 +83,7 @@ export const PropertyComparisonModal: React.FC = () => {
 
   // Render a dual pane for exactly 2 or more items (up to 4, but we focus on dual for this UX pattern)
   return (
-    <div className="fixed inset-0 bg-surface-950/80 backdrop-blur-md flex items-center justify-center z-[100] animate-in fade-in duration-300 p-6">
+    <div className="fixed inset-0 bg-surface-950/80 backdrop-blur-md flex items-center justify-center z-modal animate-in fade-in duration-300 p-6">
       <div className="bg-surface-50 border border-surface-200 rounded-3xl shadow-2xl flex flex-col w-full max-w-6xl max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-300">
         
         {/* Header */}
