@@ -1598,6 +1598,17 @@ Return JSON only.`;
   });
 
   app.post('/api/spatial-analyze', async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
     
@@ -2851,32 +2862,47 @@ Your answers MUST adhere to the following rules:
   }
 
   app.post('/api/auth/seed-if-empty', async (req, res) => {
-    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
-    // Given the difficulty of redirecting internal routes in express easily, 
-    // we'll just check existence here, then execute the seeding logic block
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Seeding is disabled in production' });
+    }
     const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    try {
-        const usersSnap = await db.collection('users').limit(1).get();
-        if (!usersSnap.empty) {
-            return res.json({ seeded: false, message: "Database already seeded" });
-        }
-        
-        // --- SEED LOGIC (simplified and adapted) ---
-        const tenantId = 'tenant_companya';
-        await db.collection('tenants').doc(tenantId).set({
-          id: tenantId,
-          name: "Company A",
-          status: "active",
-          createdAt: FieldValue.serverTimestamp()
-        }, { merge: true });
+    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-        const usersToCreate = [
-          { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: 'CapeWise_Admin_2026!', role: 'super_admin', isSuperAdmin: true, tenantId: null, displayName: 'System SuperAdmin' },
-          { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: 'TenantAdmin_2026!', role: 'tenant_admin', isSuperAdmin: false, tenantId: tenantId, displayName: 'Organization Admin' },
-          { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: 'StandardUser_2026!', role: 'standard_user', isSuperAdmin: false, tenantId: tenantId, displayName: 'Standard User' }
-        ];
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for seed operation' });
+    }
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+      if (!isSuper) {
+        return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
+      }
+
+      const usersSnap = await db.collection('users').limit(1).get();
+      if (!usersSnap.empty) {
+        return res.json({ seeded: false, message: "Database already seeded" });
+      }
+
+      // --- SEED LOGIC ---
+      const tenantId = 'tenant_companya';
+      await db.collection('tenants').doc(tenantId).set({
+        id: tenantId,
+        name: "Company A",
+        status: "active",
+        createdAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+
+      const superPass = process.env.SUPER_ADMIN_PASSWORD || crypto.randomBytes(16).toString('hex');
+      const tenantAdminPass = process.env.TENANT_ADMIN_PASSWORD || crypto.randomBytes(16).toString('hex');
+      const standardPass = process.env.STANDARD_USER_PASSWORD || crypto.randomBytes(16).toString('hex');
+
+      const usersToCreate = [
+        { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: superPass, role: 'super_admin', isSuperAdmin: true, tenantId: null, displayName: 'System SuperAdmin' },
+        { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: tenantAdminPass, role: 'tenant_admin', isSuperAdmin: false, tenantId: tenantId, displayName: 'Organization Admin' },
+        { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: standardPass, role: 'standard_user', isSuperAdmin: false, tenantId: tenantId, displayName: 'Standard User' }
+      ];
 
         for (const u of usersToCreate) {
              try {
@@ -5549,7 +5575,18 @@ Your answers MUST adhere to the following rules:
     const { noteId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      const noteDoc = await db.collection('property_notes').doc(noteId).get();
+      if (!noteDoc.exists) {
+        return res.status(404).json({ error: 'Property note not found' });
+      }
+      const noteData = noteDoc.data();
+      if (!isSuper && noteData?.userUid !== decodedToken.uid) {
+        return res.status(403).json({ error: 'Forbidden: Cannot delete property note belonging to another user' });
+      }
+
       await deletePropertyNote(noteId, db);
       res.json({ success: true });
     } catch (err: any) {
@@ -6831,7 +6868,20 @@ Your answers MUST adhere to the following rules:
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (role && !ASSIGNABLE_ROLES.includes(role)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+
+      const callerRole = decodedToken.role || 'standard_user';
+      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      if (role === 'super_admin' && !isSuper) {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
+      }
+
+      const targetRole = isSuper ? (role || 'tenant_admin') : (decodedToken.role || role || 'tenant_admin');
 
       console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
 

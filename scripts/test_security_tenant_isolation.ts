@@ -133,6 +133,36 @@ async function main() {
     true
   );
 
+  assertEqual(
+    'contract/spatial-analyze-auth-verified',
+    serverCode.includes("app.post('/api/spatial-analyze'") &&
+    serverCode.includes("Unauthorized: Missing ID token"),
+    true
+  );
+
+  assertEqual(
+    'contract/onboard-rbac-and-role-allowlist',
+    serverCode.includes("app.post('/api/onboard'") &&
+    serverCode.includes("ASSIGNABLE_ROLES.includes(role)") &&
+    serverCode.includes("Forbidden: Only super_admin can assign super_admin role"),
+    true
+  );
+
+  assertEqual(
+    'contract/seed-if-empty-auth-and-production-guard',
+    serverCode.includes("app.post('/api/auth/seed-if-empty'") &&
+    serverCode.includes("Seeding is disabled in production") &&
+    serverCode.includes("Forbidden: Seeding requires super_admin privilege"),
+    true
+  );
+
+  assertEqual(
+    'contract/delete-note-ownership-verified',
+    serverCode.includes("app.delete('/api/db/property-notes/:noteId'") &&
+    serverCode.includes("Forbidden: Cannot delete property note belonging to another user"),
+    true
+  );
+
   // Firestore Rules Contract Verification Tests
   const firestoreRules = fs.readFileSync('firestore.rules', 'utf8');
   assertEqual(
@@ -144,6 +174,24 @@ async function main() {
   assertEqual(
     'contract/firestore-verified-locations-ownership-update',
     firestoreRules.includes("request.resource.data.get('verifiedBy', '') == request.auth.uid"),
+    true
+  );
+
+  assertEqual(
+    'contract/firestore-property-notes-tenant-scoped',
+    firestoreRules.includes("match /property_notes/{noteId}"),
+    true
+  );
+
+  assertEqual(
+    'contract/firestore-field-observations-tenant-scoped',
+    firestoreRules.includes("match /field_observations/{obsId}"),
+    true
+  );
+
+  assertEqual(
+    'contract/firestore-property-leads-tenant-scoped',
+    firestoreRules.includes("match /property_leads/{leadId}"),
     true
   );
 

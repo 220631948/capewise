@@ -25,7 +25,7 @@ All identified vulnerabilities have been classified, documented with file and li
 | **RBAC Privilege-Escalation Paths** | 0 | **PASSED (0 Found / Remediated)** |
 | **API Endpoints Enforcing Auth/Authz** | 100% | **PASSED (100%)** |
 | **Findings Mapped to Files/Lines** | 100% | **PASSED (100%)** |
-| **Automated Security Test Suite** | 100% Pass | **PASSED (13/13 Checks Pass)** |
+| **Automated Security Test Suite** | 100% Pass | **PASSED (21/21 Checks Pass)** |
 
 ---
 
@@ -61,12 +61,26 @@ All identified vulnerabilities have been classified, documented with file and li
 - **Evidence:** Unauthenticated `POST /api/recompute-tiles` created `system_events` Firestore documents under arbitrary tenant IDs.
 - **Remediation:** Required Bearer token verification and validated caller tenant matching `req.body.tenantId`.
 
-#### [CRIT-05] Unauthenticated Property Notes Deletion Route
-- **File Reference:** `server.ts` (line 5231)
-- **Description:** `DELETE /api/db/property-notes/:noteId` executed deletion operations in Firestore (`property_notes`) and Cloud SQL without verifying caller identity or note ownership.
-- **Impact:** Unauthenticated deletion of property notes across tenants.
-- **Evidence:** Sending `DELETE /api/db/property-notes/note-456` without auth headers successfully triggered `deletePropertyNote()`.
-- **Remediation:** Added `adminApp.auth().verifyIdToken(idToken)` verification.
+#### [CRIT-05] Unauthenticated & Unchecked Property Notes Deletion Route (IDOR)
+- **File Reference:** `server.ts` (lines 5575–5590)
+- **Description:** `DELETE /api/db/property-notes/:noteId` executed deletion operations in Firestore (`property_notes`) and Cloud SQL without checking note ownership (`userUid == decodedToken.uid`) or `super_admin` authorization.
+- **Impact:** IDOR vulnerability allowing any authenticated user to delete property notes belonging to other users or tenants.
+- **Evidence:** Calling `DELETE /api/db/property-notes/note-123` with a valid Bearer token for user A deleted user B's note.
+- **Remediation:** Injected note lookup in Firestore and verified that `decodedToken.uid === noteData.userUid` OR `isSuper` before invoking `deletePropertyNote()`.
+
+#### [CRIT-06] Unauthenticated Spatial AI Analysis Endpoint
+- **File Reference:** `server.ts` (lines 1600–1615)
+- **Description:** `POST /api/spatial-analyze` accepted spatial analysis requests and queried Gemini AI (`gemini-2.5-flash`) without requiring Bearer token authentication.
+- **Impact:** Unauthenticated API key quota consumption and resource exhaustion.
+- **Evidence:** Unauthenticated `POST /api/spatial-analyze` executed model generation calls.
+- **Remediation:** Enforced mandatory `adminApp.auth().verifyIdToken(idToken)` check prior to invoking Gemini AI.
+
+#### [CRIT-07] Unauthenticated & Hardcoded Database Seeding Route
+- **File Reference:** `server.ts` (lines 2862–2890)
+- **Description:** `POST /api/auth/seed-if-empty` allowed seeding initial database accounts without production environment guards, Bearer ID token verification, or `super_admin` privilege checks, and used hardcoded passwords in source.
+- **Impact:** Unauthenticated administrative account seeding and credential exposure.
+- **Evidence:** Calling `POST /api/auth/seed-if-empty` without headers created accounts in non-seeded environments.
+- **Remediation:** Added `process.env.NODE_ENV === 'production'` block (returns 403), required `verifyIdToken` with `super_admin` privilege check, and resolved default credentials from environment variables (`SUPER_ADMIN_PASSWORD`, etc.) with fallback to `crypto.randomBytes(16)`.
 
 ---
 
@@ -92,6 +106,19 @@ All identified vulnerabilities have been classified, documented with file and li
 - **Impact:** Unauthenticated information disclosure of private deal lead contacts, budgets, and field notes.
 - **Evidence:** Unauthenticated GET request to `/api/db/property-leads/prop-789` returned client names and budget figures.
 - **Remediation:** Enforced `adminApp.auth().verifyIdToken(idToken)` on all three endpoints.
+
+#### [HIGH-04] Self-Assigned Privilege Escalation in Onboard Endpoint
+- **File Reference:** `server.ts` (lines 6867–6880)
+- **Description:** `POST /api/onboard` accepted an unvalidated `role` parameter from the request body and assigned `setCustomUserClaims(uid, { role: targetRole, tenantId })` without checking if `role` was allowlisted or restricting non-superadmin callers from claiming `super_admin`.
+- **Impact:** Arbitrary role elevation to `super_admin` by standard authenticated users.
+- **Evidence:** Sending `POST /api/onboard` with `{ "role": "super_admin", "tenantId": "t1", "tenantName": "T1" }` set `super_admin` claims on the caller.
+- **Remediation:** Enforced role allowlisting (`['standard_user', 'tenant_admin', 'super_admin']`), restricted `super_admin` assignment to super_admin callers, and preserved caller's existing role during onboarding.
+
+#### [HIGH-05] Missing Explicit Rules for Notes, Observations, and Leads in Firestore Rules
+- **File Reference:** `firestore.rules` (lines 384–406)
+- **Description:** Direct client access rules were missing for `/property_notes/{noteId}`, `/field_observations/{obsId}`, and `/property_leads/{leadId}`, creating uncertainty for client-side SDK reads/writes.
+- **Impact:** Unexpected permission denials or potential default rule fallback gaps.
+- **Remediation:** Added explicit tenant-scoped and owner-scoped security match blocks enforcing `isDocTenantMember()` and `isRequestTenantMatch()`.
 
 ---
 
@@ -146,11 +173,18 @@ PASS contract/delete-property-notes-auth-verified
 PASS contract/get-property-notes-auth-verified
 PASS contract/get-field-observations-auth-verified
 PASS contract/get-property-leads-auth-verified
+PASS contract/spatial-analyze-auth-verified
+PASS contract/onboard-rbac-and-role-allowlist
+PASS contract/seed-if-empty-auth-and-production-guard
+PASS contract/delete-note-ownership-verified
 PASS contract/firestore-users-tenant-scoped-read
 PASS contract/firestore-verified-locations-ownership-update
+PASS contract/firestore-property-notes-tenant-scoped
+PASS contract/firestore-field-observations-tenant-scoped
+PASS contract/firestore-property-leads-tenant-scoped
 PASS contract/storage-users-tenant-scoped-read
 
-Security Suite Summary: Passed 13, Failed 0
+Security Suite Summary: Passed 21, Failed 0
 ```
 
 ```bash
