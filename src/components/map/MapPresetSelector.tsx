@@ -232,7 +232,13 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
 
       {isOpen && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
+          <div
+            role="button"
+            tabIndex={-1}
+            aria-label="Close presets dropdown"
+            className="fixed inset-0 z-40 focus:outline-none"
+            onClick={() => setIsOpen(false)}
+          />
           <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-950 border border-surface-800 rounded-xl shadow-2xl p-4 z-50 text-surface-200 flex flex-col gap-3 font-sans">
             <div className="flex items-center justify-between border-b border-surface-900 pb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-surface-400 flex items-center gap-1.5 font-mono">
