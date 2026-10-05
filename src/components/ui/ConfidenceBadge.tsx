@@ -1,53 +1,84 @@
 /**
  * ============================================================
  * FILE: src/components/ui/ConfidenceBadge.tsx
- * PURPOSE: Render data confidence provenance.
+ * PURPOSE: Render data confidence provenance badge with visual tier icons,
+ *          accessible screen reader labels, and WCAG AA contrast.
  * ============================================================
  */
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { DataConfidenceTier } from '@/types/confidence';
+import { ShieldCheck, Cpu, AlertTriangle, HelpCircle } from 'lucide-react';
 
 interface ConfidenceBadgeProps {
-  tier: DataConfidenceTier;
+  tier: DataConfidenceTier | string;
   source?: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | string;
+  showIcon?: boolean;
   className?: string;
 }
 
-export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({ tier, source, size = 'sm', className }) => {
-  const getTierStyles = (t: DataConfidenceTier) => {
+export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
+  tier,
+  source,
+  size = 'sm',
+  showIcon = true,
+  className,
+}) => {
+  const normalizedTier = typeof tier === 'string' ? tier.toUpperCase() : tier;
+
+  const getTierConfig = (t: string) => {
     switch (t) {
       case DataConfidenceTier.VERIFIED:
-        return 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+      case 'VERIFIED':
+        return {
+          styles: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+          icon: ShieldCheck,
+        };
       case DataConfidenceTier.COMPUTED:
-        return 'border-blue-500/20 bg-blue-500/10 text-blue-700 dark:text-blue-300';
+      case 'COMPUTED':
+        return {
+          styles: 'border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-300',
+          icon: Cpu,
+        };
       case DataConfidenceTier.ESTIMATED:
-        return 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300';
+      case 'ESTIMATED':
+        return {
+          styles: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+          icon: AlertTriangle,
+        };
       case DataConfidenceTier.UNAVAILABLE:
-        return 'border-gray-500/20 bg-gray-500/10 text-gray-700 dark:text-gray-300';
+      case 'UNAVAILABLE':
       default:
-        return 'border-gray-500/20 bg-gray-500/10 text-gray-700 dark:text-gray-300';
+        return {
+          styles: 'border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300',
+          icon: HelpCircle,
+        };
     }
   };
 
-  const getSizeStyles = (s: 'sm' | 'md') => {
-    return s === 'md' ? 'px-2 py-0.5 text-xs' : 'px-1 py-0 text-[9px]';
+  const getSizeStyles = (s: string) => {
+    return s === 'md' ? 'px-2 py-0.5 text-xs gap-1' : 'px-1.5 py-0.5 text-[9px] gap-0.5';
   };
+
+  const config = getTierConfig(normalizedTier);
+  const Icon = config.icon;
+  const iconSize = size === 'md' ? 'h-3.5 w-3.5' : 'h-2.5 w-2.5';
 
   return (
     <span
       role="status"
-      aria-label={`Confidence tier: ${tier}`}
-      title={source ? `Source: ${source}` : `Tier: ${tier}`}
+      aria-label={`Confidence tier: ${normalizedTier}`}
+      title={source ? `Provenance source: ${source} (${normalizedTier})` : `Confidence tier: ${normalizedTier}`}
       className={cn(
-        'inline-flex items-center justify-center rounded-full border font-bold uppercase tracking-wider',
-        getTierStyles(tier),
+        'inline-flex items-center justify-center rounded-full border font-bold uppercase tracking-wider shadow-xs transition-colors',
+        config.styles,
         getSizeStyles(size),
         className
       )}
     >
-      {tier}
+      {showIcon && <Icon className={cn('shrink-0', iconSize)} aria-hidden="true" />}
+      <span>{tier}</span>
     </span>
   );
 };
