@@ -5725,8 +5725,8 @@ Your answers MUST adhere to the following rules:
       if (adminApp && adminApp.auth) {
         try {
           await adminApp.auth().verifyIdToken(idToken);
-        } catch {
-          // Token verification fallback in dev mode
+        } catch (authErr: any) {
+          return res.status(401).json({ error: "Unauthorized: Invalid or expired ID token" });
         }
       }
       
