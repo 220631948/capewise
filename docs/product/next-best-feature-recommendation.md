@@ -9,7 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Executive analysis of application architecture and roadmap priorities
- *   - Justify selection of "Multi-Parcel Site Assembly & Cadastral Consolidation Studio" (Backlog CW-PLN-005 / CPTO Strategic Action #1)
+ *   - Justify selection of "Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges" (Backlog P0-2)
  *   - Document full dependency map, unambiguous acceptance criteria, risk matrix, testing strategy, and rollout plan
  *
  * ARCHITECTURE ROLE:
@@ -21,16 +21,14 @@
  *   - 3. Comprehensive Dependency Map
  *   - 4. Testable & Unambiguous Acceptance Criteria
  *   - 5. Technical Risk Assessment & Mitigation Matrix
- *   - 6. Multi-Tier Testing Strategy
- *   - 7. Release, Validation, & Rollback Strategy
+ *   - 6. Testing Strategy
+ *   - 7. Release & Rollout Plan (Validation & Rollback)
  *
  * DEPENDENCIES:
  *   - docs/product/implementation-roadmap.md
  *   - docs/product/product-backlog-matrix.md
- *   - docs/architecture/cpto-strategic-recommendations.md
- *   - src/services/siteAssemblyService.ts
- *   - src/components/map/selection/MultiParcelPortfolioSummary.tsx
- *   - src/services/planning/capewise-quality.regression.test.ts
+ *   - ARCHITECTURE.md
+ *   - HANDOVER.md
  * ============================================================
  */
 
@@ -38,96 +36,87 @@
 
 ## Executive Summary
 
-This document presents a comprehensive analysis of the current CapeWise application architecture, system roadmap (`docs/product/implementation-roadmap.md`, `docs/product/product-backlog-matrix.md`, `docs/product/feature-backlog.md`), and Chief Product & Technology Officer briefing (`docs/architecture/cpto-strategic-recommendations.md`).
+This document presents a comprehensive analysis of the current CapeWise application architecture and implementation roadmap (`docs/product/implementation-roadmap.md`, `docs/product/product-backlog-matrix.md`, `ARCHITECTURE.md`).
 
-Following the successful completion of Priority P0 capabilities (Enhanced Search Autocomplete with SG26 keys & zoning badges, 500m Catchment Scanners, Flood Risk Surface Indicators, and Statutory CoCT Rates Integration), the single **"Next Best Feature"** to deliver next with highest commercial ROI and minimal technical risk is:
+Based on evaluation of user workflows, operational risk, technical dependencies, and immediate business ROI, the single **"Next Best Feature"** to deliver next is:
 
-> **Multi-Parcel Site Assembly & Cadastral Consolidation Studio (`CW-PLN-005` / CPTO Strategic Action #1)**
+> **Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys & Statutory Zoning Badges (Backlog P0-2)**
 
 ---
 
 ## 1. Architecture & Implementation Roadmap Analysis
 
 ### Current Application Architecture State
-- **Frontend Stack**: React 19, MapLibre GL JS 6.6 vector canvas, Tailwind CSS 4, Radix UI, Framer Motion, and `@turf/turf` 7.4.0 (tree-shaken modular `@turf/union`, `@turf/area`, `@turf/length`).
-- **Backend API**: Express 5 on Azure App Service (`capewise-fd-dev-api.azurewebsites.net`), Firebase Auth ID Bearer Token verification (`verifyIdToken`), and Firestore NoSQL multi-tenant state storage.
-- **GIS & Cadastre Engine**: WGS84 EPSG:4326 (`[longitude, latitude]`) canonical coordinate order enforced across all services and Turf operations. Offline-first IndexedDB cadastre cache (`searchOfflineCadastre`, 0ms latency) backed by CoCT Open Data API endpoints.
-- **Statutory Rules & Rates Engine**: DMS 2015 zoning scheme parameter resolver (`ZoningEnvelopeMassingService.ts`) and CoCT General Valuation FY2025 municipal rates scorecard (`coctFY2025()`).
+- **Frontend Stack**: React 19, MapLibre GL JS 6.6 vector canvas, Tailwind CSS 4, Radix UI, Framer Motion, and Turf.js.
+- **Backend API**: Express 5 on Azure App Service (`capewise-fd-dev-api.azurewebsites.net`), Firebase Auth, and Firestore persistence.
+- **Cadastre & Search Layer**: Dual-tier caching combining an offline-first IndexedDB cadastre store (`searchOfflineCadastre`, 0ms latency), live City of Cape Town Open Data feature endpoints (`searchCCTParcels`), and Algolia search.
+- **Domain Foundation**: `src/types/domain.ts` enforces EPSG:4326 `[longitude, latitude]` WGS84 coordinate invariants, branded `ParcelId`/`ErfId` types, and canonical 26-character Surveyor-General key generation via `formatSyntheticSg26(erfNumber, allotment?, portion?, remainder?)`.
 
-### Roadmap Alignment
-- **Phase Status**: Phase 1 (Agent-Core Skeleton + POC 6), Phase 2 (Evidence Engine), Phase 3 (Environmental Intelligence), and Phase 3.5 (Neighborhood Profile) are completed and hardened.
-- **Product Backlog Priority**: Area 2 & Backlog Item `CW-PLN-005` (Multi-Parcel Site Assembly & Consolidation Studio) is designated as **CPTO Strategic Action #1** in `docs/architecture/cpto-strategic-recommendations.md`.
-- **Target Persona & Business Impact**: Real estate developers, REIT acquisition managers, and municipal urban planners routinely assemble 2 to 5 contiguous ERF parcels into a single development scheme. Enabling 1-click boundary dissolve (`mergeParcelGeometries`), combined statutory GFA/bulk calculation, and blended valuation scorecards unlocks enterprise-tier subscriptions (R15,000–R45,000/month).
+### Roadmap Alignment (`docs/product/implementation-roadmap.md` & `product-backlog-matrix.md`)
+- **Phase Alignment**: Phase 1 (Agent-Core Skeleton + POC 6) and Phase 2 (Evidence & Multi-Source Queries) are complete.
+- **Product Backlog Priority**: Area 1 (Property Search & Cadastre) is identified as **Priority P0-2** in `docs/product/product-backlog-matrix.md`.
+- **User Workflow Impact**: Search is the primary entry point for 100% of property analysts, land surveyors, and urban planners entering the platform. Giving users instant 26-character SG keys and statutory zoning pills inside the type-ahead dropdown resolves parcel ambiguity before map transition.
 
 ---
 
-## 2. Identified "Next Best Feature" & Strategic ROI
+## 2. Identified "Next Best Feature" & ROI Justification
 
-### Selected Feature: Multi-Parcel Site Assembly & Cadastral Consolidation Studio (`CW-PLN-005`)
+### Selected Feature: Enhanced Autocomplete Search with Instant SG26 & Zoning Badges
 
 | Dimension | Assessment |
 | :--- | :--- |
-| **Capability** | Multi-select adjacent cadastral parcels on the map canvas (via Shift+Click or lasso/box tool), dissolve boundaries via client-side `@turf/union`, and compute consolidated land extent ($m^2$/ha), combined statutory GFA ($m^2$), FAR lift, total municipal valuation (GV2025 R-value), and statutory rates scorecards in the inspection drawer (`MultiParcelPortfolioSummary.tsx`, `SiteAssemblyStudio.tsx`). |
-| **User Value** | **Extremely High (10/10)** — Reduces multi-parcel site assembly feasibility analysis from hours in spreadsheets to <30 seconds on the interactive map canvas. Unlocks enterprise accounts. |
-| **Technical Risk** | **Minimal (2/10)** — 0 database schema or migration changes required. Consumes existing modular Turf.js geometry functions (`@turf/union`, `@turf/area`, `@turf/length`) already present in `src/services/siteAssemblyService.ts`. |
-| **ROI Ratio** | **Highest Commercial ROI in Roadmap** — Delivers a defendable competitive advantage over static listing platforms (Lightstone, Property24) with minimal engineering risk. |
+| **Capability** | Surface 26-character Surveyor-General (SG26) keys (`C0160000...`) and statutory zoning pills (`SR1`, `GB1`, `GR4`, `MU1`) directly within search type-ahead prediction dropdowns (`PlacesAutocompleteInput.tsx`, `OmniSearchPalette.tsx`, `useErfSearch.ts`). |
+| **User Value** | **Extremely High (9.5/10)** — Land surveyors and GIS analysts identify parcels by SG26 codes and zoning rights. Instant visual feedback eliminates wrong parcel selection and reduces search iteration cycles. |
+| **Technical Risk** | **Minimal (1/10)** — 0 backend schema changes. Consumes existing normalized properties on `ParcelRecord`/`ErfRecord` generated by `useErfSearch.ts` and `searchOfflineCadastre`. |
+| **ROI Ratio** | **Highest ROI in Backlog** — Delivers immediate utility to all user personas with zero infrastructure overhead. |
 
 ---
 
-## 3. Comprehensive Dependency Map
+## 3. Dependency Map
 
 ```
-                               ┌──────────────────────────────────────────────────┐
-                               │           MapLibre GL Vector Canvas              │
-                               │        (src/pages/app/MapPage.tsx)               │
-                               └────────────────────────┬─────────────────────────┘
-                                                        │
-                                                        ▼
-                               ┌──────────────────────────────────────────────────┐
-                               │      Multi-Parcel Selection Handler & UI         │
-                               │(src/components/map/selection/                    │
-                               │ MultiParcelPortfolioSummary.tsx)                 │
-                               └────────────────────────┬─────────────────────────┘
-                                                        │
-                                                        ▼
-                               ┌──────────────────────────────────────────────────┐
-                               │        GIS Site Assembly Calculation Engine      │
-                               │      (src/services/siteAssemblyService.ts)       │
-                               │   mergeParcelGeometries / calculateScenarioBulk  │
-                               └────────────────────────┬─────────────────────────┘
-                                                        │
-                      ┌─────────────────────────────────┴─────────────────────────────────┐
-                      ▼                                                                   ▼
-┌──────────────────────────────────────────┐                             ┌──────────────────────────────────────────┐
-│      Turf.js Geometric Engine            │                             │   CoCT Statutory Zoning & Rates Engine   │
-│  (@turf/union, @turf/area, @turf/length) │                             │(ZoningEnvelopeMassingService / coctFY2025)│
-└──────────────────────────────────────────┘                             └──────────────────────────────────────────┘
-                                                        │
-                                                        ▼
-                               ┌──────────────────────────────────────────────────┐
-                               │       Automated Regression Test Suite            │
-                               │(src/services/planning/                           │
-                               │ capewise-quality.regression.test.ts)             │
-                               └──────────────────────────────────────────────────┘
+                             ┌──────────────────────────────────────────────┐
+                             │          City of Cape Town Cadastre          │
+                             │  (Offline Cadastre IDB / CCT Open Data API)  │
+                             └──────────────────────┬───────────────────────┘
+                                                    │
+                                                    ▼
+                             ┌──────────────────────────────────────────────┐
+                             │             src/types/domain.ts              │
+                             │   formatSyntheticSg26(erfNumber, suburb)     │
+                             └──────────────────────┬───────────────────────┘
+                                                    │
+                                                    ▼
+                             ┌──────────────────────────────────────────────┐
+                             │          src/hooks/useErfSearch.ts           │
+                             │ (Populates sg26Code, zoning, suburb, center) │
+                             └──────────────────────┬───────────────────────┘
+                                                    │
+                   ┌────────────────────────────────┴────────────────────────────────┐
+                   ▼                                                                 ▼
+┌──────────────────────────────────────┐                           ┌──────────────────────────────────────┐
+│  Search Typeahead Dropdown UI        │                           │  capewise-quality.regression.test.ts │
+│  (SG26 Badge + Zoning Pill)          │                           │  (Cadastre & Search Assertions)      │
+└──────────────────────────────────────┘                           └──────────────────────────────────────┘
 ```
 
 ---
 
-## 4. Testable & Unambiguous Acceptance Criteria
+## 4. Unambiguous & Testable Acceptance Criteria
 
-1. **Multi-Parcel Selection & Boundary Union**:
-   - For 2 or more selected parcel polygons, `mergeParcelGeometries(parcels)` must execute a topological union via `@turf/union` with `featureCollection` inputs, returning a single outer boundary geometry feature.
-   - For non-contiguous parcel selections, the engine must fall back to arithmetic area summation without throwing unhandled exceptions or returning `NaN`.
+1. **SG26 Key Rendering**:
+   - For any parcel search result containing an Erf number and suburb, the autocomplete suggestion item must render the 26-character SG26 canonical key (e.g. `C0160000000010290000000000`) in a monospace badge.
+   - Truncated display format on narrow viewports: `SG: C016...[ERF]` with full SG26 key visible via tooltip (`title="Surveyor-General Key: C016..."`).
 
-2. **Aggregated Valuation & Statutory Bulk Mathematics**:
-   - Combined portfolio valuation (`totalValuation`) must equal the exact sum of `valuationZar` across selected parcels.
-   - Total land extent (`totalExtent`) must be formatted in hectares (`ha`) when $\ge 10,000\text{ m}^2$, and square meters ($\text{m}^2$) otherwise.
-   - Blended rate per m² (`blendedRatePerSqm`) must be calculated as `Math.round(totalValuation / totalExtent)` when `totalExtent > 0`, returning `0` when `totalExtent === 0`.
-   - Proposed rezoning scenarios (e.g. As-Is SR1 vs Proposed MU1) must compute permissible GLA, FAR, height, unit yield, required parking bays, and CoCT monthly property rates using statutory tariff factors ($0.0063$ residential, $0.0126$ commercial).
+2. **Statutory Zoning Pill Rendering**:
+   - When zoning metadata is present (e.g., `SR1`, `GB1`, `GR4`, `MU1`), a visual zoning pill badge must be displayed adjacent to the Erf/Address title.
+   - Zoning pills must use semantic contrast tokens (`bg-surface-200 text-surface-800 border-surface-300`) meeting WCAG 2.1 AA guidelines.
 
-3. **Rendering & Performance Invariants**:
-   - Polygon union computation and portfolio KPI re-calculation must complete within $<16\text{ ms}$ per frame for up to 10 selected parcels.
-   - All monetary figures must be formatted in South African Rand (`R X,XXX,XXX`).
+3. **Fallback & Graceful Handling**:
+   - For non-parcel hits (e.g. postal area codes `area-code-8001` or geocoded street addresses `geocode-...`), the search dropdown must render standard category tags without breaking or displaying `undefined`.
+
+4. **Performance Invariant**:
+   - Type-ahead render latency must remain < 16ms per frame during keypress filtering from local IndexedDB offline cadastre cache.
 
 ---
 
@@ -135,33 +124,32 @@ Following the successful completion of Priority P0 capabilities (Enhanced Search
 
 | Technical Risk | Impact | Likelihood | Mitigation Strategy |
 | :--- | :--- | :--- | :--- |
-| **Concave / Self-Intersecting Polygon Kinks** | Medium | Low | Wrap `@turf/union` in `try/catch` block inside `siteAssemblyService.ts`, accumulating fallback area sum if union fails. |
-| **Disjoint Non-Contiguous Selections** | Low | Low | Fall back gracefully to multi-polygon aggregation and exact arithmetic area summation. |
-| **Missing / Null Property Attributes** | Low | Low | Defensive numerical fallbacks (`typeof p.valuationZar === 'number' ? p.valuationZar : 0`). |
-| **TypeScript Arithmetic Operator Mismatch** | Low | Low | Guard zoning count and percentage calculations with explicit numeric conversion (`countVal / totalVal`). |
+| **Missing / Malformed SG26 Code** | Low | Low | Defensive fallback using `formatSyntheticSg26(erfNumber, suburb)` from `src/types/domain.ts`. |
+| **Search Dropdown UI Overflow** | Medium | Low | Use `truncate` utility and flex layout controls to prevent text wrapping on mobile viewports. |
+| **Zero-result / Latency Spike** | Low | Low | Offline-first cadastre index (`searchOfflineCadastre`) provides 0ms responses before live API calls. |
 
 ---
 
-## 6. Multi-Tier Testing Strategy
+## 6. Testing & Verification Strategy
 
-1. **Automated Quality Regression Suite**:
-   - Execute `pnpm run test:quality` (`tsx src/services/planning/capewise-quality.regression.test.ts`).
-   - Assertion #37 (`planning/site-assembly-cadastral-consolidation`) validates multi-parcel topological union, combined land extent math, statutory bulk calculations, and scenario lift deltas.
+1. **Automated Regression Suite**:
+   - Execute `npx tsx src/services/planning/capewise-quality.regression.test.ts`.
+   - Test suite `cadastre/sg26-code-length-and-formatting` asserts SG26 26-character length, `C016` Cape Town prefix, and synthetic record metadata.
 
 2. **Static Analysis & Type Checking**:
-   - Run `pnpm run lint` and `npx tsc --noEmit` to verify 0 TypeScript build errors.
+   - Run `npm run lint` (`eslint src/ && tsc --noEmit`) to guarantee zero TypeScript or ESLint errors.
 
 ---
 
-## 7. Release, Validation, & Rollback Plan
+## 7. Release & Rollout Plan
 
-### Pre-Flight Validation
-- Confirm clean build execution via `pnpm run build`.
-- Verify all 41 automated regression assertions pass cleanly (`pnpm run test:quality`).
+### Validation Phase
+- Verify clean build via `npm run build`.
+- Execute all 33+ automated regression tests.
 
 ### Rollout Strategy
-- Continuous deployment via existing pipeline (Azure App Service for Express backend, Firebase Hosting for React SPA).
-- Zero-downtime client-side bundle deployment.
+- Continuous deployment via existing pipeline (Azure App Service for backend, Firebase Hosting for static SPA).
+- Zero-downtime client bundle update.
 
 ### Rollback Strategy
-- Immediate Git rollback (`git revert HEAD`) if client-side rendering anomalies occur in legacy browser WebGL contexts.
+- Immediate Git rollback to previous commit (`HEAD~1`) if client-side rendering issues emerge on legacy browsers.

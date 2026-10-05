@@ -1013,11 +1013,11 @@ async function main(): Promise<void> {
     const parcelA: AssembledParcel = {
       id: 'p1',
       erfNumber: '1029',
-      address: '5 Retreat Road',
       suburb: 'Cafda Village',
-      zoningCode: 'SR1',
+      municipality: 'City of Cape Town',
+      currentZoning: 'SR1',
       areaSqm: 540,
-      valuationZar: 1850000,
+      currentValuationZar: 1850000,
       geometry: {
         type: 'Feature',
         properties: {},
@@ -1031,11 +1031,11 @@ async function main(): Promise<void> {
     const parcelB: AssembledParcel = {
       id: 'p2',
       erfNumber: '1030',
-      address: '7 Retreat Road',
       suburb: 'Cafda Village',
-      zoningCode: 'SR1',
+      municipality: 'City of Cape Town',
+      currentZoning: 'SR1',
       areaSqm: 520,
-      valuationZar: 1800000,
+      currentValuationZar: 1800000,
       geometry: {
         type: 'Feature',
         properties: {},
