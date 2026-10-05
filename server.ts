@@ -4150,6 +4150,16 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/property/enrichment/:propertyId', async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
+    }
+
     const { propertyId } = req.params;
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
