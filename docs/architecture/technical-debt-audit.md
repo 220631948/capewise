@@ -111,9 +111,9 @@ Analysis of production client assets output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier | Status |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
-| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
+| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB -> 7.0 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | **RESOLVED** |
 | **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | Documented / In Progress |
-| **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
+| **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | **RESOLVED** |
 | **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-07** | Lazy Load / Code Split Heavy Client PDF Libraries (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
@@ -131,11 +131,11 @@ Analysis of production client assets output:
 *   **Description:** `ReportPreflightService.ts` imported Node's native `crypto` module, triggering Vite externalization warnings during client builds.
 *   **Action Taken:** Implemented `sha256Sync` pure TypeScript isomorphic helper in `src/utils/cryptoUtils.ts` and updated `ReportPreflightService.ts`. Verified 0 build warnings.
 
-### Opportunity 2: Optimize Express Server Bundle Size (`dist/server.cjs`)
+### Opportunity 2: Optimize Express Server Bundle Size (`dist/server.cjs`) (COMPLETED)
 *   **Category:** Performance / Server Architecture
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** `dist/server.cjs` is 18.7 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
-*   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and container startup overhead.
+*   **Description:** `dist/server.cjs` was 18.7 MB because esbuild bundled heavy node dependencies inline.
+*   **Action Taken:** Updated `package.json` build script to externalize server-side Node dependencies (`@google/genai`, `@azure/storage-blob`, `@google-cloud/bigquery`, `firebase-admin`, `pg`, `drizzle-orm`, `pdf-lib`, `express`). Reduced `dist/server.cjs` to 7.0 MB and build time to 760ms.
 
 ### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md`
 *   **Category:** Documentation Integrity
