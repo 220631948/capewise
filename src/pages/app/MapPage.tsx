@@ -4205,7 +4205,7 @@ export const MapPage = () => {
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             <div 
               id="floating-gis-controls" 
-              style={isRightDrawerActive && typeof window !== 'undefined' && window.innerWidth >= 768 ? { right: `${desktopWidth + 16}px` } : { right: '16px' }}
+              style={{ right: '16px' }}
               className="absolute top-16 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
