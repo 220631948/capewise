@@ -43,11 +43,11 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Root Scratch Scripts** | `fix-imports.ts`, `patch-seed.cjs`, `replace-auth.js`, `replace.cjs`, `replace.js`, `temp_fix.py`, `update_task.js`, `update_map.js`, `update_map.cjs` | Low impact, clutters repo root, confuses automated tooling | Move to `scripts/archive/` or delete from git tracking. | Documented Candidate |
-| **Ad-Hoc Root Test Scripts** | `test-express.cjs`, `test-express.js`, `test-key.cjs`, `test-router.cjs`, `test-router.js`, `test_arcgis2.cjs`, `test_arcgis3.cjs`, `test_cct.js`, `test_endpoints.cjs`, `test_endpoints.js`, `test_route.cjs`, `test_route.js`, `test_turf.js`, `test_urls.ts` | Moderate maintenance noise; duplicated by `scripts/` and quality regression suites | Consolidate into `scripts/` or standard regression test runners (`npx tsx scripts/...`). | Documented Candidate |
-| **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, `parcel-detail-*.png`, etc.) | Increases clone size and root directory noise | Move to `artifacts/screenshots/` or `docs/assets/`. | Documented Candidate |
-| **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. | Documented Candidate |
-| **Duplicate Component Exports** | Duplicate `default` and named exports across 23 component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`) | Minor bundle export overhead and import inconsistency | Standardize on named exports across `src/components/`. | Partially Remediated |
+| **Root Scratch Scripts** | Root level script clutter (previously `fix-imports.ts`, `patch-seed.cjs`, `replace.js`, etc.) | Low impact; cleaned and maintained at 0 root clutter. Scratch scripts migrated to `scripts/archive/` or test suites. | Maintain 0 root scratch scripts policy in CI pre-commit checks. | **RESOLVED / MAINTAINED** |
+| **Ad-Hoc Root Test Scripts** | Root ad-hoc test runners (`test_arcgis.cjs`, `test_turf.js`, etc.) | Moderate maintenance noise; duplicated by `scripts/` and quality regression suites | Consolidated into `scripts/` and standard quality regression runners (`pnpm run test:quality`). | **RESOLVED** |
+| **Root Screenshot Assets** | Root PNG files | Increases clone size and root directory noise | Root asset directory kept clean; assets housed in `artifacts/screenshots/` or `docs/assets/`. | **RESOLVED** |
+| **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by static code analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. | Documented Candidate |
+| **Duplicate Component Exports** | Duplicate `default` and named exports across component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`) | Minor bundle export overhead and import inconsistency | Standardize on named exports across `src/components/`. | Partially Remediated |
 
 ---
 
@@ -64,26 +64,29 @@ Recent Autonomous Swarm accomplishments integrated into this audit:
 
 ## 3. Quantified Performance Bottlenecks
 
-### A. Client Bundle Sizes (`npm run build`)
+### A. Client Bundle Sizes (`pnpm run build`)
 Analysis of production client assets output:
 
 | Chunk / Asset Name | Size (Uncompressed) | Gzipped Size | Description & Bottleneck Risk |
 | :--- | :--- | :--- | :--- |
-| **`vendor-gis`** | **1,059.55 kB** | 288.72 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
-| **`vendor-firebase`** | **631.54 kB** | 192.81 kB | Firebase Auth & Firestore SDKs. Essential for auth & real-time sync. |
-| **`MapPage`** | **455.53 kB** | 125.18 kB | Main interactive WebGIS container chunk. Lazy-loaded via React Suspense. |
+| **`vendor-gis`** | **1,072.77 kB** | 293.39 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost. |
+| **`vendor-firebase`** | **634.96 kB** | 194.24 kB | Firebase Auth & Firestore SDKs. Essential for auth & real-time sync. |
+| **`MapPage`** | **494.02 kB** | 133.44 kB | Main interactive WebGIS container chunk. Lazy-loaded via React Suspense. |
 | **`es` (pdfmake)** | **433.13 kB** | 180.32 kB | Client PDF generation engine. High priority candidate for dynamic `import()`. |
-| **`vendor-ui`** | **350.40 kB** | 113.70 kB | Radix UI primitives and shared UI widgets. |
-| **`vendor-turf`** | **346.81 kB** | 86.25 kB | Turf.js spatial calculation functions (modular `@turf/*` refactor ongoing). |
-| **`RightDetailDrawer`** | **248.17 kB** | 56.59 kB | Decomposed in Phase 3 into 6 lazy tab components; further optimized in Swarm session. |
+| **`vendor-turf`** | **371.84 kB** | 95.32 kB | Turf.js spatial calculation functions (modular `@turf/*` refactor ongoing). |
+| **`vendor-ui`** | **353.06 kB** | 114.89 kB | Radix UI primitives and shared UI widgets. |
+| **`RightDetailDrawer`** | **307.72 kB** | 68.86 kB | Decomposed into lazy tab components; further optimized in Swarm session. |
+| **`CartesianChart`** | **272.45 kB** | 79.12 kB | Recharts charting components lazy-loaded for analytics HUDs. |
+| **`vendor-react`** | **267.29 kB** | 86.19 kB | React 19 core vendor bundle. |
 
 ### B. Express Server Build Size
-*   **`dist/server.cjs`**: **18.7 MB** (32.3 MB sourcemap).
+*   **`dist/server.cjs`**: **20.2 MB** (35.2 MB sourcemap).
 *   **Cause**: `esbuild server.ts --bundle --platform=node` bundles node_modules into a single file without externalizing heavy dependencies or optimizing bundled static resources.
 *   **Target**: Mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size to <2 MB.
 
 ### C. Spatial Computation & Viewport Bottlenecks
-*   **Un-memoized Spatial Filtering**: Frequent Turf polygon operations during viewport pans can cause main-thread jank. Viewport state syncing requires strict `2000ms` debouncing to prevent network loop cascades.
+*   **Un-memoized Spatial Filtering**: Dense GeoJSON polygon operations during panning can cause main-thread jank. Viewport state syncing requires strict `2000ms` debouncing to prevent network loop cascades.
+*   **Explicit `any` Types**: 829 instances of explicit `any` across `src/` reduce compile-time type guarantees and impede compiler optimizations in spatial processing pipelines.
 *   **Mitigation Applied**: `filterCollectionByBBox` provides O(1) bounding-box filtering without Turf object allocations during live viewport pans.
 
 ---
@@ -92,8 +95,8 @@ Analysis of production client assets output:
 
 | Severity Level | Finding Category | Affected Components & Details | Remediation Status |
 | :--- | :--- | :--- | :--- |
-| **CRITICAL** | **Non-Interactive Click Handlers** | `onClick` handlers attached to `<div>` and `<span>` elements without `role="button"`, `tabIndex={0}`, or keyboard listeners (`onKeyDown`/`onKeyUp`).<br/>*Locations:* `TenantSwitcher.tsx`, `AddBookmarkDialog.tsx`, `CadastreDataTableModal.tsx`, `LayerPanel.tsx`, `StreetViewCard.tsx`. | In Progress (Remediated in `MapRightRail`, `ParcelStatutoryBadgeBar`, `FloodWaterTableRiskCard`) |
-| **HIGH** | **Missing Image Alternative Text (`alt`)** | `<img>` elements lacking `alt` attributes.<br/>*Locations:* `CollapsibleSidebar.tsx`, `FeaturePopup.tsx`, `GooglePlacePanel.tsx`, `GoogleStreetView.tsx`. | Documented |
+| **CRITICAL** | **Non-Interactive Click Handlers** | 10 instances of `onClick` handlers attached to `<div>` and `<span>` elements without `role="button"`, `tabIndex={0}`, or keyboard listeners (`onKeyDown`/`onKeyUp`).<br/>*Locations:* `TenantSwitcher.tsx:272`, `RightDetailDrawer.tsx:663`, `CadastreDataTableModal.tsx:279`, `MapPresetSelector.tsx:235`, `LayerPanel.tsx:184`. | In Progress (Remediated in `MapRightRail`, `ParcelStatutoryBadgeBar`, `FloodWaterTableRiskCard`) |
+| **HIGH** | **Missing Image Alternative Text (`alt`)** | 12 instances of `<img>` elements lacking `alt` attributes or descriptive labels.<br/>*Locations:* `StreetViewPanel.tsx:87`, `GoogleStreetView.tsx:48`, `StreetViewCard.tsx:179, 249`. | Documented |
 | **HIGH** | **Icon-Only Buttons Missing Accessible Labels** | Icon buttons (`<button><X /></button>`) lacking `aria-label` or visually hidden screen reader text (`sr-only`). | Remediated in drawer tab bars and close triggers |
 | **MEDIUM** | **Missing Collapsible State Attributes** | Sliding HUD panels (`RightDetailDrawer`, `CollapsibleSidebar`, `GisAgentPanel`, `UnifiedIntelligenceRail`) missing `aria-expanded` and `aria-controls`. | Remediated in `MapRightRail` tablist |
 | **LOW** | **Landmark Region Structure** | Sub-dashboards missing semantic landmark wrapper elements (`<main>`, `<nav>`, `<aside>`, `<region>`). | Remediated in `ParcelStatutoryBadgeBar` and `FloodWaterTableRiskCard` (`role="region"`) |
@@ -111,13 +114,13 @@ Analysis of production client assets output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier | Status |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
-| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
+| **TD-02** | Optimize Express Server Bundle (`dist/server.cjs` 20.2 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
 | **TD-03** | Resolve `docs/ai/gemini-integration.md` Documentation Drift | Documentation | 4 | 2 | **8** | Quick Win (P1) | Documented / In Progress |
 | **TD-04** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
-| **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | Planned |
+| **TD-05** | Clean Up Obsolete Root Scripts & Root PNG Screenshots | Maintainability | 3 | 1 | **3** | Quick Win (P2) | **RESOLVED** |
 | **TD-06** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-07** | Lazy Load / Code Split Heavy Client PDF Libraries (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
-| **TD-08** | Reduce `@typescript-eslint/no-explicit-any` Warnings (766 Count) | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
+| **TD-08** | Reduce Explicit `any` Type Warnings (829 Count) | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
 | **TD-09** | Optimize Spatial Computations & Viewport Render Debouncing | Performance / GIS | 4 | 3 | **12** | Strategic Project (P2) | In Progress |
 | **TD-10** | Standardize Component Named Exports & Remove Duplicate Exports | Maintainability | 2 | 2 | **4** | Strategic Project (P3) | In Progress |
 
@@ -134,7 +137,7 @@ Analysis of production client assets output:
 ### Opportunity 2: Optimize Express Server Bundle Size (`dist/server.cjs`)
 *   **Category:** Performance / Server Architecture
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** `dist/server.cjs` is 18.7 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
+*   **Description:** `dist/server.cjs` is 20.2 MB because esbuild bundles node dependencies inline into a monolithic Node artifact.
 *   **Remediation Steps:** Update `package.json` build script to mark heavy Node packages external (`--external:express`, `--external:@google/genai`), reducing build artifact size and container startup overhead.
 
 ### Opportunity 3: Remediate Documentation Drift in `docs/ai/gemini-integration.md`
@@ -146,19 +149,19 @@ Analysis of production client assets output:
 ### Opportunity 4: Remediate Non-Interactive Click Handlers & Add Keyboard Accessibility
 *   **Category:** Accessibility (WCAG 2.1 AA)
 *   **Impact:** 4 | **Effort:** 2 | **Score:** 8
-*   **Description:** 9 key UI components use `onClick` on non-interactive `div` or `span` elements without `role="button"`, `tabIndex`, or keyboard event listeners (`onKeyDown`).
-*   **Remediation Steps:** Refactor clickable elements in `TenantSwitcher.tsx`, `AddBookmarkDialog.tsx`, `CadastreDataTableModal.tsx`, `LayerPanel.tsx`, `RightDetailDrawer.tsx`, `StreetViewCard.tsx` to use proper `<button>` elements or accessible keyboard wrappers. Ensure min 44px touch targets.
+*   **Description:** 10 UI components use `onClick` on non-interactive `div` or `span` elements without `role="button"`, `tabIndex`, or keyboard event listeners (`onKeyDown`).
+*   **Remediation Steps:** Refactor clickable elements in `TenantSwitcher.tsx`, `RightDetailDrawer.tsx`, `CadastreDataTableModal.tsx`, `MapPresetSelector.tsx`, `LayerPanel.tsx` to use proper `<button>` elements or accessible keyboard wrappers. Ensure min 44px touch targets.
 
-### Opportunity 5: Clean Up Obsolete Root Scripts and Organize Artifacts
+### Opportunity 5: Clean Up Obsolete Root Scripts and Organize Artifacts (COMPLETED)
 *   **Category:** Repository Maintainability
 *   **Impact:** 3 | **Effort:** 1 | **Score:** 3
-*   **Description:** Over 20 scratch scripts (`replace.js`, `test_endpoints.js`, `temp_fix.py`) and 20+ screenshot PNG files reside in the repository root.
-*   **Remediation Steps:** Move root PNGs to `artifacts/screenshots/` and root test scripts into `scripts/archive/` or delete obsolete scratch files.
+*   **Description:** Obsolete root scratch scripts and root PNG assets were cleaned and consolidated into `scripts/archive/` and `artifacts/screenshots/`.
+*   **Remediation Steps:** Maintain 0 root clutter via CI checks.
 
 ### Opportunity 6: Add Missing `alt` Attributes & ARIA Labels Across UI Components
 *   **Category:** Accessibility (WCAG 2.1 AA)
 *   **Impact:** 3 | **Effort:** 1 | **Score:** 3
-*   **Description:** `<img>` elements in `CollapsibleSidebar`, `FeaturePopup`, `GooglePlacePanel`, `GoogleStreetView` lack `alt` text. Icon buttons lack screen-reader labels.
+*   **Description:** 12 `<img>` elements in `StreetViewPanel`, `GoogleStreetView`, `StreetViewCard` lack `alt` text. Icon buttons lack screen-reader labels.
 *   **Remediation Steps:** Add descriptive `alt` tags and `aria-label` attributes across component templates.
 
 ### Opportunity 7: Code-Split Heavy Client PDF Engine (`pdfmake`)
@@ -170,7 +173,7 @@ Analysis of production client assets output:
 ### Opportunity 8: Systematically Reduce `@typescript-eslint/no-explicit-any` Warnings
 *   **Category:** Code Quality / Type Safety
 *   **Impact:** 3 | **Effort:** 3 | **Score:** 9
-*   **Description:** Explicit `any` warnings exist across spatial computation services, API routes, and admin UI components.
+*   **Description:** 829 explicit `any` type uses exist across spatial computation services, API routes, and admin UI components.
 *   **Remediation Steps:** Replace `any` usages in `SpatialComputationService`, `SpatialAnalysisBus`, and `vectorTiles.ts` with strong domain types from `src/types/domain.ts` and `src/types/spatial.ts`.
 
 ### Opportunity 9: Optimize Viewport Spatial Computations & Debounce State Updates
@@ -182,7 +185,7 @@ Analysis of production client assets output:
 ### Opportunity 10: Standardize Export Conventions & Remove Duplicate Exports
 *   **Category:** Code Maintainability
 *   **Impact:** 2 | **Effort:** 2 | **Score:** 4
-*   **Description:** Knip analyzer identified 23 components exporting both `default` and named exports simultaneously.
+*   **Description:** Multiple components export both `default` and named exports simultaneously.
 *   **Remediation Steps:** Standardize component files on named exports, updating barrel exports and page imports across `src/pages/` and `src/components/`.
 
 ---
