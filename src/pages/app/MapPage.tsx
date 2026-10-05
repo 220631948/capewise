@@ -65,6 +65,9 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-10-04 (app-map QA Gate 1 P2): isPanelExpanded initializes from
+ *     matchMedia('(min-width: 1024px)') — slide-over sheet starts closed on
+ *     tablet/mobile so map + toolbar controls are usable on load.
  *   - 2026-10-04 (app-map QA F1): Basemap-mode pill shows only when zero
  *     layers are active (was: hid only for VECTOR/EE ids, so planning
  *     overlays showed a false "No analytical layers active").
@@ -535,7 +538,14 @@ export const MapPage = () => {
   }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [desktopWidth, setDesktopWidth] = useState(360);
-  const [isPanelExpanded, setIsPanelExpanded] = useState(true);
+  // Panel starts expanded on desktop (>=1024px, the WorkspacePanelLayout
+  // slide-over threshold) and collapsed on smaller viewports so the map
+  // and toolbar controls are usable on load (app-map QA Gate 1 P2).
+  const [isPanelExpanded, setIsPanelExpanded] = useState<boolean>(() =>
+    typeof window === 'undefined'
+      ? true
+      : window.matchMedia('(min-width: 1024px)').matches
+  );
   const [panelWidth, setPanelWidth] = useState(320);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
