@@ -434,3 +434,24 @@ Perf trace (`/app/map`, desktop, no throttle): **LCP 4,552ms** (TTFB 57ms + rend
 - Branch is behind trunk by 3 (rebase at PR time); coordination comment for `fix/map-workspace-composition-remediation` still has no PR target; 12 Dependabot alerts untouched (report-only); demotiles glyph/sprite regression untouched (report-only).
 - Lighthouse runs after the last two redeploys are single-run except desktop `/app/map` (documented deviation from 3-run median convention).
 - Phase B deep items (seeded-login matrix, SAS upload, admin guard, CoCT CORS fix-or-document) deferred; local `:3020` boot + canvas + health + emulator reachability verified only.
+
+---
+
+# Engagement 2026-10-04 (cont.) — Gate 1 zone audit + auth matrix (verify-only lane)
+
+**Context:** parallel agent landed 67-file zone decomposition (`MapCanvasZone/Search/Status/Tools`, registry +329 with Primary/Contextual/Search ids, Escape hook, spatial worker) on `fix/map-workspace-composition-remediation`; `release/unified-sync-2026-10-04` cherry-picked QA fixes; PR #301 merged (`630546c`). This lane: verification only, no duplicate systems.
+
+## Gate 1 findings
+
+- **Cherry-pick fidelity PASS.** Release tree contains all QA fixes semantically: F6 XHR patch, F2 select id, F5 empty states, F1 zero substring fallbacks + pill `activeLayers.length === 0`, #310 hook above early return.
+- **F9 fix present on composition branch, ABSENT from preview bundle** (proven: fallback string missing from served `MapPage-Bv2UQzFf.js`; dist rebuilt 18:07 without it). 3D toggle on preview crashes into boundary (reproduced 2×). Earlier "engage OK" observation retracted as unreliable — do not cite. Owners rebuild; verify after.
+- **Overlap matrix (preview zone build, S0 default):** 1920 CLEAR/CLEAR · 1440 CLEAR/CLEAR, no h-overflow · 768 covered-until-dismiss → CLEAR · 390 covered-until-dismiss → CLEAR, no h-overflow. Root cause: slide-over sheet (`WorkspacePanelLayout.tsx:474-501`) default-OPEN at ≤1024px (backdrop + sheet legitimately modal; issue is default state, not a stuck shield). **P2 fix approved + implemented + locally verified** on isolated branch `fix/qa-p2-sheet-default-closed` (`f16c8e0`: `isPanelExpanded` initializes from `matchMedia('(min-width: 1024px)')`; tsc/eslint clean; 390px load → sheet closed): **unpushed, awaiting owner disposition.**
+- **Toolbar Legend toggle exonerated** (controls HUD mini-legend correctly).
+- **Preview CORS (environmental):** Azure blocks preview origin (`/api/health`, `/api/seed-if-empty` fail) → preview is guest-only; auth checks localized.
+- **Auth matrix (local :3000 + emulators, user `qa-standard@companya.com`):** sign-in → `/app/map` redirect PASS; live canvas PASS; P2 holds (sheet closed @390). **Firestore rules verified by probe:** foreign-id create DENIED, uid-less create DENIED, own-uid+uid-field create ALLOWED (`user_profiles`, L167-177 + `isRequestUidMatch`). F4 residual CLOSED. (Probe doc `user_profiles/utassAP6…` left in emulator scratch — emulator-local only.)
+- **Dev-environment note:** parallel-agent HMR churn caused transient `504 Outdated Optimize Dep` on `/sign-in` lazy import; resolved by `:3000` restart. `pkill`-by-pattern once killed the main server (restored, verified 200).
+- **F3:** user applied (taken on word; effect not independently observable from logs).
+
+## Open (unchanged + new)
+
+- F9 preview rebuild + verification (owners). P2 branch disposition (merge/cherry-pick by owners). Rebase ownership stays with branch owners. SAS upload + admin-guard UI checks still open. Mobile Lighthouse single-run deviations stand.
