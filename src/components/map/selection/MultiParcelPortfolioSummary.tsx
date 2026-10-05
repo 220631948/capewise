@@ -206,7 +206,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           </span>
           <div className="flex flex-wrap gap-1.5">
             {Object.entries(stats.zoningCounts).map(([zone, count]) => {
-              const pct = Math.round((count / stats.count) * 100);
+              const countVal = typeof count === 'number' ? count : 0;
+              const totalVal = stats.count > 0 ? stats.count : 1;
+              const pct = Math.round((countVal / totalVal) * 100);
               return (
                 <div
                   key={zone}
@@ -214,7 +216,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                 >
                   <span className="font-bold">{zone}</span>
                   <span className="text-surface-400 dark:text-surface-500">•</span>
-                  <span>{count} ({pct}%)</span>
+                  <span>{countVal} ({pct}%)</span>
                 </div>
               );
             })}

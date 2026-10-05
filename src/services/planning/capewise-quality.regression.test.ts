@@ -95,6 +95,8 @@ import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMas
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
 import { formatSyntheticSg26 } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
+import { mergeParcelGeometries, calculateScenarioBulk, computeScenarioComparison } from '../siteAssemblyService';
+import type { AssembledParcel } from '../../types/siteAssembly';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -1004,6 +1006,64 @@ async function main(): Promise<void> {
     assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
     assert.equal(dryRisk.hasStatutoryWarning, false);
     assert.equal(dryRisk.hasWaterTableAlert, false);
+  });
+
+  // 37. Multi-Parcel Site Assembly & Cadastral Consolidation Engine (CW-PLN-005)
+  await check('planning/site-assembly-cadastral-consolidation', () => {
+    const parcelA: AssembledParcel = {
+      id: 'p1',
+      erfNumber: '1029',
+      address: '5 Retreat Road',
+      suburb: 'Cafda Village',
+      zoningCode: 'SR1',
+      areaSqm: 540,
+      valuationZar: 1850000,
+      geometry: {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4875, -34.0545], [18.4879, -34.0545], [18.4879, -34.0549], [18.4875, -34.0549], [18.4875, -34.0545]]],
+        },
+      },
+    };
+
+    const parcelB: AssembledParcel = {
+      id: 'p2',
+      erfNumber: '1030',
+      address: '7 Retreat Road',
+      suburb: 'Cafda Village',
+      zoningCode: 'SR1',
+      areaSqm: 520,
+      valuationZar: 1800000,
+      geometry: {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4879, -34.0545], [18.4883, -34.0545], [18.4883, -34.0549], [18.4879, -34.0549], [18.4879, -34.0545]]],
+        },
+      },
+    };
+
+    // Test topological union & combined extent math
+    const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries([parcelA, parcelB]);
+    assert.ok(mergedGeometry !== null, 'Merged geometry must be produced');
+    assert.ok(combinedAreaSqm > 0, `Combined area must be positive, got ${combinedAreaSqm}`);
+
+    // Test scenario bulk math: As-Is SR1 vs Proposed MU1 rezoning
+    const asIsBulk = calculateScenarioBulk(combinedAreaSqm, 'SR1');
+    assert.equal(asIsBulk.zoningCode, 'SR1');
+    assert.equal(asIsBulk.permissibleGlaSqm, combinedAreaSqm); // FAR = 1.0
+
+    const proposedBulk = calculateScenarioBulk(combinedAreaSqm, 'MU1');
+    assert.equal(proposedBulk.zoningCode, 'MU1');
+    assert.ok(proposedBulk.permissibleGlaSqm > asIsBulk.permissibleGlaSqm, 'MU1 proposed GLA must exceed SR1 baseline');
+
+    // Test scenario comparison lift
+    const comparison = computeScenarioComparison(asIsBulk, proposedBulk);
+    assert.ok(comparison.glaDeltaSqm > 0, 'Bulk lift delta GLA must be positive');
+    assert.ok(comparison.glaPercentageLift > 0, 'Bulk lift percentage must be positive');
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
