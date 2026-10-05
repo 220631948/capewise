@@ -46,17 +46,27 @@
  */
 import { area as turfArea, intersect as turfIntersect, featureCollection as turfFeatureCollection, kinks as turfKinks } from '@turf/turf';
 
+// Module-level caches for PERF TRACK (Bolt ⚡)
+// WeakMap entries auto-garbage collect with their geometry objects.
+const aabbCache = new WeakMap<object, [number, number, number, number] | null>();
+// Bounded Map cache for stringified GeoJSON parsing to prevent redundant JSON.parse calls.
+const jsonGeomCache = new Map<string, any>();
+const JSON_GEOM_CACHE_LIMIT = 2000;
+
 /**
  * Computes Axis-Aligned Bounding Box [minLng, minLat, maxLng, maxLat] from GeoJSON geometry coordinates
- * without Turf.js feature allocations.
+ * without Turf.js feature allocations. WeakMap cached for O(1) repeated checks.
  */
 function computeAABB(geom: any): [number, number, number, number] | null {
-  if (!geom) return null;
+  if (!geom || typeof geom !== 'object') return null;
 
   // Fast path: pre-computed bbox property on GeoJSON object
   if (Array.isArray(geom.bbox) && geom.bbox.length >= 4) {
     return [geom.bbox[0], geom.bbox[1], geom.bbox[2], geom.bbox[3]];
   }
+
+  const cached = aabbCache.get(geom);
+  if (cached !== undefined) return cached;
 
   let minLng = Infinity;
   let minLat = Infinity;
@@ -93,8 +103,11 @@ function computeAABB(geom: any): [number, number, number, number] | null {
     walk(geom.coordinates);
   }
 
-  if (minLng === Infinity || minLat === Infinity) return null;
-  return [minLng, minLat, maxLng, maxLat];
+  const result: [number, number, number, number] | null =
+    minLng === Infinity || minLat === Infinity ? null : [minLng, minLat, maxLng, maxLat];
+
+  aabbCache.set(geom, result);
+  return result;
 }
 
 export function isFeatureInBBox(
@@ -117,7 +130,15 @@ export function isFeatureInBBox(
 
     let parsedGeom = geometry;
     if (typeof geometry === 'string') {
-      parsedGeom = JSON.parse(geometry);
+      let cached = jsonGeomCache.get(geometry);
+      if (!cached) {
+        if (jsonGeomCache.size >= JSON_GEOM_CACHE_LIMIT) {
+          jsonGeomCache.clear();
+        }
+        cached = JSON.parse(geometry);
+        jsonGeomCache.set(geometry, cached);
+      }
+      parsedGeom = cached;
     }
 
     if (!parsedGeom || !parsedGeom.type) return true;
