@@ -66,7 +66,19 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
   return (
     <div className={cn("group relative overflow-hidden rounded-xl border border-surface-200 bg-surface-50 shadow-sm transition-all hover:shadow-md", className)}>
-      <div className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden" onClick={() => setIsInteractive(true)}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label="Activate interactive street view"
+        className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+        onClick={() => setIsInteractive(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setIsInteractive(true);
+          }
+        }}
+      >
         <AnimatePresence mode="wait">
           {error ? (
             <motion.div 
@@ -92,7 +104,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             >
               <img 
                 src={streetViewUrl} 
-                alt="Street View" 
+                alt="Property Street View"
                 className={cn(
                   "h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                 )}
