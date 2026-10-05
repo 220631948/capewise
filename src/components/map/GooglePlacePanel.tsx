@@ -97,7 +97,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                 {place.photos && place.photos.length > 0 ? (
                     <img 
                         src={`/api/maps/places/photo/${place.photos[0].name.split('/').pop()}?maxwidth=800`} 
-                        alt={place.displayName?.text}
+                        alt={place.displayName?.text || 'Place photo'}
                         className="w-full h-full object-cover opacity-60"
                         onError={(e) => (e.currentTarget.style.display = 'none')}
                     />

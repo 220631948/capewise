@@ -61,8 +61,7 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isAuth() && (
         request.auth.token.get('superadmin', false) == true ||
-        request.auth.token.get('role', '') == 'super_admin' ||
-        request.auth.token.get('email', '') == 'fdavids0214@gmail.com'
+        request.auth.token.get('role', '') == 'super_admin'
       );
     }
 
@@ -379,6 +378,30 @@ service cloud.firestore {
       allow create: if isRequestTenantMatch();
       allow update: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
       allow delete: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Property Notes (tenant-scoped) ───────────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocTenantMember() || isDocOwner();
+      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
+      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Field Observations (tenant-scoped) ──────────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocTenantMember() || isDocOwner();
+      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
+      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Leads (tenant-scoped) ──────────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocTenantMember() || isDocOwner();
+      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
+      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocOwner() || isSuperAdmin();
     }
 
     // ─── Diagnostics ─────────────────────────────────────────────────
