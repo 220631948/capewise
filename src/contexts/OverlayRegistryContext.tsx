@@ -38,7 +38,8 @@
  * ============================================================
  */
 
-import React, { createContext, useContext, useState, useMemo, ReactNode } from 'react';
+import React, { createContext, useContext, useMemo, ReactNode } from 'react';
+import { useOverlayRegistry as useOverlayStore } from '@/store/overlayRegistryStore';
 
 export type OverlayId = 
   | 'detail_drawer' 
@@ -60,20 +61,61 @@ interface OverlayRegistryContextType {
 const OverlayRegistryContext = createContext<OverlayRegistryContextType | undefined>(undefined);
 
 export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [activeOverlayId, setActiveOverlayId] = useState<OverlayId | null>(null);
+  const activeMajor = useOverlayStore((s) => s.activeMajorOverlay);
+  const setActiveMajor = useOverlayStore((s) => s.setActiveMajorOverlay);
+  const activeTool = useOverlayStore((s) => s.activePrimaryTool);
+  const setActiveTool = useOverlayStore((s) => s.setActivePrimaryTool);
+  const isLegendExpanded = useOverlayStore((s) => s.isLegendExpanded);
+  const setLegendExpanded = useOverlayStore((s) => s.setLegendExpanded);
+
+  // Map Zustand store state to Context OverlayId
+  const activeOverlayId: OverlayId | null = useMemo(() => {
+    if (activeMajor === 'right-drawer') return 'detail_drawer';
+    if (activeMajor === 'gis-agent') return 'agent_studio';
+    if (activeMajor === 'similar-parcels') return 'similar_parcels';
+    if (activeTool === 'draw') return 'draw_tools';
+    if (isLegendExpanded) return 'legend';
+    return null;
+  }, [activeMajor, activeTool, isLegendExpanded]);
 
   const openOverlay = (id: OverlayId) => {
-    setActiveOverlayId(id);
+    switch (id) {
+      case 'detail_drawer':
+        setActiveMajor('right-drawer');
+        break;
+      case 'agent_studio':
+        setActiveMajor('gis-agent');
+        break;
+      case 'similar_parcels':
+        setActiveMajor('similar-parcels');
+        break;
+      case 'draw_tools':
+        setActiveTool('draw');
+        break;
+      case 'legend':
+        setLegendExpanded(true);
+        break;
+    }
   };
 
   const closeOverlay = (id?: OverlayId) => {
     if (!id || activeOverlayId === id) {
-      setActiveOverlayId(null);
+      if (id === 'draw_tools') {
+        setActiveTool('none');
+      } else if (id === 'legend') {
+        setLegendExpanded(false);
+      } else {
+        setActiveMajor('none');
+      }
     }
   };
 
   const toggleOverlay = (id: OverlayId) => {
-    setActiveOverlayId(prev => (prev === id ? null : id));
+    if (activeOverlayId === id) {
+      closeOverlay(id);
+    } else {
+      openOverlay(id);
+    }
   };
 
   const isOverlayActive = (id: OverlayId) => {
@@ -81,10 +123,10 @@ export const OverlayRegistryProvider: React.FC<{ children: ReactNode }> = ({ chi
   };
 
   const hasLargeOverlayOpen = useMemo(() => {
-    return activeOverlayId === 'detail_drawer' || 
-           activeOverlayId === 'agent_studio' || 
-           activeOverlayId === 'similar_parcels';
-  }, [activeOverlayId]);
+    return activeMajor === 'right-drawer' || 
+           activeMajor === 'gis-agent' || 
+           activeMajor === 'similar-parcels';
+  }, [activeMajor]);
 
   const value = useMemo(() => ({
     activeOverlayId,

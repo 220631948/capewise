@@ -329,7 +329,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
     window.addEventListener('maps-diagnostic-update', handleUpdate);
     window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-    const interval = setInterval(updateMetrics, 2000);
+    const interval = isOpen ? setInterval(updateMetrics, 2000) : null;
 
     return () => {
       isMounted = false;
@@ -337,7 +337,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       if (updateTimer) clearTimeout(updateTimer);
       window.removeEventListener('maps-diagnostic-update', handleUpdate);
       window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
     };
   }, [isOpen]);
 

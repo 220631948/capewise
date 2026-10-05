@@ -4,8 +4,8 @@
  * PURPOSE:
  *   Toggle control that switches the map's UnifiedBaseStyle between
  *   canonical basemap options (roadmap, satellite, hybrid, terrain,
- *   dark, streets) shared across LayerPanel, MapController, and
- *   FloatingMapFAB. Sits on top of the map for quick visual context.
+ *   dark, streets) shared across LayerPanel and MapController (FloatingMapFAB retired).
+ *   Sits on top of the map for quick visual context.
  *
  * RESPONSIBILITIES:
  *   - Present canonical basemap options from BASE_STYLES (registry)
