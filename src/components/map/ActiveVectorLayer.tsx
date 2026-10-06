@@ -70,6 +70,7 @@ import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
+import { resolveApiUrl } from '../../utils/apiConfig';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
@@ -232,7 +233,7 @@ export const ActiveVectorLayer: React.FC<{
       <Source
         id={`src-${layerId}`}
         type="vector"
-        tiles={[`${window.location.origin}/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`]}
+        tiles={[resolveApiUrl(`${window.location.origin}/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`)]}
         minzoom={config.minzoom}
         maxzoom={config.maxzoom}
       >

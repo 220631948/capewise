@@ -399,6 +399,7 @@ import { useDeals } from "@/hooks/useDeals";
 import { FifteenMinuteCityService } from "@/services/planning/FifteenMinuteCityService";
 import { ClimateResilienceService } from "@/services/planning/ClimateResilienceService";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
+import { resolveApiUrl } from "@/utils/apiConfig";
 
 /**
  * Map a toolbar DrawMode onto a MapboxDraw instance.
@@ -4825,7 +4826,7 @@ export const MapPage = () => {
           <Source
             id="contours-src"
             type="vector"
-            tiles={["/api/tiles/contours/{z}/{x}/{y}.pbf"]}
+            tiles={[resolveApiUrl("/api/tiles/contours/{z}/{x}/{y}.pbf")]}
             minzoom={10}
             maxzoom={20}
           >
@@ -5019,7 +5020,7 @@ export const MapPage = () => {
         
         {/* Dynamic Property Price Heatmap Layer */}
         {showPriceHeatmap && (
-          <Source id="price-heatmap-source" type="vector" tiles={['/api/tiles/properties/{z}/{x}/{y}.pbf']} maxzoom={14}>
+          <Source id="price-heatmap-source" type="vector" tiles={[resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')]} maxzoom={14}>
              <Layer 
                id="price-heatmap-layer"
                type="heatmap"
