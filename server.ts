@@ -3144,6 +3144,19 @@ Your answers MUST adhere to the following rules:
   app.post('/api/property/context/enrich', async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+
+    // Authentication check: Require valid Bearer token if Admin is initialized
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (adminApp && adminApp.auth) {
+      if (!idToken) {
+        return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+      }
+      try {
+        await adminApp.auth().verifyIdToken(idToken);
+      } catch (authErr: any) {
+        return res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
+      }
+    }
     
     const { propertyId, lat, lng, categories, radius = 1000 } = req.body;
 

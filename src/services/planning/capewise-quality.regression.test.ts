@@ -404,6 +404,16 @@ async function main(): Promise<void> {
     assert.ok(block.includes('Only administrators can view auth diagnostics'), 'auth-diagnostics must enforce admin RBAC check');
   });
 
+  // 14d. Property context enrichment route authentication
+  await check('api/property-context-enrich-auth', () => {
+    const src = readRepo('server.ts');
+    const routeAnchor = src.indexOf("app.post('/api/property/context/enrich'");
+    assert.ok(routeAnchor > 0, '/api/property/context/enrich route missing');
+    const routeBlock = src.slice(routeAnchor, routeAnchor + 1200);
+    assert.ok(routeBlock.includes('verifyIdToken'), '/api/property/context/enrich must verify Bearer ID token');
+    assert.ok(routeBlock.includes('Unauthorized: Missing ID token'), '/api/property/context/enrich must 401 on missing ID token');
+  });
+
   // 15. Role escalation denial pinned in Firestore rules.
   await check('rules/anti-escalation-pinned', () => {
     const rules = readRepo('firestore.rules');
