@@ -2627,10 +2627,6 @@ Your answers MUST adhere to the following rules:
       const callerClaims = callerUser.customClaims || {};
       let role = callerClaims.role || decodedToken.role;
 
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-
       const isSuper = role === 'super_admin' || role === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
       const isTenantAdmin = role === 'tenant_admin';
 
@@ -2875,7 +2871,7 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
       if (!isSuper) {
         return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
       }
@@ -4150,6 +4146,17 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/property/enrichment/:propertyId', async (req, res) => {
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing Bearer token" });
+
+    try {
+      if (adminApp && adminApp.auth) {
+        await adminApp.auth().verifyIdToken(idToken);
+      }
+    } catch (authErr) {
+      return res.status(401).json({ error: "Unauthorized: Invalid token" });
+    }
+
     const { propertyId } = req.params;
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
@@ -4912,7 +4919,7 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
       if (!isSuper) {
         return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
       }
@@ -6432,6 +6439,17 @@ Your answers MUST adhere to the following rules:
 
   // 14. Suburb-Wide Valuation Anomaly Scan API
   app.post('/api/valuation/anomaly-scan', planningLimiter, async (req, res) => {
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing Bearer token" });
+
+    try {
+      if (adminApp && adminApp.auth) {
+        await adminApp.auth().verifyIdToken(idToken);
+      }
+    } catch (authErr) {
+      return res.status(401).json({ error: "Unauthorized: Invalid token" });
+    }
+
     try {
       const raw = req.body || {};
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -6504,6 +6522,17 @@ Your answers MUST adhere to the following rules:
 
   // 15. MPRA Section 49 Objection Packet Synthesis API
   app.post('/api/valuation/appeal/generate-packet', planningLimiter, async (req, res) => {
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing Bearer token" });
+
+    try {
+      if (adminApp && adminApp.auth) {
+        await adminApp.auth().verifyIdToken(idToken);
+      }
+    } catch (authErr) {
+      return res.status(401).json({ error: "Unauthorized: Invalid token" });
+    }
+
     try {
       const raw = req.body || {};
       const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
@@ -7233,7 +7262,7 @@ Your answers MUST adhere to the following rules:
       const reqTenantId = reqData?.tenantId || decodedToken.tenantId;
 
       // Check access - superadmin, super_admin, or same-tenant admin
-      const isSuper = reqRole === 'superadmin' || reqRole === 'super_admin' || decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com';
+      const isSuper = reqRole === 'superadmin' || reqRole === 'super_admin' || decodedToken.isSuperAdmin === true;
       const isTenantAdmin = reqRole === 'tenant_admin' || reqRole === 'owner';
 
       // Get target user doc
@@ -7312,10 +7341,7 @@ Your answers MUST adhere to the following rules:
       const requesterUser = await adminApp.auth().getUser(requesterUid);
       const requesterClaims = requesterUser.customClaims || {};
       let role = requesterClaims.role || decodedToken.role;
-      
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      if (requesterClaims.isSuperAdmin) role = 'super_admin';
       
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can list global auth users." });
@@ -7352,10 +7378,7 @@ Your answers MUST adhere to the following rules:
       const requesterUser = await adminApp.auth().getUser(requesterUid);
       const requesterClaims = requesterUser.customClaims || {};
       let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      if (requesterClaims.isSuperAdmin) role = 'super_admin';
 
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can run user diagnostic reports." });
@@ -7576,10 +7599,7 @@ Your answers MUST adhere to the following rules:
       const requesterUser = await adminApp.auth().getUser(requesterUid);
       const requesterClaims = requesterUser.customClaims || {};
       let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      if (requesterClaims.isSuperAdmin) role = 'super_admin';
 
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can run user reconciliations." });
@@ -7700,10 +7720,7 @@ Your answers MUST adhere to the following rules:
       const requesterUser = await adminApp.auth().getUser(requesterUid);
       const requesterClaims = requesterUser.customClaims || {};
       let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      if (requesterClaims.isSuperAdmin) role = 'super_admin';
 
       if (role !== 'superadmin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only super administrators can synchronize user roles." });
@@ -7806,10 +7823,7 @@ Your answers MUST adhere to the following rules:
       const requesterUser = await adminApp.auth().getUser(requesterUid);
       const requesterClaims = requesterUser.customClaims || {};
       let role = requesterClaims.role || decodedToken.role;
-      
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
+      if (requesterClaims.isSuperAdmin) role = 'super_admin';
       
       if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
         return res.status(403).json({ error: "Only administrators can perform user pre-flight checks." });
@@ -7857,12 +7871,8 @@ Your answers MUST adhere to the following rules:
        const adminClaims = adminUser.customClaims || {};
        
        let role = adminClaims.role || decodedToken.role;
+       if (adminClaims.isSuperAdmin) role = 'super_admin';
        const adminTenantId = adminClaims.tenantId || decodedToken.tenantId;
-
-       // Support both email mappings and fallback structures
-       if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-          role = 'super_admin';
-       }
 
        if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
           console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
