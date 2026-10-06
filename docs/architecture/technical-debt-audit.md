@@ -17,7 +17,7 @@
 
 # CapeWise Technical Debt & Architecture Audit
 
-**Last Updated:** 2026-10-04
+**Last Updated:** 2026-10-05
 **Repository:** CapeWise / GeoVerity Urban Property Intelligence Platform  
 **Target Runtime:** Node 22 + React 19 + Vite 8 + Express 5 (Azure App Service / Firebase Hosting)
 **Audit Scope:** Full codebase scan (`src/`, `server.ts`, `docs/`, `scripts/`, `functions/`, `package.json`)
@@ -44,7 +44,7 @@ Recent Autonomous Swarm & Engineering Accomplishments integrated into this audit
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Unused NPM Dependency** | `@google/generative-ai@^0.24.1` in `package.json` | 0 imports in `src/` and `server.ts`; obsolete legacy package superseded by `@google/genai@^2.24.0` | Remove `@google/generative-ai` from `package.json` and `functions/package.json`. | Documented Candidate |
+| **Unused NPM Dependency** | `@google/generative-ai@^0.24.1` in `package.json` | 0 imports in `src/` and `server.ts`; obsolete legacy package superseded by `@google/genai@^2.24.0` | Removed `@google/generative-ai` from `package.json` and `functions/package.json`. | **RESOLVED** |
 | **Root Scratch Scripts & Assets** | Scratch scripts and obsolete root test files (`replace.js`, `test_endpoints.cjs`, `temp_fix.py`, etc.) | Increases clone size, clutters repo root, confuses automated tooling | Archived in `scripts/archive/`; root is clean (`eslint.config.js`, `eslint.config.ts`, `playwright.config.ts`, `server.ts`, `vite.config.ts`). | **RESOLVED** |
 | **Root Screenshot Assets** | 20+ PNG files in root (`app-admin-*.png`, `map-*.png`, etc.) | Increases clone size and root directory noise | Archived or moved to `artifacts/screenshots/` and `qa_artifacts/`. | **RESOLVED** |
 | **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. | Documented Candidate |
@@ -56,8 +56,8 @@ Recent Autonomous Swarm & Engineering Accomplishments integrated into this audit
 
 | Document Path | Document Claim | Actual Code State | Drift Severity | Remediation |
 | :--- | :--- | :--- | :--- | :--- |
-| **`README.md` Environment Table** | Environment table omits `VITE_FIREBASE_AI_*` trio (`VITE_FIREBASE_AI_LOCATION`, `VITE_FIREBASE_AI_MODEL_FLASH`, `VITE_FIREBASE_AI_MODEL_PRO`) and documents legacy `POSTGRES_URL`. | Production uses `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` for Drizzle PostgreSQL pool, plus `VITE_FIREBASE_AI_*` for client-side Firebase AI Logic. | **HIGH** | Update `README.md` environment variable reference table to reflect active Drizzle PostgreSQL and Firebase AI configuration. |
-| **`.env.example` Storage Provider** | Lists `VITE_STORAGE_PROVIDER=firebase` as default. | Production runtime relies on Azure Blob Storage (`VITE_STORAGE_PROVIDER=azure`) via short-lived SAS (`POST /api/storage/azure/sas`). Firebase Storage bucket is not provisioned. | **MEDIUM** | Update `.env.example` to set `VITE_STORAGE_PROVIDER=azure` with explicit comments detailing Azure App Service + Azure Blob production contract. |
+| **`README.md` Environment Table** | Environment table omits `VITE_FIREBASE_AI_*` trio and documents legacy `POSTGRES_URL`. | Production uses `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` for Drizzle PostgreSQL pool, plus `VITE_FIREBASE_AI_*` for client-side Firebase AI Logic. | **RESOLVED** | Updated `README.md` environment variable reference table to reflect active Drizzle PostgreSQL and Firebase AI configuration. |
+| **`.env.example` Storage Provider** | Lists `VITE_STORAGE_PROVIDER=firebase` as default. | Production runtime relies on Azure Blob Storage (`VITE_STORAGE_PROVIDER=azure`) via short-lived SAS (`POST /api/storage/azure/sas`). | **RESOLVED** | Updated `.env.example` to set `VITE_STORAGE_PROVIDER=azure` with explicit comments detailing active Azure Blob contract. |
 | **`HANDOVER.md` Infra & Routes** | Documents historical infrastructure routes and legacy endpoints. | Express 5 routes in `server.ts` are the canonical API boundaries. | **INFORMATIONAL** | Marked as historical reference in `AGENTS.md §12`. No code impact. |
 | **`docs/ai/gemini-integration.md`** | Legacy doc claimed backend was **FastAPI/Python**, frontend was **Next.js**, and local fallback was **Ollama**. | Platform uses **Express 5 (`server.ts`)** in TypeScript, **Vite 8 + React 19 SPA** frontend, and canonical `@google/genai` TypeScript SDK via Express proxy. | **RESOLVED** | Documentation completely rewritten and verified in `docs/ai/gemini-integration.md`. |
 | **Theme / Color Docs** | Legacy references to `src/theme/colors.ts` and `src/theme/capeTownPalette.ts`. | Single source of truth is `src/index.css` (Tailwind CSS 4 `@theme` & CSS variables). Parallel theme files were deleted on 2026-08-04. | **RESOLVED** | Verified in `AGENTS.md §7` and `src/index.css`. |
@@ -106,7 +106,7 @@ Analysis of production Vite client assets build output:
 
 | Finding Category | Affected Locations | Risk & Impact | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Hardcoded Municipal Rate Factors** | `/api/planning/*` routes in `server.ts` (lines 5991, 6114, 6397, 6480) and `LiveMvpGisCard.tsx` (lines 105, 137) | Divergence risk against CoCT statutory rate updates. Violates AGENTS.md §5 mandate ("always delegate to `coctFY2025()`"). | Replace inline rate factor ratios (`0.0126 : 0.0063`) with canonical `coctFY2025()` function calls. | Documented Debt |
+| **Hardcoded Municipal Rate Factors** | `/api/planning/*` routes in `server.ts` and `LiveMvpGisCard.tsx` | Divergence risk against CoCT statutory rate updates. Violates AGENTS.md §5 mandate ("always delegate to `coctFY2025()`"). | Replaced inline rate factor ratios in `server.ts` planning endpoints with canonical `coctFY2025()` function calls. | **RESOLVED** (Server endpoints) |
 | **Explicit `any` Type Annotations** | 827 warnings reported by ESLint across services, types, and utility files (e.g., `SpatialComputationService.ts`, `SpatialAnalysisBus.ts`, `vectorTiles.ts`, `firestoreDiagnostics.ts`). | Weakens TypeScript type safety and compile-time contract guarantees. | Replace `any` annotations with strong domain types from `src/types/domain.ts` and `src/types/spatial.ts`. | Ongoing |
 | **`import.meta` CJS Build Warnings** | `src/lib/firebase.ts:73` and `src/lib/adminEmails.ts:24` | `esbuild server.ts --bundle --format=cjs` outputs warnings because `import.meta` is empty in CJS output format. | Refactor environment access helpers to check `typeof process !== 'undefined'` or safe environment getters. | Planned |
 
@@ -123,11 +123,11 @@ Analysis of production Vite client assets build output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier | Status |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
-| **TD-02** | Remove Unused `@google/generative-ai` Package | Dependency Hygiene | 3 | 1 | **3** | Quick Win (P0) | Planned |
+| **TD-02** | Remove Unused `@google/generative-ai` Package | Dependency Hygiene | 3 | 1 | **3** | Quick Win (P0) | **RESOLVED** |
 | **TD-03** | Optimize Express Server Bundle (`dist/server.cjs` 18.7 MB → <2 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | Planned |
-| **TD-04** | Delegate Inline Rates in `server.ts` & `LiveMvpGisCard` to `coctFY2025()` | Domain Logic / Mandate | 4 | 2 | **8** | Quick Win (P1) | Planned |
+| **TD-04** | Delegate Inline Rates in `server.ts` & `LiveMvpGisCard` to `coctFY2025()` | Domain Logic / Mandate | 4 | 2 | **8** | Quick Win (P1) | **RESOLVED** (server.ts) |
 | **TD-05** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | Partially Remediated |
-| **TD-06** | Align `README.md` and `.env.example` with Active Drizzle & Azure Contracts | Documentation | 3 | 1 | **3** | Quick Win (P2) | Planned |
+| **TD-06** | Align `README.md` and `.env.example` with Active Drizzle & Azure Contracts | Documentation | 3 | 1 | **3** | Quick Win (P2) | **RESOLVED** |
 | **TD-07** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-08** | Code-Split / Dynamically Import Heavy Client PDF Engine (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
 | **TD-09** | Systematically Reduce `@typescript-eslint/no-explicit-any` Warnings (827 Count) | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
