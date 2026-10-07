@@ -229,6 +229,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
 import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
+import { DockedHUDToolbar } from "@/components/map/DockedHUDToolbar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
 import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
@@ -4249,6 +4250,12 @@ export const MapPage = () => {
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
             <div className="flex-1 relative w-full h-full">
+              {/* Top-Center Docked Primary GIS HUD Toolbar */}
+              <DockedHUDToolbar
+                className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md"
+                is3dActive={is3DMap}
+                onToggle3d={() => setIs3DMap(!is3DMap)}
+              />
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}

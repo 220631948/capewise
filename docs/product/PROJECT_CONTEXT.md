@@ -5,7 +5,7 @@
 - **Last Verified:** 2026-09-22 (repo inspection on `feat/property-decision-coherence-sdd`, HEAD `e399056`; `origin/main` merged in)
 - **Target Framework:** Vite 6 + React 19 + TypeScript ~5.8 + Tailwind CSS v4
 - **Audience:** Tool-agnostic (agents and humans). Facts confirmed by direct source inspection carry `(Confirmed)` + a repo-relative reference; everything else is labelled `(Inferred)` or `(Planned)`. Do not treat unlabelled prose as verified.
-- **Companion document:** `FRONTEND_APPLICATION_INTELLIGENCE.md` (36-section frontend architecture spec — routes, tokens, API surface, matrices, QA checklist).
+- **Companion document:** `docs/engineering/FRONTEND_APPLICATION_INTELLIGENCE.md` (36-section frontend architecture spec — routes, tokens, API surface, matrices, QA checklist).
 - All paths are repo-relative.
 
 ---

@@ -6,7 +6,7 @@ PURPOSE: Status matrix for every feature requested in the full-feature recovery 
 LAST-VERIFIED: 2026-10-06 08:25 +0200
 CHANGE NOTES:
   - 2026-10-06: initial publication. Source of truth: read-only architecture audit
-    (.ai-memory/full-feature-audit-architecture.md, 2026-10-06) + plan task table. An absent
+    (.ai-memory/evidence/2026-10-06-full-feature-recovery/full-feature-audit-architecture.md, 2026-10-06) + plan task table. An absent
     requested name does not imply the capability is absent (audit §Feature inventory) — the
     "closest current implementation" column must be reused or corrected before new build work.
 -->

@@ -30,11 +30,17 @@ CHANGE NOTES:
     to .github/instructions/; stale facts corrected
   - 2026-10-02: MCP tools & skills section removed (machine-specific; archived under
     docs/engineering/archive/2026-10-02-instruction-refactor/)
+  - 2026-10-06: REMOVED the phantom gate `npm run test:security` — this script has never
+    existed in package.json (verified 2026-10-06: `test:security`, `test:cct`,
+    `test:planning` are all absent). The real CI-gated suite is `npm run test:quality`.
+    This was the exact defect class AGENTS.md §11 discloses as "phantom-script hazard".
+  - 2026-10-06: AGENTS.md §18 Agent Operating Contract added (nine canonical behaviour
+    rules); added a compress-only pointer block + verified deploy surface.
 
 AI AGENT NOTES:
   - This file summarizes; AGENTS.md decides on conflict
   - Keep this file machine-agnostic: no local MCP/tool inventories here
-============================================================
+  - Never name an `npm run <script>` here that package.json does not define
 -->
 
 # Copilot Instructions (CapeWise)
@@ -73,13 +79,23 @@ AI AGENT NOTES:
 ```bash
 npx tsc --noEmit
 npx eslint "src/" --quiet
-npm run test:security
-npx playwright test   # optional; specs in e2e-verification/
+npm run test:quality      # the real CI-gated regression suite
+npx playwright test        # optional; specs in e2e-verification/
 bash -n <script> && shellcheck <script>   # for shell scripts
-npm run security:scan # secrets (gitleaks)
+npm run security:scan     # secrets (gitleaks)
 ```
 
 Paste command tails as evidence; never claim green without output.
+There is no `test:security`, `test:cct`, or `test:planning` script — do not invoke them.
+
+## Deploy (FACT, verified in package.json 2026-10-06)
+
+- `npm run deploy:azure` → `scripts/deploy-azure.sh` — Azure App Service API
+- `npm run deploy:hosting` → `scripts/deploy-firebase.sh` — Firebase Hosting static SPA
+- `npm run deploy:all` → `scripts/deploy-all.sh` — both, API before hosting
+- `npm run smoke` → `scripts/smoke-test-deployment.ts` — post-deploy probe
+
+No bare `npm run deploy` script exists. Full runbook: AGENTS.md §12.
 
 ## Completion protocol (after any code change)
 
@@ -96,6 +112,26 @@ Paste command tails as evidence; never claim green without output.
   with `git rev-parse --abbrev-ref origin/HEAD` (CI guards both `master` and `main`).
 - Work on `feat/*`, `fix/*`, `chore/*` branches; Conventional Commit titles.
 - Never force-push or `reset --hard` shared history without explicit authorization.
+- Fetch upstream (`git fetch --all --prune`) before creating a branch or worktree;
+  base new work on the latest upstream state, never on stale local refs (AGENTS.md §18.3).
+
+## Operating rules — bind you directly
+
+Canonical: **AGENTS.md §18**. Read §18 before coding; this is a compression, not a substitute.
+
+1. Plan before code; trivial fixes get trivial plans (§18.1).
+2. Smallest correct change; no speculative abstractions or opportunistic cleanup (§18.2).
+3. Fetch upstream before branching/worktrees; never overwrite user changes, force-push,
+   rewrite shared history, or mix unrelated work (§18.3).
+4. Subagents only for cleanly separable work; explicit ownership, no concurrent edits to
+   the same file unless coordination is explicitly required; parent owns integration (§18.4).
+5. Own the bug to verification; fix cause not symptom; never silence errors (§18.5).
+6. "Done / fixed / working / resolved / production ready" require evidence; an unrun
+   check is not a pass; state what stayed unverified (§18.6).
+7. Maintain `.ai-memory`: search before writing, newest first, merge duplicates, delete
+   obsolete guidance, evidence under `.ai-memory/evidence/`, never secrets (§18.7).
+8. Learn from corrections — find why, fix, check blast radius, record the lesson (§18.8).
+9. Completion standard checklist before reporting done (§18.9).
 
 ## File headers & path-scoped rules
 

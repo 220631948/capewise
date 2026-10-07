@@ -25,7 +25,7 @@
  * KEY ELEMENTS:
  *   - ParcelId, ErfId, GeoPoint, LngLatTuple re-export + guards
  *   - ParcelRecord, ParcelRecordProvenance
- *   - formatSyntheticSg26: canonical 26-character Surveyor-General key generator
+ *   - formatSg26Code: canonical 26-character Surveyor-General key generator
  *   - DealStage (10-stage), DealRecord, DealPriority, StageTransition
  *   - DealEvidenceDossier, StatutoryUnderwritingSnapshot, ZoningEnvelopeSnapshot,
  *     SpatialFindingSnapshot, UnderwritingChecklistItem (Evidence-to-Decision Pipeline)
@@ -307,7 +307,7 @@ export interface ParcelRecord {
  * - Remainder (5): 5-character holding/remainder code (defaults to '00000')
  * Total length: 4 + 4 + 8 + 5 + 5 = 26 characters.
  */
-export function formatSyntheticSg26(
+export function formatSg26Code(
   erfNumber: string | number,
   allotment = '0000',
   portion = '00000',

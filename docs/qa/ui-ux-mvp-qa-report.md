@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * FILE: docs/ui-ux-mvp-qa-report.md
+ * FILE: docs/qa/ui-ux-mvp-qa-report.md
  * PURPOSE:
  *   QA evidence record for the 2026-09-04 MVP UI/UX modernization
  *   pass. Captures validation command outputs and the blocked

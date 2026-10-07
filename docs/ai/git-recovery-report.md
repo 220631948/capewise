@@ -28,7 +28,7 @@ PURPOSE: Read-only Git recovery audit summary for the full-feature recovery prog
      backup hashes verified, fetch performed, trunk re-resolved, recovery-base decision recorded.
      Status line updated: plan approved at planning gate (plan §18), execution in progress.
    - 2026-10-06: initial publication, distilled from the machine-local read-only audit
-     (.ai-memory/full-feature-audit-git.md + git-audit-commit-evidence.json + git-audit-prs.json,
+     (.ai-memory/evidence/2026-10-06-full-feature-recovery/full-feature-audit-git.md + git-audit-commit-evidence.json + git-audit-prs.json,
      produced 2026-10-06, no git mutations). Counts and divergence facts below carry that audit
      date; re-run the stated commands before acting after any ref movement.
 -->
@@ -140,10 +140,10 @@ FloatingMapFAB/MapCompass controls.
 
 ## 6. Evidence locations and verification record
 
-- Machine-local (gitignored — not tracked governance): `.ai-memory/full-feature-audit-git.md`
-  (full 448-row inventory), `.ai-memory/git-audit-commit-evidence.json` (per-path evidence,
-  no source text/credentials), `.ai-memory/git-audit-prs.json` (100 PRs), `git-audit-*.txt`
-  raw diagnostics.
+- Machine-local (gitignored — not tracked governance): `.ai-memory/evidence/2026-10-06-full-feature-recovery/full-feature-audit-git.md`
+  (full 448-row inventory), `.ai-memory/evidence/2026-10-06-full-feature-recovery/git-audit-commit-evidence.json` (per-path evidence,
+  no source text/credentials), `.ai-memory/evidence/2026-10-06-full-feature-recovery/git-audit-prs.json` (100 PRs),
+  and the `git-audit-*.txt` raw diagnostics in that same evidence directory.
 - VERIFIED RESULT (audit session): all listed Git diagnostics ran read-only; only ignored
   `.ai-memory` artifacts were written. NOT RUN: tests/build/security gates (read-only
   inventory phase).

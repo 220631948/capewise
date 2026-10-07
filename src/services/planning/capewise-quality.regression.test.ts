@@ -51,7 +51,7 @@
  *   - 2026-09-11 (Boost P0/P1 Review): Replaced mock closures with real domain service
  *     tests for checks 28 (ZoningEnvelopeMassingService), 29 (riskService isCapeFlatsLowLyingCatchment),
  *     and 30 (SpatialComputationService.filterComparableSales); added check 31 for
- *     formatSyntheticSg26 strict 26-character Surveyor-General cadastre key invariants.
+ *     formatSg26Code strict 26-character Surveyor-General cadastre key invariants.
  *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
  *
  * AI AGENT NOTES:
@@ -93,7 +93,7 @@ import * as turf from '@turf/turf';
 import { queryIntersectingFeatures } from '../spatialAnalysisBus';
 import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMassingService';
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
-import { formatSyntheticSg26 } from '../../types/domain';
+import { formatSg26Code } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
 
 const RETREAT_LNG = 18.4877;
@@ -873,30 +873,32 @@ async function main(): Promise<void> {
   // 31. Surveyor-General (SG26) cadastre key canonical structure
   await check('cadastre/sg26-code-length-and-formatting', () => {
     // Numeric erf formatting
-    const sg1029 = formatSyntheticSg26('1029');
+    const sg1029 = formatSg26Code('1029');
     assert.equal(sg1029.length, 26, 'SG26 code must be exactly 26 characters long');
     assert.equal(sg1029.startsWith('C016'), true, 'Cape Town registration division prefix is C016');
     assert.equal(sg1029, 'C0160000000010290000000000');
 
     // With allotment area code
-    const sgWithAllot = formatSyntheticSg26(239, '39');
+    const sgWithAllot = formatSg26Code(239, '39');
     assert.equal(sgWithAllot.length, 26);
     assert.equal(sgWithAllot, 'C0160039000002390000000000');
 
     // Non-numeric erf strings (e.g. REM/1029, ERF-540)
-    const sgRem = formatSyntheticSg26('REM/1029', '39', '0', '000RE');
+    const sgRem = formatSg26Code('REM/1029', '39', '0', '000RE');
     assert.equal(sgRem.length, 26);
     assert.equal(sgRem, 'C01600390000102900000000RE');
 
     // Empty/invalid erf string gracefully falls back without NaN
-    const sgEmpty = formatSyntheticSg26('');
+    const sgEmpty = formatSg26Code('');
     assert.equal(sgEmpty.length, 26);
     assert.ok(!sgEmpty.includes('NaN'), 'SG26 must never contain NaN');
 
-    // Synthetic record generation exposes valid sg26Code and zoning pill metadata
+    // Synthetic record generation exposes synthetic status and no sg26Code
     const synth = generateSyntheticErfRecord('1029', 'Cafda Village');
-    assert.ok(synth.sg26Code && synth.sg26Code.length === 26, 'Synthetic Erf record must populate 26-char sg26Code');
-    assert.ok(synth.zoning, 'Synthetic Erf record must populate zoning');
+    assert.equal(synth.status, 'synthetic', 'Synthetic Erf record must carry synthetic status, not statutory_verified');
+    assert.ok(!synth.sg26Code, 'Synthetic Erf record must not fabricate an sg26Code');
+    assert.ok(synth.provenance && synth.provenance.verificationStatus === 'synthetic_estimated', 'Provenance must show synthetic_estimated');
+    assert.equal(synth.provenance.sourceName, 'Synthetic navigation placeholder', 'Provenance sourceName must reflect synthetic origin');
   });
 
   // 32. Add-member RBAC and password hardening verification in server.ts
@@ -915,9 +917,9 @@ async function main(): Promise<void> {
   await check('cadastre/search-autocomplete-sg26-and-zoning-badges', () => {
     const seaPointSynth = generateSyntheticErfRecord('5432', 'Sea Point');
     assert.equal(seaPointSynth.erfNumber, '5432');
-    assert.ok(seaPointSynth.sg26Code, 'Search autocomplete suggestion must contain sg26Code');
-    assert.equal(seaPointSynth.sg26Code?.length, 26, 'SG26 code must be exactly 26 characters long');
-    assert.ok(seaPointSynth.sg26Code?.startsWith('C016'), 'SG26 code must start with C016 Cape Town division prefix');
+    const canonicalSg26 = formatSg26Code(seaPointSynth.erfNumber);
+    assert.equal(canonicalSg26.length, 26, 'SG26 code must be exactly 26 characters long');
+    assert.ok(canonicalSg26.startsWith('C016'), 'SG26 code must start with C016 Cape Town division prefix');
     assert.ok(seaPointSynth.zoning, 'Search autocomplete suggestion must contain statutory zoning pill metadata');
     assert.ok(seaPointSynth.suburb.includes('Sea Point'), 'Suburb hint must match target municipal area');
     assert.ok(seaPointSynth.center.lng > 18 && seaPointSynth.center.lng < 19, 'Coordinates must be valid EPSG:4326 WGS84');

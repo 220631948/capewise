@@ -411,7 +411,7 @@ flowchart TB
 | Bot maintenance | `dependabot.yml`, `dependabot-automerge.yml` | Weekly bumps; auto-merge patch/minor when green |
 | Issue/PR standards | `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE/`, `SECURITY.md` | Forms, checklist, disclosure policy |
 | Agent rules | `copilot-instructions.md` | Distilled AGENTS.md contracts |
-| Jules PR sync | `scripts/sync-jules-prs.sh`, `docs/jules-sync.md` | Daily local fetch/rebase/gate of Jules PRs |
+| Jules PR sync | `scripts/sync-jules-prs.sh`, `docs/operations/jules-sync.md` | Daily local fetch/rebase/gate of Jules PRs |
 
 ## Design System
 

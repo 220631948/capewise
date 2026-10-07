@@ -29,7 +29,8 @@
  *   - docs/product/product-backlog-matrix.md
  *   - docs/architecture/cpto-strategic-recommendations.md
  *   - docs/gis/map-centric-workflow-audit.md
- *   - ARCHITECTURE.md
+ *   - docs/architecture/ARCHITECTURE.md
+ *   - HANDOVER.md
  * ============================================================
  */
 
@@ -37,7 +38,7 @@
 
 ## Executive Summary
 
-This document presents a comprehensive analysis of the current CapeWise application architecture and implementation roadmap (`docs/product/implementation-roadmap.md`, `docs/product/product-backlog-matrix.md`, `docs/architecture/cpto-strategic-recommendations.md`).
+This document presents a comprehensive analysis of the current CapeWise application architecture and implementation roadmap (`docs/product/implementation-roadmap.md`, `docs/product/product-backlog-matrix.md`, `docs/architecture/cpto-strategic-recommendations.md`, `docs/architecture/ARCHITECTURE.md`).
 
 Following the successful completion of P0 Search Autocomplete (synthetic SG26 canonical keys and statutory zoning badges), P0 Flood Risk Surface, P1 CMA Comparable Sales Finder, and Phase 3.5 Neighborhood Profile workflows, the single **"Next Best Feature"** to deliver next is:
 

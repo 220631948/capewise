@@ -125,6 +125,9 @@ const SuperAdminUsersPage = lazy(() => import('@/pages/app/SuperAdminUsersPage')
 const SuperAdminRolesPage = lazy(() => import('@/pages/app/SuperAdminRolesPage').then(m => ({ default: m.SuperAdminRolesPage })));
 const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPage').then(m => ({ default: m.ImpersonationLogsPage })));
 const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
+const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
+const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
+const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
 const LoadingFallback = () => (
   <main role="main" className="flex items-center justify-center h-full w-full bg-surface-50">
@@ -277,6 +280,11 @@ export default function App() {
                         {/* TRACK Coherence R4 (add-only): unified Library reuses the 5 Studio hooks.
                             The 5 thin routes below are preserved as deep-links; Library cross-links to them. */}
                         <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
+                        <Route path="heritage" element={<RequireAuth><HeritagePage /></RequireAuth>} />
+                        <Route path="rezoning-wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
+                        <Route path="planning/wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
+                        <Route path="workspaces" element={<RequireAuth><WorkspacesPage /></RequireAuth>} />
+                        <Route path="admin-workspaces" element={<RequireAuth><WorkspacesPage /></RequireAuth>} />
                       </Route>
                     </Route>
 

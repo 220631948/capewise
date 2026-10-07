@@ -1,6 +1,6 @@
 <!--
 ============================================================
-FILE: docs/jules-sync.md
+FILE: docs/operations/jules-sync.md
 PURPOSE:
   Operator manual for the daily local-only Jules PR sync runner
   (scripts/sync-jules-prs.sh). Covers prerequisites, usage, daily

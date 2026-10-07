@@ -33,6 +33,8 @@
  *   - 2026-09-04: Added aria-label="Close guided tour" to the X close button,
  *     aria-label="Previous step" to the previous button, and aria-hidden="true"
  *     to icons to ensure 100% compliance with Lighthouse button-name audit.
+ *   - 2026-10-07 (map QA mini-batch): Next button bg-emerald-600 ->
+ *     bg-emerald-700 for WCAG 4.5:1 contrast (axe mobile hit).
  *
  * AI AGENT NOTES:
  *   - Edit TOUR_STEPS to change tour content, not component logic
@@ -176,7 +178,7 @@ export const GuidedTour: React.FC = () => {
             
             <Button 
               onClick={handleNext}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white min-w-[120px] font-bold"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white min-w-[120px] font-bold"
             >
               {currentStep === TOUR_STEPS.length - 1 ? 'Get Started' : 'Next'}
             </Button>
