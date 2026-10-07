@@ -390,7 +390,7 @@ import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
 import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
-import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
+const OnboardingFlow = lazy(() => import("@/components/ui/OnboardingFlow").then(m => ({ default: m.OnboardingFlow })));
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -6723,17 +6723,21 @@ export const MapPage = () => {
             </div>
 
             {/* High-Level User Onboarding Wizard */}
-            <OnboardingFlow
-              isOpen={isOnboardingOpen}
-              onClose={() => {
-                setIsOnboardingOpen(false);
-                localStorage.setItem('capewise_onboarding_completed', 'true');
-              }}
-              onStartExploration={() => {
-                setIsOnboardingOpen(false);
-                localStorage.setItem('capewise_onboarding_completed', 'true');
-              }}
-            />
+            {isOnboardingOpen && (
+              <Suspense fallback={null}>
+                <OnboardingFlow
+                  isOpen={isOnboardingOpen}
+                  onClose={() => {
+                    setIsOnboardingOpen(false);
+                    localStorage.setItem('capewise_onboarding_completed', 'true');
+                  }}
+                  onStartExploration={() => {
+                    setIsOnboardingOpen(false);
+                    localStorage.setItem('capewise_onboarding_completed', 'true');
+                  }}
+                />
+              </Suspense>
+            )}
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
