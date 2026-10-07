@@ -4,6 +4,7 @@
       "/home/mr/.nvm/versions/node/v24.15.0/bin/node",
       "/home/mr/Desktop/firebase-project/node_modules/.bin/playwright",
       "test",
+      "e2e-verification/app-map-probe.spec.ts",
       "--config=playwright.appmap.config.ts"
     ],
     "configFile": "/home/mr/Desktop/firebase-project/playwright.appmap.config.ts",
@@ -34,7 +35,8 @@
         "testDir": "/home/mr/Desktop/firebase-project/e2e-verification",
         "testIgnore": [],
         "testMatch": [
-          "app-map-*.spec.ts"
+          "app-map-*.spec.ts",
+          "map-workstation-*.spec.ts"
         ],
         "timeout": 180000
       }
@@ -94,12 +96,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 6338,
+                      "duration": 11391,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T08:18:00.754Z",
+                      "startTime": "2026-10-07T09:54:47.960Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -128,12 +130,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 38468,
+                      "duration": 56396,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T08:18:07.333Z",
+                      "startTime": "2026-10-07T09:54:59.618Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -162,12 +164,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 23117,
+                      "duration": 18897,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T08:18:45.860Z",
+                      "startTime": "2026-10-07T09:55:56.059Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -177,7 +179,7 @@
               ],
               "id": "90af74abcc2799811f9d-4a9b410a9a894c51f04f",
               "file": "app-map-probe.spec.ts",
-              "line": 387,
+              "line": 389,
               "column": 3
             },
             {
@@ -196,12 +198,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 7117,
+                      "duration": 7475,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T08:19:09.009Z",
+                      "startTime": "2026-10-07T09:56:15.006Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -211,7 +213,7 @@
               ],
               "id": "90af74abcc2799811f9d-878f1520cdddb7a74abb",
               "file": "app-map-probe.spec.ts",
-              "line": 410,
+              "line": 412,
               "column": 3
             }
           ]
@@ -221,8 +223,8 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-10-07T08:18:00.106Z",
-    "duration": 76183.35500000001,
+    "startTime": "2026-10-07T09:54:47.312Z",
+    "duration": 95441.89899999999,
     "expected": 4,
     "skipped": 0,
     "unexpected": 0,

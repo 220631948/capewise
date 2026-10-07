@@ -1,7 +1,7 @@
 {
   "docStatus": 200,
-  "finalUrl": "http://localhost:3009/app/map",
-  "base": "http://localhost:3009",
+  "finalUrl": "https://capewise-fd-dev.web.app/app/map",
+  "base": "https://capewise-fd-dev.web.app",
   "webgl": {
     "ok": true,
     "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftSh"
@@ -124,6 +124,10 @@
       },
       {
         "tag": "BUTTON",
+        "label": "Selection modes menu"
+      },
+      {
+        "tag": "BUTTON",
         "label": "Parametric Catchment Buffer"
       },
       {
@@ -133,6 +137,10 @@
       {
         "tag": "BUTTON",
         "label": "Draw and annotate boundary"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Drawing modes menu"
       },
       {
         "tag": "BUTTON",
@@ -163,14 +171,6 @@
         "label": "Find my location"
       },
       {
-        "tag": "DIV",
-        "label": "Spatial Action Bar"
-      },
-      {
-        "tag": "BUTTON",
-        "label": "More selection modes"
-      },
-      {
         "tag": "BUTTON",
         "label": "Show parametric buffer tools"
       },
@@ -180,7 +180,7 @@
       }
     ],
     "attribution": "",
-    "bodyTextLength": 1627,
+    "bodyTextLength": 1600,
     "skeletonsPresent": 1,
     "skeletonsLarge": 0
   },
@@ -340,10 +340,12 @@
   "network": {
     "total": 71,
     "byHost": {
-      "localhost:3009": 63,
+      "capewise-fd-dev.web.app": 58,
       "fonts.googleapis.com": 1,
-      "firestore.googleapis.com": 2,
       "fonts.gstatic.com": 3,
+      "firestore.googleapis.com": 4,
+      "services6.arcgis.com": 2,
+      "capewise-fd-dev-api.azurewebsites.net": 1,
       "demotiles.maplibre.org": 2
     },
     "failures": [],
@@ -351,12 +353,12 @@
     "tileRequests": 3,
     "tileFailures": [],
     "bytesByType": {
-      "document": 0,
-      "script": 4812,
-      "stylesheet": 0,
-      "fetch": 18668,
+      "document": 2434,
+      "script": 924936,
+      "stylesheet": 35503,
+      "other": 604,
       "font": 101976,
-      "other": 1770
+      "fetch": 25246
     }
   }
 }

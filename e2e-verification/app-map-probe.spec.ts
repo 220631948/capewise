@@ -338,11 +338,13 @@ test.describe('/app/map — evidence collection', () => {
   });
 
   test('responsive matrix: overflow + off-screen controls', async ({ page }) => {
+    await page.addInitScript(installVitals);
     const rows: any[] = [];
     for (const v of VIEWPORTS) {
       await page.setViewportSize({ width: v.width, height: v.height });
       await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
-      await page.waitForTimeout(2600);
+      await page.waitForSelector('canvas', { timeout: 15_000 }).catch(() => {});
+      await page.waitForTimeout(2000);
       const overflow = await page.evaluate(OVERFLOW_PROBE);
       const map = await page.evaluate(MAP_RENDER_PROBE);
       const ctrl = await page.evaluate(() => {

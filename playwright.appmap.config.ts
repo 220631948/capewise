@@ -44,7 +44,7 @@ const BASE = process.env.APP_MAP_BASE_URL || 'http://localhost:3009';
 
 export default defineConfig({
   testDir: 'e2e-verification',
-  testMatch: 'app-map-*.spec.ts',
+  testMatch: ['app-map-*.spec.ts', 'map-workstation-*.spec.ts'],
   outputDir: 'qa_artifacts/app-map/test-output',
   timeout: 180_000,
   expect: { timeout: 20_000 },
