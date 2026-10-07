@@ -175,7 +175,13 @@ Create a `.env.local` file in the root directory with the following variables:
 | `FIREBASE_PROJECT_ID` | Firebase project ID (for local dev) | `capewise-fd-dev` |
 | `FIREBASE_PRIVATE_KEY` | Firebase private key (for local dev) | `-----BEGIN PRIVATE KEY-----\n...` |
 | `FIREBASE_CLIENT_EMAIL` | Firebase service account email | `firebase-adminsdk@project-id.iam.gserviceaccount.com` |
-| `POSTGRES_URL` | PostgreSQL connection string (for Drizzle) | `postgres://user:pass@host:5432/db` |
+| `SQL_HOST` | Cloud SQL / PostgreSQL host (for Drizzle ORM) | `localhost` |
+| `SQL_DB_NAME` | PostgreSQL database name | `urban_intelligence` |
+| `SQL_USER` | PostgreSQL user | `postgres` |
+| `SQL_PASSWORD` | PostgreSQL password | `secret` |
+| `VITE_FIREBASE_AI_PROVIDER` | Firebase AI Logic Provider | `Gemini Developer API` |
+| `VITE_FIREBASE_AI_INITIALIZATION_MODE` | Firebase AI Execution Mode | `prefer_on_device` |
+| `VITE_FIREBASE_AI_DEFAULT_MODEL` | Firebase AI Default Model | `gemini-2.5-flash` |
 | `ALGOLIA_APP_ID` | Algolia application ID | `XXXXXXXXXX` |
 | `ALGOLIA_SEARCH_KEY` | Algolia search-only API key | `xxxxxxxxxxxxxxxxxxxxxxxx` |
 | `ALGOLIA_ADMIN_KEY` | Algolia admin API key | `xxxxxxxxxxxxxxxxxxxxxxxx` |

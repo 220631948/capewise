@@ -184,6 +184,7 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
+import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
@@ -6143,10 +6144,8 @@ Your answers MUST adhere to the following rules:
 
       const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
 
-      const isCommercial = /^(GB|MU|GI|B)/i.test(zoningCode);
-      const taxable = isCommercial ? valuationZar : Math.max(0, valuationZar - 300000);
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRatesZar = Math.round((taxable * rateFactor) / 12);
+      const ratesMatrix = coctFY2025(valuationZar, zoningCode);
+      const monthlyRatesZar = ratesMatrix.monthlyPropertyRatesZar;
 
       res.json({
         success: true,
@@ -6457,15 +6456,13 @@ Your answers MUST adhere to the following rules:
         const excess = Number((changePercent - medianSuburbGrowth).toFixed(1));
 
         if (changePercent >= thresholdPercent) {
-          const isCommercial = /^(GB|MU|GI|B)/i.test(p.zoning);
-          const rateFactor = isCommercial ? 0.0126 : 0.0063;
-          const currentTaxable = isCommercial ? p.gv2025 : Math.max(0, p.gv2025 - 300000);
-          const currentMonthlyRates = (currentTaxable * rateFactor) / 12;
+          const currentRatesMatrix = coctFY2025(p.gv2025, p.zoning);
+          const currentMonthlyRates = currentRatesMatrix.monthlyPropertyRatesZar;
 
           // Proposed fair market valuation benchmarked to suburb median growth
           const fairMarketZar = Math.round(p.gv2022 * (1 + medianSuburbGrowth / 100));
-          const proposedTaxable = isCommercial ? fairMarketZar : Math.max(0, fairMarketZar - 300000);
-          const proposedMonthlyRates = (proposedTaxable * rateFactor) / 12;
+          const proposedRatesMatrix = coctFY2025(fairMarketZar, p.zoning);
+          const proposedMonthlyRates = proposedRatesMatrix.monthlyPropertyRatesZar;
 
           const monthlySavings = Math.max(0, currentMonthlyRates - proposedMonthlyRates);
           const fiveYearSavings = Math.round(monthlySavings * 12 * 5);
@@ -6541,12 +6538,11 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const currentTaxable = isCommercial ? rollValuationZar : Math.max(0, rollValuationZar - 300000);
-      const proposedTaxable = isCommercial ? proposedValuationZar : Math.max(0, proposedValuationZar - 300000);
+      const ratesMatrix = coctFY2025(rollValuationZar, isCommercial ? 'GB1' : 'SR1');
+      const proposedRatesMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'GB1' : 'SR1');
 
-      const currentRatesMonthly = Math.round((currentTaxable * rateFactor) / 12);
-      const proposedRatesMonthly = Math.round((proposedTaxable * rateFactor) / 12);
+      const currentRatesMonthly = ratesMatrix.monthlyPropertyRatesZar;
+      const proposedRatesMonthly = proposedRatesMatrix.monthlyPropertyRatesZar;
       const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
       const annualSavings = monthlySavings * 12;
       const fiveYearSavings = annualSavings * 5;
@@ -6624,7 +6620,7 @@ Your answers MUST adhere to the following rules:
         { label: 'PHYSICAL STREET ADDRESS', val: streetAddress },
         { label: 'SPATIAL ANCHOR (EPSG:4326)', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}]` },
         { label: 'ZONING CLASSIFICATION', val: isCommercial ? 'Business & Commercial (GB1)' : 'Single Residential 1 (SR1)' },
-        { label: 'RATING CATEGORY APPLIED', val: isCommercial ? 'Commercial (Factor 0.0126)' : 'Residential (Factor 0.0063)' }
+        { label: 'RATING CATEGORY APPLIED', val: isCommercial ? `Commercial (Factor ${ratesMatrix.band.commercialRateFactor})` : `Residential (Factor ${ratesMatrix.band.residentialRateFactor})` }
       ];
 
       const colWidth = (pageWidth - margin * 2) / 2;

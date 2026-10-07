@@ -73,6 +73,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
+import { coctFY2025 } from "@/services/SpatialComputationService";
 import { LandingMiniMap } from "./LandingMiniMap";
 
 interface FixtureData {
@@ -173,12 +174,13 @@ export const LiveMvpGisCard: React.FC = () => {
       .catch(() => setHotspotsData(null));
   }, [current.suburb]);
 
-  const taxableValuation = Math.max(0, current.valuationZar - current.rebateZar);
-  const monthlyRates = Math.round((taxableValuation * current.rateFactor) / 12);
-  const annualRates = Math.round(taxableValuation * current.rateFactor);
-  const monthlyWaterBase = 185;
-  const monthlyRefuse = 224;
-  const totalMonthlyOverhead = monthlyRates + monthlyWaterBase + monthlyRefuse;
+  const ratesMatrix = coctFY2025(current.valuationZar, current.zoningCode);
+  const taxableValuation = ratesMatrix.taxableValueZar;
+  const monthlyRates = ratesMatrix.monthlyPropertyRatesZar;
+  const annualRates = monthlyRates * 12;
+  const monthlyWaterBase = ratesMatrix.monthlyWaterBaseZar;
+  const monthlyRefuse = ratesMatrix.monthlyRefuseBaseZar;
+  const totalMonthlyOverhead = ratesMatrix.totalMonthlyUtilityEstimateZar;
 
   // Live SHA-256 on fixture change: hash deterministic payload (address|erf|valuation|coords|zoning|timestamp seed)
   useEffect(() => {
