@@ -391,7 +391,6 @@ import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
 import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
-import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
@@ -4252,9 +4251,23 @@ export const MapPage = () => {
             <div className="flex-1 relative w-full h-full">
               {/* Top-Center Docked Primary GIS HUD Toolbar */}
               <DockedHUDToolbar
-                className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md"
+                className="hidden sm:flex absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md"
                 is3dActive={is3DMap}
                 onToggle3d={() => setIs3DMap(!is3DMap)}
+                selectionMode={spatialSelection.mode}
+                onSelectionModeChange={handleSelectionModeChange}
+                selectedCount={spatialSelection.selectedCount}
+                onClearSelection={() => {
+                  spatialSelection.clear();
+                  setIntersectionError(null);
+                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
+                }}
+                drawMode={drawMode}
+                onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
+                isBufferActive={showBuffer}
+                onToggleBuffer={() => setShowBuffer(prev => !prev)}
+                isMeasuring={isMeasuringMode}
+                onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
               />
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
@@ -4492,6 +4505,23 @@ export const MapPage = () => {
                       });
                     }}
                     onIdle={() => setIsMapLoading(false)}
+                    onError={(err) => {
+                      const msg = err?.error?.message || String(err?.error || '');
+                      if (msg.includes('openaerialmap.org') || (typeof msg === 'string' && msg.includes('tiles.openaerialmap.org'))) {
+                        if (oamHealth !== 'offline') {
+                          console.warn('OAM tile failure caught. Disabling layer automatically.');
+                          setOamHealth('offline');
+                          setOamErrorMsg('Warning: OAM tile failure caught. Disabling layer automatically. Local Aerial imagery temporarily unavailable. Try NASA GIBS or ESRI Satellite.');
+                          setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
+                        }
+                        return;
+                      }
+                      if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
+                        console.warn('[MapLibre] Tile request warning (fallback active):', msg);
+                      } else {
+                        console.warn('[MapLibre] Handled map event:', msg || err);
+                      }
+                    }}
                     mapStyle={mapStyle}
                     interactiveLayerIds={memoizedInteractiveLayerIds}
               onMouseOut={() => {
@@ -4710,17 +4740,6 @@ export const MapPage = () => {
                   setIsFetchingFeature(false);
                 }
               }}
-        onError={(e) => {
-          if (e.error?.message?.includes('openaerialmap.org') || typeof e.error?.message === 'string' && e.error.message.includes('tiles.openaerialmap.org')) {
-             if (oamHealth !== 'offline') {
-               console.warn('OAM tile failure caught. Disabling layer automatically.');
-               setOamHealth('offline');
-               setOamErrorMsg('Warning: OAM tile failure caught. Disabling layer automatically. Local Aerial imagery temporarily unavailable. Try NASA GIBS or ESRI Satellite.');
-               // Remove OAM from active layers so it stops fetching and spamming errors
-               setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
-             }
-          }
-        }}
         style={{ width: "100%", height: "100%" }}
       >
         {isMapReady && (
@@ -6042,25 +6061,9 @@ export const MapPage = () => {
           )}
           <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
 
-            {/* === Spatial Action Pill (ArcGIS Pro / MapLibre modern command bar) === */}
-            {!showSpatialBuilder && (
-              <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
-                <SpatialActionPill
-                  selectionMode={spatialSelection.mode}
-                  onSelectionModeChange={handleSelectionModeChange}
-                  selectedCount={spatialSelection.selectedCount}
-                  onClearSelection={() => {
-                    spatialSelection.clear();
-                    setIntersectionError(null);
-                    toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
-                  }}
-                  drawMode={drawMode}
-                  onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
-                  isBufferActive={showBuffer}
-                  onToggleBuffer={() => setShowBuffer(prev => !prev)}
-                  isMeasuring={isMeasuringMode}
-                  onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
-                />
+            {/* === Top HUD Feedback Badges (Lasso & Buffer Picking) === */}
+            {(lassoFeedback || isBufferPicking) && (
+              <div className="absolute top-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
                 {lassoFeedback && (
                   <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
                     {lassoFeedback}

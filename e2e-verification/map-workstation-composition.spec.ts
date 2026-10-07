@@ -270,7 +270,7 @@ test.describe("CapeWise Map Workstation Composition & QA Audit", () => {
     });
 
     // S3: 3D Massing tab in RightDetailDrawer
-    const massingTab = page.locator('button:has-text("3D Massing"), button[title*="3D"]').first();
+    const massingTab = page.locator('#right-detail-drawer button:has-text("3D Massing"), button[role="tab"]:has-text("3D Massing")').first();
     if (await massingTab.isVisible()) {
       await massingTab.click();
       await page.waitForTimeout(800);
