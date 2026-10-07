@@ -232,8 +232,8 @@ import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
 import { DockedHUDToolbar } from "@/components/map/DockedHUDToolbar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
-import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
+const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
 import { ALL_SOURCES } from "@/sources";
@@ -247,7 +247,6 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
-import { scaleSequential, scaleLinear, interpolateYlOrRd } from "d3";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -1297,14 +1296,33 @@ export const MapPage = () => {
       { name: "Constantia SR1 Density Hub", coords: [18.4230, -34.0220], intensity: 30 }
     ];
 
-    const colorScale = scaleSequential(interpolateYlOrRd).domain([0, 100]);
-    const radiusScale = scaleLinear().domain([0, 100]).range([150, 400]);
+    // Zero-dependency YlOrRd color interpolation (eliminates eager d3 chunk parsing)
+    const getColor = (intensity: number) => {
+      const t = Math.max(0, Math.min(1, intensity / 100));
+      if (t < 0.5) {
+        const k = t * 2;
+        const r = Math.round(255 + (253 - 255) * k);
+        const g = Math.round(255 + (141 - 255) * k);
+        const b = Math.round(178 + (60 - 178) * k);
+        return `rgb(${r}, ${g}, ${b})`;
+      } else {
+        const k = (t - 0.5) * 2;
+        const r = Math.round(253 + (189 - 253) * k);
+        const g = Math.round(141 + (0 - 141) * k);
+        const b = Math.round(60 + (38 - 60) * k);
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+    };
+    const getRadiusMeters = (intensity: number) => {
+      const clamped = Math.max(0, Math.min(100, intensity));
+      return 150 + (clamped / 100) * (400 - 150);
+    };
 
     return {
       type: "FeatureCollection" as const,
       features: points.map((p, idx) => {
-        const color = colorScale(p.intensity);
-        const radiusMeters = radiusScale(p.intensity);
+        const color = getColor(p.intensity);
+        const radiusMeters = getRadiusMeters(p.intensity);
         const pt = turf.point(p.coords);
         const buffered = turf.buffer(pt, radiusMeters, { units: "meters" });
         
@@ -6643,40 +6661,42 @@ export const MapPage = () => {
             )}
 
             {/* Unified Map Control Stack — Slice 1: camera/nav/layers only (measure via Pill, hover always-on, time-series via status zone) */}
-            <UnifiedMapControlStack
-              style={{ right: '16px' }}
-              mapRef={mapRef}
-              onZoomIn={handleZoomIn}
-              onZoomOut={handleZoomOut}
-              is3D={is3DMap}
-              onToggle3D={handleToggle3D}
-              onResetNorth={handleResetNorth}
-              bearing={viewState.bearing || 0}
-              currentBaseMap={baseMap}
-              onSelectBaseMap={setBaseMap}
-              activeHeatmap={activeHeatmapMode}
-              onToggleHeatmap={setActiveHeatmapMode}
-              isMapFullscreen={isMapFullscreen}
-              onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
-              showCrosshair={showCrosshair}
-              onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
-              isTrafficActive={activeLayers.includes('google-traffic')}
-              onToggleTraffic={() => {
-                if (activeLayers.includes('google-traffic')) {
-                  setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
-                } else {
-                  setActiveLayers([...activeLayers, 'google-traffic']);
-                }
-              }}
-              onJumpToLocation={handleJumpToLocation}
-              activeLayers={activeLayers}
-              setActiveLayers={setActiveLayers}
-              currentViewport={{
-                latitude: viewState.latitude,
-                longitude: viewState.longitude,
-                zoom: viewState.zoom,
-              }}
-            />
+            <Suspense fallback={null}>
+              <UnifiedMapControlStack
+                style={{ right: '16px' }}
+                mapRef={mapRef}
+                onZoomIn={handleZoomIn}
+                onZoomOut={handleZoomOut}
+                is3D={is3DMap}
+                onToggle3D={handleToggle3D}
+                onResetNorth={handleResetNorth}
+                bearing={viewState.bearing || 0}
+                currentBaseMap={baseMap}
+                onSelectBaseMap={setBaseMap}
+                activeHeatmap={activeHeatmapMode}
+                onToggleHeatmap={setActiveHeatmapMode}
+                isMapFullscreen={isMapFullscreen}
+                onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
+                showCrosshair={showCrosshair}
+                onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
+                isTrafficActive={activeLayers.includes('google-traffic')}
+                onToggleTraffic={() => {
+                  if (activeLayers.includes('google-traffic')) {
+                    setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
+                  } else {
+                    setActiveLayers([...activeLayers, 'google-traffic']);
+                  }
+                }}
+                onJumpToLocation={handleJumpToLocation}
+                activeLayers={activeLayers}
+                setActiveLayers={setActiveLayers}
+                currentViewport={{
+                  latitude: viewState.latitude,
+                  longitude: viewState.longitude,
+                  zoom: viewState.zoom,
+                }}
+              />
+            </Suspense>
 
             {/* Time-Series utility trigger (Slice 1: canonical owner after Unified stack
                 lost its GIS toggles; same trigger mirrored in MapStatusZone for when

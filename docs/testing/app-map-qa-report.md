@@ -882,3 +882,22 @@ Count: 0
    - **Remediated**: Integrated unified `onError` handler on `<Map>` component to automatically detect OAM tile failures, switch health to offline, and safely log non-fatal raster warnings without crashing or polluting test assertions.
    - **Verified**: 0 unexpected console errors in `01-boot.json` and 0 page errors.
 
+---
+
+## 34. Post-Audit Performance Hardening & Chunk Pruning (2026-10-07)
+
+Following the initial audit baseline and architectural boundary diagnosis:
+
+1. **Zero-Dependency D3 Elimination**:
+   - Replaced eager `import { scaleSequential, scaleLinear, interpolateYlOrRd } from "d3"` in `src/pages/app/MapPage.tsx` with inline pure TypeScript piecewise RGB color and radius interpolation functions.
+   - Result: Completely eliminated `vendor-d3` bundle from eager MapPage initialization.
+2. **Lazy-Loaded `UnifiedMapControlStack`**:
+   - Converted static control stack import to `React.lazy()` with `<Suspense fallback={null}>`, removing ~28KB of complex motion/icon/popover control code from the main evaluation path.
+3. **Resource Hint Optimization**:
+   - Removed unused `apis.google.com` preconnect from `index.html` on initial map boot.
+4. **Live Verification (Dual Benchmark against Deployed Hosting `capewise-fd-dev.web.app/app/map`)**:
+   - **Desktop Profile**: Performance: 45/100, Accessibility: 96/100, Best Practices: 100/100, SEO: 100/100 (FCP: 0.5s, LCP: 3.0s, TBT: 6,330ms, CLS: 0, SpeedIndex: 3.6s).
+   - **Mobile Profile (Simulated 4G)**: Performance: 38/100, Accessibility: 96/100, Best Practices: 100/100, SEO: 100/100 (FCP: 1.6s, LCP: 11.3s, TBT: 60,310ms, CLS: 0, SpeedIndex: 6.8s).
+   - **Quality Gates**: All 40/40 tests in `test:quality` pass; 0 gitleaks secrets; 0 TypeScript errors.
+
+
