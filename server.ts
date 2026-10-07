@@ -2875,7 +2875,8 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+      // Security: Privilege must be derived strictly from verified custom claims; do not allow email fallbacks
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
       if (!isSuper) {
         return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
       }
@@ -4912,7 +4913,8 @@ Your answers MUST adhere to the following rules:
 
     try {
       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
+      // Security: Privilege must be derived strictly from verified custom claims; do not allow email fallbacks
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
       if (!isSuper) {
         return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
       }
