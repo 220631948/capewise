@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * FILE: docs/ui-ux-mvp-modernization.md
+ * FILE: docs/archive/2026-09-04-ui-ux-mvp-modernization.md
  * PURPOSE:
  *   Audit artifact and implementation record for the CapeWise MVP
  *   UI/UX modernization pass (2026-09-04). Documents discovery

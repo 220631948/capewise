@@ -6,7 +6,7 @@ PURPOSE: Spatial compliance status matrix — release-blocking findings SP-01..S
 LAST-VERIFIED: 2026-10-06 08:25 +0200
 CHANGE NOTES:
   - 2026-10-06: initial publication, distilled from the read-only spatial audit
-    (.ai-memory/full-feature-audit-spatial.md, LAST-VERIFIED 2026-10-06T07:56:06+0200).
+    (.ai-memory/evidence/2026-10-06-full-feature-recovery/full-feature-audit-spatial.md, LAST-VERIFIED 2026-10-06T07:56:06+0200).
     Findings are diligence evidence, NOT statutory certification; SP-01..SP-06 are release-blocking.
 -->
 

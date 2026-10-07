@@ -185,3 +185,26 @@ export async function deleteFromSyncQueue(id: string): Promise<void> {
     console.warn("IndexedDB deleteFromSyncQueue failed:", err);
   }
 }
+
+/**
+ * Clears ALL records from both IndexedDB stores (layer_preferences + sync_queue).
+ * Called on logout to prevent cross-user state bleed on shared devices.
+ * Best-effort — failure is logged but never fatal.
+ */
+export async function clearAllLocalPreferences(): Promise<void> {
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([PREFS_STORE_NAME, SYNC_QUEUE_STORE_NAME], 'readwrite');
+      tx.objectStore(PREFS_STORE_NAME).clear();
+      tx.objectStore(SYNC_QUEUE_STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => {
+        console.warn('IndexedDB clearAllLocalPreferences tx error:', tx.error);
+        resolve(); // still resolve — best-effort on logout
+      };
+    });
+  } catch (err) {
+    console.warn('IndexedDB clearAllLocalPreferences failed:', err);
+  }
+}

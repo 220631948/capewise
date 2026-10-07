@@ -66,6 +66,11 @@ Intent restatement for approval:
 | Runtime | `package.json:6` defines actual scripts; `firebase.json` configures emulators; client emulator opt-in at `src/lib/firebase.ts:160` | Confirm browser and Admin emulator targets before mutation tests; port listeners alone are not proof. |
 
 **FACT — root-document inventory, 2026-10-06:** README.md, ARCHITECTURE.md, CHANGELOG.md exist. ROADMAP.md, DECISIONS.md, TECH_DEBT.md, RISK_REGISTER.md, PROJECT_STATUS.md were absent. Relevant existing homes include `docs/product/implementation-roadmap.md`, `docs/decisions/ADR/`, `docs/architecture/technical-debt-audit.md`, and `docs/testing/`. Synchronize those where appropriate; do not create empty duplicate root documents.
+**Correction (later on 2026-10-06, IA migration):** `ARCHITECTURE.md` is no longer at the repo root — it now
+lives at `docs/architecture/ARCHITECTURE.md`. Same for `PROJECT_CONTEXT.md` → `docs/product/` and
+`FRONTEND_APPLICATION_INTELLIGENCE.md` → `docs/engineering/`. `README.md`, `CHANGELOG.md`, `SECURITY.md`,
+`HANDOVER.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` do remain at root. The inventory above records the state
+before that migration.
 
 **FACT — governance drift:** `AGENTS.md` §3's instruction to reproject incoming MapLibre GeoJSON conflicts with this user's explicit mission. The user's current instruction governs. `docs/engineering/domains/git-and-ci.md` still names nonexistent test scripts, while the script checker scans only six adapters/handbooks (`scripts/qa/verify-documented-scripts.mjs:61`). Both need a narrow canonical/adapters correction during implementation, with the required governance diff review.
 

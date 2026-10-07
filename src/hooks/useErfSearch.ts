@@ -56,7 +56,7 @@
  *   - Added CADASTRE_PARCELS_STORE fixture resolution in fetchErfDetails for wcgp- IDs.
  *   - 2026-09-16 perf: modular @turf/centroid replaces the @turf/turf barrel
  *     (zero call-site changes via `turf` shim).
- *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without suburb-as-allotment misuse.
+ *   - 2026-09-21 (P0-2): formatSg26Code(erf) without suburb-as-allotment misuse.
  *   - 2026-09-22 (swarm P0): corrected stale (0,0)-default agent note; toValidGeoPoint() returns null per guards.
  *
  * AI AGENT NOTES:
@@ -83,7 +83,7 @@ import {
 } from '@/services/offlineCadastreService';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord as CanonicalParcelRecord } from '@/types/domain';
-import { isValidLngLat, formatSyntheticSg26 } from '@/types/domain';
+import { isValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 
 export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';
@@ -359,7 +359,7 @@ export function useErfSearch() {
             const valid = toValidGeoPoint(m.center.lng, m.center.lat);
             if (!valid) return null;
             const rawErf = m.erfNumber || '';
-            const sg26Code = rawErf ? formatSyntheticSg26(rawErf) : undefined;
+            const sg26Code = rawErf ? formatSg26Code(rawErf) : undefined;
             return {
               id: m.id,
               erfNumber: m.erfNumber,
@@ -437,7 +437,7 @@ export function useErfSearch() {
           const valid = toValidGeoPoint(p.center.lng, p.center.lat);
           if (!valid) return null;
           const rawErf = p.erfNumber || '';
-          const syntheticSg26 = rawErf ? formatSyntheticSg26(rawErf, p.suburb) : undefined;
+          const syntheticSg26 = rawErf ? formatSg26Code(rawErf, p.suburb) : undefined;
           return {
             id: p.id,
             erfNumber: p.erfNumber,
@@ -517,7 +517,7 @@ export function useErfSearch() {
             const isValidSg26 = typeof rawSg26 === 'string' && rawSg26.length === 26;
             const cctSg26 = isValidSg26
               ? rawSg26
-              : (erfNumber && erfNumber !== 'Unknown' ? formatSyntheticSg26(erfNumber, suburbName) : undefined);
+              : (erfNumber && erfNumber !== 'Unknown' ? formatSg26Code(erfNumber, suburbName) : undefined);
 
             return {
               id: `cct-${props.OBJECTID}`,

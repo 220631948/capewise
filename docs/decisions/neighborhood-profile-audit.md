@@ -157,10 +157,10 @@ Google Maps Platform Terms permit caching Place IDs indefinitely; other Place at
 
 | Slice | Focus | Key Files | Gate Criteria |
 | :--- | :--- | :--- | :--- |
-| **Slice 0** | Audit and Decisions | `docs/decisions/neighborhood-profile-audit.md`, `docs/superpowers/state/neighborhood-profile-progress.md` | Audit complete, zero source files modified. |
+| **Slice 0** | Audit and Decisions | `docs/decisions/neighborhood-profile-audit.md`, `docs/archive/2026-09-13-neighborhood-profile-progress.md` | Audit complete, zero source files modified. |
 | **Slice 1** | Backend Contracts & Places Proxy | `src/types/neighborhood.ts`, `src/services/neighborhood/categoryMap.ts`, `server.ts` | Auth + tenant context, radius `{800,1500,3000}` allowlist, budget limiter, fixture mode, `scripts/test-neighborhood-slice1.ts` green, tsc + eslint green. |
 | **Slice 2** | Spatial & Accessibility Computation | `src/services/neighborhoodProfile.ts` | Geometry validation, Turf `pointOnFeature`, buffer, coordinate validation, straight-line distance, nearest indicators, routeDistance: null, `scripts/test-neighborhood-slice2.ts` green. |
 | **Slice 3** | Panel UI (No Map) | `src/components/neighborhood/NeighborhoodProfile.tsx`, `AmenityCategory.tsx`, `AmenityList.tsx`, `AccessibilitySummary.tsx`, `RightDetailDrawer.tsx` | UI rendering, radius selector, category chips, nearest indicators, loading/empty/error states, dark mode, design tokens, zero console errors. |
 | **Slice 4** | MapLibre Visualization Layer | `src/pages/app/MapPage.tsx` | `neighborhood-amenities-src`, category markers, radius circle, selection sync, auto-clear on deselect, zero console errors. |
 | **Slice 5** | Agent-Core Tool (Conditional) | `src/agent-core/tools/neighborhoodProfile.ts`, `src/agent-core/tools/registry.ts` | Tool emits structured evidence records, 0-cent cost, passes agent-core demo harness. |
-| **Slice 6** | Tenant Isolation QA & Documentation | `docs/decisions/ADR-0010-...`, `CHANGELOG.md`, `HANDOVER.md`, tenant isolation verification | Tenant isolation verified, docs complete, full build green. |
+| **Slice 6** | Tenant Isolation QA & Documentation | `docs/decisions/ADR/0010-neighborhood-profile-accessibility.md`, `CHANGELOG.md`, `HANDOVER.md`, tenant isolation verification | Tenant isolation verified, docs complete, full build green. |

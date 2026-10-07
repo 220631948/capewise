@@ -57,6 +57,7 @@
 
 import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
+import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
 import type {
   AgentBadge,
   AgentPlanStep,
@@ -69,8 +70,6 @@ import type {
   EvidenceItem,
   RunRequest,
 } from './types';
-
-const MAX_STEPS = 8;
 
 export class AgentEngine {
   private readonly registry: CapeWiseTool[];
@@ -99,7 +98,7 @@ export class AgentEngine {
     const stepResults: AgentStepResult[] = [];
     const collectedEvidence: EvidenceItem[] = [];
     const badges: AgentBadge[] = [];
-    let totalCostCent = 0;
+    const governor = new BudgetGovernor(ctx.budgetRemainingCent, MAX_STEPS);
 
     await onEvent?.({
       type: 'run_start',
@@ -130,13 +129,23 @@ export class AgentEngine {
         try {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
+
+          // Pre-flight budget verification
+          const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
+          if (!stepCheck.allowed) {
+            badges.push('budget-limited');
+            error = stepCheck.reason || 'Step exceeded budget limits';
+            break;
+          }
+
+          const reservation = governor.reserve(tool.costEstimateCent);
           const handlerInput = resolvedInput as Record<string, unknown>;
           result = await tool.handler(
             handlerInput,
             { ...ctx, traceId }
           );
           ok = true;
-          totalCostCent += tool.costEstimateCent;
+          governor.commit(reservation.reservedCent);
 
           for (const item of result.evidence ?? []) {
             if (!collectedEvidence.find((e) => e.id === item.id)) {
@@ -171,7 +180,7 @@ export class AgentEngine {
           timestamp: this.deps.now().toISOString(),
         });
 
-        if (totalCostCent > ctx.budgetRemainingCent) {
+        if (governor.isExhausted()) {
           badges.push('budget-limited');
           break;
         }
@@ -189,7 +198,7 @@ export class AgentEngine {
         stepResults,
         answer,
         evidence: collectedEvidence,
-        totalCostCent,
+        totalCostCent: governor.getSpentCents(),
         converged: stepResults.length > 0 && stepResults.every((s) => s.ok),
         badges,
       };

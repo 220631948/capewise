@@ -7,7 +7,7 @@ PURPOSE: Statutory boundary matrix — primary source register with retrieval st
 LAST-VERIFIED: 2026-10-06 08:25 +0200
 CHANGE NOTES:
   - 2026-10-06: initial publication, distilled from the read-only spatial audit source register
-    (.ai-memory/full-feature-audit-spatial.md :122-155, retrievals 2026-10-06). "Fetched" means
+    (.ai-memory/evidence/2026-10-06-full-feature-recovery/full-feature-audit-spatial.md :122-155, retrievals 2026-10-06). "Fetched" means
     a readable response was obtained — it does NOT certify latest consolidated law. This matrix
     is planning evidence, not statutory certification.
 -->

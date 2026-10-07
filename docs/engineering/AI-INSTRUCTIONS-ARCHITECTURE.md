@@ -43,7 +43,7 @@ only about where instructions live and how they may be copied.
 | Layer                             | Files                                                                                   | Role                                                                                                        |
 | :-------------------------------- | :-------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------- |
 | **Layer 1: User Request**         | Active prompt                                                                           | Supreme authority for the current interactive session.                                                      |
-| **Layer 2: Canonical policy**     | `AGENTS.md` (§1–§17)                                                                    | Universal repo policy; single decision authority across all tools.                                          |
+| **Layer 2: Canonical policy**     | `AGENTS.md` (§1–§18)                                                                    | Universal repo policy; single decision authority across all tools. §18 holds the Agent Operating Contract.  |
 | **Layer 3: Canonical deep docs**  | `docs/engineering/domains/*`, `docs/ai/gemini-integration.md`                           | Full rules, contracts, and domain specifications that AGENTS.md summarizes.                                 |
 | **Layer 3: Checklists**           | `docs/engineering/ENGINEERING-CHECKLIST.md`                                             | Single checklist home containing all 14 domain baselines (Sections A–N).                                    |
 | **Layer 3: Governance**           | `docs/engineering/AI-AGENT-GOVERNANCE.md`                                               | Agent proof discipline (5-point taxonomy), prompt-injection defense, 10-point audit, and Tier 0–2 contract. |
@@ -67,10 +67,10 @@ _The source code is the final arbiter of FACT-class claims._
 
 For any new rule, standard, or fact, route in this exact order:
 
-1. **Universal repo policy?** (applies across the whole repository to every agent and developer) → `AGENTS.md`, into the designated section (§1–§17). Keep it high-altitude; detailed specifications go to the matching domain doc.
+1. **Universal repo policy?** (applies across the whole repository to every agent and developer) → `AGENTS.md`, into the designated section (§1–§18). Keep it high-altitude; detailed specifications go to the matching domain doc.
 2. **Path-scoped standard?** (only relevant when touching `src/agent-core/**`, map code, server routes, etc.) → canonical text into the matching `docs/engineering/domains/*` file, plus concise pointer lines in `.claude/rules/<domain>.md` and `.github/instructions/<domain>.instructions.md`.
 3. **An engineering baseline or checklist?** (performance, database, caching, security, review red flags, CI gates) → `docs/engineering/ENGINEERING-CHECKLIST.md` only. Never fork checklist items into adapters.
-4. **Agent behavior, proof, or governance?** (claim taxonomy, prompt-injection defense, instruction-file security) → `docs/engineering/AI-AGENT-GOVERNANCE.md`.
+4. **Agent behavior, proof, or governance?** (claim taxonomy, prompt-injection defense, instruction-file security) → `docs/engineering/AI-AGENT-GOVERNANCE.md` and `AGENTS.md` §18.
 5. **Machine-local?** (personal MCP server paths, local directories, individual preferences) → **NEVER** tracked in repository governance; keep in user-global config.
 6. **Task-specific?** (one feature, temporary experiment) → skill or plan under `docs/superpowers/`, never permanent instruction files.
 
@@ -106,7 +106,7 @@ For any new rule, standard, or fact, route in this exact order:
 ## 8. Validation Checklist
 
 - [ ] New/moved files are git-visible: `git check-ignore -v <path>` returns no match.
-- [ ] Every `§N` reference resolves against AGENTS.md's locked §1–§17 numbering.
+- [ ] Every `§N` reference resolves against AGENTS.md's locked §1–§18 numbering.
 - [ ] Stale-fact greps (§6) return empty outside `docs/engineering/archive/`.
 - [ ] No home-directory or machine-specific paths in any tracked governance file.
 - [ ] Adapter budgets hold: rule counts remain within limits.

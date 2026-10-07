@@ -4,9 +4,8 @@
  * PURPOSE:
  *   Manages the active project and tenant for the workspace. Auto-
  *   creates a default project when none exists, persists the active
- *   project/tenant ids to localStorage, seeds the database on mount,
- *   and provides GeoJSON export of drawings, annotations and selected
- *   parcels.
+ *   project/tenant ids to localStorage, and provides GeoJSON export
+ *   of drawings, annotations and selected parcels.
  *
  * RESPONSIBILITIES:
  *   - Track activeProject / activeTenantId state
@@ -24,7 +23,7 @@
  *
  * DEPENDENCIES:
  *   - @/hooks/useProjects (useProjects, SavedProject) — now auth-guarded
- *   - ./AuthContext (useAuth), @/utils/dataSeeding (checkAndSeedDatabase)
+ *   - ./AuthContext (useAuth)
  *
  * DATA FLOW:
  *   Input:
@@ -36,16 +35,22 @@
  *   - ensureWorkspace respects auth readiness via useProjects (no direct wait needed)
  *   - Guarded by !user and projectsLoading to avoid premature default creation
  *   - 2026-09-04: Added equality guards to setActiveProjectId to prevent re-render cascades.
+ *   - 2026-09-27: REMOVED the unauthenticated mount-time bootstrap seed call
+ *     (checkAndSeedDatabase). Every anonymous page load used to POST to
+ *     /api/auth/seed-if-empty, which provisionally minted super_admin accounts
+ *     on an empty users collection. Bootstrap is now operator-only and gated
+ *     server-side by ALLOW_DEV_SEED.
  *
  * AI AGENT NOTES:
  *   - Do not add direct waitForAuthToBeReady here; useProjects already gates queries
  *   - ensureWorkspace try/catch must remain to handle transient permission errors
+ *   - Never reintroduce an anonymous client-side bootstrap/seed POST. Account
+ *     provisioning is a server-side, explicitly gated operator action.
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useProjects, SavedProject } from '@/hooks/useProjects';
 import { useAuth } from './AuthContext';
-import { checkAndSeedDatabase } from '@/utils/dataSeeding';
 
 interface WorkspaceContextType {
   activeProject: SavedProject | null;
@@ -81,10 +86,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setActiveTenantId((user as any).tenantId);
     }
   }, [user, activeTenantId, setActiveTenantId]);
-
-  useEffect(() => {
-    checkAndSeedDatabase();
-  }, []);
 
   // Reset init guard on user change
   useEffect(() => {

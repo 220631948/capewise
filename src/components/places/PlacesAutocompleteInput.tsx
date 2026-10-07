@@ -37,7 +37,7 @@
  *   - Suggestions fetched only when debounced query length >= 3
  *   - Uses app proxy endpoints, not direct Google APIs
  *   - Added aria-label on input for WCAG form field labeling compliance.
- *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without address-as-allotment misuse.
+ *   - 2026-09-21 (P0-2): formatSg26Code(erf) without address-as-allotment misuse.
  * ============================================================
  */
 import React, { useState, useEffect, useRef } from 'react';
@@ -45,7 +45,7 @@ import { MapPin, Search, Loader2, X, Building } from 'lucide-react';
 import { useDebounce } from 'use-debounce';
 import { cn } from '@/lib/utils';
 import { GooglePlaceResult } from '@/hooks/useGooglePlaces';
-import { formatSyntheticSg26 } from '@/types/domain';
+import { formatSg26Code } from '@/types/domain';
 
 interface PlacesAutocompleteInputProps {
   onSelect: (place: GooglePlaceResult) => void;
@@ -172,7 +172,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
               const secondaryText = suggestion.placePrediction?.structuredFormat?.secondaryText?.text || '';
               const erfMatch = mainText.match(/(?:erf|parcel)\s*#?\s*(\d+)/i) || mainText.match(/^(\d{4,8})$/);
               const erfNum = erfMatch ? erfMatch[1] : null;
-              const sg26Code = erfNum ? formatSyntheticSg26(erfNum) : null;
+              const sg26Code = erfNum ? formatSg26Code(erfNum) : null;
               const rawZoning = suggestion.zoning || suggestion.zoningCode;
 
               return (

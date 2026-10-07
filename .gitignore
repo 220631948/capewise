@@ -88,9 +88,10 @@ test-results/
 !CHANGELOG.md
 # Root governance docs are tracked; these negations protect against
 # accidental untracking under the blanket *.md ignore (AGENTS.md §16).
-!PROJECT_CONTEXT.md
+# Root governance docs tracked; ARCHITECTURE.md / PROJECT_CONTEXT.md now live
+# under docs/ and are covered by the `!docs/**/*.md` negation, so their old root
+# negations were removed to keep this file truthful. HANDOVER.md is retained at root.
 !SECURITY.md
-!ARCHITECTURE.md
 # Copilot path-scoped instruction adapters are tracked governance; without
 # this negation the blanket *.md above silently untracks them.
 !.github/instructions/*.md

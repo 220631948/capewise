@@ -41,6 +41,8 @@
  * CHANGE NOTES:
  *   - Migrated from window.confirm()/alert() to ConfirmDialog/useToast.
  *   - Google Keep API requires Workspace enterprise scopes.
+ *   - Phase C (Task 1): fetchDbData attaches the Firebase ID token (Bearer)
+ *     to GET /api/db/* reads (requireAuth + RequesterScope server-side).
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -160,18 +162,23 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     const propId = parcel?.erfNumber || parcel?.id || 'unknown';
     setIsLoadingDbData(true);
     try {
+      // Phase C (Task 1): GET /api/db/* requires a verified identity
+      // (requireAuth + RequesterScope), so attach the Bearer token like the
+      // POST handlers below. Without it the reads 401 and render empty.
+      const idToken = await user?.getIdToken();
+      const authHeaders = idToken ? { Authorization: `Bearer ${idToken}` } : {};
       // 1. Property notes
-      const notesRes = await fetch(`/api/db/property-notes/${propId}`);
+      const notesRes = await fetch(`/api/db/property-notes/${propId}`, { headers: authHeaders });
       if (notesRes.ok) {
         setDbNotes(await notesRes.json());
       }
       // 2. Geospatial physical observations
-      const obsRes = await fetch(`/api/db/field-observations/${propId}`);
+      const obsRes = await fetch(`/api/db/field-observations/${propId}`, { headers: authHeaders });
       if (obsRes.ok) {
         setDbObservations(await obsRes.json());
       }
       // 3. CRM leads
-      const leadsRes = await fetch(`/api/db/property-leads/${propId}`);
+      const leadsRes = await fetch(`/api/db/property-leads/${propId}`, { headers: authHeaders });
       if (leadsRes.ok) {
         setDbLeads(await leadsRes.json());
       }
