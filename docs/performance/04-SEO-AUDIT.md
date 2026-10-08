@@ -11,6 +11,24 @@ LAST-VERIFIED: 2026-10-07 against the deployed origin https://capewise-fd-dev.we
   shipping produced a new finding, SEO-013. SEO-003 is superseded **in part** by what shipped for OPT-040.
   Every other row still carries its 2026-10-07 evidence.
 CHANGE NOTES:
+  - 2026-10-08 (later probe, DNS/TLS): **the "canonical host is unreachable" explanation is falsified — it is
+    reachable and answers as somebody else.** `getent hosts capewise.co.za` → `41.185.8.50`; `curl -sSI
+    http://capewise.co.za/` → `301 Moved Permanently`, `Server: nginx/1.20.1` (Firebase Hosting does not
+    identify as nginx); `curl -sSkI https://capewise.co.za/` → `HTTP/2 200 server: nginx/1.20.1`; and
+    `openssl s_client -servername capewise.co.za` presents `subject=CN=10-1.co.za` with
+    `SAN DNS:10-1.co.za, DNS:www.10-1.co.za`. The earlier `000` was curl failing certificate verification, not
+    an absent host. Consequence, measured on the live SPA document
+    (`curl https://capewise-fd-dev.web.app/` → `200`, contains
+    `<link rel="canonical" href="https://capewise.co.za/" />` and `<meta property="og:url"
+    content="https://capewise.co.za/" />`): **every public CapeWise page declares canonical, and every link
+    preview declares origin, to a host that is not the CapeWise deployment and whose certificate belongs to a
+    different domain**, and all 10 `sitemap.xml` `<loc>` values point there too. This is the single largest
+    SEO defect in the audit and it is an infrastructure/domain-ownership matter, not an app-code matter.
+    It explicitly does **not** license pointing canonical at `capewise-fd-dev.web.app`: that is a
+    `web.app` preview host, migrating canonical to it would fragment whatever index exists, and §12 says
+    authenticated/private surfaces must not be optimised for indexing without a product decision. Status:
+    **UNRESOLVED — needs the owner** (is `capewise.co.za` intended to be production? whose nginx is it?
+    is a Firebase Hosting domain + managed cert pending?). Evidence commands are in the bullet above.
   - 2026-10-08: SEO-004 and SEO-007 struck as SUPERSEDED (old evidence retained — these rows are the record
     of what was measured, not a live status board). New **SEO-013 P1**: the deployed sitemap advertises only
     `capewise.co.za` URLs from a `capewise-fd-dev.web.app` host, and `/app/map` is now sitemap-listed without
