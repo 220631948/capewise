@@ -80,6 +80,7 @@
   "id": "PAGE-008",
   "route": "/definitely-not-a-route",
   "label": "Unmatched route / fallback",
+  "expectLanding": false,
   "auth": "public",
   "role": "guest",
   "dynamic": false,
