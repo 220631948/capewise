@@ -141,3 +141,6 @@ artifacts/composition/
 artifacts/landing-qa/
 artifacts/qa/
 docs/testing/lighthouse-full.json
+.qa/
+dist-a11y/
+dist-perf/
