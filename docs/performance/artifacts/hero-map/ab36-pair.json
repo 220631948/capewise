@@ -1,0 +1,196 @@
+{
+  "at": "2026-10-08T16:20:31.006Z",
+  "worktree": "/home/mr/Desktop/capewise-ab36-pair",
+  "variants": {
+    "after": {
+      "build": {
+        "dir": "/home/mr/Desktop/firebase-project/.qa/ab36/after",
+        "entry": "assets/index-DgF8y6qE.js",
+        "tail": [
+          "\u001b[32m✓ built in 2.88s\u001b[39m"
+        ]
+      },
+      "at14": {
+        "found": true,
+        "loaded": false,
+        "styleLoaded": false,
+        "terrain": {
+          "source": "demotiles-terrain",
+          "ex": 0.8
+        },
+        "visibility": {
+          "hillshade": "(unset=visible)",
+          "hero-buildings-fill": "(unset=visible)",
+          "hero-parcels-fill": "(unset=visible)",
+          "hero-parcels-stroke": "(unset=visible)",
+          "hero-flow-lines": "(unset=visible)",
+          "hero-labels": "(unset=visible)",
+          "hero-analysis-ring-fill": "(unset=visible)",
+          "hero-analysis-ring-stroke": "(unset=visible)",
+          "hero-inspected-point": "MISSING"
+        },
+        "camera": {
+          "zoom": 14,
+          "pitch": 55,
+          "center": [
+            18.4241,
+            -33.9249
+          ]
+        },
+        "canvas": "1440x2231",
+        "ariaPressed": [
+          "Valuation CoreFY20=false",
+          "Growth CorridorC3=false",
+          "Zoning CoverageSR1=false",
+          "Macro Orbit=false",
+          "District Massing=true",
+          "Buildings 3D=true",
+          "Parcels=true",
+          "Analysis=true",
+          "Data Flows=true"
+        ]
+      },
+      "at30": {
+        "found": true,
+        "loaded": false,
+        "styleLoaded": false,
+        "terrain": {
+          "source": "demotiles-terrain",
+          "ex": 0.8
+        },
+        "visibility": {
+          "hillshade": "(unset=visible)",
+          "hero-buildings-fill": "(unset=visible)",
+          "hero-parcels-fill": "(unset=visible)",
+          "hero-parcels-stroke": "(unset=visible)",
+          "hero-flow-lines": "(unset=visible)",
+          "hero-labels": "(unset=visible)",
+          "hero-analysis-ring-fill": "(unset=visible)",
+          "hero-analysis-ring-stroke": "(unset=visible)",
+          "hero-inspected-point": "MISSING"
+        },
+        "camera": {
+          "zoom": 14,
+          "pitch": 55,
+          "center": [
+            18.4241,
+            -33.9249
+          ]
+        },
+        "canvas": "1440x2231",
+        "ariaPressed": [
+          "Valuation CoreFY20=false",
+          "Growth CorridorC3=false",
+          "Zoning CoverageSR1=false",
+          "Macro Orbit=false",
+          "District Massing=true",
+          "Buildings 3D=true",
+          "Parcels=true",
+          "Analysis=true",
+          "Data Flows=true"
+        ]
+      },
+      "requests": {
+        "total": 0
+      },
+      "png": ".qa/ab36-after.png",
+      "decodeErrorConsoleLines": 0,
+      "events": [
+        "console: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    "before": {
+      "build": {
+        "dir": "/home/mr/Desktop/firebase-project/.qa/ab36/before",
+        "entry": "assets/index-CirozJ6Q.js",
+        "tail": [
+          "\u001b[32m✓ built in 3.00s\u001b[39m"
+        ]
+      },
+      "at14": {
+        "found": true,
+        "loaded": false,
+        "styleLoaded": false,
+        "terrain": null,
+        "visibility": {
+          "hillshade": "(unset=visible)",
+          "hero-buildings-fill": "(unset=visible)",
+          "hero-parcels-fill": "(unset=visible)",
+          "hero-parcels-stroke": "(unset=visible)",
+          "hero-flow-lines": "(unset=visible)",
+          "hero-labels": "(unset=visible)",
+          "hero-analysis-ring-fill": "MISSING",
+          "hero-analysis-ring-stroke": "MISSING",
+          "hero-inspected-point": "MISSING"
+        },
+        "camera": {
+          "zoom": 10.8,
+          "pitch": 60,
+          "center": [
+            18.4241,
+            -33.82
+          ]
+        },
+        "canvas": "1440x2231",
+        "ariaPressed": [
+          "Valuation CoreFY20=false",
+          "Growth CorridorC3=false",
+          "Zoning CoverageSR1=false",
+          "Macro Orbit=false",
+          "District Massing=true",
+          "Buildings 3D=true",
+          "Parcels=true",
+          "Analysis=true",
+          "Data Flows=true"
+        ]
+      },
+      "at30": {
+        "found": true,
+        "loaded": false,
+        "styleLoaded": false,
+        "terrain": null,
+        "visibility": {
+          "hillshade": "(unset=visible)",
+          "hero-buildings-fill": "(unset=visible)",
+          "hero-parcels-fill": "(unset=visible)",
+          "hero-parcels-stroke": "(unset=visible)",
+          "hero-flow-lines": "(unset=visible)",
+          "hero-labels": "(unset=visible)",
+          "hero-analysis-ring-fill": "MISSING",
+          "hero-analysis-ring-stroke": "MISSING",
+          "hero-inspected-point": "MISSING"
+        },
+        "camera": {
+          "zoom": 10.8,
+          "pitch": 60,
+          "center": [
+            18.4241,
+            -33.82
+          ]
+        },
+        "canvas": "1440x2231",
+        "ariaPressed": [
+          "Valuation CoreFY20=false",
+          "Growth CorridorC3=false",
+          "Zoning CoverageSR1=false",
+          "Macro Orbit=false",
+          "District Massing=true",
+          "Buildings 3D=true",
+          "Parcels=true",
+          "Analysis=true",
+          "Data Flows=true"
+        ]
+      },
+      "requests": {
+        "total": 0
+      },
+      "png": ".qa/ab36-before.png",
+      "decodeErrorConsoleLines": 0,
+      "events": [
+        "console: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  },
+  "trunk": "6f4e940253",
+  "wtHasFix": "3"
+}

@@ -71,6 +71,10 @@
  *     lazy const.
  *   - 2026-09-16 a11y: inspect-point chips 36px→44px min-height, layer filter
  *     chips 40px→44px (WCAG 2.5.8 target size).
+ *   - 2026-10-08 OPT-058: `layers` — the record behind every chip's aria-pressed — is now handed to
+ *     TerrainHeroMap as `visibleLayers`, derived from LAYER_META so the seed is literally the pressed set.
+ *     Before this the canvas started empty while all four chips read pressed. `handleLayerToggle` and
+ *     `activeBridge.setLayerVisible` stay the only writers and both already forward through the bridge.
  *
  * AI AGENT NOTES:
  *   - Single WebGL canvas: never mount a second MapLibre/WebGL instance here.
@@ -245,6 +249,13 @@ export const HeroSection: React.FC = () => {
     });
   }, []);
 
+  // OPT-058: seeds the canvas with exactly the toggle set the chips publish as `aria-pressed`; after mount
+  // every writer of `layers` (handleLayerToggle, activeBridge) also calls bridge.setLayerVisible.
+  const initialVisibleLayers = React.useMemo<LayerToggleId[]>(
+    () => LAYER_META.filter((meta) => layers[meta.id]).map((meta) => meta.id),
+    [layers]
+  );
+
   const activeBridge = React.useMemo<HeroCanvasBridge | null>(() => {
     if (!mapReady || !canvasRef.current) return null;
     return {
@@ -268,6 +279,7 @@ export const HeroSection: React.FC = () => {
           <TerrainHeroMap
             ref={canvasRef}
             initialMode={spatialMode}
+            visibleLayers={initialVisibleLayers}
             onReady={() => setMapReady(true)}
             onActivePoint={setActivePointId}
             onModeChange={setSpatialMode}
