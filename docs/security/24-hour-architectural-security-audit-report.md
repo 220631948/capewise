@@ -1,13 +1,13 @@
 # 24-Hour Architectural & Security Audit Report
 
-**Date**: March 2026
-**Scope**: All codebase changes made in the last 24 hours across Tenant Isolation, RBAC Enforcement, Authentication Propagation, Firestore Security Boundaries, and API Authorization.
+**Date**: October 2026
+**Scope**: All codebase changes made across Tenant Isolation, RBAC Enforcement, Authentication Propagation, Firestore Security Boundaries, and API Authorization.
 
 ---
 
 ## Executive Summary
 
-A comprehensive architectural and security audit was conducted covering all commits merged and modified over the last 24-hour period. Special attention was paid to tenant boundary enforcement, custom claims propagation, anti-privilege-escalation guards, and endpoint authorization across `server.ts`, `firestore.rules`, and `storage.rules`.
+A comprehensive architectural and security audit was conducted covering tenant boundary enforcement, custom claims propagation, anti-privilege-escalation guards, and endpoint authorization across `server.ts`, `firestore.rules`, and `storage.rules`.
 
 ### Audit Benchmark Summary
 - **Critical Tenant Isolation Violations**: **0** found in live database queries and API pipelines.
@@ -38,7 +38,7 @@ A comprehensive architectural and security audit was conducted covering all comm
 ---
 
 ### 2. [HIGH] Unauthenticated Token Handling in `/api/workspaces`
-- **File**: `server.ts` (lines 5720-5735)
+- **File**: `server.ts` (lines 5749-5775)
 - **Category**: API Authorization & Authentication Propagation
 - **Severity**: **High**
 - **Evidence**:
@@ -82,7 +82,7 @@ A comprehensive architectural and security audit was conducted covering all comm
 ---
 
 ### 4. [MEDIUM] Header Fallback Dependency in `resolvePlanningTenant`
-- **File**: `server.ts` (lines 1220-1260)
+- **File**: `server.ts` (lines 5848-5880)
 - **Category**: Authentication Propagation & Tenant Isolation
 - **Severity**: **Medium**
 - **Evidence**:
@@ -109,7 +109,7 @@ All security invariants and regression checks were executed and verified passing
 
 1. **Security & Tenant Isolation Test Suite**:
    ```bash
-   pnpm exec tsx scripts/test_security_tenant_isolation.ts
+   npx tsx scripts/test_security_tenant_isolation.ts
    ```
    - `EvidenceEngine/empty-tenant-rejected`: **PASS**
    - `EvidenceEngine/query-tenant-required`: **PASS**
@@ -119,13 +119,19 @@ All security invariants and regression checks were executed and verified passing
    - `contract/admin-bootstrap-security-hardened`: **PASS**
    - `contract/firestore-users-tenant-scoped-read`: **PASS**
    - `contract/storage-users-tenant-scoped-read`: **PASS**
-   - Total Passed: **14**, Failed: **0**
+   - Total Passed: **21**, Failed: **0**
 
 2. **Quality Regression Test Suite**:
    ```bash
-   pnpm run test:quality
+   npm run test:quality
    ```
    - Total Passed: **40**, Failed: **0**
+
+3. **GIS & Valuation Invariants Suite**:
+   ```bash
+   npx tsx scripts/test_gis_valuation_invariants.ts
+   ```
+   - Total Passed: **12**, Failed: **0**
 
 ---
 
@@ -134,7 +140,7 @@ All security invariants and regression checks were executed and verified passing
 | Finding | Severity | File Reference | Status |
 | :--- | :--- | :--- | :--- |
 | Hardcoded Super Admin Email in Rules | Critical | `firestore.rules:50-56` | **Remediated** |
-| Unauthenticated `/api/workspaces` Token Fallback | High | `server.ts:5725-5730` | **Remediated** |
-| Unenforced Tenant Metadata on Storage Uploads | High | `storage.rules:12-18` | **Remediated** |
-| Planning Tenant Header Fallbacks | Medium | `server.ts:1220-1260` | **Documented / Gated** |
+| Unauthenticated `/api/workspaces` Token Fallback | High | `server.ts:5749-5775` | **Remediated** |
+| Unenforced Tenant Metadata on Storage Uploads | High | `storage.rules:8-16` | **Remediated** |
+| Planning Tenant Header Fallbacks | Medium | `server.ts:5848-5880` | **Documented / Gated** |
 | Rate-Limiter Proxy Alignment | Low | `server.ts:135-150` | **Documented** |
