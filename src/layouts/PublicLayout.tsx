@@ -22,6 +22,7 @@
  *   - react, react-router (Outlet, Link)
  *   - @/contexts/AuthContext (useAuth)
  *   - @/components/ui/Button
+ *   - @/hooks/useRouteFocusReset (post-navigation focus policy)
  *
  * DATA FLOW:
  *   Input:
@@ -35,10 +36,15 @@
  *   - ADD-ONLY mobile nav (<md) mirroring desktop destinations; >=44px targets + focus-visible ring
  *   - 2026-09-04: Aligned brand link accessible name with visible text to eliminate Lighthouse label-content-name-mismatch.
  *   - 2026-09-09: Integrated Beta badge directly into brand header, replacing separate AnnouncementBanner, and aligned aria-label with visible text.
+ *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on navigation.
+ *   - 2026-10-07 (A11Y-001 regression fix): brand text is sr-only below sm instead of display-none, so the
+ *     mobile logo link keeps an accessible name (link-name failed on every public route without it).
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* design tokens only
  *   - Public shell wraps landing; do not mount GIS vendor chunks here (keep lazy in sections)
+ *   - Any name the brand link carries must remain in the DOM at every breakpoint; hiding it with
+ *     `hidden sm:block` breaks the accessible name rather than the visual layout.
  * ============================================================
  */
 
@@ -47,12 +53,15 @@ import { Outlet, Link } from 'react-router';
 import { MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
+  // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
+  useRouteFocusReset();
   
   return (
-    <div className="min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
+    <div className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
@@ -61,11 +70,11 @@ export const PublicLayout: React.FC = () => {
       </a>
       <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link to="/" aria-label="CapeWise GIS Beta — Urban Property Intelligence" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+          <Link to="/" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
             <div className="w-10 h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-6 w-6" />
             </div>
-            <div className="font-bold text-white leading-none tracking-tighter text-lg hidden sm:block font-display">
+            <div className="font-bold text-white leading-none tracking-tighter text-lg sr-only sm:not-sr-only sm:block font-display">
               CapeWise GIS
               <span className="ml-2 inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
               <br/><span className="text-surface-300 font-light text-[11px] uppercase tracking-[0.2em]">Urban Property Intelligence</span>

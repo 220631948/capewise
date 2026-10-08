@@ -33,6 +33,15 @@
  *     successful sign-up -> onboarding provisioning -> navigate to /app
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —
+ *     "Identity Sync" badge `text-surface-500`→`text-surface-400` (3.82:1),
+ *     Verified Endpoints `text-surface-600`→`text-surface-400` (2.46:1), and
+ *     Register Organization Link `text-white/40`→`text-white/60` (3.81:1;
+ *     span inherits, hover:text-white unchanged). Tokens only, no hex.
+ *   - 2026-10-07 (A11Y-007/OPT-012): the submit error now renders as a live region
+ *     (`role="alert" aria-live="assertive" id="signup-error"`) and the field it refers to gets
+ *     aria-invalid + aria-describedby; the handler focuses that field. Mirrors SignInPage, which
+ *     already announced errors correctly.
  *   - No leading directive; header inserted at top of file
  *   - 2026-09-04 UI/UX: Verified Endpoints trust line minimum 11px.
  *
@@ -51,11 +60,18 @@ import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Building2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignUpPage = () => {
+  useRouteMeta({
+    title: 'Create your account — CapeWise GIS',
+    description:
+      'Create a CapeWise analyst account for evidence-led property valuation, zoning and spatial buffer work in the City of Cape Town.',
+  });
   const { signUpWithEmail, signInWithGoogle, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
+  const [errorField, setErrorField] = useState<'email' | 'confirmPassword' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
@@ -103,22 +119,28 @@ export const SignUpPage = () => {
     e.preventDefault();
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
+      setErrorField('confirmPassword');
+      document.getElementById('confirmPassword')?.focus();
       return;
     }
     
     try {
       setError('');
+      setErrorField(null);
       setIsLoading(true);
       await signUpWithEmail(email, password);
     } catch (err: unknown) {
       console.error(err);
       setError(getAuthErrorMessage(err));
+      setErrorField('email');
+      document.getElementById('email')?.focus();
       setIsLoading(false);
     }
   };
 
   const handleGoogleSignUp = () => {
     setError('');
+    setErrorField(null);
     setIsGoogleLoading(true);
     signInWithGoogle()
       .catch((err: unknown) => {
@@ -143,7 +165,7 @@ export const SignUpPage = () => {
           <div className="w-16 h-16 bg-white/5 rounded-3xl flex items-center justify-center border border-white/10 mb-6 backdrop-blur-xl rotate-3 shadow-2xl">
             <UserPlus className="h-8 w-8 text-white opacity-80" />
           </div>
-          <h2 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">Create Credentials</h2>
+          <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">Create Credentials</h1>
           <p className="text-surface-400 font-light tracking-wide italic">Join the secure spatial intelligence network</p>
         </div>
 
@@ -165,6 +187,8 @@ export const SignUpPage = () => {
                     autoComplete="email"
                     placeholder="name@company.com" 
                     aria-label="Email Address"
+                    aria-invalid={errorField === 'email' ? true : undefined}
+                    aria-describedby={errorField === 'email' ? 'signup-error' : undefined}
                     className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={email} 
                     onChange={(e) => setEmail(e.target.value)} 
@@ -195,13 +219,15 @@ export const SignUpPage = () => {
                     autoComplete="new-password"
                     placeholder="••••••••" 
                     aria-label="Confirm Password"
+                    aria-invalid={errorField === 'confirmPassword' ? true : undefined}
+                    aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
                     className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
                     value={confirmPassword} 
                     onChange={(e) => setConfirmPassword(e.target.value)} 
                     required 
                   />
                 </div>
-                {error && <div className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck className="h-4 w-4" />{error}</div>}
+                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4" />{error}</div>}
               </div>
               <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>
                 {isLoading ? 'Verifying...' : 'Complete Registration'}
@@ -213,7 +239,7 @@ export const SignUpPage = () => {
                 <span className="w-full border-t border-white/5" />
               </div>
               <div className="relative flex justify-center text-[10px] uppercase tracking-[0.3em] font-bold">
-                <span className="bg-surface-900/80 px-4 text-surface-500 backdrop-blur-sm rounded-full border border-white/5">Identity Sync</span>
+                <span className="bg-surface-900/80 px-4 text-surface-400 backdrop-blur-sm rounded-full border border-white/5">Identity Sync</span>
               </div>
             </div>
 
@@ -252,7 +278,7 @@ export const SignUpPage = () => {
               <Button variant="ghost" className="text-surface-500 hover:text-primary-400 min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/sign-in">Existing Account</Link>
               </Button>
-              <div className="flex items-center gap-2 text-[11px] text-surface-600 uppercase tracking-[0.3em] font-mono font-bold">
+              <div className="flex items-center gap-2 text-[11px] text-surface-400 uppercase tracking-[0.3em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
                 <span>Verified Endpoints</span>
               </div>
@@ -261,7 +287,7 @@ export const SignUpPage = () => {
             <div className="w-full">
               <Link 
                 to="/register-tenant" 
-                className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/40 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
+                className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/60 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
               >
                 <div className="p-2 bg-white/5 rounded-xl group-hover:scale-110 transition-transform">
                   <Building2 className="h-5 w-5 text-primary-400" />

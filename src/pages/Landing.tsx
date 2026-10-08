@@ -49,6 +49,7 @@
 import React, { lazy, Suspense } from "react";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 // Below-the-fold marketing sections: code-split with React.lazy to minimize initial JS payload
 const CustomerSolutionsSection = lazy(() =>
@@ -71,6 +72,12 @@ const CTASection = lazy(() =>
 );
 
 export const LandingPage = () => {
+  // Same strings as the static index.html head, so no-JS and JS renders agree.
+  useRouteMeta({
+    title: 'CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform',
+    description:
+      'CapeWise Urban Property Intelligence & Enterprise WebGIS platform for the City of Cape Town statutory valuation, zoning DMS 2015, and spatial buffer analysis.',
+  });
   // Root is <div>, not <main> — PublicLayout already renders
   // <main id="main-content"> and nested main landmarks confuse AT navigation.
   return (

@@ -77,7 +77,7 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
             target="_blank" 
             rel="noopener noreferrer" 
             onClick={(e) => e.stopPropagation()} 
-            className="text-xs text-rose-400 hover:text-rose-300 font-medium flex items-center gap-1 mt-1.5 transition-colors"
+            className="text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transition-colors"
           >
              <ExternalLink className="h-3 w-3" />
              Visit Source Website

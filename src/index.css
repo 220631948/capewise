@@ -349,13 +349,24 @@ body {
 
 /* ============================================================
  * LANDING TRACK — ADD-ONLY (2026-09)
- * 1) Dark-editorial pin (.dark inversion guard):
- *    Landing renders dark editorial (bg-surface-950 = #020617, light text).
- *    The global .dark theme inverts --surface-950 to #ffffff, which would turn
- *    landing backgrounds white while text stays white (invisible). Since surface-*
- *    utilities resolve through var(--surface-*), re-pinning the scale on the
- *    landing root restores the :root editorial values for all descendants —
- *    even when <html class="dark"> is set by ThemeProvider. No Landing.tsx edit needed.
+ * 1) Dark-editorial pin (.dark inversion guard — OPT-016, 2026-10-08):
+ *    Public routes render dark editorial (bg-surface-950 = #020617, light text)
+ *    while <html class="dark"> stays set (landing must KEEP `dark` so
+ *    dark: variants like LandingMiniMap stay active). Tailwind v4 @theme emits
+ *    --color-surface-*: var(--surface-*) ONCE on :root, so var() substitution
+ *    resolves at :root and descendants inherit the substituted literal — the
+ *    .dark block's inverted raw values therefore flow into every
+ *    bg-surface-* / text-surface-* utility. Mapped utilities are re-pinned to
+ *    the literal LIGHT values on the editorial root ONLY under an html.dark
+ *    ancestor (.dark .public-editorial, matches the div, never its own class);
+ *    in light theme the rule does not match and utilities keep following :root
+ *    (stays in sync with future :root changes). Pin the LITERALS, never
+ *    var(--surface-*): the div re-declares the raw layer (inverted, same in
+ *    both themes), so indirection would resolve to the inverted dark values.
+ *    Raw --surface-* and --focus-ring are deliberately NOT re-pinned here — they
+ *    must flip with the global theme outside the editorial subtree
+ *    (e.g. .maplibregl-canvas-container). Portals rendered to <body> outside
+ *    this root are not covered — classify them as residual dark debt.
  * 2) translateZ / perspective docs:
  *    Tailwind has NO translate-z-* utilities — classes like translate-z-[50px] or
  *    perspective-1000 are silent no-ops. For 3D depth on landing (ThreeDMapBackground,
@@ -370,23 +381,23 @@ body {
  *    Esri World_Imagery for satellite, OSM data via CARTO, attribution required).
  * ============================================================
  */
-.dark main[class*="bg-surface-950"] {
-  --surface-50: #F8FAFC;
-  --surface-100: #F1F5F9;
-  --surface-200: #E2E8F0;
-  --surface-300: #CBD5E1;
-  --surface-400: #94A3B8;
-  --surface-500: #64748B;
-  --surface-600: #475569;
-  --surface-700: #334155;
-  --surface-800: #1E293B;
-  --surface-900: #0F172A;
-  --surface-950: #020617;
-  --state-success: #16a34a;
-  --state-warning: #d97706;
-  --state-error: #dc2626;
-  --state-info: #0e98d9;
-  --focus-ring: #0e98d9;
+.dark .public-editorial {
+  --color-surface-50: #F8FAFC;
+  --color-surface-100: #F1F5F9;
+  --color-surface-200: #E2E8F0;
+  --color-surface-300: #CBD5E1;
+  --color-surface-400: #94A3B8;
+  --color-surface-500: #64748B;
+  --color-surface-600: #475569;
+  --color-surface-700: #334155;
+  --color-surface-800: #1E293B;
+  --color-surface-900: #0F172A;
+  --color-surface-950: #020617;
+  --color-state-success: #16a34a;
+  --color-state-warning: #d97706;
+  --color-state-error: #dc2626;
+  --color-state-info: #0e98d9;
+  --color-focus-ring: #0e98d9;
 }
 
 /* Landing film-grain overlay (2026-09-05 perf): same-origin inline SVG noise.

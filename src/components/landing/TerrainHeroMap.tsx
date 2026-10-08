@@ -43,11 +43,15 @@
  *   - setTerrain guarded with @ts-expect-error for MapLibre v6 type gap
  *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
  *     + pmtiles protocol init in this lazy chunk (entry is config-free).
+ *   - 2026-10-07 PERF-021: the map container class is `absolute!` (important) because MapLibre
+ *     adds `.maplibregl-map{position:relative}` from the lazy vendor-gis CSS chunk, which landed
+ *     ~0.8s after first paint, put the canvas back into flow and cost the landing page 0.2696 CLS.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 invariant: reject [0,0] via isValidLngLat
  *   - setTerrain not in MapLibre v6 types; use @ts-expect-error
  *   - motion imported from motion/react, not framer-motion
+ *   - Do not drop the `!` from `absolute!` on the map container — see PERF-021 in CHANGE NOTES.
  *   - No code comments outside this header block
  * ============================================================
  */
@@ -578,7 +582,12 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
     return (
       <motion.div
         ref={containerRef}
-        className="absolute inset-0 h-full w-full"
+        // IMPORTANT: maplibre adds `.maplibregl-map{position:relative;overflow:hidden}` from the
+        // lazy `vendor-gis` chunk CSS, which lands ~0.8s after first paint and has the same
+        // specificity as Tailwind's `.absolute`. Without the important flag the hero canvas flips
+        // from a full-bleed backdrop into the document flow, dropping a 400px block above the hero
+        // copy and scoring 0.2696 of the landing page's 0.2707 CLS (PERF-021).
+        className="absolute! inset-0 h-full w-full"
         aria-hidden="true"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}

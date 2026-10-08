@@ -44,12 +44,19 @@ import { useSourceCatalog } from '@/hooks/useSourceCatalog';
 import { Button, SourceBadge, DataFreshnessPill } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SourceDetailPage = () => {
    const { sourceId } = useParams<{ sourceId: string }>();
    const navigate = useNavigate();
    const { getSourceById, isLoading } = useSourceCatalog();
 
    const source = sourceId ? getSourceById(sourceId) : null;
+   useRouteMeta({
+      title: source ? `${source.name} — CapeWise spatial data source` : 'Spatial data source — CapeWise GIS',
+      description:
+         source?.purposeDesc ??
+         'Provenance, refresh status and metadata for a Cape Town spatial dataset in the CapeWise catalogue.',
+   });
 
    if (isLoading) return <div className="p-12 text-center text-surface-500 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>;
 
