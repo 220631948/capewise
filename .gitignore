@@ -43,7 +43,6 @@ test-results/
 # committed tooling dirs requires an explicit `git rm --cached` decision,
 # never do that to .github/).
 .serena/
-.claude/*
 .codebuddy/
 .continue/
 .junie/
@@ -141,6 +140,8 @@ artifacts/composition/
 artifacts/landing-qa/
 artifacts/qa/
 docs/testing/lighthouse-full.json
+# Authenticated browser profile + session handoff for the perf harness (OPT-003).
+# Holds a live Firebase session in IndexedDB — never commit, never copy into artifacts/.
 .qa/
-dist-a11y/
 dist-perf/
+dist-a11y/

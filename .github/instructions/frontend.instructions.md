@@ -20,5 +20,7 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 - Analytics: GA4 consent denied by default (POPIA); never call `gtag()` outside `ga4AnalyticsHelper.ts`.
 
 Canonical: `docs/engineering/ENGINEERING-CHECKLIST.md` §C, §M, `docs/engineering/domains/design-tokens.md`, AGENTS.md §7, §9.
+Feature specifications: See `docs/features/planning-zoning/` (3D massing), `docs/features/reports-evidence/` (dossiers/reporting), and `docs/features/spatial-analysis/` (site assembly) when touching frontend spatial features.
+Docs update rule: Always update corresponding documentation in `docs/` and `FILE:` headers when frontend capabilities or component contracts change.
 
 Behaviour is governed by AGENTS.md §18 (plan before code, smallest correct change, fetch upstream before branching, subagent ownership, own the bug through verification, evidence before "done", maintain `.ai-memory`). Those nine rules apply to every path in this file and are not restated here.

@@ -14,9 +14,14 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 ## Canonical reading order
 
 1. `AGENTS.md` — universal repo policy (§2 explains the whole instruction map).
-2. `docs/ai/gemini-integration.md` — **the authoritative Gemini integration contract**: `@google/genai` SDK mandates, lazy `getGeminiClient()` init, dual-AI paths (server proxy `/api/gemini` + `/api/spatial-analyze` vs client Firebase AI Logic `src/lib/firebaseAi.ts`), verified model tiers (`gemini-2.5-flash` default, `gemini-3-flash-preview` query-parse/planner, `gemini-3.5-flash` search-grounded, `gemini-3.1-pro-preview` thinking-HIGH; `gemini-2.5-pro` = documented only, no call site), system-prompt schemas + advisory boundaries, `responseSchema`/JSON discipline, action protocol, PII `scrubParcelData` mandate, `{fallback:true}` + quota/503 semantics, and the `@google/generative-ai` removal debt.
-3. `docs/engineering/domains/` — path-scoped deep rules (spatial/EPSG, valuation/CoCT, tenancy, agent-core, cloud/deploy, tokens, headers, git/CI).
-4. `.claude/rules/*.md` — compressed path mirrors; treat as pointers, not sources.
+2. `docs/planning/` & `docs/features/` — **authoritative product roadmap & feature specifications**:
+   - `docs/planning/` holds the 16-doc master planning system (`00-PLANNING-INDEX.md` through `15-NEXT-WORK-QUEUE.md`). Look here for sequencing, release waves, backlog, and architecture governance.
+   - `docs/features/<domain>/` holds the authoritative Level A (37-section), Level B, and Level C feature specs (commercial, reports-evidence, valuation, planning-zoning, spatial-analysis, developer-platform, etc.).
+   - `docs/plans/` holds executable TDD implementation plans.
+   - **Always update docs when needed:** Code and documentation must never drift. Whenever contracts, APIs, or features change, update the corresponding specs and plans in `docs/` alongside the code changes.
+3. `docs/ai/gemini-integration.md` — **the authoritative Gemini integration contract**: `@google/genai` SDK mandates, lazy `getGeminiClient()` init, dual-AI paths (server proxy `/api/gemini` + `/api/spatial-analyze` vs client Firebase AI Logic `src/lib/firebaseAi.ts`), verified model tiers (`gemini-2.5-flash` default, `gemini-3-flash-preview` query-parse/planner, `gemini-3.5-flash` search-grounded, `gemini-3.1-pro-preview` thinking-HIGH; `gemini-2.5-pro` = documented only, no call site), system-prompt schemas + advisory boundaries, `responseSchema`/JSON discipline, action protocol, PII `scrubParcelData` mandate, `{fallback:true}` + quota/503 semantics, and the `@google/generative-ai` removal debt.
+4. `docs/engineering/domains/` — path-scoped deep rules (spatial/EPSG, valuation/CoCT, tenancy, agent-core, cloud/deploy, tokens, headers, git/CI).
+5. `.claude/rules/*.md` & `.github/instructions/*.md` — compressed path mirrors; treat as pointers, not sources.
 
 ## How to work this repo (Gemini-specific)
 

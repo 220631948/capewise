@@ -31,9 +31,15 @@ Precedence, highest first:
 
 1. **Direct, explicit user instruction** in the current session.
 2. **`AGENTS.md`** — universal repo policy. Decides every conflict below.
-3. **Canonical domain docs** — `docs/engineering/domains/*`, `docs/ai/gemini-integration.md`, `docs/engineering/ENGINEERING-CHECKLIST.md`, `docs/engineering/AI-AGENT-GOVERNANCE.md`. Sole full-prose home for path-scoped and checklist knowledge.
+3. **Canonical domain & contract docs:**
+   - `docs/engineering/domains/*`, `docs/ai/gemini-integration.md`, `docs/engineering/ENGINEERING-CHECKLIST.md`, `docs/engineering/AI-AGENT-GOVERNANCE.md`.
+   - **Feature Specifications:** `docs/features/<domain>/` (authoritative Level A 37-section specs, Level B briefs, Level C research cards across commercial, valuation, planning-zoning, reports-evidence, spatial-analysis, developer-platform, etc.).
+   - **Strategic Planning System:** `docs/planning/` (16-document strategic planning system: `00-PLANNING-INDEX.md` through `15-NEXT-WORK-QUEUE.md`).
+   - **Implementation Plans:** `docs/plans/` (TDD execution plans).
 4. **Path-scoped adapters** — `.claude/rules/*.md` (13, `paths:` frontmatter) and `.github/instructions/*.instructions.md` (applyTo-gated). They COMPRESS layers 2–3; they may NEVER extend them or introduce a new fact. An adapter line not traceable upstream is a defect: fix by moving the fact upstream, not by trusting the adapter.
 5. **Tool adapters** — `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`: routing + tool-unique commands only.
+
+**Documentation Synchronization Mandate:** Whenever modifying, adding, or refactoring capabilities, contracts, or features, you **MUST update corresponding documentation** in `docs/` (feature specs in `docs/features/`, plans/roadmaps in `docs/planning/`, or technical domain docs in `docs/engineering/domains/`) and affected `FILE:` headers. Never leave code and documentation out of sync.
 
 **The source code is the final arbiter of FACT-class claims.** On any doubt, read the cited file before acting. Full architecture, routing decision tree, and mirror-refresh protocol: `docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md`.
 
@@ -374,3 +380,7 @@ Before declaring any task or phase complete, verify all of the following:
 
 **The goal is not maximum code volume; the goal is the smallest correct, verified change with a clean audit trail and retained knowledge.**
 
+
+<API_TASKS>
+Before responding to any non-trivial API engineering task — designing, implementing, mocking, testing, monitoring, documenting, or deploying an API or Postman Flow — read `postman/skills/api-engineer/SKILL.md` and follow it. It is the default entry point for API work in this repository. Pure questions and trivial one-line edits do not need it.
+</API_TASKS>

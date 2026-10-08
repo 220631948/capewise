@@ -97,11 +97,16 @@ There is no `test:security`, `test:cct`, or `test:planning` script — do not in
 
 No bare `npm run deploy` script exists. Full runbook: AGENTS.md §12.
 
+## Documentation & specs location
+
+- Feature Specifications: `docs/features/<domain>/` (Level A 37-section specs, Level B briefs, Level C ideas).
+- Master Planning System: `docs/planning/` (`00-PLANNING-INDEX.md` through `15-NEXT-WORK-QUEUE.md`).
+- Executable Implementation Plans: `docs/plans/`.
+- Technical & Engineering Domain Docs: `docs/engineering/domains/`.
+
 ## Completion protocol (after any code change)
 
-- Docs pass: update affected `FILE:` headers + touched docs (the repo registers a
-  `docs-writer` agent at `docs/agent/agents/docs-writer.md`; where a host cannot dispatch
-  it, perform the same checklist inline).
+- Docs pass: update affected `FILE:` headers + touched docs (specs in `docs/features/`, plans in `docs/planning/`, or technical domain docs in `docs/engineering/domains/`). The repo registers a `docs-writer` agent at `docs/agent/agents/docs-writer.md`; where a host cannot dispatch it, perform the same checklist inline. Never leave code and documentation out of sync.
 - Write a timestamped `.ai-memory/<date>T<time>+0200-<tool>-<slug>.md` session record
   (tool, branch, task, progress, changed files, verify tail). Never commit `.ai-memory/`.
 - Full format: `docs/engineering/AI-AGENT-GOVERNANCE.md` §G; rule: AGENTS.md §11.
