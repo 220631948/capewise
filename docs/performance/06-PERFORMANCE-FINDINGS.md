@@ -9,7 +9,7 @@ LAST-VERIFIED: 2026-10-08. Measurement evidence: artifacts/diagnostics/{metrics.
   src/pages/app/MapPage.tsx, vite.config.ts, index.html, dist/index.html, public/sw.js.
 CHANGE NOTES:
   - 2026-10-08 (PERF-029 **Step 2 IMPLEMENTED + VALIDATED**, and the first Step-2 attempt falsified): the hero's
-    `map.on('load')` gate in `TerrainHeroMap.tsx:450-511` is now an idempotent `runReadySideEffects()` on `load` +
+    `map.on('load')` gate in `TerrainHeroMap.tsx:478-540` is now an idempotent `runReadySideEffects()` on `load` +
     `styledata` + `sourcedata`, opened only by a content-specific predicate (`getLayer('hero-labels')` plus
     `isSourceLoaded` for `hero-parcels`/`hero-flows`). Measured on a **same-tree** before/after pair
     (`artifacts/hero-map/ab36-pair.json`, two builds of one tree differing only in that file): `getTerrain()`
@@ -1001,7 +1001,8 @@ provisionally unblocked as it was at 15:14.**
 request-cost and deployed-origin halves of its DoD are NOT met (see bounds).** One file changed,
 `src/components/landing/TerrainHeroMap.tsx`, **+22/−2**. The single `map.on('load', …)` gate is replaced by an
 idempotent `runReadySideEffects()` registered on `load`, `styledata` **and** `sourcedata`, which runs only when a
-content-specific predicate passes (`TerrainHeroMap.tsx:450-452`, registration `:509-511`):
+content-specific predicate passes (`TerrainHeroMap.tsx:478-480`, body `:482-535`, registration `:538-540`; line
+numbers as of 2026-10-08 18:35 SAST, after OPT-058 landed in the same file and shifted them):
 
 ```
 const HERO_GEOJSON_SOURCES = ['hero-parcels', 'hero-flows'];
@@ -1068,8 +1069,10 @@ enormous binaries are not committed without a reason — and `hero-map/README.md
 - **Still open, not closed by this change:** OPT-055/PERF-025 — the `demotiles-terrain` `tiles: […tiles.json]` key, now
   *named* as the cause of the decode errors, is a separate unfixed defect (this probe ran on a preview origin and
   logged 0 decode lines, which does not clear the deployed-desktop case); `INITIAL_CAMERA.pitch: 62` is still clamped
-  to 60 by MapLibre and remains a dead declared value, deliberately left out of scope here; OPT-058/PERF-028 is
-  unblocked and being worked separately.
+  to 60 by MapLibre and remains a dead declared value, deliberately left out of scope here; OPT-058/PERF-028 was
+  unblocked by this change and has since landed in the same working tree — its own evidence and status belong to the
+  PERF-028 section above and are not spoken to by this entry. Because both changes are now in one tree, the
+  outstanding `requestsByHost` capture should be taken on the build that carries **both**.
 
 **Gates run on the final code:** `npx tsc --noEmit` exit 0 · `npx eslint src/components/landing/TerrainHeroMap.tsx
 --quiet` exit 0 · `npm run test:quality` `SUMMARY passed=40 failed=0` · `npm run security:scan` gitleaks, no leaks
