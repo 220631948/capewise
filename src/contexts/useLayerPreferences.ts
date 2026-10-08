@@ -36,6 +36,9 @@
  *   - Mirrors legacy layer_preferences collection when present.
  *   - Sync queue drains are single-flight and merge-batched (one updateDoc
  *     per drain, last-write-wins) to prevent write amplification loops.
+ *     2026-10-08 (OPT-034/PERF-014): the single-flight flag was hoisted to
+ *     module scope — at hook scope it was re-created `false` every render, so
+ *     the documented guard had never actually applied.
  *   - Stabilized updatePreferences with useCallback and functional setPreferences updater to prevent React effect cascade loops.
  *   - 2026-09-09: Stabilized loadPreferences dependency on user?.uid to eliminate load and queue drain churn on user reference updates.
  *   - 2026-09-11: Bypass remote Firestore network writes during automated Lighthouse audits to eliminate Listen/channel hangs.
@@ -77,16 +80,21 @@ export interface LayerPreferences {
   updatedAt?: any;
 }
 
+// Single-flight guard: concurrent drains (viewport ticks, online events,
+// multiple mounts) must not race on the same queue snapshot. Without this,
+// every caller re-syncs the same items forever (P1 write-amplification loop).
+// OPT-034 / PERF-014: this MUST stay at module scope. Declared inside the hook it
+// was re-created `false` on every render, so the guard never applied to anyone.
+// Safe to hoist only because syncCachedPreferences() resets it in a `finally`
+// (early return and both catch paths included) — otherwise a thrown error would
+// strand it `true` and silently disable offline preference syncing.
+let syncInFlight = false;
+
 export function useLayerPreferences() {
   const { user } = useAuth();
   const [preferences, setPreferences] = useState<LayerPreferences | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Single-flight guard: concurrent drains (viewport ticks, online events,
-  // multiple mounts) must not race on the same queue snapshot. Without this,
-  // every caller re-syncs the same items forever (P1 write-amplification loop).
-  let syncInFlight = false;
 
   async function syncCachedPreferences(uid: string) {
     if (!navigator.onLine || syncInFlight) return;

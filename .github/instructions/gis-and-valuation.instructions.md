@@ -15,3 +15,5 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 - Run geometry validation (self-intersecting rings, crossing boundaries, orphan vertices) before any parcel geometry write.
 
 Canonical: `docs/engineering/ENGINEERING-CHECKLIST.md` §H, `docs/engineering/domains/spatial-and-projections.md`, `docs/engineering/domains/municipal-valuation.md`, AGENTS.md §3, §5.
+
+Behaviour is governed by AGENTS.md §18 (plan before code, smallest correct change, fetch upstream before branching, subagent ownership, own the bug through verification, evidence before "done", maintain `.ai-memory`). Those nine rules apply to every path in this file and are not restated here.

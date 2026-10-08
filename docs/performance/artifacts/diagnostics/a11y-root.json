@@ -1,0 +1,33 @@
+{
+ "url": "http://localhost:4179/",
+ "at": "2026-10-07T13:39:46.176Z",
+ "settleMs": 2500,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4179/",
+   "axeVersion": "4.13.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  },
+  "desktop": {
+   "landed": "http://localhost:4179/",
+   "axeVersion": "4.13.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  }
+ }
+}

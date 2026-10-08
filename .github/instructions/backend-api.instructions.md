@@ -19,3 +19,5 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 - Error responses: structured JSON shapes (`{ error: { code, message, details? } }`) with user-safe messages; never stack traces, secrets, or connection details in responses or logs.
 
 Canonical: `docs/engineering/ENGINEERING-CHECKLIST.md` §A, §B, `docs/engineering/domains/cloud-and-deployment.md`, `docs/engineering/domains/agent-core.md`, AGENTS.md §9, §12–§13.
+
+Behaviour is governed by AGENTS.md §18 (plan before code, smallest correct change, fetch upstream before branching, subagent ownership, own the bug through verification, evidence before "done", maintain `.ai-memory`). Those nine rules apply to every path in this file and are not restated here.

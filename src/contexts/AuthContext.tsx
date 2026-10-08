@@ -68,6 +68,7 @@ import { useAppStore } from '@/store/appStore';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
+import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
 
 interface AuthContextType {
   user: User | null;
@@ -83,7 +84,6 @@ interface AuthContextType {
   hasPermission: (permission: string) => boolean;
   role: string | null;
   logPermissionDeniedError: (error: any, contextInfo: string) => void;
-  setDevUser: (userData: any) => void;
 }
 
 const ROLE_PERMISSIONS: Record<string, string[]> = {
@@ -123,57 +123,34 @@ export function isAuthInitialized() { return authInitialized; }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const getInitialDevUser = (): { user: User | null; claims: Record<string, any> | null } => {
-  try {
-    const cachedDevUser = typeof window !== 'undefined' ? localStorage.getItem('capewise_dev_user') : null;
-    if (cachedDevUser) {
-      const devData = JSON.parse(cachedDevUser);
-      const mockUser = {
-        uid: devData.uid,
-        email: devData.email,
-        displayName: devData.displayName || devData.email,
-        tenantId: devData.tenantId,
-        role: devData.role,
-        superadmin: devData.role === 'super_admin',
-        providerData: [],
-        getIdTokenResult: async () => ({
-          claims: {
-            role: devData.role,
-            tenantId: devData.tenantId,
-            superadmin: devData.role === 'super_admin'
-          }
-        }),
-        getIdToken: async () => 'dev-mock-id-token'
-      } as unknown as User;
-
-      const claims = {
-        role: devData.role,
-        tenantId: devData.tenantId,
-        superadmin: devData.role === 'super_admin'
-      };
-
-      return { user: mockUser, claims };
-    }
-  } catch (e) {
-    // Ignore local storage parsing failures in SSR/unsupported environments
-  }
-  return { user: null, claims: null };
-};
+/**
+ * Legacy forged-session key from the removed Demo Auth flow.
+ *
+ * SECURITY: the client used to hydrate a fully-trusted mock `super_admin` user
+ * (together with a forged mock bearer token) from this key, which let anyone
+ * hand-author a super-admin session with no Firebase account. Hydration is
+ * gone; this key is now purged on every provider mount so previously-forged
+ * sessions in an existing browser are destroyed rather than merely ignored.
+ */
+const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const initialDev = getInitialDevUser();
-  const [user, setUser] = useState<User | null>(initialDev.user);
-  const userRef = React.useRef<User | null>(initialDev.user);
+  const [user, setUser] = useState<User | null>(null);
+  const userRef = React.useRef<User | null>(null);
   userRef.current = user;
-  const [claims, setClaims] = useState<Record<string, any> | null>(initialDev.claims);
-  const [loading, setLoading] = useState(initialDev.user ? false : true);
-  const [isAuthReady, setIsAuthReady] = useState(initialDev.user ? true : false);
+  const [claims, setClaims] = useState<Record<string, any> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [isAuthReady, setIsAuthReady] = useState(false);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialDev.user && resolveAuthReady) {
-      authInitialized = true;
-      resolveAuthReady();
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem(LEGACY_DEV_SESSION_KEY)) {
+        window.localStorage.removeItem(LEGACY_DEV_SESSION_KEY);
+        console.warn('[AuthContext] Purged a legacy forged demo session from localStorage.');
+      }
+    } catch {
+      // Storage can be unavailable (private mode / SSR); never fatal.
     }
   }, []);
 
@@ -327,56 +304,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         setGoogleAccessToken(currentToken);
       } else {
         setGoogleAccessToken(null);
-        try {
-          const cachedDevUser = localStorage.getItem('capewise_dev_user');
-          if (cachedDevUser) {
-            const devData = JSON.parse(cachedDevUser);
-            if (userRef.current && userRef.current.uid === devData.uid && (userRef.current as any).role === devData.role) {
-              if (!isMountedRef.current) return;
-              if (useAppStore.getState().user?.uid !== devData.uid) {
-                useAppStore.getState().setAuth(userRef.current, 'dev-mock-id-token');
-              }
-              setLoading(false);
-              setIsAuthReady(true);
-              useAppStore.getState().setAuthLoading(false);
-              if (resolveAuthReady) resolveAuthReady();
-              return;
-            }
-            const mockUser = {
-              uid: devData.uid,
-              email: devData.email,
-              displayName: devData.displayName || devData.email,
-              tenantId: devData.tenantId,
-              role: devData.role,
-              superadmin: devData.role === 'super_admin',
-              providerData: [],
-              getIdTokenResult: async () => ({
-                claims: {
-                  role: devData.role,
-                  tenantId: devData.tenantId,
-                  superadmin: devData.role === 'super_admin'
-                }
-              }),
-              getIdToken: async () => 'dev-mock-id-token'
-            } as unknown as User;
-            if (!isMountedRef.current) return;
-            userRef.current = mockUser;
-            setUser(mockUser);
-            setClaims({
-              role: devData.role,
-              tenantId: devData.tenantId,
-              superadmin: devData.role === 'super_admin'
-            });
-            setLoading(false);
-            setIsAuthReady(true);
-            useAppStore.getState().setAuth(mockUser, 'dev-mock-id-token');
-            useAppStore.getState().setAuthLoading(false);
-            if (resolveAuthReady) resolveAuthReady();
-            return;
-          }
-        } catch (e) {
-          console.warn('[AuthContext] Error restoring dev session:', e);
-        }
       }
       
       if (!isMountedRef.current) return;
@@ -399,38 +326,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     unsubscribeRef.current = unsubscribe;
     return () => unsubscribe();
   }, [auth, db, resolveAuthReady, useAppStore]);
-
-  const setDevUser = useCallback((devUserData: any) => {
-    if (!devUserData) return;
-    const mockFirebaseUser = {
-      uid: devUserData.uid,
-      email: devUserData.email,
-      displayName: devUserData.displayName || devUserData.email,
-      tenantId: devUserData.tenantId,
-      role: devUserData.role,
-      superadmin: devUserData.role === 'super_admin',
-      getIdTokenResult: async () => ({
-        claims: {
-          role: devUserData.role,
-          tenantId: devUserData.tenantId,
-          superadmin: devUserData.role === 'super_admin'
-        }
-      }),
-      getIdToken: async () => 'dev-mock-id-token'
-    } as unknown as User;
-
-    setUser(mockFirebaseUser);
-    setClaims({
-      role: devUserData.role,
-      tenantId: devUserData.tenantId,
-      superadmin: devUserData.role === 'super_admin'
-    });
-    setLoading(false);
-    setIsAuthReady(true);
-    useAppStore.getState().setAuth(mockFirebaseUser, 'dev-mock-id-token');
-    useAppStore.getState().setAuthLoading(false);
-    localStorage.setItem('capewise_dev_user', JSON.stringify(devUserData));
-  }, []);
 
   const signInWithGoogle = useCallback(async () => {
     const resultUser = await firebaseSignInWithGoogle();
@@ -461,7 +356,16 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, []);
 
   const logout = useCallback(async () => {
-    localStorage.removeItem('capewise_dev_user');
+    // Harmless no-op on current builds; retained to destroy any legacy key that
+    // predates the purge-on-mount in the provider above.
+    try {
+      localStorage.removeItem(LEGACY_DEV_SESSION_KEY);
+    } catch {
+      // Storage unavailable; never fatal on sign-out.
+    }
+    // Decision A (2026-09-28): Server-side restore only. Clear all local map
+    // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
+    clearAllMapLocalState();
     await signOutUser();
     setUser(null);
     setClaims(null);
@@ -532,8 +436,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     hasPermission,
     role,
     logPermissionDeniedError,
-    setDevUser
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError, setDevUser]);
+  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>

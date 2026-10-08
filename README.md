@@ -411,7 +411,7 @@ flowchart TB
 | Bot maintenance | `dependabot.yml`, `dependabot-automerge.yml` | Weekly bumps; auto-merge patch/minor when green |
 | Issue/PR standards | `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE/`, `SECURITY.md` | Forms, checklist, disclosure policy |
 | Agent rules | `copilot-instructions.md` | Distilled AGENTS.md contracts |
-| Jules PR sync | `scripts/sync-jules-prs.sh`, `docs/jules-sync.md` | Daily local fetch/rebase/gate of Jules PRs |
+| Jules PR sync | `scripts/sync-jules-prs.sh`, `docs/operations/jules-sync.md` | Daily local fetch/rebase/gate of Jules PRs |
 
 ## Design System
 
@@ -534,6 +534,16 @@ Every source file **MUST** include a FILE: documentation header as the first com
 | **Advanced Analytics (BigQuery)** | 🔧 Partially implemented |
 | **Official CoCT Building Footprints** | 🔧 Planned |
 | **Enterprise Monitoring & Alerting** | 🔧 Planned |
+
+## Strategic Planning & Feature Specifications
+
+CapeWise features and engineering delivery are governed by an evidence-driven product architecture:
+
+- **Master Planning System**: [`docs/planning/00-PLANNING-INDEX.md`](file:///home/mr/Desktop/firebase-project/docs/planning/00-PLANNING-INDEX.md) (16-document strategic roadmap, commercial matrices, work queues, and risk ledgers).
+- **Authoritative Feature Specifications**: [`docs/features/`](file:///home/mr/Desktop/firebase-project/docs/features/)
+  - Level A Specs (37 sections): e.g. Due Diligence Dossiers ([`FEAT-REP-001`](file:///home/mr/Desktop/firebase-project/docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md)), Subscription Entitlement Gateway ([`FEAT-COMM-001`](file:///home/mr/Desktop/firebase-project/docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md)), DMS 2015 3D Massing Extrusion ([`FEAT-PLAN-001`](file:///home/mr/Desktop/firebase-project/docs/features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md)), Statutory Objection Packs ([`FEAT-VAL-001`](file:///home/mr/Desktop/firebase-project/docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md)), Outbound MCP Server ([`FEAT-DEV-001`](file:///home/mr/Desktop/firebase-project/docs/features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md)).
+  - Level B Briefs & Level C Research Cards across spatial intelligence, valuation, and enterprise platform domains.
+- **Executable Implementation Plans**: [`docs/plans/`](file:///home/mr/Desktop/firebase-project/docs/plans/) for granular TDD execution.
 
 ## Competitive Intelligence & Strategic Backlog
 

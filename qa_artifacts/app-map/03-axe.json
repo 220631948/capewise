@@ -1,35 +1,14 @@
 {
   "desktop-1440": {
-    "violations": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "help": "Elements must meet minimum color contrast ratio thresholds",
-        "nodes": 2,
-        "firstTargets": [
-          ".dark\\:text-emerald-400 > span",
-          ".pl-4.border-l.font-sans"
-        ]
-      }
-    ],
+    "violations": [],
     "incomplete": 2,
-    "passes": 26,
-    "totalViolationNodes": 2
+    "passes": 25,
+    "totalViolationNodes": 0
   },
   "mobile-390": {
-    "violations": [
-      {
-        "id": "color-contrast",
-        "impact": "serious",
-        "help": "Elements must meet minimum color contrast ratio thresholds",
-        "nodes": 1,
-        "firstTargets": [
-          ".pl-4.border-l.font-sans"
-        ]
-      }
-    ],
+    "violations": [],
     "incomplete": 2,
-    "passes": 26,
-    "totalViolationNodes": 1
+    "passes": 21,
+    "totalViolationNodes": 0
   }
 }

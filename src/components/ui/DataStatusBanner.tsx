@@ -34,8 +34,16 @@
  *     Rendered status banner with conditional icon + copy
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 (OPT-016): Info-variant title dark mode tokenised from raw `dark:text-cyan-300`
+ *     (measured 1.36:1, `#082f49 on #0a1022`) to `dark:text-state-info`; light `text-primary-950` untouched.
+ *     Correction 2026-10-08: an earlier note here claimed the info title "uses text-primary-950 in
+ *     both light and dark mode" and ">=7:1 contrast across all variants" — both false. Actual tokens:
+ *     container `text-primary-900 dark:text-primary-200` on `bg-primary-50` / `dark:bg-primary-950/40`,
+ *     title `text-primary-950 dark:text-primary-50` (:236). Contrast is verified per route by
+ *     scripts/qa/contrast-probe.mjs + a11y-assert.mjs (`--forbid color-contrast`), never by claim.
  *   - Hardcodes the WCGP layer IDs used for Western Cape coverage checks
- *   - Accessibility: adaptive light/dark mode tokens with >= 7:1 contrast across all alert variants (info, warning, error, success).
+ *   - Accessibility: role/aria-live status attributes; contrast gated by the OPT-016 public-route probe
+ *     (149-node dark-theme defect class, see docs/performance/03-ACCESSIBILITY-AUDIT.md §11), not by blanket ratio claims.
  *   - Micro-UX & Accessibility (2026-10-03): Contextual icons per variant (CheckCircle2 for success, AlertTriangle for warning, Info for info) and role/aria-live status attributes for screen readers.
  *
  * AI AGENT NOTES:
@@ -230,7 +238,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
           activeVariant === 'warning' ? "text-amber-900 dark:text-amber-300" : 
           activeVariant === 'error' ? "text-rose-900 dark:text-rose-300" :
           activeVariant === 'success' ? "text-emerald-900 dark:text-emerald-300" :
-          "text-primary-950 dark:text-cyan-300"
+          "text-primary-950 dark:text-primary-50"
         )}>
           {title || source?.label || "Dataset status"}
         </strong>

@@ -27,7 +27,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Outlet, useNavigate, useLocation)
  *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
- *   - @/hooks (useNetworkStatus, useNotifications)
+ *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset)
  *   - @/components (compare, layout, admin, search)
  *
  * DATA FLOW:
@@ -56,6 +56,9 @@
  *     to the top navigation action bar.
  *   - 2026-09-14: Explicit role="main" attached to #main-content landmark for
  *     Lighthouse WCAG 2.1 compliance and screen-reader tree standardization.
+ *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on
+ *     navigation. The hook no-ops while a dialog is mounted, so the Cmd/Ctrl+K palette keeps
+ *     focus when it opens (it does not change pathname) and onboarding modals are unbroken.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -88,11 +91,14 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
+import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 
 export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
+  useRouteFocusReset();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between

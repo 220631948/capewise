@@ -57,6 +57,7 @@
  *   Validation test harness used during QA audit and regression verification.
  *
  * KEY ELEMENTS:
+ *   - requireEnvCredential(name) (fail-fast env credential resolver)
  *   - testDevLoginFlow()
  *   - testSuperAdminDiagnosticsFlow()
  *   - testImpersonationFlow()
@@ -65,18 +66,26 @@
  *
  * DEPENDENCIES:
  *   - Node standard libraries: fetch, console
+ *   - env VERIFY_SUPER_ADMIN_PASSWORD, VERIFY_STANDARD_USER_PASSWORD
+ *     (required by testDevLoginFlow; no defaults)
  *
  * DATA FLOW:
  *   Input:
- *     Seeded credentials (fdavids0214@gmail.com, user@companya.com)
+ *     Seeded identities (fdavids0214@gmail.com, user@companya.com) with
+ *     passwords resolved from VERIFY_*_PASSWORD env vars
  *   Output:
  *     Test assertion report with exit code 0 on all passing
  *
  * CHANGE NOTES:
  *   - Validates live in-place patches for auth timing, dev custom tokens, and throttling
+ *   - Credential literals removed: flow 1 reads VERIFY_SUPER_ADMIN_PASSWORD
+ *     and VERIFY_STANDARD_USER_PASSWORD lazily and throws naming the missing
+ *     variable; no hardcoded fallback remains
  *
  * AI AGENT NOTES:
  *   - Never target production clusters; local development testing only.
+ *   - The 'WrongPassword!' payload in testDevLoginFlow is intentionally
+ *     invalid (negative test for rejection) and must stay a literal.
  * ============================================================
  */
 
@@ -94,9 +103,22 @@ interface DevLoginResponse {
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
+function requireEnvCredential(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(
+      `Missing required environment variable ${name}. Export it before running this verifier; no default credential is provided.`
+    );
+  }
+  return value;
+}
+
 async function testDevLoginFlow(): Promise<boolean> {
   console.log('\n--- [FLOW 1] Dev-Login & Custom Token Generation ---');
   
+  const superAdminPassword = requireEnvCredential('VERIFY_SUPER_ADMIN_PASSWORD');
+  const standardUserPassword = requireEnvCredential('VERIFY_STANDARD_USER_PASSWORD');
+
   // 1. Test SuperAdmin Login
   console.log('Testing SuperAdmin dev-login: fdavids0214@gmail.com');
   const superAdminRes = await fetch(`${BASE_URL}/api/auth/dev-login`, {
@@ -104,7 +126,7 @@ async function testDevLoginFlow(): Promise<boolean> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: 'fdavids0214@gmail.com',
-      password: 'CapeWise_Admin_2026!'
+      password: superAdminPassword
     })
   });
   
@@ -129,7 +151,7 @@ async function testDevLoginFlow(): Promise<boolean> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: 'user@companya.com',
-      password: 'StandardUser_2026!'
+      password: standardUserPassword
     })
   });
   

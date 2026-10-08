@@ -162,9 +162,26 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         // Sort amenities by distance
         amenities.sort((a, b) => a.distanceMeters - b.distanceMeters);
 
-        const busStops = amenities.filter(a => a.type === 'bus_stop');
-        const railStations = amenities.filter(a => a.type === 'train_station');
-        const taxiRanks = amenities.filter(a => a.type === 'taxi_rank');
+        // PERF OPTIMIZATION (⚡ Bolt): Single-pass accumulation of transit counts and distance thresholds.
+        // Replaces 4 separate filter passes and intermediate array allocations with an O(N) loop and O(1) space.
+        let busStopsCount = 0;
+        let busStopsCount500m = 0;
+        let railStationsCount = 0;
+        let taxiRanksCount = 0;
+
+        for (let i = 0; i < amenities.length; i++) {
+          const amenity = amenities[i];
+          if (amenity.type === 'bus_stop') {
+            busStopsCount++;
+            if (amenity.distanceMeters <= 500) {
+              busStopsCount500m++;
+            }
+          } else if (amenity.type === 'train_station') {
+            railStationsCount++;
+          } else if (amenity.type === 'taxi_rank') {
+            taxiRanksCount++;
+          }
+        }
 
         const nearest = amenities.length > 0 ? amenities[0] : null;
 
@@ -175,9 +192,9 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           else if (nearest.distanceMeters <= 400) score += 25;
           else if (nearest.distanceMeters <= 800) score += 10;
         }
-        score += Math.min(25, busStops.length * 5);
-        score += Math.min(25, railStations.length * 15);
-        score += Math.min(10, taxiRanks.length * 5);
+        score += Math.min(25, busStopsCount * 5);
+        score += Math.min(25, railStationsCount * 15);
+        score += Math.min(10, taxiRanksCount * 5);
         score = Math.min(100, score);
 
         let walkability: 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'CAR_DEPENDENT' = 'CAR_DEPENDENT';
@@ -188,9 +205,9 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         return {
           transitScore: score,
           nearestTransitStop: nearest,
-          busStopsCount500m: busStops.filter(b => b.distanceMeters <= 500).length,
-          railStationsCount1000m: railStations.length,
-          taxiRanksCount1000m: taxiRanks.length,
+          busStopsCount500m,
+          railStationsCount1000m: railStationsCount,
+          taxiRanksCount1000m: taxiRanksCount,
           walkabilityAssessment: walkability,
           amenities: amenities.slice(0, 10), // return top 10 closest
           retrievedAt: new Date().toISOString(),
