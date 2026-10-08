@@ -8,6 +8,7 @@
 # RESPONSIBILITIES:
 #   - Check for sensitive file names in staged index
 #   - Execute gitleaks protect on staged changes
+#   - Retry gitleaks up to 3x when it crashes (panic) — a tool failure, not a leak verdict
 #   - Fallback to regex pattern scanning if gitleaks binary is unavailable
 #
 # DEPENDENCIES:
@@ -32,10 +33,30 @@ if [ -n "$STAGED_FILES" ]; then
   fi
 fi
 
-# 2. Run Gitleaks protect against staged changes
+# 2. Run Gitleaks protect against staged changes.
+# A gitleaks crash (`panic:` in output — e.g. its diff parser racing under concurrent
+# index mutation from other agent sessions sharing this worktree) is a TOOL failure,
+# not a leak verdict: retry up to 3 times before failing the commit. A real finding
+# still fails immediately on the first try.
 if command -v gitleaks >/dev/null 2>&1; then
   echo "🔍 [Security Gate] Scanning staged diff with gitleaks..."
-  if ! gitleaks protect -v --staged --redact; then
+  GITLEAKS_OUT="$(mktemp)"
+  GITLEAKS_OK=0
+  for GITLEAKS_TRY in 1 2 3; do
+    if gitleaks protect -v --staged --redact >"$GITLEAKS_OUT" 2>&1; then
+      GITLEAKS_OK=1
+      break
+    fi
+    if grep -q "panic:" "$GITLEAKS_OUT"; then
+      echo "⚠️  [Security Gate] gitleaks panicked (try $GITLEAKS_TRY/3) - retrying..."
+      sleep 1
+      continue
+    fi
+    break
+  done
+  cat "$GITLEAKS_OUT"
+  rm -f "$GITLEAKS_OUT"
+  if [ "$GITLEAKS_OK" -ne 1 ]; then
     echo "❌ [Security Gate Error] Gitleaks detected secrets in staged changes!"
     echo "Please remove the secrets or update .gitleaks.toml if verified false positive."
     exit 1
