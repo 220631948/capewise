@@ -106,6 +106,7 @@ import type { LayerCapabilities } from '../types/LayerCapabilities';
 import type { UnifiedBaseStyle } from '../types/spatial';
 import type { VectorLayerConfig } from '../hooks/useVectorLayer';
 import { COCT_HERITAGE_BOUNDARIES } from '@/data/coctHeritageBoundaries';
+import { resolveApiUrl } from '@/utils/apiConfig';
 
 // ============================================================
 // Registry domain types
@@ -218,7 +219,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: 'transparent', fillOpacity: 0, lineWidth: 1.5, outlineColor: '#f43f5e', icon: 'map' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
-    tileUrl: '/api/tiles/properties/{z}/{x}/{y}.pbf',
+    tileUrl: resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf'),
     attribution: 'City of Cape Town / Western Cape Government',
     legend: { type: 'color', items: [{ label: 'Erf boundary', color: '#f43f5e' }], description: 'Cadastral erf / land parcel boundaries' },
     description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
@@ -241,7 +242,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: '#d97706', fillOpacity: 0.05, lineWidth: 1.5, outlineColor: '#d97706', icon: 'map' },
     url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2',
-    tileUrl: '/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf',
+    tileUrl: resolveApiUrl('/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf'),
     attribution: 'Western Cape Government — Department of Agriculture',
     legend: {
       type: 'color',
@@ -978,7 +979,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#ef4444', icon: 'car' },
-    tileUrl: '/api/tiles/traffic/{z}/{x}/{y}',
+    tileUrl: resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}'),
     attribution: '© Google Traffic',
     legend: { type: 'gradient', items: [{ label: 'Free flow', color: '#22c55e' }, { label: 'Congested', color: '#ef4444' }] },
   },
