@@ -1,20 +1,11 @@
-/**
- * ============================================================
- * FILE: docs/competitive/capewise-competitive-analysis-and-strategic-recommendations.md
- * PURPOSE:
- *   Comprehensive competitive benchmarking, threat evaluation, structural differentiator
- *   analysis, and strategic product innovation roadmap for CapeWise Urban Property Intelligence.
- *
- * RESPONSIBILITIES:
- *   - Compare CapeWise against leading SA & global property intelligence, WebGIS, planning,
- *     and urban analytics platforms.
- *   - Document competitive threats across market tiers and quantify competitor vulnerabilities.
- *   - Detail CapeWise's core technical and operational differentiators.
- *   - Formulate top 3 defendable moat opportunities tied directly to customer outcomes,
- *     explicitly defining strategic value, complexity, and risk for each.
- *   - Formulate strategic recommendations supporting long-term product leadership.
- * ============================================================
- */
+<!--
+FILE: docs/competitive/capewise-competitive-analysis-and-strategic-recommendations.md
+PURPOSE: Comprehensive competitive benchmarking, threat evaluation, structural differentiator analysis, and strategic product innovation roadmap for CapeWise Urban Property Intelligence.
+LAST-VERIFIED: 2026-10-08
+CHANGE NOTES:
+  - Updated file header to compliant HTML comment format.
+  - Comprehensive alignment across competitive threat matrix, top differentiators, 3 defensible moat opportunities, customer outcomes, risk/complexity ratings, and long-term product leadership strategy.
+-->
 
 # CapeWise Competitive Analysis, Strategic Positioning & Innovation Blueprint
 
@@ -27,7 +18,7 @@ The real estate technology and urban analytics landscape across South Africa and
 3. **Heavyweight Government & Enterprise WebGIS** (e.g., City of Cape Town CityMap Viewer, Esri ArcGIS Urban, UrbanSim): Spatially authoritative, but crippled by complex 2000s-era Esri desktop interfaces, heavy bandwidth requirements, zero financial or municipal rates modeling, no comparable sales analysis, and unusable mobile viewports.
 4. **Niche PropTech Calculators & Point Solutions** (e.g., Propple, Property AI, Cherre/Reonomy): Offer point-solution financial cash-flow models or API integration, but lack spatial topology, cadastral lookup, or statutory municipal grounding in local by-laws.
 
-**CapeWise's Defensible Market Positioning:** CapeWise occupies the high-value intersection of **Authoritative Open Municipal WebGIS**, **Statutory Urban Planning Schemes (CoCT DMS 2015)**, **Financial/Fiscal Analytics (GV2025 Rates Engine)**, and **Evidence-Grounded AI Spatial Agents**. By unifying sub-50ms client-side spatial buffering (Turf.js), 3D WebGL cartography (MapLibre GL), statutory municipal rates calculations (`coctFY2025()`), and deterministic spatial reasoning, CapeWise establishes an unassailable new software category: **Evidence-Led Urban Property Intelligence**.
+**CapeWise's Defensible Market Positioning:** CapeWise occupies the high-value intersection of **Authoritative Open Municipal WebGIS**, **Statutory Urban Planning Schemes (CoCT DMS 2015)**, **Financial/Fiscal Analytics (GV2025 Rates Engine via `coctFY2025()`)**, and **Evidence-Grounded AI Spatial Agents**. By unifying sub-50ms client-side spatial buffering (Turf.js), 3D WebGL cartography (MapLibre GL), statutory municipal rates calculations (`coctFY2025()`), and deterministic spatial reasoning, CapeWise establishes an unassailable new software category: **Evidence-Led Urban Property Intelligence**.
 
 ---
 
