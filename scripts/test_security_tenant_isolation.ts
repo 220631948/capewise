@@ -104,6 +104,15 @@ async function main() {
   );
 
   assertEqual(
+    'contract/admin-bootstrap-security-hardened',
+    serverCode.includes("app.post('/api/admin/bootstrap'") &&
+    serverCode.includes("Bootstrap secret not configured on server") &&
+    serverCode.includes("Missing required fields: email and tenantId") &&
+    serverCode.includes("ASSIGNABLE_ROLES.includes(assignedRole)"),
+    true
+  );
+
+  assertEqual(
     'contract/get-property-notes-auth-verified',
     serverCode.includes("app.get('/api/db/property-notes/:propertyId'") &&
     serverCode.includes("Unauthorized: Missing ID token"),
@@ -124,6 +133,64 @@ async function main() {
     true
   );
 
+  assertEqual(
+    'contract/spatial-analyze-auth-verified',
+    serverCode.includes("app.post('/api/spatial-analyze'") &&
+    serverCode.includes("Unauthorized: Missing ID token"),
+    true
+  );
+
+  assertEqual(
+    'contract/onboard-rbac-and-role-allowlist',
+    serverCode.includes("app.post('/api/onboard'") &&
+    serverCode.includes("ASSIGNABLE_ROLES.includes(role)") &&
+    serverCode.includes("Forbidden: Only super_admin can assign super_admin role"),
+    true
+  );
+
+  assertEqual(
+    'contract/seed-if-empty-auth-and-production-guard',
+    serverCode.includes("app.post('/api/auth/seed-if-empty'") &&
+    serverCode.includes("Seeding is disabled in production") &&
+    serverCode.includes("Forbidden: Seeding requires super_admin privilege"),
+    true
+  );
+
+  assertEqual(
+    'contract/delete-note-ownership-verified',
+    serverCode.includes("app.delete('/api/db/property-notes/:noteId'") &&
+    serverCode.includes("Forbidden: Cannot delete property note belonging to another user"),
+    true
+  );
+
+  assertEqual(
+    'contract/search-auth-and-tenant-verified',
+    serverCode.includes("app.get('/api/search'") &&
+    serverCode.includes("Forbidden: Tenant mismatch for search query"),
+    true
+  );
+
+  assertEqual(
+    'contract/agent-run-auth-and-claims-verified',
+    serverCode.includes("app.post('/api/agent/run'") &&
+    serverCode.includes("Unauthorized: Missing ID token for Agent Run"),
+    true
+  );
+
+  assertEqual(
+    'contract/bigquery-auth-and-rbac-verified',
+    serverCode.includes("app.post('/api/analytics/bigquery'") &&
+    serverCode.includes("Forbidden: BigQuery analytics query execution requires admin privileges"),
+    true
+  );
+
+  assertEqual(
+    'contract/property-enrichment-auth-verified',
+    serverCode.includes("app.post('/api/property/context/enrich'") &&
+    serverCode.includes("app.get('/api/property/enrichment/:propertyId'"),
+    true
+  );
+
   // Firestore Rules Contract Verification Tests
   const firestoreRules = fs.readFileSync('firestore.rules', 'utf8');
   assertEqual(
@@ -135,6 +202,24 @@ async function main() {
   assertEqual(
     'contract/firestore-verified-locations-ownership-update',
     firestoreRules.includes("request.resource.data.get('verifiedBy', '') == request.auth.uid"),
+    true
+  );
+
+  assertEqual(
+    'contract/firestore-property-notes-tenant-scoped',
+    firestoreRules.includes("match /property_notes/{noteId}"),
+    true
+  );
+
+  assertEqual(
+    'contract/firestore-field-observations-tenant-scoped',
+    firestoreRules.includes("match /field_observations/{obsId}"),
+    true
+  );
+
+  assertEqual(
+    'contract/firestore-property-leads-tenant-scoped',
+    firestoreRules.includes("match /property_leads/{leadId}"),
     true
   );
 

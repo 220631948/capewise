@@ -86,7 +86,7 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
       <div className="aspect-[3/2] w-full relative">
         <img 
           src={imageUrl} 
-          alt="Street View" 
+          alt="Street View Preview"
           className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
           referrerPolicy="no-referrer"
           onError={() => setHasError(true)}

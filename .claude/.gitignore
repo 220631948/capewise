@@ -1,0 +1,22 @@
+# Local-only exclusions for the .claude/ consumer directory.
+#
+# The root .gitignore uses `.claude/*` plus a small set of negations so that
+# only the portable project surface (rules/*.md, settings.json) is committable.
+# This file documents the same intent locally and pins machine-specific paths
+# that must never be committed from a colleague's checkout.
+
+# Claude Code local settings (machine-specific permission grants)
+settings.local.json
+
+# Claude Code session artifacts
+.cc-writes/
+outputs/
+worktrees/
+
+# Non-portable absolute symlinks. These point at /home/mr/... and resolve to
+# nothing on any other machine, so committing them would create dangling links.
+# The portable upstream lives outside the repo at /home/mr/.agents/.
+agents/weather-agent.md
+commands/weather-orchestrator.md
+skills/weather-fetcher
+skills/weather-svg-creator

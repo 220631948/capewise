@@ -30,7 +30,7 @@
  *   - ConfidenceBadge from @/components/ui/ConfidenceBadge
  *   - DataConfidenceTier from @/types/confidence
  *   - ValuationMatrixResult from @/types/spatial
- *   - formatSyntheticSg26 from @/types/domain
+ *   - formatSg26Code from @/types/domain
  *   - SpatialComputationService for coctFY2025 calculation
  *   - UdzTaxService for Section 13quad eligibility
  *   - HeritageService for CoCT HPOZ status evaluation
@@ -81,7 +81,7 @@ import { ErfRecord } from '@/hooks/useErfSearch';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { DataConfidenceTier } from '@/types/confidence';
 import { ValuationMatrixResult } from '@/types/spatial';
-import { formatSyntheticSg26 } from '@/types/domain';
+import { formatSg26Code } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
@@ -131,7 +131,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     if (typeof rawSg === 'string' && rawSg.trim().length === 26) {
       return rawSg.trim();
     }
-    return formatSyntheticSg26(feature.erfNumber || feature.id || '0', feature.allotmentArea || (featAny.suburb as string) || '0000');
+    return formatSg26Code(feature.erfNumber || feature.id || '0', feature.allotmentArea || (featAny.suburb as string) || '0000');
   }, [rawSg, feature.erfNumber, feature.id, feature.allotmentArea, featAny.suburb]);
 
   // Coordinates

@@ -35,6 +35,8 @@
  *     Statutory flood risk card UI with badges, warnings, and engineering recommendations.
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 (OPT-016): Dark-mode shallow water-table depth tokenised from raw
+ *     `dark:text-cyan-300` to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-09-22: Initial implementation for Swarm P0 Flood Risk Surface Visibility.
  *
  * AI AGENT NOTES:
@@ -181,7 +183,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           <span className={cn(
             'text-xs font-bold block',
             risk.waterTableDepthEstimate === '< 1.5m (Shallow)'
-              ? 'text-cyan-700 dark:text-cyan-300'
+              ? 'text-cyan-700 dark:text-state-info'
               : 'text-surface-900 dark:text-surface-100'
           )}>
             {risk.waterTableDepthEstimate}

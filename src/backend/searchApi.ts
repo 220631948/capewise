@@ -9,12 +9,14 @@
  *
  * RESPONSIBILITIES:
  *   - searchProperties: enforce tenantId (multi-tenant isolation),
- *     compose Algolia filters from price/bedrooms/propertyType/status,
+ *     require a verified identity for tenant scope (401 anonymous,
+ *     403 on tenant mismatch; super_admin bypass), compose Algolia
+ *     filters from price/bedrooms/propertyType/status,
  *     apply aroundLatLng/aroundRadius geo search, map cursor -> page,
- *     and emit Cache-Control headers (5 min) with paginated hits
+ *     and emit Cache-Control headers (5 min, private) with paginated hits
  *   - autocompleteProperties: require tenantId and a >=2-char query,
- *     normalize the prefix, filter on tenantId + searchPrefix, emit
- *     Cache-Control (1 min)
+ *     same verified-identity rule, normalize the prefix, filter on
+ *     tenantId + searchPrefix, emit Cache-Control (1 min, private)
  *   - Translate all failures into proper HTTP status codes (400/503/500)
  *
  * ARCHITECTURE ROLE:
@@ -27,10 +29,12 @@
  *   - searchProperties (req, res)
  *   - autocompleteProperties (req, res)
  *   - PROPERTIES_INDEX / PROPERTIES_AUTOCOMPLETE (from ./algolia)
+ *   - AuthedRequest identity (from ../server/authGuard, type-only)
  *
  * DEPENDENCIES:
  *   - express (Request, Response)
  *   - ./algolia (getAlgoliaClient, PROPERTIES_INDEX, PROPERTIES_AUTOCOMPLETE)
+ *   - ../server/authGuard (AuthedRequest type only; erased at runtime)
  *
  * DATA FLOW:
  *   Input:
@@ -43,6 +47,8 @@
  * CHANGE NOTES:
  *   - tenantId is a hard requirement — missing it returns 400 to keep
  *     cross-tenant leakage impossible.
+ *   - Phase C (Task 1): tenant scope additionally requires req.auth identity
+ *     (401 without, 403 on non-super mismatch); cache headers are private.
  *   - Autocomplete returns an empty hit list (200) when the query is
  *     shorter than 2 chars rather than erroring.
  *   - Pagination is page-based via the `cursor` param (not Algolia's
@@ -56,6 +62,7 @@
  */
 import { Request, Response } from 'express';
 import { getAlgoliaClient, PROPERTIES_INDEX, PROPERTIES_AUTOCOMPLETE } from './algolia';
+import type { AuthedRequest } from '../server/authGuard';
 
 export async function searchProperties(req: Request, res: Response) {
   try {
@@ -63,6 +70,17 @@ export async function searchProperties(req: Request, res: Response) {
 
     if (!tenantId) {
        return res.status(400).json({ error: 'tenantId is required for multi-tenant isolation' });
+    }
+
+    // Phase C (Task 1): tenant-scoped search needs a verified identity.
+    // The /api/search route gate attaches req.auth; direct callers without
+    // it are denied here (defense in depth — never trust query tenantId).
+    const searchIdentity = (req as Partial<AuthedRequest>).auth?.identity;
+    if (!searchIdentity) {
+      return res.status(401).json({ error: 'authentication required for tenant-scoped search' });
+    }
+    if (!searchIdentity.isSuperAdmin && searchIdentity.tenantId !== String(tenantId)) {
+      return res.status(403).json({ error: 'requester identity does not match requested tenant' });
     }
 
     const client = getAlgoliaClient();
@@ -102,8 +120,8 @@ export async function searchProperties(req: Request, res: Response) {
 
     const results = await client.searchSingleIndex(searchParams);
     
-    // Set Cache-Control for optimized TTL
-    res.set('Cache-Control', 'public, max-age=300'); // 5 minute cache
+    // Set Cache-Control for optimized TTL (tenant-scoped: never shared caches)
+    res.set('Cache-Control', 'private, max-age=300'); // 5 minute cache
     return res.json({
        hits: results.hits,
        nbHits: results.nbHits,
@@ -124,7 +142,16 @@ export async function autocompleteProperties(req: Request, res: Response) {
     if (!tenantId) {
        return res.status(400).json({ error: 'tenantId is required' });
     }
-    
+
+    // Phase C (Task 1): same verified-identity rule as searchProperties.
+    const searchIdentity = (req as Partial<AuthedRequest>).auth?.identity;
+    if (!searchIdentity) {
+      return res.status(401).json({ error: 'authentication required for tenant-scoped search' });
+    }
+    if (!searchIdentity.isSuperAdmin && searchIdentity.tenantId !== String(tenantId)) {
+      return res.status(403).json({ error: 'requester identity does not match requested tenant' });
+    }
+
     if (!q || (q as string).length < 2) {
        return res.json({ hits: [] });
     }
@@ -147,8 +174,8 @@ export async function autocompleteProperties(req: Request, res: Response) {
 
     const results = await client.searchSingleIndex(params);
     
-    // Autocomplete responses should be fast & cached
-    res.set('Cache-Control', 'public, max-age=60'); // 1 minute cache
+    // Autocomplete responses should be fast & cached (tenant-scoped: never shared caches)
+    res.set('Cache-Control', 'private, max-age=60'); // 1 minute cache
     return res.json({ hits: results.hits });
 
   } catch (error) {

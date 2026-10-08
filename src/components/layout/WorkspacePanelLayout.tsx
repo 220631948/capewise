@@ -65,6 +65,9 @@
  *     switched to useIsomorphicLayoutEffect for synchronous pre-paint synchronization,
  *     applied accessible inert attribute to collapsed content, and sanitized
  *     workspaceLayoutStorage deserialization to direct unallocated delta to map-viewport.
+ *   - 2026-10-03 (Workspace Composition Remediation): Set defaultSize={isDetailOpen ? 28 : 0}
+ *     and added post-settle collapse guard when isDetailOpen is false to expand map canvas to 100% of remaining width;
+ *     anchored explicit data-panel-id and data-overlay-id tokens for deterministic layout measurement.
  *
  * AI AGENT NOTES:
  *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
@@ -363,6 +366,14 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       }
       setDetailCollapsed(true);
       triggerMapResize();
+      const timer = setTimeout(() => {
+        if (handle && !handle.isCollapsed() && !isDetailOpen) {
+          handle.collapse();
+          setDetailCollapsed(true);
+          triggerMapResize();
+        }
+      }, 50);
+      return () => clearTimeout(timer);
     }
   }, [isDetailOpen, isMounted, isDesktop, activeDetailDrawerRef]);
 
@@ -456,7 +467,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     return (
       <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
         {/* Primary Map Viewport Canvas */}
-        <div className="flex-1 relative h-full w-full overflow-hidden">
+        <div data-panel-id="map-viewport" className="flex-1 relative h-full w-full overflow-hidden">
           {mapViewportContent}
         </div>
 
@@ -468,7 +479,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               onClick={effectiveToggleLeft}
               aria-hidden="true"
             />
-            <div className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
+            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
               <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Discovery & Intelligence
@@ -497,7 +508,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               onClick={onToggleLayer}
               aria-hidden="true"
             />
-            <div className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
+            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
               <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
                   Property Intelligence
@@ -526,7 +537,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               onClick={() => onToggleDetail?.(false)}
               aria-hidden="true"
             />
-            <div className="relative ml-auto flex flex-col h-full w-full sm:max-w-md bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
+            <div data-panel-id="detail-drawer" className="relative ml-auto flex flex-col h-full w-full sm:max-w-md bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
               <div className="flex-1 overflow-y-auto overscroll-contain">
                 {detailDrawerContent}
               </div>
@@ -583,6 +594,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             )}
           >
             <div 
+              data-panel-id="left-discovery"
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={leftCollapsed || undefined}
               inert={leftCollapsed || undefined}
@@ -606,7 +618,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             minSize={30}
             className="relative h-full flex-1 flex flex-col overflow-hidden bg-surface-100 dark:bg-surface-900"
           >
-            <div className="relative h-full w-full overflow-hidden">
+            <div data-panel-id="map-viewport" className="relative h-full w-full overflow-hidden">
               {mapViewportContent}
 
               {/* Map Interaction Shield during live resize dragging */}
@@ -621,6 +633,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               {leftCollapsed && (
                 <button
                   type="button"
+                  data-overlay-id="expand-discovery-rail"
                   onClick={() => {
                     activeLeftPanelRef.current?.expand(22);
                     setLeftCollapsed(false);
@@ -651,7 +664,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             order={3}
             minSize={20}
             maxSize={45}
-            defaultSize={28}
+            defaultSize={isDetailOpen ? 28 : 0}
             collapsible={true}
             collapsedSize={0}
             ref={activeDetailDrawerRef as RefObject<ImperativePanelHandle>}
@@ -675,6 +688,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             )}
           >
             <div 
+              data-panel-id="detail-drawer"
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={detailCollapsed || undefined}
               inert={detailCollapsed || undefined}

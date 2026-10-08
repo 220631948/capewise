@@ -1,0 +1,14 @@
+{
+  "desktop-1440": {
+    "violations": [],
+    "incomplete": 2,
+    "passes": 25,
+    "totalViolationNodes": 0
+  },
+  "mobile-390": {
+    "violations": [],
+    "incomplete": 2,
+    "passes": 21,
+    "totalViolationNodes": 0
+  }
+}

@@ -43,7 +43,6 @@ test-results/
 # committed tooling dirs requires an explicit `git rm --cached` decision,
 # never do that to .github/).
 .serena/
-.claude/*
 .codebuddy/
 .continue/
 .junie/
@@ -70,6 +69,7 @@ test-results/
 .omg/
 .ai-memory/
 *.png
+!docs/testing/assets/**/*.png
 *.yml
 !.github/**/*.yml
 !.github/*.yml
@@ -87,9 +87,10 @@ test-results/
 !CHANGELOG.md
 # Root governance docs are tracked; these negations protect against
 # accidental untracking under the blanket *.md ignore (AGENTS.md §16).
-!PROJECT_CONTEXT.md
+# Root governance docs tracked; ARCHITECTURE.md / PROJECT_CONTEXT.md now live
+# under docs/ and are covered by the `!docs/**/*.md` negation, so their old root
+# negations were removed to keep this file truthful. HANDOVER.md is retained at root.
 !SECURITY.md
-!ARCHITECTURE.md
 # Copilot path-scoped instruction adapters are tracked governance; without
 # this negation the blanket *.md above silently untracks them.
 !.github/instructions/*.md
@@ -137,3 +138,18 @@ test-results/
 *.sqlite3
 artifacts/composition/
 artifacts/landing-qa/
+artifacts/qa/
+docs/testing/lighthouse-full.json
+# Authenticated browser profile + session handoff for the perf harness (OPT-003).
+# Holds a live Firebase session in IndexedDB — never commit, never copy into artifacts/.
+.qa/
+dist-perf/
+dist-a11y/
+
+# Raw Lighthouse reports from the performance campaign. Verified 2026-10-08: all 22
+# docs/performance/artifacts/lh-page-*.json embed the Firebase web apiKey inside an auth-iframe
+# URL, and each is ~MB. The committed evidence is the reduced summaries + diagnostics/*.tsv.
+# Scripts must write raw reports here for local analysis only — never stage them.
+docs/performance/artifacts/lh-page-*.json
+docs/performance/artifacts/lighthouse-hosttest.json
+docs/performance/artifacts-baseline/

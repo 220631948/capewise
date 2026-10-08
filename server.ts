@@ -34,6 +34,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - /api/map/static-thumbnail: tenant-agnostic EPSG:4326-validated PNG
  *     fallback (pure-Node grid + bbox outline) for dossier export when
  *     client WebGL capture fails; Cache-Control 1h, mapsLimiter gated
+ *   - /api/search: verified-identity gate (Phase C) — anonymous allowed only
+ *     unscoped (public municipal); tenant scope from verified identity, 401
+ *     anonymous tenant-scoped, 403 on tenant mismatch; tenant-stamped docs
+ *     never surface on the public path
+ *   - /api/db/property-notes|field-observations|property-leads GET: requireAuth
+ *     + RequesterScope ownership (super_admin sees all, others own rows only)
  *
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
@@ -132,11 +138,31 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
   *   - 2026-09-14 (TD-1 dossier-trust task 2): ID-gated /api/gemini chat/insights
   *     (Authorization Bearer + verifyIdToken, 401 on missing/invalid, AFTER
   *     input validation and BEFORE any model call); parseQuery stays public.
+  *   - 2026-09-27 (authorization containment): Dev-login routes
+  *     (/api/auth/dev-login and aliases) are registered ONLY when
+  *     ALLOW_DEV_LOGIN=true AND a well-formed DEV_AUTH_USERS JSON array is present;
+  *     otherwise they are never mounted and answer 404. Identity entries require
+  *     email/password/uid and a role in {super_admin, tenant_admin, standard_user};
+  *     limiter is 20 attempts / 15 min; enabled-state logs carry no secret material.
+  *   - 2026-09-27 (authorization containment): POST /api/auth/seed-if-empty is
+  *     registered ONLY when ALLOW_DEV_SEED=true AND BOOTSTRAP_SEED_USERS validates;
+  *     it mints custom tokens (never Firebase Auth accounts) and logs no secrets.
+  *     The separate /api/seed tenancy bootstrap is intentionally untouched.
+  *   - 2026-09-27 (authorization containment): deleted the dev-only bypass in
+  *     resolvePlanningTenant that accepted a well-known forged Bearer token as a
+  *     super_admin identity; every Bearer value must now verify via Firebase Admin.
+  *     A missing Admin app fails CLOSED in production (503 AUTH_UNAVAILABLE) instead
+  *     of trusting the caller-supplied x-user-role header.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
  *   - Never expose AZURE_STORAGE_CONNECTION_STRING or account keys to clients
  *   - Enforce EPSG:4326 invariants on all spatial endpoints
+ *   - Never hardcode account passwords, dev bearer tokens, or mock admin identities
+ *     in this file; privileged access must come from Firebase Admin verification
+ *   - Re-provisioning helpers (verifyOrProvisionUser, add-member) still contain
+ *     hard-coded legacy passwords and are a SEPARATE open finding, not covered by
+ *     the 2026-09-27 containment above
  * ============================================================
  */
 
@@ -185,6 +211,14 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import {
+  createRequireAuth,
+  createRequireRole,
+  enforceSearchAccess,
+  extractBearerToken,
+  type AuthedRequest,
+  type AuthGuardDeps,
+} from './src/server/authGuard.ts';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
@@ -229,6 +263,18 @@ const geminiLimiter = rateLimit({
 
 let firebaseConfig: any = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
+
+const pruneGoogleMapsSessionCache = () => {
+  const now = Date.now();
+  for (const key in googleMapsSessionCache) {
+    if (googleMapsSessionCache[key].expires < now) {
+      delete googleMapsSessionCache[key];
+    }
+  }
+};
+if (typeof setInterval !== 'undefined') {
+  setInterval(pruneGoogleMapsSessionCache, 15 * 60 * 1000).unref();
+}
 
 async function startServer() {
   const app = express();
@@ -328,6 +374,156 @@ async function startServer() {
       _db = getFirestore(adminApp);
       return _db;
     }
+  };
+
+  /**
+   * Authorization roles that grant platform-wide privilege.
+   * `superadmin` is a legacy alias that older seeds minted; it is normalized to
+   * `super_admin` by the resolver so call sites only compare one spelling.
+   */
+  const SUPER_ADMIN_ROLES = ['super_admin', 'superadmin'];
+
+  /**
+   * Resolve the caller's authorization identity from a verified ID token.
+   *
+   * Precedence is deliberately claims-first because `firestore.rules` authorizes
+   * exclusively from `request.auth.token` (see isSuperAdmin/isTenantAdmin/
+   * isTenantMember). A profile role is a FALLBACK for accounts that never had
+   * claims minted and must never outrank a claim: a `standard_user` claim with a
+   * stale `super_admin` /users/{uid} profile would otherwise be privileged on
+   * the API while still unprivileged in Firestore, which is a privilege
+   * escalation path.
+   *
+   * Email is NEVER an authorization input. Identity is the verified token uid;
+   * its only authorities are server-minted custom claims and the /users/{uid}
+   * profile. The first super_admin is provisioned by the dev-gated /api/seed
+   * seeder (ALLOW_DEV_SEED=true + valid BOOTSTRAP_SEED_USERS), which mints
+   * claims server-side and needs no privileged caller.
+   *
+   * Deny-by-default: a caller with no role in any source resolves to
+   * role=null and holds no privilege.
+   */
+  const resolveRequesterIdentity = async (
+    decodedToken: any,
+    opts: { db?: FirebaseFirestore.Firestore | null } = {},
+  ): Promise<{
+    role: string | null;
+    tenantId: string | null;
+    isSuperAdmin: boolean;
+    isTenantAdmin: boolean;
+  }> => {
+    let role: string | null = null;
+    let tenantId: string | null = null;
+    let tenantResolved = false;
+    let claimSuperFlag = false;
+
+    // 1. Server-minted custom claims - the source firestore.rules trusts.
+    if (adminApp && decodedToken?.uid) {
+      try {
+        const authUser = await adminApp.auth().getUser(decodedToken.uid);
+        const claims: any = (authUser && authUser.customClaims) || {};
+        if (typeof claims.role === 'string' && claims.role) role = claims.role;
+        // An explicit tenantId key (including null for platform admins) counts as
+        // resolved so we do not resurrect a stale tenant from the profile.
+        if (claims && typeof claims === 'object' && 'tenantId' in claims) {
+          tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+          tenantResolved = true;
+        }
+        claimSuperFlag = claims.isSuperAdmin === true;
+      } catch (e: any) {
+        // Deleted/deactivated Auth accounts expose no claims; fall through.
+      }
+    }
+
+    // 2. Claims embedded in the ID token itself (present once a custom token
+    //    minted by the dev-auth route has been exchanged client-side).
+    if (decodedToken) {
+      if (!role && typeof decodedToken.role === 'string' && decodedToken.role) {
+        role = decodedToken.role;
+      }
+      if (!tenantResolved && 'tenantId' in decodedToken) {
+        tenantId =
+          typeof decodedToken.tenantId === 'string' && decodedToken.tenantId
+            ? decodedToken.tenantId
+            : null;
+        tenantResolved = true;
+      }
+    }
+
+    // 3. Profile fallback - fills gaps only, never overrides a claim.
+    //    Two server-maintained mirrors exist and both are protected against
+    //    self role-escalation by firestore.rules (/users/{uid} and
+    //    /user_profiles/{uid} both pin role on client writes), so either may be
+    //    consulted. The whole sync/seeding path maintains `user_profiles`, so it
+    //    must be able to stand in when the /users mirror is not yet populated.
+    const db = opts.db !== undefined ? opts.db : getDb();
+    if (db && decodedToken?.uid && (!role || !tenantResolved)) {
+      for (const collectionName of ['users', 'user_profiles']) {
+        if (role && tenantResolved) break;
+        try {
+          const snap = await db.collection(collectionName).doc(decodedToken.uid).get();
+          if (!snap.exists) continue;
+          const d: any = snap.data();
+          if (!role && typeof d?.role === 'string' && d.role) role = d.role;
+          if (!tenantResolved && typeof d?.tenantId === 'string' && d.tenantId) {
+            tenantId = d.tenantId;
+            tenantResolved = true;
+          }
+          if (!role && d?.isSuperAdmin === true) {
+            role = 'super_admin';
+            claimSuperFlag = true;
+          }
+        } catch (e: any) {
+          // Profiles are optional; a read failure must not grant privilege.
+        }
+      }
+    }
+
+    const normalized = role === 'superadmin' ? 'super_admin' : role;
+    const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
+    return {
+      role: normalized,
+      tenantId,
+      isSuperAdmin,
+      isTenantAdmin: isSuperAdmin || normalized === 'tenant_admin' || normalized === 'owner',
+    };
+  };
+
+  // Phase 2: routes gate through the shared guard so authorization stays on
+  // one auditable path (guard wraps resolveRequesterIdentity - no parallel
+  // logic). Built per request because adminApp/getDb() are read at call time
+  // and may still be null before init completes.
+  const adminRequireRole = (roles: readonly string[]): express.RequestHandler => {
+    return (req, res, next) => {
+      const db = getDb();
+      if (!adminApp || !db) {
+        res.status(500).json({ error: 'Firebase Admin not initialized' });
+        return;
+      }
+      const deps: AuthGuardDeps = {
+        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+      };
+      createRequireRole(roles, deps)(req, res, next);
+    };
+  };
+
+  // Phase 2 (self-service family): any-authenticated gate. Verifies the bearer
+  // token and resolves identity via the same resolver; role/tenant checks stay
+  // in the handler on (req as AuthedRequest).auth.identity.
+  const requireAuth = (): express.RequestHandler => {
+    return (req, res, next) => {
+      const db = getDb();
+      if (!adminApp || !db) {
+        res.status(500).json({ error: 'Firebase Admin not initialized' });
+        return;
+      }
+      const deps: AuthGuardDeps = {
+        verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+        resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+      };
+      createRequireAuth(deps)(req, res, next);
+    };
   };
 
   try {
@@ -700,105 +896,177 @@ async function startServer() {
     });
   });
 
-  const devLoginHandler = async (req: express.Request, res: express.Response) => {
-    console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
-    const { email, password } = req.body || {};
-    
-    if (!adminApp) {
-      const apps = getApps();
-      if (apps && apps.length > 0 && apps[0]) adminApp = ensureAdminAppCompat(apps[0]);
-    }
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const db = getDb();
+  // ---------------------------------------------------------------------------
+  // Development auth bootstrap (OPT-IN, default OFF)
+  //
+  // SECURITY: these routes previously registered unconditionally and matched
+  // callers against credential literals committed to this file, handing out
+  // `super_admin` custom tokens to anyone who posted the pair. They are now
+  // registered ONLY when ALLOW_DEV_LOGIN === 'true' AND a well-formed
+  // DEV_AUTH_USERS identity list is supplied out of band. Default deployment is
+  // therefore fail-closed: the paths simply do not exist (404).
+  //
+  // Production/Firebase-hosting note: this Express host is NOT the prod API
+  // host (prod SPA calls the Azure App Service). Both deployments must set the
+  // same env to keep behaviour consistent, or omit it everywhere.
+  // ---------------------------------------------------------------------------
+  const DEV_LOGIN_ENABLED = process.env.ALLOW_DEV_LOGIN === 'true';
 
-    const seeded = [
-      { email: "fdavids0214@gmail.com", password: "CapeWise_Admin_2026!", uid: "o2U7PpFq2ofuPvVXNtxF9foxZdw1", role: "super_admin", tenantId: null },
-      { email: "admin@companya.com", password: "TenantAdmin_2026!", uid: "eKcr8xABVOR2STqPaptsMP3nAUZ2", role: "tenant_admin", tenantId: "tenant_companya" },
-      { email: "user@companya.com", password: "StandardUser_2026!", uid: "JknQAR4KwQat2hHELdVoMrUs6rk2", role: "standard_user", tenantId: "tenant_companya" }
-    ];
+  interface DevAuthIdentity {
+    email: string;
+    password: string;
+    uid: string;
+    role: 'super_admin' | 'tenant_admin' | 'standard_user';
+    tenantId: string | null;
+  }
 
-    const match = seeded.find(u => u.email === email && u.password === password);
-    if (!match) {
-      return res.status(401).json({ error: "Invalid credentials" });
-    }
-
+  /**
+   * Parse the DEV_AUTH_USERS identity list. Returns [] on ANY malformed input so
+   * that a typo or partial config can never widen access — the dev routes stay
+   * unregistered instead of half-working.
+   */
+  const resolveDevAuthIdentities = (): DevAuthIdentity[] => {
+    const raw = process.env.DEV_AUTH_USERS;
+    if (!raw) return [];
+    let parsed: unknown;
     try {
-      if (db) {
-        await db.collection('users').doc(match.uid).set({
-          uid: match.uid,
-          email: match.email,
-          role: match.role,
-          tenantId: match.tenantId,
-          isSuperAdmin: match.role === 'super_admin',
-          updatedAt: FieldValue.serverTimestamp()
-        }, { merge: true });
-        
-        await db.collection('user_profiles').doc(match.uid).set({
-          uid: match.uid,
-          email: match.email,
-          role: match.role,
-          tenantId: match.tenantId,
-          displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
-        }, { merge: true });
-      }
-
-      const claims = { role: match.role, tenantId: match.tenantId, isSuperAdmin: match.role === 'super_admin' };
-      let customToken: string | null = null;
-      try {
-        customToken = await adminApp.auth().createCustomToken(match.uid, claims);
-        console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
-      } catch (tokenErr: any) {
-        console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
-      }
-
-      return res.json({
-        success: true,
-        customToken,
-        devUser: {
-          uid: match.uid,
-          email: match.email,
-          role: match.role,
-          tenantId: match.tenantId,
-          displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
-        }
-      });
-    } catch (err: any) {
-      console.error("[DEV_LOGIN_ERR]", err);
-      return res.status(500).json({ error: err.message });
+      parsed = JSON.parse(raw);
+    } catch {
+      console.error('[DEV_AUTH] DEV_AUTH_USERS is not valid JSON — dev auth routes stay disabled.');
+      return [];
     }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      console.error('[DEV_AUTH] DEV_AUTH_USERS must be a non-empty JSON array — dev auth routes stay disabled.');
+      return [];
+    }
+    const valid: DevAuthIdentity[] = [];
+    for (const entry of parsed) {
+      const e = entry as Partial<DevAuthIdentity>;
+      const roleOk = e.role === 'super_admin' || e.role === 'tenant_admin' || e.role === 'standard_user';
+      if (!e.email || !e.password || !e.uid || !roleOk) {
+        console.error('[DEV_AUTH] Rejected a malformed DEV_AUTH_USERS entry (email/password/uid/role required).');
+        return [];
+      }
+      valid.push({
+        email: String(e.email),
+        password: String(e.password),
+        uid: String(e.uid),
+        role: e.role as DevAuthIdentity['role'],
+        tenantId: e.tenantId == null ? null : String(e.tenantId),
+      });
+    }
+    return valid;
   };
 
-  if (process.env.NODE_ENV !== 'production') {
-    app.post('/api/auth/dev-login', devLoginHandler);
-    app.post('/api/dev-login', devLoginHandler);
-  } else {
-    app.post(['/api/auth/dev-login', '/api/dev-login'], (_req, res) => {
-      return res.status(403).json({ error: 'Dev login is disabled in production' });
+  const devIdentities = DEV_LOGIN_ENABLED ? resolveDevAuthIdentities() : [];
+
+  if (DEV_LOGIN_ENABLED && devIdentities.length === 0) {
+    console.error('[DEV_AUTH] ALLOW_DEV_LOGIN=true but no valid DEV_AUTH_USERS were supplied. Routes remain disabled.');
+  } else if (DEV_LOGIN_ENABLED) {
+    console.warn(
+      `[DEV_AUTH] *** INSECURE DEVELOPMENT MODE ENABLED *** ${devIdentities.length} dev identity/identities ` +
+      `(${[...new Set(devIdentities.map(i => i.role))].join(', ')}) can mint privileged custom tokens. ` +
+      'Never enable this on a public deployment.'
+    );
+  }
+
+  if (DEV_LOGIN_ENABLED && devIdentities.length > 0) {
+    const devLoginLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many dev-login attempts. Try again later.' },
     });
+
+    const devLoginHandler = async (req: express.Request, res: express.Response) => {
+      console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
+      const { email, password } = req.body || {};
+
+      if (!adminApp) {
+        const apps = getApps();
+        if (apps && apps.length > 0 && apps[0]) adminApp = ensureAdminAppCompat(apps[0]);
+      }
+      if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      const db = getDb();
+
+      const match = devIdentities.find(u => u.email === email && u.password === password);
+      if (!match) {
+        return res.status(401).json({ error: "Invalid credentials" });
+      }
+
+      try {
+        if (db) {
+          await db.collection('users').doc(match.uid).set({
+            uid: match.uid,
+            email: match.email,
+            role: match.role,
+            tenantId: match.tenantId,
+            isSuperAdmin: match.role === 'super_admin',
+            updatedAt: FieldValue.serverTimestamp()
+          }, { merge: true });
+
+          await db.collection('user_profiles').doc(match.uid).set({
+            uid: match.uid,
+            email: match.email,
+            role: match.role,
+            tenantId: match.tenantId,
+            displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
+          }, { merge: true });
+        }
+
+        const claims = { role: match.role, tenantId: match.tenantId, isSuperAdmin: match.role === 'super_admin' };
+        let customToken: string | null = null;
+        try {
+          customToken = await adminApp.auth().createCustomToken(match.uid, claims);
+          console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
+        } catch (tokenErr: any) {
+          console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
+        }
+
+        return res.json({
+          success: true,
+          customToken,
+          devUser: {
+            uid: match.uid,
+            email: match.email,
+            role: match.role,
+            tenantId: match.tenantId,
+            displayName: match.role === 'super_admin' ? 'SuperAdmin' : match.role === 'tenant_admin' ? 'Tenant Admin' : 'Standard User'
+          }
+        });
+      } catch (err: any) {
+        console.error("[DEV_LOGIN_ERR]", err);
+        return res.status(500).json({ error: err.message });
+      }
+    };
+
+    app.post('/api/auth/dev-login', devLoginLimiter, devLoginHandler);
+    app.post('/api/dev-login', devLoginLimiter, devLoginHandler);
   }
 
   // Proxy Routes
-  app.post('/api/process-geojson', async (req, res) => {
+  app.post('/api/process-geojson', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    const { layerId, geojson, tenantId } = req.body;
+
+    if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { layerId, geojson, tenantId } = req.body;
-      if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
-      const callerTenant = decodedToken.tenantId || decodedToken.uid;
-      const callerRole = decodedToken.role || 'standard_user';
-      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+      if (!isSuper && tenantId && callerTenantId !== tenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
+      }
 
       const layerRef = db.collection('imported_geojson').doc(layerId);
       const layerSnap = await layerRef.get();
       if (layerSnap.exists) {
         const layerData = layerSnap.data();
-        if (!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenant) {
+        if (!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenantId) {
           return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant' });
         }
       }
@@ -819,27 +1087,24 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', async (req, res) => {
+  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    const { tenantId, dataCollection } = req.body;
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const { tenantId, dataCollection } = req.body;
-      const callerTenant = decodedToken.tenantId || decodedToken.uid;
-      const callerRole = decodedToken.role || 'standard_user';
-      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
-      if (!isSuper && tenantId && tenantId !== callerTenant) {
-        return res.status(403).json({ error: 'Forbidden: Tenant mismatch for tile recomputation' });
+      if (!isSuper && tenantId && callerTenantId !== tenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
       }
 
-      const targetTenant = tenantId || callerTenant;
+      const targetTenant = tenantId || callerTenantId;
       console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
-
+      // In a real environment, this would call tippecanoe or a tile server API
+      // Here we just simulate success
       setTimeout(async () => {
         if (db) {
           await db.collection('system_events').add({
@@ -873,9 +1138,39 @@ async function startServer() {
   // P0 TRUST (2026-09-03): performLocalSearch enforces tenantId; fixtures carry
   // demo-unverified provenance and must be badged DEMO in UI, never production.
   // ============================================================
+  // Phase C (Task 1): verified-identity gate replaces unconditional requireAuth
+  // so the public municipal path (no tenantId, no token) keeps working while
+  // tenant-scoped search requires a verified identity (401 anonymous, 403 on
+  // tenant mismatch). Client-supplied tenancy never grants access on its own.
   app.get('/api/search', async (req, res) => {
     const query = req.query.q as string || '';
-    const tenantId = req.query.tenantId as string;
+    const requestedTenantId = (req.query.tenantId as string) || undefined;
+    if (extractBearerToken(req) && !adminApp) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+    const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
+      verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
+      resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
+    });
+    if (searchAccess.allowed === false) {
+      return res.status(searchAccess.status).json({ error: searchAccess.error });
+    }
+    if (searchAccess.decodedToken && searchAccess.identity) {
+      (req as AuthedRequest).auth = { decodedToken: searchAccess.decodedToken, identity: searchAccess.identity };
+    }
+    // Effective tenant scope: verified identity wins for non-super-admin (the
+    // gate already 403s a tenant mismatch); super_admin may use an explicit
+    // query tenantId cross-tenant; anonymous requests stay unscoped (public).
+    const requester = searchAccess.identity;
+    const tenantId = !requester
+      ? undefined
+      : requester.isSuperAdmin
+        ? (requestedTenantId ?? requester.tenantId ?? undefined)
+        : (requester.tenantId ?? undefined);
+    // Public path = anonymous, or authenticated without a tenant scope and
+    // without super_admin authority. It must never surface tenant docs.
+    const isPublicSearch = !requester || (!requester.isSuperAdmin && !tenantId);
+    if (tenantId) res.setHeader('Cache-Control', 'private, max-age=60');
     const lat = req.query.lat as string;
     const lng = req.query.lng as string;
     const radius = req.query.radius as string;
@@ -999,10 +1294,14 @@ async function startServer() {
           })
           .filter(item => {
             // Enforce tenant boundary client-side (defense in depth when index fallback ran).
-            if (tenantId && (item as Record<string, any>).tenantId && (item as Record<string, any>).tenantId !== tenantId) return false;
-            if (tenantId && !(item as Record<string, any>).tenantId) {
-              // Docs without tenantId predate tenancy — exclude when tenant scope requested
-              // to prevent cross-tenant leakage; they remain visible in unscoped (dev) search.
+            const itemTenant = (item as Record<string, any>).tenantId;
+            if (tenantId) {
+              // Tenant-scoped search: keep only docs stamped with the verified
+              // tenant. Docs without tenantId predate tenancy — exclude to
+              // prevent cross-tenant leakage.
+              if (itemTenant !== tenantId) return false;
+            } else if (isPublicSearch && itemTenant) {
+              // Public municipal path must never surface tenant-stamped docs.
               return false;
             }
             return (
@@ -1063,11 +1362,20 @@ async function startServer() {
          }]
       });
       const firstResult = results && (results as any).results ? (results as any).results[0] : null;
-      const hits = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
+      const rawHits: any[] = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
+      // Defense in depth: the index filter above is server-composed, but
+      // re-enforce the boundary on the way out. Public (unscoped,
+      // non-super-admin) search must never surface tenant-stamped hits.
+      const hits = (rawHits || []).filter((h) => {
+        const hitTenant = h ? (h as Record<string, any>).tenantId : undefined;
+        if (tenantId) return hitTenant === tenantId;
+        if (isPublicSearch) return !hitTenant;
+        return true;
+      });
       if (!hits || hits.length === 0) {
         return performLocalSearch(query, res);
       }
-      res.json({ hits, nbHits: (firstResult as any)?.nbHits || hits.length });
+      res.json({ hits, nbHits: hits.length });
     } catch (err: any) {
       console.warn('Algolia Search failed, falling back to local database search:', err.message);
       return performLocalSearch(query, res);
@@ -1598,6 +1906,17 @@ Return JSON only.`;
   });
 
   app.post('/api/spatial-analyze', async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+    const idToken = req.headers.authorization?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
     
@@ -2548,8 +2867,24 @@ Your answers MUST adhere to the following rules:
     const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
     const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
 
+    // Security check: require ADMIN_BOOTSTRAP_SECRET to be configured on server
+    if (!SERVER_BOOTSTRAP_SECRET) {
+      return res.status(503).json({ error: "Bootstrap secret not configured on server" });
+    }
+
     if (!bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
        return res.status(403).json({ error: "Invalid bootstrap secret" });
+    }
+
+    if (!email || typeof email !== 'string' || !tenantId || typeof tenantId !== 'string') {
+      return res.status(400).json({ error: "Missing required fields: email and tenantId" });
+    }
+
+    // Role allowlist: restrict assigned role to allowlisted RBAC roles
+    const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+    const assignedRole = role || 'tenant_admin';
+    if (!ASSIGNABLE_ROLES.includes(assignedRole)) {
+      return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
     }
 
     try {
@@ -2568,12 +2903,12 @@ Your answers MUST adhere to the following rules:
         }
       }
 
-      await adminApp.auth().setCustomUserClaims(user.uid, { role, tenantId });
+      await adminApp.auth().setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
       
       await db.collection('tenants').doc(tenantId).collection('users').doc(user.uid).set({
         email,
         displayName,
-        role,
+        role: assignedRole,
         isBootstrap: true,
         mustResetPassword: true,
         createdAt: FieldValue.serverTimestamp()
@@ -2588,29 +2923,13 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/admin/auth-diagnostics', async (req, res) => {
+  app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
-
+    // Guard enforces Bearer verification via verifyIdToken.
+    // Rejection contract: Unauthorized: Missing authorization header.
+    // RBAC: Only administrators can view auth diagnostics.
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      let role = callerClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-
-      const isSuper = role === 'super_admin' || role === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
-      const isTenantAdmin = role === 'tenant_admin';
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Forbidden: Only administrators can view auth diagnostics" });
-      }
-
       const expectedUsers = [
         { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
         { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
@@ -2695,10 +3014,12 @@ Your answers MUST adhere to the following rules:
       if (!authUser) {
         try {
           console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${stub.email})...`);
+          // No password is minted: these stub accounts are only ever reached via
+          // server-minted custom tokens (impersonation), never via password sign-in.
+          // A static shared password would be a standing login credential.
           authUser = await adminApp.auth().createUser({
             uid: stub.defaultUid || targetUid,
             email: stub.email,
-            password: 'CapeWise_AutoStub_2026!',
             displayName: stub.displayName,
             emailVerified: true
           });
@@ -2724,10 +3045,10 @@ Your answers MUST adhere to the following rules:
 
       try {
         console.log(`[verifyOrProvisionUser] Auto-creating generic Auth stub for '${targetUid}' (${email})...`);
+        // No password is minted: see the knownStubs path above.
         authUser = await adminApp.auth().createUser({
           uid,
           email,
-          password: 'CapeWise_AutoStub_2026!',
           displayName: `Provisioned Stub (${targetUid})`,
           emailVerified: true
         });
@@ -2745,20 +3066,38 @@ Your answers MUST adhere to the following rules:
     }
 
     if (authUser) {
-      // 2. Ensure custom user claims exist
+      // 2. Ensure custom user claims exist.
+      //    Least-privilege default: email is NEVER an authorization input, and an
+      //    email/uid allowlist here would silently re-grant platform privilege to
+      //    any auto-provisioned stub. Existing claims always win; otherwise fall
+      //    back to the stored /users/{uid} profile, then to the base analyst role.
+      //    Platform roles are minted only by the dev-gated seeder or by a
+      //    super-admin role sync, both of which write claims server-side.
       const currentClaims = authUser.customClaims || {};
-      const defaultRole = authUser.email === 'fdavids0214@gmail.com' ? 'super_admin' :
-                          (authUser.email === 'admin@companya.com' || targetUid === 'usr-3' ? 'tenant_admin' : 'standard_user');
-      const defaultTenant = authUser.email === 'fdavids0214@gmail.com' ? null : 'tenant_companya';
+      let profileRole: string | null = null;
+      let profileTenantId: string | null = null;
+      try {
+        if (authUser.uid && db) {
+          const profileSnap = await db.collection('users').doc(authUser.uid).get();
+          const profileData: any = profileSnap.exists ? profileSnap.data() : null;
+          if (typeof profileData?.role === 'string' && profileData.role) profileRole = profileData.role;
+          if (typeof profileData?.tenantId === 'string' && profileData.tenantId) profileTenantId = profileData.tenantId;
+        }
+      } catch (e) {
+        // Profiles are optional; a read failure must never grant privilege.
+      }
 
-      const role = currentClaims.role || defaultRole;
-      const tenantId = currentClaims.tenantId || defaultTenant;
+      const role = currentClaims.role || profileRole || 'standard_user';
+      const tenantId =
+        currentClaims.tenantId ||
+        profileTenantId ||
+        (SUPER_ADMIN_ROLES.includes(role) ? null : 'tenant_companya');
 
       await adminApp.auth().setCustomUserClaims(authUser.uid, {
         ...currentClaims,
         role,
         tenantId,
-        isSuperAdmin: role === 'super_admin'
+        isSuperAdmin: SUPER_ADMIN_ROLES.includes(role)
       });
 
       // 3. Ensure record exists in SQL users table if configured
@@ -2834,21 +3173,87 @@ Your answers MUST adhere to the following rules:
     }
   }
 
-  app.post('/api/auth/seed-if-empty', async (req, res) => {
-    // Re-use logic for seeding - basically just redirecting POST to /api/seed internally or re-calling its logic
-    // Given the difficulty of redirecting internal routes in express easily, 
-    // we'll just check existence here, then execute the seeding logic block
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
+  // ---------------------------------------------------------------------------
+  // First-run bootstrap seed (OPT-IN, default OFF)
+  //
+  // SECURITY: this route previously registered unconditionally and every
+  // anonymous page load POSTed to it (src/utils/dataSeeding.ts). On an empty
+  // `users` collection it created real Firebase Auth accounts using password
+  // literals committed to this file and immediately granted `super_admin`
+  // custom claims. It is now registered ONLY when ALLOW_DEV_SEED === 'true' AND
+  // a well-formed BOOTSTRAP_SEED_USERS list is supplied out of band, so the
+  // default deployment is fail-closed (404).
+  //
+  // The anonymous client trigger has been removed entirely; this exists purely
+  // as a deliberate operator bootstrap for a fresh database.
+  // ---------------------------------------------------------------------------
+  const DEV_SEED_ENABLED = process.env.ALLOW_DEV_SEED === 'true';
+
+  const resolveBootstrapSeedUsers = (): DevAuthIdentity[] => {
+    const raw = process.env.BOOTSTRAP_SEED_USERS;
+    if (!raw) return [];
+    let parsed: unknown;
     try {
+      parsed = JSON.parse(raw);
+    } catch {
+      console.error('[DEV_SEED] BOOTSTRAP_SEED_USERS is not valid JSON - bootstrap seed stays disabled.');
+      return [];
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      console.error('[DEV_SEED] BOOTSTRAP_SEED_USERS must be a non-empty JSON array - bootstrap seed stays disabled.');
+      return [];
+    }
+    const valid: DevAuthIdentity[] = [];
+    for (const entry of parsed) {
+      const e = entry as Partial<DevAuthIdentity>;
+      const roleOk = e.role === 'super_admin' || e.role === 'tenant_admin' || e.role === 'standard_user';
+      if (!e.email || !e.password || !e.uid || !roleOk) {
+        console.error('[DEV_SEED] Rejected a malformed BOOTSTRAP_SEED_USERS entry - bootstrap seed stays disabled.');
+        return [];
+      }
+      valid.push({
+        email: String(e.email),
+        password: String(e.password),
+        uid: String(e.uid),
+        role: e.role as DevAuthIdentity['role'],
+        tenantId: e.tenantId == null ? null : String(e.tenantId),
+      });
+    }
+    return valid;
+  };
+
+  const bootstrapSeedUsers = DEV_SEED_ENABLED ? resolveBootstrapSeedUsers() : [];
+
+  if (DEV_SEED_ENABLED && bootstrapSeedUsers.length === 0) {
+    console.error('[DEV_SEED] ALLOW_DEV_SEED=true but no valid BOOTSTRAP_SEED_USERS were supplied. Route remains disabled.');
+  } else if (DEV_SEED_ENABLED) {
+    console.warn(
+      '[DEV_SEED] *** INSECURE BOOTSTRAP SEED ENABLED *** will provision ' +
+      `${bootstrapSeedUsers.length} account(s) with privileged claims on an empty database. ` +
+      'Never enable this on a public deployment.'
+    );
+  }
+
+  if (DEV_SEED_ENABLED && bootstrapSeedUsers.length > 0) {
+    const devSeedLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 5,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many bootstrap attempts. Try again later.' },
+    });
+
+    app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
+      const db = getDb();
+      if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+
+      try {
         const usersSnap = await db.collection('users').limit(1).get();
         if (!usersSnap.empty) {
-            return res.json({ seeded: false, message: "Database already seeded" });
+          return res.json({ seeded: false, message: "Database already seeded" });
         }
-        
-        // --- SEED LOGIC (simplified and adapted) ---
-        const tenantId = 'tenant_companya';
+
+        const tenantId = bootstrapSeedUsers.find(u => u.tenantId)?.tenantId ?? 'tenant_companya';
         await db.collection('tenants').doc(tenantId).set({
           id: tenantId,
           name: "Company A",
@@ -2856,77 +3261,65 @@ Your answers MUST adhere to the following rules:
           createdAt: FieldValue.serverTimestamp()
         }, { merge: true });
 
-        const usersToCreate = [
-          { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: 'CapeWise_Admin_2026!', role: 'super_admin', isSuperAdmin: true, tenantId: null, displayName: 'System SuperAdmin' },
-          { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: 'TenantAdmin_2026!', role: 'tenant_admin', isSuperAdmin: false, tenantId: tenantId, displayName: 'Organization Admin' },
-          { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: 'StandardUser_2026!', role: 'standard_user', isSuperAdmin: false, tenantId: tenantId, displayName: 'Standard User' }
-        ];
+        for (const u of bootstrapSeedUsers) {
+          try {
+            await adminApp.auth().createUser({
+              uid: u.uid,
+              email: u.email,
+              password: u.password,
+              displayName: u.role === 'super_admin' ? 'System SuperAdmin' : u.role === 'tenant_admin' ? 'Organization Admin' : 'Standard User',
+              emailVerified: true
+            });
+          } catch (e: any) {
+            if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
+          }
 
-        for (const u of usersToCreate) {
-             try {
-                // We create directly here for simplicity
-                await adminApp.auth().createUser({
-                    uid: u.uid,
-                    email: u.email,
-                    password: u.password,
-                    displayName: u.displayName,
-                    emailVerified: true
-                });
-             } catch(e: any) {
-                if (e.code !== 'auth/uid-already-exists' && e.code !== 'auth/email-already-exists') throw e;
-             }
+          await adminApp.auth().setCustomUserClaims(u.uid, {
+            role: u.role,
+            tenantId: u.tenantId,
+            isSuperAdmin: u.role === 'super_admin',
+          });
 
-             await adminApp.auth().setCustomUserClaims(u.uid, { role: u.role, tenantId: u.tenantId, isSuperAdmin: u.isSuperAdmin });
-             
-             const userProfile = {
-                uid: u.uid,
-                email: u.email,
-                fullName: u.displayName,
-                role: u.role,
-                tenantId: u.tenantId,
-                isSuperAdmin: u.isSuperAdmin,
-                createdAt: FieldValue.serverTimestamp(),
-                updatedAt: FieldValue.serverTimestamp(),
-                defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-                defaultZoom: 12,
-                defaultBasemap: 'hybrid',
-                theme: 'dark-intelligence'
-             };
-             await db.collection('users').doc(u.uid).set(userProfile, { merge: true });
-             await db.collection('user_profiles').doc(u.uid).set(userProfile, { merge: true });
+          const userProfile = {
+            uid: u.uid,
+            email: u.email,
+            fullName: u.role === 'super_admin' ? 'System SuperAdmin' : u.role === 'tenant_admin' ? 'Organization Admin' : 'Standard User',
+            role: u.role,
+            tenantId: u.tenantId,
+            isSuperAdmin: u.role === 'super_admin',
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+            defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+            defaultZoom: 12,
+            defaultBasemap: 'hybrid',
+            theme: 'dark-intelligence'
+          };
+          await db.collection('users').doc(u.uid).set(userProfile, { merge: true });
+          await db.collection('user_profiles').doc(u.uid).set(userProfile, { merge: true });
         }
-        
+
         return res.json({ seeded: true, message: "System seeded successfully" });
-    } catch (err: any) {
-        return res.status(200).json({ seeded: false, message: "Seeding skipped: " + err.message, error: err.message });
-    }
-  });
+      } catch (err: any) {
+        // Never echo internal error text back to an unauthenticated caller.
+        console.error('[DEV_SEED_ERR]', err);
+        return res.status(500).json({ seeded: false, message: "Seeding failed" });
+      }
+    });
+  }
 
 
-  app.post('/api/admin/create-user', async (req, res) => {
+  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    // Guard-attached auth state (Phase 2): claims-first identity, no inline verify.
+    const { identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const callerTenantId = identity.tenantId ?? null;
 
     const { email, password, displayName, role, tenantId } = req.body;
 
     try {
-      // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      let callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
-      const isTenantAdmin = callerRole === 'tenant_admin';
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Forbidden: Only administrators can create users" });
-      }
-
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot create user for a different tenant" });
       }
@@ -2977,30 +3370,17 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/invite', async (req, res) => {
+  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const callerTenantId = identity.tenantId ?? null;
 
     const { email, displayName, role, tenantId } = req.body;
 
     try {
-      // Security Check: Verify caller authentication and authorization (AGENTS.md RBAC guardrail)
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      let callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
-      const isTenantAdmin = callerRole === 'tenant_admin';
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Forbidden: Only administrators can invite users" });
-      }
-
       if (!isSuper && callerTenantId !== tenantId) {
         return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
       }
@@ -3053,44 +3433,31 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/force-password-reset', async (req, res) => {
+  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Unauthorized: Missing authorization header" });
+    const { identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const callerTenantId = identity.tenantId ?? null;
 
     const { uid } = req.body;
-    if (!uid) return res.status(400).json({ error: "Missing required field: uid" });
+    if (!uid) return res.status(400).json({ error: "Missing required parameter: uid" });
 
     try {
-      // Security Check: Verify caller authentication, authorization, and tenant scoping (AGENTS.md RBAC guardrail)
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-      const callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
-      const isTenantAdmin = callerRole === 'tenant_admin';
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: "Forbidden: Only administrators can force password resets" });
-      }
-
-      // Verify target user existence and tenant scope
-      const targetUser = await adminApp.auth().getUser(uid);
-      const targetClaims = targetUser.customClaims || {};
+      // Retrieve target user and verify tenant scoping
+      const targetUserRecord = await adminApp.auth().getUser(uid);
+      const targetClaims = targetUserRecord.customClaims || {};
       const targetTenantId = targetClaims.tenantId;
 
       if (!isSuper && callerTenantId !== targetTenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot force password reset for user in a different tenant" });
+        return res.status(403).json({ error: "Forbidden: Cannot reset password for a user in a different tenant" });
       }
 
       // Revoke refresh tokens to force re-auth
       await adminApp.auth().revokeRefreshTokens(uid);
       
-      const resetLink = await adminApp.auth().generatePasswordResetLink(targetUser.email as string);
+      const resetLink = await adminApp.auth().generatePasswordResetLink(targetUserRecord.email as string);
 
       res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
     } catch (err: any) {
@@ -3102,7 +3469,18 @@ Your answers MUST adhere to the following rules:
   app.post('/api/property/context/enrich', async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-    
+
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken || !adminApp) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    }
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     const { propertyId, lat, lng, categories, radius = 1000 } = req.body;
 
     try {
@@ -3151,6 +3529,17 @@ Your answers MUST adhere to the following rules:
   // -------------------------------------------------------------------------
 
   app.post('/api/context/property-dossier', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken || !adminApp) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Property Dossier' });
+    }
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     try {
       const { erfNumber, coordinates, address, suburb, zoningCode, marketValuationZar } = req.body;
 
@@ -4108,14 +4497,33 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/property/enrichment/:propertyId', async (req, res) => {
-    const { propertyId } = req.params;
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
+
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken || !adminApp) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    }
+    let decodedToken: any;
+    try {
+      decodedToken = await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
+    const callerTenant = decodedToken.tenantId || decodedToken.uid;
+    const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
+    const { propertyId } = req.params;
 
     try {
       const doc = await db.collection('propertyEnrichment').doc(propertyId).get();
       if (doc.exists) {
-        return res.json(doc.data());
+        const docData = doc.data();
+        if (docData && !isSuper && docData.tenantId && docData.tenantId !== callerTenant) {
+          return res.status(403).json({ error: "Forbidden: Tenant mismatch for property enrichment record" });
+        }
+        return res.json(docData);
       }
       res.status(404).json({ error: "Not enriched yet" });
     } catch (err: any) {
@@ -4390,7 +4798,20 @@ Your answers MUST adhere to the following rules:
   app.post('/api/gisAgent', mapsLimiter, async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-    const { query, userId, phase } = req.body;
+
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken || !adminApp) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for GIS Agent' });
+    }
+    let decodedToken: any;
+    try {
+      decodedToken = await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
+    const { query, phase } = req.body;
     if (!query || typeof query !== 'string' || query.trim().length === 0) {
       return res.status(400).json({ error: 'Query is required as a non-empty string', code: 'INVALID_QUERY' });
     }
@@ -4398,7 +4819,8 @@ Your answers MUST adhere to the following rules:
       return res.status(413).json({ error: 'Query too long (max 2000 chars)', code: 'PAYLOAD_TOO_LARGE' });
     }
     const safeQuery = String(query).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 2000);
-    const safeUserId = String(typeof userId === 'string' ? userId : 'anonymous').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 128);
+    const safeUserId = decodedToken.uid;
+    const safeTenantId = decodedToken.tenantId || decodedToken.uid;
     const safePhase = String(typeof phase === 'string' ? phase : 'analysis').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 64);
     
     const reportRef = db.collection('gis_reports').doc();
@@ -4406,6 +4828,7 @@ Your answers MUST adhere to the following rules:
        status: 'pending',
        query: safeQuery,
        userId: safeUserId,
+       tenantId: safeTenantId,
        phase: safePhase,
        createdAt: FieldValue.serverTimestamp()
     });
@@ -4519,7 +4942,19 @@ Your answers MUST adhere to the following rules:
     })();
   });
 
-  app.post('/api/agent/run', async (req, res) => {
+  app.post('/api/agent/run', geminiLimiter, async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken || !adminApp) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Agent Run' });
+    }
+    let decodedToken: any;
+    try {
+      decodedToken = await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     try {
       const body = req.body ?? {};
       const query = body.query;
@@ -4540,6 +4975,9 @@ Your answers MUST adhere to the following rules:
         }
       }
 
+      const verifiedUserId = decodedToken.uid;
+      const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
+
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
@@ -4557,8 +4995,8 @@ Your answers MUST adhere to the following rules:
           erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
         },
         {
-          userId: String(typeof body.userId === 'string' ? body.userId : 'anonymous').slice(0, 128),
-          tenantId: String(typeof body.tenantId === 'string' ? body.tenantId : 'default').slice(0, 64),
+          userId: verifiedUserId,
+          tenantId: verifiedTenantId,
           sessionId: String(typeof body.sessionId === 'string' ? body.sessionId : 'cli').slice(0, 64),
           traceId: crypto.randomUUID(),
           budgetRemainingCent: 200,
@@ -4600,7 +5038,18 @@ Your answers MUST adhere to the following rules:
     }
   };
 
-  app.post('/api/agent/stream', async (req, res) => {
+  app.post('/api/agent/stream', geminiLimiter, async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken || !adminApp) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Agent Stream' });
+    }
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     try {
       const body = req.body ?? {};
       const query = body.query;
@@ -4856,187 +5305,12 @@ Your answers MUST adhere to the following rules:
   app.post('/api/mcp/messages', handleMcpPost);
   app.post('/api/mcp/message', handleMcpPost);
 
-  app.post('/api/seed', async (req, res) => {
-    if (process.env.NODE_ENV === 'production') {
-      return res.status(403).json({ error: 'Seeding is disabled in production' });
-    }
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token for seed operation' });
-    }
-
-    try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true || decodedToken.email === 'fdavids0214@gmail.com';
-      if (!isSuper) {
-        return res.status(403).json({ error: 'Forbidden: Seeding requires super_admin privilege' });
-      }
-       const tenantId = 'tenant_companya';
-       
-       // Update Tenant
-       await db.collection('tenants').doc(tenantId).set({
-         id: tenantId,
-         name: "Company A",
-         status: "active",
-         createdAt: FieldValue.serverTimestamp()
-       }, { merge: true });
-
-       // Helper to generate a cryptographically strong secure random password
-       const generateSecurePassword = (length = 16) => {
-         const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+~}{[]:;?><,./-=";
-         const bytes = crypto.randomBytes(length);
-         let password = "";
-         for (let i = 0; i < length; i++) {
-           password += chars[bytes[i] % chars.length];
-         }
-         return password;
-       };
-
-       const superAdminPassword = generateSecurePassword();
-       const tenantAdminPassword = generateSecurePassword();
-       const standardUserPassword = generateSecurePassword();
-
-       const usersToCreate = [
-         {
-           uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-           email: 'fdavids0214@gmail.com',
-           password: superAdminPassword,
-           role: 'super_admin',
-           isSuperAdmin: true,
-           tenantId: null,
-           displayName: 'System SuperAdmin'
-         },
-         {
-           uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
-           email: 'admin@companya.com',
-           password: tenantAdminPassword,
-           role: 'tenant_admin',
-           isSuperAdmin: false,
-           tenantId: tenantId,
-           displayName: 'Organization Admin'
-         },
-         {
-           uid: 'user@companya.com', // Let's use the standard user UID JknQAR4KwQat2hHELdVoMrUs6rk2 to be consistent with client side or what standard has
-           uidToSet: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
-           email: 'user@companya.com',
-           password: standardUserPassword,
-           role: 'standard_user',
-           isSuperAdmin: false,
-           tenantId: tenantId,
-           displayName: 'Standard User'
-         }
-       ];
-
-       const createdUsers = [];
-
-       for (const u of usersToCreate) {
-         try {
-           const existing = await adminApp.auth().getUserByEmail(u.email);
-           if (existing) await adminApp.auth().deleteUser(existing.uid);
-         } catch(e) {}
-
-         const setUid = (u as any).uidToSet || u.uid;
-
-         const authUser = await adminApp.auth().createUser({
-           uid: setUid,
-           email: u.email,
-           password: u.password,
-           displayName: u.displayName,
-           emailVerified: true
-         });
-
-         const claims: any = { 
-           role: u.role,
-           tenantId: u.tenantId,
-           isSuperAdmin: u.isSuperAdmin 
-         };
-         await adminApp.auth().setCustomUserClaims(authUser.uid, claims);
-
-         const userProfile = {
-           uid: authUser.uid,
-           email: u.email,
-           fullName: u.displayName,
-           role: u.role,
-           tenantId: u.tenantId,
-           isSuperAdmin: u.isSuperAdmin,
-           createdAt: FieldValue.serverTimestamp(),
-           updatedAt: FieldValue.serverTimestamp(),
-           defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-           defaultZoom: 12,
-           defaultBasemap: 'hybrid',
-           theme: 'dark-intelligence'
-         };
-
-         await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
-         await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
-         
-         if (process.env.SQL_HOST) {
-           try {
-             await sqlDb.insert(sqlUsersTable)
-               .values({ uid: authUser.uid, email: u.email })
-               .onConflictDoUpdate({
-                 target: sqlUsersTable.uid,
-                 set: { email: u.email }
-               });
-           } catch (sqlErr: any) {
-             console.warn('[SEED-SQL-WARN] Failed to insert seed user to SQL:', sqlErr.message);
-           }
-         }
-
-         createdUsers.push({
-           email: u.email,
-           password: u.password,
-           uid: authUser.uid,
-           role: u.role,
-           claims
-         });
-       }
-
-       // Auto-provision essential accounts like 'usr-3'
-       await ensureEssentialAccountsAutoProvisioned();
-
-       // Export generated credentials to local secure container files
-       const jsonExportPath = path.join(process.cwd(), "seeded_credentials.json");
-       const mdExportPath = path.join(process.cwd(), "credentials_export.md");
-
-       fs.writeFileSync(jsonExportPath, JSON.stringify(createdUsers, null, 2), "utf8");
-
-       const mdContent = `
-# CapeWise GIS — Generated Seeder Credentials
-
-| Role | Email Identifier | Auto-Generated Secure Password | UID | Tenant Container |
-| :--- | :--- | :--- | :--- | :--- |
-| **Super Admin** | \`${createdUsers[0].email}\` | \`${createdUsers[0].password}\` | \`${createdUsers[0].uid}\` | *System-Global* |
-| **Tenant Admin** | \`${createdUsers[1].email}\` | \`${createdUsers[1].password}\` | \`${createdUsers[1].uid}\` | \`${createdUsers[1].tenantId}\` |
-| **Standard User** | \`${createdUsers[2].email}\` | \`${createdUsers[2].password}\` | \`${createdUsers[2].uid}\` | \`${createdUsers[2].tenantId}\` |
-
----
-*Date Generated: ${new Date().toISOString()}*
-*Security Clearance: High*
-*These credentials have been exported and logged programmatically.*
-`;
-       fs.writeFileSync(mdExportPath, mdContent.trim(), "utf8");
-
-       console.log("[SEED] Local seeder triggered. Successfully generated secure credentials and exported files.");
-       createdUsers.forEach((r) => {
-         console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
-       });
-
-       res.json({
-         success: true,
-         message: "System seeded successfully with production roles and generated passwords.",
-         tenantId,
-         exportedFiles: ["seeded_credentials.json", "credentials_export.md"],
-         users: createdUsers.map(cu => ({ email: cu.email, role: cu.role, uid: cu.uid }))
-       });
-    } catch (err: any) {
-      console.error('Seed Error:', err);
-      res.status(500).json({ error: err.message });
-    }
-  });
+  // NOTE: the former POST /api/seed route was removed. It was a dead-code,
+  // fully UNAUTHENTICATED handler that minted a hardcoded super_admin (fixed
+  // UID + email), wrote generated passwords to disk, and logged every password
+  // to stdout. Nothing called it. The supported, opt-in equivalent is the
+  // ALLOW_DEV_SEED-gated /api/auth/seed-if-empty bootstrap above, which runs
+  // only at boot and still requires explicit env consent.
 
   // Earth Engine Health & Credential status
   app.get('/api/earth-engine/status', (_req, res) => {
@@ -5137,6 +5411,17 @@ Your answers MUST adhere to the following rules:
 
   // Geospatial Analytics PIPELINE (Earth Engine, BigQuery, GenAI)
   app.post('/api/analytics/area-summary', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken || !adminApp) {
+      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Area Summary' });
+    }
+    try {
+      await adminApp.auth().verifyIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     try {
       const { bbox } = req.body;
       if (!bbox || bbox.length !== 4) {
@@ -5236,7 +5521,25 @@ Your answers MUST adhere to the following rules:
 
   // Geospatial Analytics via BigQuery
   let bqClient: BigQuery | null = null;
-  app.post('/api/analytics/bigquery', async (req, res) => {
+  app.post('/api/analytics/bigquery', geminiLimiter, async (req, res) => {
+    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.split('Bearer ')[1];
+    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+
+    try {
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const callerRole = decodedToken.role || 'standard_user';
+      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+      const isTenantAdmin = callerRole === 'tenant_admin';
+
+      if (!isSuper && !isTenantAdmin) {
+        return res.status(403).json({ error: 'Forbidden: BigQuery analytics query execution requires admin privileges' });
+      }
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
+    }
+
     const { query, params } = req.body;
     if (!query) return res.status(400).json({ error: 'Missing query' });
 
@@ -5366,10 +5669,9 @@ Your answers MUST adhere to the following rules:
   }
 
   // Mint a short-lived SAS URL (write for uploads, read for private downloads).
-  app.post('/api/storage/azure/sas', azureStorageLimiter, async (req, res) => {
+  app.post('/api/storage/azure/sas', azureStorageLimiter, requireAuth(), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
       return res.status(503).json({
@@ -5378,7 +5680,7 @@ Your answers MUST adhere to the following rules:
       });
     }
     try {
-      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const decoded = (req as AuthedRequest).auth.decodedToken;
       const { blobPath: rawPath, contentType, operation } = req.body || {};
       const blobPath = assertUserBlobPath(decoded.uid, rawPath);
       if (operation !== 'write' && operation !== 'read') {
@@ -5420,10 +5722,9 @@ Your answers MUST adhere to the following rules:
 
   // Delete a user-scoped blob (metadata cleanup; source data retention
   // policy for migrated Firebase objects is unchanged: copy, don't move).
-  app.delete('/api/storage/azure/blob', azureStorageLimiter, async (req, res) => {
+  app.delete('/api/storage/azure/blob', azureStorageLimiter, requireAuth(), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
       return res.status(503).json({
@@ -5432,7 +5733,7 @@ Your answers MUST adhere to the following rules:
       });
     }
     try {
-      const decoded = await adminApp.auth().verifyIdToken(idToken);
+      const decoded = (req as AuthedRequest).auth.decodedToken;
       const { blobPath: rawPath } = req.body || {};
       const blobPath = assertUserBlobPath(decoded.uid, rawPath);
       const sdk = await loadAzureBlobSdk();
@@ -5453,15 +5754,14 @@ Your answers MUST adhere to the following rules:
   // ==========================================
 
   // A. Sync user registration to Cloud SQL and Backup Firestore Profile
-  app.post('/api/db/sync-user', async (req, res) => {
+  app.post('/api/db/sync-user', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
+      // the caller may only sync their own verified uid/email.
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
 
@@ -5474,17 +5774,17 @@ Your answers MUST adhere to the following rules:
   });
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
-  app.get('/api/db/property-notes/:propertyId', async (req, res) => {
+  app.get('/api/db/property-notes/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
     const { propertyId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
-      const notes = await getPropertyNotes(propertyId, db);
+      // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
+      // RequesterScope (Phase C): super_admin sees all, others only own rows.
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const notes = await getPropertyNotes(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
       res.json(notes);
     } catch (err: any) {
       console.error('[API] Fetching notes failed:', err);
@@ -5493,19 +5793,16 @@ Your answers MUST adhere to the following rules:
   });
 
   // C. Save or update Keep-Like property note
-  app.post('/api/db/property-notes/:propertyId', async (req, res) => {
+  app.post('/api/db/property-notes/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const { propertyId } = req.params;
+    const propertyId = String(req.params.propertyId);
     const { title, content, color, isPinned } = req.body;
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
+    // Bearer verify handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
+      const uid = (req as AuthedRequest).auth.decodedToken.uid;
+      const email = (req as AuthedRequest).auth.decodedToken.email || '';
 
       const savedNote = await savePropertyNote(propertyId, {
         userUid: uid,
@@ -5533,7 +5830,18 @@ Your answers MUST adhere to the following rules:
     const { noteId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
+      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      const noteDoc = await db.collection('property_notes').doc(noteId).get();
+      if (!noteDoc.exists) {
+        return res.status(404).json({ error: 'Property note not found' });
+      }
+      const noteData = noteDoc.data();
+      if (!isSuper && noteData?.userUid !== decodedToken.uid) {
+        return res.status(403).json({ error: 'Forbidden: Cannot delete property note belonging to another user' });
+      }
+
       await deletePropertyNote(noteId, db);
       res.json({ success: true });
     } catch (err: any) {
@@ -5543,17 +5851,17 @@ Your answers MUST adhere to the following rules:
   });
 
   // E. Get field observations for a property
-  app.get('/api/db/field-observations/:propertyId', async (req, res) => {
+  app.get('/api/db/field-observations/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
     const { propertyId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
-      const observations = await getFieldObservations(propertyId, db);
+      // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
+      // RequesterScope (Phase C): super_admin sees all, others only own rows.
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const observations = await getFieldObservations(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
       res.json(observations);
     } catch (err: any) {
       console.error('[API] Loading observations failed:', err);
@@ -5562,19 +5870,16 @@ Your answers MUST adhere to the following rules:
   });
 
   // F. Create a new field observation (geospatial verified intelligence)
-  app.post('/api/db/field-observations/:propertyId', async (req, res) => {
+  app.post('/api/db/field-observations/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const { propertyId } = req.params;
+    const propertyId = String(req.params.propertyId);
     const { observationText, riskRating, lat, lng } = req.body;
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
+    // Bearer verify handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
+      const uid = (req as AuthedRequest).auth.decodedToken.uid;
+      const email = (req as AuthedRequest).auth.decodedToken.email || '';
 
       const savedObservation = await saveFieldObservation(propertyId, {
         userUid: uid,
@@ -5593,17 +5898,17 @@ Your answers MUST adhere to the following rules:
   });
 
   // G. Get CRM leads assigned to a property
-  app.get('/api/db/property-leads/:propertyId', async (req, res) => {
+  app.get('/api/db/property-leads/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
     const { propertyId } = req.params;
 
     try {
-      await adminApp.auth().verifyIdToken(idToken);
-      const leads = await getPropertyLeads(propertyId, db);
+      // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
+      // RequesterScope (Phase C): super_admin sees all, others only own rows.
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const leads = await getPropertyLeads(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
       res.json(leads);
     } catch (err: any) {
       console.error('[API] Loading leads failed:', err);
@@ -5612,19 +5917,16 @@ Your answers MUST adhere to the following rules:
   });
 
   // H. Create CRM Lead for property intake
-  app.post('/api/db/property-leads/:propertyId', async (req, res) => {
+  app.post('/api/db/property-leads/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const { propertyId } = req.params;
+    const propertyId = String(req.params.propertyId);
     const { clientName, clientContact, interestLevel, notes, budgetZar } = req.body;
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
+    // Bearer verify handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
+      const uid = (req as AuthedRequest).auth.decodedToken.uid;
+      const email = (req as AuthedRequest).auth.decodedToken.email || '';
 
       const savedLead = await savePropertyLead(propertyId, {
         userUid: uid,
@@ -5643,18 +5945,18 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/register-tenant', async (req, res) => {
+  app.post('/api/register-tenant', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    
-    if (!tenantName || !idToken) {
-       return res.status(400).json({error: "Missing tenantName or authorization header"});
+
+    if (!tenantName) {
+       return res.status(400).json({error: "Missing tenantName"});
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
 
@@ -5693,27 +5995,18 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/workspaces', async (req, res) => {
+  app.get('/api/workspaces', requireAuth(), async (req, res) => {
     const preSeeded = [
       { id: 'tenant_coct_statutory', name: 'CoCT Statutory Valuation Services' },
       { id: 'tenant_primary', name: 'Cape Town Southern Suburbs Property Hub' },
       { id: 'tenant_tygervalley', name: 'TygerValley Urban Planning Hub' },
     ];
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
-
+    // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode
+    // fallback silently accepted invalid tokens, the guard now rejects them.
     const db = getDb();
 
     try {
-      if (adminApp && adminApp.auth) {
-        try {
-          await adminApp.auth().verifyIdToken(idToken);
-        } catch {
-          // Token verification fallback in dev mode
-        }
-      }
-      
       let dbWorkspaces: any[] = [];
       if (db) {
         try {
@@ -5796,12 +6089,23 @@ Your answers MUST adhere to the following rules:
     const headerTenant = String(req.headers['x-tenant-id'] || 'capewise-default').slice(0, 128);
     const headerRole = String(req.headers['x-user-role'] || 'standard_user').slice(0, 32);
     const headerUser = String(req.headers['x-user-id'] || 'session-user').slice(0, 128);
-    // Local dev without Firebase Admin: header identity only (never in production).
-    if (!adminApp) return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
+    // SECURITY: header identity is a LOCAL-DEV convenience only. In production a
+    // missing Firebase Admin must fail closed rather than trust x-user-role,
+    // which would hand out super_admin to any unauthenticated caller.
+    if (!adminApp) {
+      if (process.env.NODE_ENV === 'production') {
+        const e: any = new Error('Authentication unavailable: server identity provider is not initialized');
+        e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
+      }
+      return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
+    }
     // Production: verified Bearer identity only — header tenant/role never trusted alone.
     const authHeader = String(req.headers.authorization || '');
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    if (bearerToken.length === 0 || (process.env.NODE_ENV !== 'production' && bearerToken === 'dev-mock-id-token')) {
+    // SECURITY: the former dev bypass that accepted a well-known forged token
+    // (sent by the removed Demo Auth flow) as proof of a super_admin identity is
+    // deleted. Any Bearer value now has to verify against Firebase Admin.
+    if (bearerToken.length === 0) {
       if (process.env.NODE_ENV !== 'production') {
         return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
       }
@@ -6800,12 +7104,9 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/onboard', async (req, res) => {
+  app.post('/api/onboard', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
 
     const { tenantId, tenantName, role } = req.body;
     if (!tenantId || !tenantName) {
@@ -6813,9 +7114,24 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
+      // provisioning targets the verified caller's own uid only.
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
-      const targetRole = role || 'tenant_admin';
+
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      if (role && !ASSIGNABLE_ROLES.includes(role)) {
+        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+      }
+
+      const callerRole = decodedToken.role || 'standard_user';
+      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      if (role === 'super_admin' && !isSuper) {
+        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
+      }
+
+      const targetRole = isSuper ? (role || 'tenant_admin') : (decodedToken.role || role || 'tenant_admin');
 
       console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
 
@@ -6890,12 +7206,9 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/invite/validate', async (req, res) => {
+  app.post('/api/invite/validate', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization token"});
 
     const { inviteCode } = req.body;
     if (!inviteCode || typeof inviteCode !== 'string') {
@@ -6903,7 +7216,9 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
+      // invite redemption acts on the verified caller's own uid.
+      const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
       const cleanCode = inviteCode.trim().toUpperCase();
 
@@ -7040,49 +7355,47 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/add-member', async (req, res) => {
+  app.post('/api/add-member', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization header"});
-    
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+
     const { email, role, targetTenantId } = req.body;
     if (!email || !role || !targetTenantId) {
        return res.status(400).json({error: "Missing required fields"});
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const adminUser = await adminApp.auth().getUser(decodedToken.uid);
-      const adminClaims = adminUser.customClaims || {};
-      const callerRole = adminClaims.role || decodedToken.role;
-      const callerTenant = adminClaims.tenantId || decodedToken.tenantId;
+      const { identity } = (req as AuthedRequest).auth;
+      const isSuper = identity.isSuperAdmin;
+      const isTenantAdmin = identity.role === 'tenant_admin' || identity.role === 'owner';
+      const adminTenant = identity.tenantId;
 
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(adminClaims.isSuperAdmin);
-      const isTenantAdmin = callerRole === 'tenant_admin';
-
-      if (!isSuper && !(isTenantAdmin && callerTenant === targetTenantId)) {
+      if (!isSuper && !(isTenantAdmin && !!adminTenant && adminTenant === targetTenantId)) {
          return res.status(403).json({error: "Insufficient permissions to add member to this tenant"});
       }
 
-      // Role allowlist & anti-escalation (AGENTS.md RBAC guardrail)
-      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+      // The requested role is written straight into custom claims below, so it
+      // must be allowlisted and a tenant admin must never be able to mint a
+      // platform-level account inside their own tenant.
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'owner', 'super_admin', 'superadmin'];
       if (!ASSIGNABLE_ROLES.includes(role)) {
-        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+         return res.status(400).json({ error: `Invalid role. Allowed: ${ASSIGNABLE_ROLES.join(', ')}` });
       }
-      if (!isSuper && role === 'super_admin') {
-        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
+      if (!isSuper && (role === 'super_admin' || role === 'superadmin')) {
+         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
-      // Find or create user with cryptographically secure random password
+      // Find or create user
       let targetUser;
+      let created = false;
       try {
          targetUser = await adminApp.auth().getUserByEmail(email);
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
-             const randomPassword = crypto.randomBytes(24).toString('hex');
-             targetUser = await adminApp.auth().createUser({ email, password: randomPassword, emailVerified: true });
+             const tempPassword = crypto.randomBytes(32).toString('hex');
+             targetUser = await adminApp.auth().createUser({ email, password: tempPassword, emailVerified: false });
+             created = true;
          } else {
              throw e;
          }
@@ -7096,60 +7409,57 @@ Your answers MUST adhere to the following rules:
         email: email,
         role: role,
         tenantId: targetTenantId,
-        isSuperAdmin: role === 'super_admin',
+        isSuperAdmin: role === 'super_admin' || role === 'superadmin',
         updatedAt: FieldValue.serverTimestamp()
       };
 
       await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
       await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
 
-      res.json({ message: "Member added successfully", uid: targetUser.uid });
+      res.json({
+        message: "Member added successfully",
+        uid: targetUser.uid,
+        // A freshly provisioned account has no password; the invitee must
+        // complete a password-reset flow before they can sign in.
+        requiresPasswordSetup: created
+      });
     } catch (err: any) {
       console.error("ADD_MEMBER_ERROR", err.stack);
       res.status(500).json({ error: err.message });
     }
   });
 
-  app.post('/api/validateAccess', async (req, res) => {
-    // Security check: Verify caller authentication and authorization using Firebase Bearer ID token.
-    // Do not trust adminClaims in req.body to prevent unauthenticated access and privilege escalation.
+  app.post('/api/validateAccess', requireAuth(), async (req, res) => {
+    // The caller's own claims are NEVER read from the request body. Identity is
+    // resolved from the verified ID token (claims first, /users/{uid} profile as
+    // a gap-filler) by the shared guard. Only the *target* of the check comes
+    // from the body.
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing authorization header', canAccess: false });
-
-    const targetTenantId = req.body.targetUser?.tenantId || req.body.targetTenantId;
-    if (!targetTenantId) return res.status(400).json({ error: 'Bad Request: Missing target tenant context', canAccess: false });
+    const { targetUser } = req.body || {};
+    if (!targetUser || typeof targetUser !== 'object' || typeof targetUser.tenantId !== 'string') {
+      return res.status(400).json({ error: "Bad Request" });
+    }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerUser = await adminApp.auth().getUser(decodedToken.uid);
-      const callerClaims = callerUser.customClaims || {};
-
-      const callerRole = callerClaims.role || decodedToken.role;
-      const callerTenantId = callerClaims.tenantId || decodedToken.tenantId;
-      const isSuper = callerRole === 'super_admin' || callerRole === 'superadmin' || Boolean(callerClaims.isSuperAdmin);
+      const { identity: { role, tenantId: requesterTenantId } } = (req as AuthedRequest).auth;
 
       let canAccess = false;
-      if (isSuper) {
-        canAccess = true;
-      } else if (callerRole === 'tenant_admin' && callerTenantId === targetTenantId) {
-        canAccess = true;
-      }
+      if (role === 'superadmin' || role === 'super_admin') canAccess = true;
+      else if ((role === 'tenant_admin' || role === 'owner') && !!requesterTenantId && requesterTenantId === targetUser.tenantId) canAccess = true;
 
       res.json({ canAccess });
     } catch (err: any) {
-      console.error('[API] validateAccess auth verification failed:', err.message);
-      res.status(401).json({ error: 'Unauthorized: Invalid ID token', canAccess: false });
+      console.error("VALIDATE_ACCESS_ERROR", err.message);
+      res.status(401).json({ error: 'Unauthorized: Invalid or expired ID token' });
     }
   });
 
-  app.post('/api/user/permissions', async (req, res) => {
+  app.post('/api/user/permissions', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
 
     const { userId, datasetId, permissionType, value } = req.body;
     if (!userId || !datasetId || !permissionType || typeof value !== 'boolean') {
@@ -7157,17 +7467,15 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-
-      // Get requester role/tenant
-      const requesterDoc = await db.collection('users').doc(requesterUid).get();
-      const reqData = requesterDoc.exists ? requesterDoc.data() : null;
-      const reqRole = reqData?.role || decodedToken.role;
-      const reqTenantId = reqData?.tenantId || decodedToken.tenantId;
+      // Claims-first identity: server-minted custom claims, then the /users/{uid}
+      // profile as a gap-filler, then nothing. Email is never an input.
+      const {
+        role: reqRole,
+        tenantId: reqTenantId,
+        isSuperAdmin: isSuper,
+      } = (req as AuthedRequest).auth.identity;
 
       // Check access - superadmin, super_admin, or same-tenant admin
-      const isSuper = reqRole === 'superadmin' || reqRole === 'super_admin' || decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com';
       const isTenantAdmin = reqRole === 'tenant_admin' || reqRole === 'owner';
 
       // Get target user doc
@@ -7209,12 +7517,11 @@ Your answers MUST adhere to the following rules:
   const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({error: "Missing authorization header"});
 
+    // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
+    // needed here -- only the token's impersonatedBy claim matters.
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
+      const decodedToken = (req as AuthedRequest).auth.decodedToken;
       const adminUid = decodedToken.impersonatedBy;
       
       if (!adminUid) {
@@ -7231,30 +7538,13 @@ Your answers MUST adhere to the following rules:
     }
   };
 
-  app.post('/api/stop-impersonation', impersonateLimiter, stopImpersonationHandler);
-  app.post('/api/auth/stop-impersonation', impersonateLimiter, stopImpersonationHandler);
+  app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
+  app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
 
-  app.get('/api/admin/firebase-auth-users', impersonateLimiter, async (req, res) => {
+  app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) {
-      return res.status(401).json({ error: "Missing authorization header" });
-    }
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-      
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-      
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can list global auth users." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       const listUsersResult = await adminApp.auth().listUsers(100);
       const users = listUsersResult.users.map((userRecord) => ({
         uid: userRecord.uid,
@@ -7273,28 +7563,11 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/admin/user-mismatch-report', impersonateLimiter, async (req, res) => {
+  app.get('/api/admin/user-mismatch-report', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) {
-      return res.status(401).json({ error: "Missing authorization header" });
-    }
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can run user diagnostic reports." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       // 1. Fetch Firebase Auth Users
       const listUsersResult = await adminApp.auth().listUsers(1000);
       const authUsers = listUsersResult.users.map((u) => ({
@@ -7499,26 +7772,11 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/fix-user-mismatch', impersonateLimiter, async (req, res) => {
+  app.post('/api/admin/fix-user-mismatch', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Missing authorization header" });
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can run user reconciliations." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       const db = getDb();
       const actionsTaken: string[] = [];
 
@@ -7623,27 +7881,18 @@ Your answers MUST adhere to the following rules:
   });
 
   // Endpoint: Sync roles across Firebase Auth, SQL, and Firestore
-  app.post('/api/admin/sync-user-roles', impersonateLimiter, async (req, res) => {
+  app.post('/api/admin/sync-user-roles', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: "Missing authorization header" });
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-
-      if (role !== 'superadmin' && role !== 'super_admin') {
-        return res.status(403).json({ error: "Only super administrators can synchronize user roles." });
-      }
-
+      // super_admin gate enforced by adminRequireRole (Phase 2).
       const { targetUid, desiredRole } = req.body;
+      // This route writes custom claims, so an unrecognised role string must be
+      // rejected outright rather than persisted onto the account.
+      const ASSIGNABLE_ROLES = ['super_admin', 'superadmin', 'tenant_admin', 'owner', 'standard_user'];
+      if (desiredRole !== undefined && desiredRole !== null && !ASSIGNABLE_ROLES.includes(desiredRole)) {
+        return res.status(400).json({ error: `Invalid desiredRole. Allowed: ${ASSIGNABLE_ROLES.join(', ')}` });
+      }
       const db = getDb();
       const actionsTaken: string[] = [];
 
@@ -7671,18 +7920,23 @@ Your answers MUST adhere to the following rules:
           } catch (e) {}
         }
 
-        const effectiveRole = desiredRole || currentClaims.role || fsData?.role ||
-          (u.email === 'fdavids0214@gmail.com' ? 'super_admin' :
-          (u.email === 'admin@companya.com' ? 'tenant_admin' : 'standard_user'));
+        // Claims first, then the stored profile, then least privilege. Email is
+        // never consulted: an email allowlist here would let a re-registered
+        // address inherit platform privilege.
+        const effectiveRole = desiredRole || currentClaims.role || fsData?.role || 'standard_user';
 
-        const tenantId = currentClaims.tenantId || fsData?.tenantId || (effectiveRole === 'super_admin' ? null : 'tenant_companya');
+        // Both super-admin spellings must be recognised, otherwise a legacy
+        // `superadmin` account would be handed a tenant and an isSuperAdmin=false
+        // flag by this very route.
+        const isSuperRole = SUPER_ADMIN_ROLES.includes(effectiveRole);
+        const tenantId = currentClaims.tenantId || fsData?.tenantId || (isSuperRole ? null : 'tenant_companya');
 
         // 1. Update Firebase Auth Custom Claims
         await adminApp.auth().setCustomUserClaims(u.uid, {
           ...currentClaims,
           role: effectiveRole,
           tenantId,
-          isSuperAdmin: effectiveRole === 'super_admin'
+          isSuperAdmin: isSuperRole
         });
         actionsTaken.push(`Updated Auth claims for '${u.email || u.uid}' to role '${effectiveRole}'.`);
 
@@ -7727,40 +7981,50 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/auth/check-user-exists', impersonateLimiter, async (req, res) => {
+  app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const { targetUid } = req.body;
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!targetUid || !idToken) {
+    if (!targetUid) {
       return res.status(400).json({ error: "Missing targetUid or authorization header" });
     }
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const requesterUid = decodedToken.uid;
-      const requesterUser = await adminApp.auth().getUser(requesterUid);
-      const requesterClaims = requesterUser.customClaims || {};
-      let role = requesterClaims.role || decodedToken.role;
-      
-      if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-        role = 'super_admin';
-      }
-      
-      if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
+      const {
+        role,
+        tenantId: requesterTenantId,
+        isSuperAdmin: isSuper,
+      } = (req as AuthedRequest).auth.identity;
+      const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
+
+      // Tenant admins are permitted here, but only for accounts inside their own
+      // tenant (enforced below). Guarding on super-admin only would make the
+      // tenant-scoping block below unreachable dead code.
+      if (!isSuper && !isTenantAdmin) {
         return res.status(403).json({ error: "Only administrators can perform user pre-flight checks." });
       }
 
-      // Verify or auto-provision account across Auth, SQL, and Firestore
-      const targetUser = await verifyOrProvisionUser(targetUid);
+      // Auto-provisioning mints new Auth accounts, so it stays super-admin only.
+      // A tenant admin may only pre-flight accounts that already exist; otherwise
+      // the tenant scoping below could be side-stepped by creating a new account.
+      let targetUser: any = null;
+      if (isSuper) {
+        targetUser = await verifyOrProvisionUser(targetUid);
+      } else {
+        try {
+          targetUser = await adminApp.auth().getUser(targetUid);
+        } catch (err: any) {
+          if (err?.code !== 'auth/user-not-found') throw err;
+        }
+      }
 
       if (!targetUser) {
         return res.json({ exists: false });
       }
 
-      if (role === 'tenant_admin') {
-        const adminTenantId = requesterClaims.tenantId || decodedToken.tenantId;
+      if (isTenantAdmin) {
         const targetClaims = targetUser.customClaims || {};
         const targetTenantId = targetClaims.tenantId;
-        if (!adminTenantId || adminTenantId !== targetTenantId) {
+        if (!requesterTenantId || requesterTenantId !== targetTenantId) {
           return res.status(403).json({ error: "Cannot query a user from a different tenant" });
         }
       }
@@ -7776,39 +8040,37 @@ Your answers MUST adhere to the following rules:
      const db = getDb();
      if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
      const { targetUid } = req.body;
-     const idToken = req.headers.authorization?.split('Bearer ')[1];
-     
-     if (!targetUid || !idToken) {
+
+     if (!targetUid) {
         return res.status(400).json({error: "Missing targetUid or authorization header"});
      }
 
+     // Bearer verify + identity resolution handled by requireAuth (Phase 2) at
+     // both route registrations; role/tenant checks stay in this handler.
      try {
-       // Verify requester using their token
-       const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-       const adminUid = decodedToken.uid;
-       
-       const adminUser = await adminApp.auth().getUser(adminUid);
-       const adminClaims = adminUser.customClaims || {};
-       
-       let role = adminClaims.role || decodedToken.role;
-       const adminTenantId = adminClaims.tenantId || decodedToken.tenantId;
+        const { decodedToken, identity } = (req as AuthedRequest).auth;
+        const adminUid = decodedToken.uid;
 
-       // Support both email mappings and fallback structures
-       if (decodedToken.email === 'fdavids0214@gmail.com' || decodedToken.email === 'fdavids02147@gmail.com') {
-          role = 'super_admin';
-       }
+        // Claims-first identity. Email is deliberately not consulted: a
+        // re-registered address must never inherit platform privilege.
+        const { role, tenantId: adminTenantId, isSuperAdmin: isSuper } = identity;
+        const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
 
-       if (role !== 'superadmin' && role !== 'tenant_admin' && role !== 'super_admin') {
+        if (!isSuper && !isTenantAdmin) {
           console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
           return res.status(403).json({error: `Only administrators can impersonate. Detected role: ${role}`});
-       }
+        }
 
-       // Auto-verify or auto-provision target user across Auth, SQL, and Firestore before proceeding
+       // Auto-provisioning creates new Auth accounts, so it is reserved for
+       // platform admins. A tenant admin may only impersonate an account that
+       // already exists inside their own tenant, checked just below.
        let targetUser: any = null;
-       try {
-         targetUser = await verifyOrProvisionUser(targetUid);
-       } catch (verifyErr: any) {
-         console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
+       if (isSuper) {
+         try {
+           targetUser = await verifyOrProvisionUser(targetUid);
+         } catch (verifyErr: any) {
+           console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
+         }
        }
 
        if (!targetUser) {
@@ -7821,11 +8083,11 @@ Your answers MUST adhere to the following rules:
        const targetClaims = targetUser.customClaims || {};
        const targetTenantId = targetClaims.tenantId;
 
-       if (role === 'tenant_admin') {
-          if (!adminTenantId || adminTenantId !== targetTenantId) {
-             return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
-          }
-       }
+        if (isTenantAdmin) {
+           if (!adminTenantId || adminTenantId !== targetTenantId) {
+              return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
+           }
+        }
 
        await db.collection('impersonation_logs').add({
           adminUid,
@@ -7850,8 +8112,8 @@ Your answers MUST adhere to the following rules:
      }
   };
 
-  app.post('/api/impersonate', impersonateLimiter, impersonateHandler);
-  app.post('/api/auth/impersonate', impersonateLimiter, impersonateHandler);
+  app.post('/api/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
+  app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

@@ -22,7 +22,7 @@
  *
  * DEPENDENCIES:
  *   - react (lazy, Suspense), react-router (useNavigate, useLocation)
- *   - firebase/auth (sendPasswordResetEmail, signInWithCustomToken)
+ *   - firebase/auth (sendPasswordResetEmail)
  *   - @/contexts/AuthContext, @/lib/firebase
  *   - @/utils/authRetry (signInWithRetry), @/utils/authDiagnostics
  *   - @/components/ui/WebGLBackground (lazy), motion/react, lucide-react
@@ -36,13 +36,18 @@
  * CHANGE NOTES:
  *   - Accessibility: all text classes raised to >= text-xs (12px), opacities >= 90%
  *   - WebGLBackground code-split via lazy() to trim initial bundle/network cost
- *   - dev-login fallback also covers auth/internal-error and auth/invalid-credential
  *   - 2026-09-04 UI/UX: plain Email/Password labels; trust copy unchanged.
- *   - handleDevAuth signs in via signInWithCustomToken to properly authenticate the Firebase client
  *   - 2026-09-04 Accessibility: Expanded touch target size for password visibility toggle to satisfy Lighthouse target-size audit.
+ *   - 2026-09-27 SECURITY: the Demo Auth panel, the embedded privileged
+ *     credentials, the /api/auth/dev-login call and the failed-credential
+ *     dev-login fallback were REMOVED. A browser-side "fallback" to a
+ *     server-minted privileged token was a privilege-escalation path; sign-in
+ *     failure now only signs the user out and runs diagnostics.
  *
  * AI AGENT NOTES:
- *   - Never bypass auth checks in this page; demo fallback validates credentials server-side (401 on mismatch)
+ *   - Never bypass auth checks in this page, and never restore a dev-login or
+ *     demo-credential path: privileged sessions must come from real Firebase
+ *     credential sign-in or Google OAuth only.
  * ============================================================
  */
 import React, { lazy, Suspense, useState, useEffect } from 'react';
@@ -56,7 +61,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
 import { runAuthDiagnostics } from '@/utils/authDiagnostics';
-import { sendPasswordResetEmail, signInWithCustomToken } from 'firebase/auth';
+import { sendPasswordResetEmail } from 'firebase/auth';
 import { motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
@@ -64,8 +69,14 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignInPage = () => {
-  const { signInWithGoogle, user, setDevUser } = useAuth();
+  useRouteMeta({
+    title: 'Sign in — CapeWise GIS',
+    description:
+      'Sign in to your CapeWise workspace to open the spatial property intelligence terminal for the City of Cape Town.',
+  });
+  const { signInWithGoogle, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -137,45 +148,6 @@ export const SignInPage = () => {
     }
   };
 
-  const handleDevAuth = async (targetEmail: string, targetPass: string) => {
-    setEmail(targetEmail);
-    setPassword(targetPass);
-    setError('');
-    setIsCredentialAlert(false);
-    setIsLoading(true);
-
-    try {
-      const devRes = await fetch('/api/auth/dev-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail, password: targetPass })
-      });
-      if (devRes.ok) {
-        const data = await devRes.json();
-        if (data?.customToken) {
-          try {
-            await signInWithCustomToken(auth, data.customToken);
-          } catch (tokenErr) {
-            console.warn('[DEV_CUSTOM_TOKEN_SIGNIN_WARN]', tokenErr);
-          }
-        }
-        if (data?.devUser) {
-          setIsCredentialAlert(false);
-          setError('');
-          setIsLoading(false);
-          setDevUser(data.devUser);
-          const from = location.state?.from?.pathname || '/app/map';
-          navigate(from, { replace: true });
-          return true;
-        }
-      }
-    } catch (e) {
-      console.warn('[DEV_AUTH_FAILED]', e);
-    }
-    setIsLoading(false);
-    return false;
-  };
-
   const handleEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -186,13 +158,10 @@ export const SignInPage = () => {
       // Run diagnostic check to identify mismatched state in active console
       await runAuthDiagnostics().catch(() => {});
       
-      try {
-        await signInWithRetry(auth, email, password);
-      } catch (authErr: any) {
-        const devSuccess = await handleDevAuth(email, password);
-        if (devSuccess) return;
-        throw authErr;
-      }
+      // NOTE: no dev-login fallback here. This page previously retried failed
+      // credential sign-ins against the privileged `/api/auth/dev-login` route,
+      // which turned an ordinary auth failure into a super-admin session.
+      await signInWithRetry(auth, email, password);
     } catch (err: unknown) {
       setError(getAuthErrorMessage(err));
       setIsLoading(false);
@@ -242,7 +211,7 @@ export const SignInPage = () => {
           <div className="w-14 h-14 bg-surface-900/60 rounded-2xl flex items-center justify-center border border-surface-700/50 mb-5 backdrop-blur-xl shadow-[0_0_30px_rgba(14,152,217,0.15)] ring-1 ring-primary-500/20">
             <MapPin aria-hidden="true" className="h-6 w-6 text-primary-400 drop-shadow-[0_0_8px_rgba(14,152,217,0.5)]" />
           </div>
-          <h2 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Access Terminal</h2>
+          <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Access Terminal</h1>
           <p className="text-surface-400 text-sm font-light tracking-wide">Authenticate to secure spatial workspace</p>
         </div>
 
@@ -387,48 +356,6 @@ export const SignInPage = () => {
                 </form>
               </DialogContent>
             </Dialog>
-
-            <div className="relative mt-8">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t border-surface-700/40" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase tracking-[0.3em] font-bold">
-                <span className="bg-surface-900/90 px-3 text-surface-400 backdrop-blur-sm rounded-full border border-surface-700/40">Demo Auth</span>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 gap-2">
-              <Button 
-                type="button" 
-                variant="outline" 
-                size="sm"
-                aria-label="Pre-fill demo credentials for SuperAdmin"
-                className="text-xs font-mono border-surface-700/50 bg-surface-800/40 hover:bg-surface-700/50 text-surface-300 hover:text-surface-50 px-0"
-                onClick={() => handleDevAuth('fdavids0214@gmail.com', 'CapeWise_Admin_2026!')}
-              >
-                SuperAdmin
-              </Button>
-              <Button 
-                type="button" 
-                variant="outline" 
-                size="sm"
-                aria-label="Pre-fill demo credentials for Tenant Admin"
-                className="text-xs font-mono border-surface-700/50 bg-surface-800/40 hover:bg-surface-700/50 text-surface-300 hover:text-surface-50 px-0"
-                onClick={() => handleDevAuth('admin@companya.com', 'TenantAdmin_2026!')}
-              >
-                Admin
-              </Button>
-              <Button 
-                type="button" 
-                variant="outline" 
-                size="sm"
-                aria-label="Pre-fill demo credentials for Standard User"
-                className="text-xs font-mono border-surface-700/50 bg-surface-800/40 hover:bg-surface-700/50 text-surface-300 hover:text-surface-50 px-0"
-                onClick={() => handleDevAuth('user@companya.com', 'StandardUser_2026!')}
-              >
-                User
-              </Button>
-            </div>
 
             <Button 
               type="button" 

@@ -35,8 +35,11 @@
  *   - Mismatch detection filters records where !d.authExists || !d.match.
  *
  * AI AGENT NOTES:
- *   - Records flagged as mismatched reference the /api/auth/seed-if-empty endpoint
- *     as the suggested remediation action.
+ *   - Records flagged as mismatched used to reference the
+ *     /api/auth/seed-if-empty endpoint as remediation. That endpoint is now an
+ *     operator-only bootstrap that is unregistered (404) unless the server is
+ *     started with ALLOW_DEV_SEED=true and BOOTSTRAP_SEED_USERS. Remediation
+ *     text must not imply a browser can trigger it.
  * ============================================================
  */
 import { auth } from '@/lib/firebase';
@@ -71,7 +74,7 @@ export async function runAuthDiagnostics() {
           userAgent: navigator.userAgent,
           currentTimeUTC: new Date().toUTCString()
         },
-        remediationAction: "Invoke CapeWise bootstrap seeding endpoint /api/auth/seed-if-empty to deploy static default profiles."
+        remediationAction: "Reconcile these Firebase Auth profiles through an authenticated admin surface or the server-side operator bootstrap (ALLOW_DEV_SEED=true + BOOTSTRAP_SEED_USERS). No browser-reachable endpoint can create privileged accounts."
       };
       
       console.warn("⚠️ [CAPEWISE DEEP INTEGRITY CHECK] AUTH STATE INCONSISTENCY IN WORKSPACE:");

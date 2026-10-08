@@ -1,0 +1,135 @@
+{
+  "at": "2026-10-08T13:37:35.435Z",
+  "base": "http://localhost:5341/",
+  "settleMs": 9000,
+  "canvasCount": 1,
+  "ariaPressed": [
+    {
+      "label": "Valuation CoreFY2025",
+      "pressed": "false"
+    },
+    {
+      "label": "Growth CorridorC3",
+      "pressed": "false"
+    },
+    {
+      "label": "Zoning CoverageSR1",
+      "pressed": "false"
+    },
+    {
+      "label": "Macro Orbit",
+      "pressed": "false"
+    },
+    {
+      "label": "District Massing",
+      "pressed": "true"
+    },
+    {
+      "label": "Buildings 3D",
+      "pressed": "true"
+    },
+    {
+      "label": "Parcels",
+      "pressed": "true"
+    },
+    {
+      "label": "Analysis",
+      "pressed": "true"
+    },
+    {
+      "label": "Data Flows",
+      "pressed": "true"
+    }
+  ],
+  "map": {
+    "found": true,
+    "styleLayers": [
+      {
+        "id": "esri-dark-gray-base",
+        "type": "raster",
+        "visibility": "(default visible)"
+      },
+      {
+        "id": "hillshade",
+        "type": "hillshade",
+        "visibility": "(default visible)"
+      },
+      {
+        "id": "hero-buildings-fill",
+        "type": "fill-extrusion",
+        "visibility": "(default visible)"
+      },
+      {
+        "id": "hero-parcels-fill",
+        "type": "fill",
+        "visibility": "(default visible)"
+      },
+      {
+        "id": "hero-parcels-stroke",
+        "type": "line",
+        "visibility": "(default visible)"
+      },
+      {
+        "id": "hero-flow-lines",
+        "type": "line",
+        "visibility": "(default visible)"
+      },
+      {
+        "id": "hero-labels",
+        "type": "raster",
+        "visibility": "(default visible)"
+      }
+    ],
+    "requested": {
+      "hillshade": {
+        "exists": true,
+        "visibility": "(unset → visible)"
+      },
+      "hero-buildings-fill": {
+        "exists": true,
+        "visibility": "(unset → visible)"
+      },
+      "hero-parcels-fill": {
+        "exists": true,
+        "visibility": "(unset → visible)"
+      },
+      "hero-parcels-stroke": {
+        "exists": true,
+        "visibility": "(unset → visible)"
+      },
+      "hero-flow-lines": {
+        "exists": true,
+        "visibility": "(unset → visible)"
+      },
+      "hero-labels": {
+        "exists": true,
+        "visibility": "(unset → visible)"
+      },
+      "hero-analysis-ring-fill": {
+        "exists": false
+      },
+      "hero-inspected-point": {
+        "exists": false
+      }
+    },
+    "sources": [
+      "esri-dark-gray",
+      "esri-dark-gray-labels",
+      "demotiles-terrain",
+      "openfreemap-buildings",
+      "hero-parcels",
+      "hero-flows"
+    ],
+    "camera": {
+      "zoom": 10.8,
+      "center": [
+        18.4241,
+        -33.82
+      ],
+      "pitch": 60,
+      "bearing": -18
+    },
+    "terrain": null,
+    "sourceCaches": null
+  }
+}

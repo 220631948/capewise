@@ -38,6 +38,7 @@
  *   - 2026-09-04: status bar uses bg-surface-950 token (was raw hex, broke dark flip).
  *   - 2026-10-02 (Palette): Added click-to-copy button for map center coordinates with
  *     temporary visual feedback ("Copied!" with checkmark) and WCAG focus-ring styling.
+ *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: updated product label to text-surface-300.
  *
  * AI AGENT NOTES:
  *   - Keep coordinate formatting consistent (fixed decimal places).
@@ -104,7 +105,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
       
       <div className="flex items-center gap-4 text-surface-400">
         <span className="hidden sm:inline-block border-l border-surface-800 pl-4">EPSG:4326 (WGS84)</span>
-        <span className="border-l border-surface-800 pl-4 font-sans text-[10px] uppercase font-bold text-surface-500">Cape Town Urban Property Intelligence</span>
+        <span className="hidden md:inline-block border-l border-surface-800 pl-4 font-sans text-[10px] uppercase font-bold text-surface-300">Cape Town Urban Property Intelligence</span>
       </div>
     </div>
   );

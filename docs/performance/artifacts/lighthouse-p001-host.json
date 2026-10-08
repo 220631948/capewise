@@ -1,0 +1,595 @@
+{
+ "tag": "p001-host",
+ "generated": "2026-10-08T12:30:26.565Z",
+ "repeats": 3,
+ "cache": "cold",
+ "runTimeoutMs": 180000,
+ "profile": null,
+ "routes": 1,
+ "maxLoadRatio": 0.5,
+ "cores": 12,
+ "detachedErrors": [
+  {
+   "at": "2026-10-08T12:19:31.475Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  },
+  {
+   "at": "2026-10-08T12:21:52.616Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  },
+  {
+   "at": "2026-10-08T12:30:20.457Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  }
+ ],
+ "rows": [
+  {
+   "id": "PAGE-001",
+   "route": "/",
+   "label": "Landing (public marketing + live GIS proof card)",
+   "auth": "public",
+   "formFactor": "mobile",
+   "runs": 3,
+   "wantedRuns": 3,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/",
+   "landed": "/",
+   "bounced": false,
+   "hostLoad1": 4.39,
+   "hostCores": 12,
+   "hostWaitedMs": 1,
+   "perf": {
+    "value": 0.59,
+    "min": 0.58,
+    "max": 0.6,
+    "spread": 0.020000000000000018,
+    "n": 3
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 3
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 3
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 3
+   },
+   "fcp": {
+    "value": 6318.15025,
+    "min": 1305.313,
+    "max": 7990.4580000000005,
+    "spread": 6685.145,
+    "n": 3
+   },
+   "lcp": {
+    "value": 7584.818499999999,
+    "min": 4530.313,
+    "max": 8243.478,
+    "spread": 3713.164999999999,
+    "n": 3
+   },
+   "tbt": {
+    "value": 89,
+    "min": 0,
+    "max": 843,
+    "spread": 843,
+    "n": 3
+   },
+   "cls": {
+    "value": 0.0004873845331621715,
+    "min": 0.0004873845331621715,
+    "max": 0.002548797359051675,
+    "spread": 0.0020614128258895034,
+    "n": 3
+   },
+   "si": {
+    "value": 6524.349315998788,
+    "min": 5888.616996413036,
+    "max": 7990.4580000000005,
+    "spread": 2101.8410035869647,
+    "n": 3
+   },
+   "tti": {
+    "value": 7585.0185,
+    "min": 7547.781000000002,
+    "max": 8258.478000000001,
+    "spread": 710.6969999999992,
+    "n": 3
+   },
+   "ttfb": {
+    "value": 54,
+    "min": 52,
+    "max": 519,
+    "spread": 467,
+    "n": 3
+   },
+   "mainThread": {
+    "value": 18875.767999999985,
+    "min": 18481.247999999534,
+    "max": 19280.0119999995,
+    "spread": 798.7639999999665,
+    "n": 3
+   },
+   "bootup": {
+    "value": 3355.3919999998925,
+    "min": 3192.0719999998964,
+    "max": 3664.815999999918,
+    "spread": 472.7440000000215,
+    "n": 3
+   },
+   "unusedJs": {
+    "value": 1350,
+    "min": 1060,
+    "max": 1500,
+    "spread": 440,
+    "n": 3
+   },
+   "requests": {
+    "value": 44,
+    "min": 44,
+    "max": 44,
+    "spread": 0,
+    "n": 3
+   },
+   "transfer": {
+    "value": 769825,
+    "min": 769047,
+    "max": 769874,
+    "spread": 827,
+    "n": 3
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "mainthread-work-breakdown",
+    "bootup-time",
+    "valid-source-maps",
+    "unused-javascript",
+    "forced-reflow-insight",
+    "lcp-breakdown-insight",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "total-blocking-time",
+    "largest-contentful-paint",
+    "interactive",
+    "speed-index",
+    "max-potential-fid",
+    "cache-insight",
+    "first-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 3.4
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 105.8
+    },
+    "lcp": {
+     "verdict": "rejected",
+     "spreadPct": 49
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 947.2
+    },
+    "cls": {
+     "verdict": "rejected",
+     "spreadPct": 423
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 32.2
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 9.4
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 864.8
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 4.2
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 14.1
+    },
+    "unusedJs": {
+     "verdict": "rejected",
+     "spreadPct": 32.6
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0.1
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 27,
+     "kb": 506,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "firestore.googleapis.com",
+     "count": 3,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev-api.azurewebsites.net",
+     "count": 1,
+     "kb": 1,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-001",
+   "route": "/",
+   "label": "Landing (public marketing + live GIS proof card)",
+   "auth": "public",
+   "formFactor": "desktop",
+   "runs": 3,
+   "wantedRuns": 3,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/",
+   "landed": "/",
+   "bounced": false,
+   "hostLoad1": 5.6,
+   "hostCores": 12,
+   "hostWaitedMs": 75016,
+   "perf": {
+    "value": 0.3,
+    "min": 0.28,
+    "max": 0.33,
+    "spread": 0.04999999999999999,
+    "n": 3
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 3
+   },
+   "bp": {
+    "value": 0.96,
+    "min": 0.96,
+    "max": 0.96,
+    "spread": 0,
+    "n": 3
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 3
+   },
+   "fcp": {
+    "value": 1706.585,
+    "min": 1269.618,
+    "max": 2143.868,
+    "spread": 874.25,
+    "n": 3
+   },
+   "lcp": {
+    "value": 6206.585,
+    "min": 5619.618,
+    "max": 7168.8679999999995,
+    "spread": 1549.249999999999,
+    "n": 3
+   },
+   "tbt": {
+    "value": 75181.00000000013,
+    "min": 74229.00000000017,
+    "max": 75411.99999999991,
+    "spread": 1182.999999999738,
+    "n": 3
+   },
+   "cls": {
+    "value": 0.002792875128000113,
+    "min": 0.001551602280856794,
+    "max": 0.0029948282207321987,
+    "spread": 0.0014432259398754047,
+    "n": 3
+   },
+   "si": {
+    "value": 23530.702738240394,
+    "min": 23285.206736624183,
+    "max": 24770.791657896407,
+    "spread": 1485.5849212722242,
+    "n": 3
+   },
+   "tti": {
+    "value": 88850.36800000013,
+    "min": 86638.61800000016,
+    "max": 89784.5849999999,
+    "spread": 3145.9669999997423,
+    "n": 3
+   },
+   "ttfb": {
+    "value": 43,
+    "min": 33,
+    "max": 53,
+    "spread": 20,
+    "n": 3
+   },
+   "mainThread": {
+    "value": 176971.2159999992,
+    "min": 176595.6479999989,
+    "max": 177539.85199999972,
+    "spread": 944.2040000008128,
+    "n": 3
+   },
+   "bootup": {
+    "value": 25026.06399999985,
+    "min": 23879.139999999763,
+    "max": 28579.855999999814,
+    "spread": 4700.716000000051,
+    "n": 3
+   },
+   "unusedJs": {
+    "value": 2100,
+    "min": 1910,
+    "max": 2100,
+    "spread": 190,
+    "n": 3
+   },
+   "requests": {
+    "value": 1104,
+    "min": 1050,
+    "max": 1106,
+    "spread": 56,
+    "n": 3
+   },
+   "transfer": {
+    "value": 1401589,
+    "min": 1235142,
+    "max": 1617747,
+    "spread": 382605,
+    "n": 3
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "InvalidStateError: The source image could not be decoded. @ undefined:0"
+   ],
+   "failingAudits": [
+    "speed-index",
+    "total-blocking-time",
+    "max-potential-fid",
+    "errors-in-console",
+    "interactive",
+    "mainthread-work-breakdown",
+    "bootup-time",
+    "valid-source-maps",
+    "unused-javascript",
+    "forced-reflow-insight",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "largest-contentful-paint",
+    "cache-insight",
+    "first-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 16.7
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 51.2
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 25
+    },
+    "tbt": {
+     "verdict": "stable",
+     "spreadPct": 1.6
+    },
+    "cls": {
+     "verdict": "rejected",
+     "spreadPct": 51.7
+    },
+    "si": {
+     "verdict": "stable",
+     "spreadPct": 6.3
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 3.5
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 46.5
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 0.5
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 18.8
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 9
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 5.1
+    },
+    "transfer": {
+     "verdict": "rejected",
+     "spreadPct": 27.3
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "server.arcgisonline.com",
+     "count": 652,
+     "kb": 80,
+     "firstParty": false
+    },
+    {
+     "host": "demotiles.maplibre.org",
+     "count": 400,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 34,
+     "kb": 877,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "firestore.googleapis.com",
+     "count": 3,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "tiles.openfreemap.org",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev-api.azurewebsites.net",
+     "count": 1,
+     "kb": 1,
+     "firstParty": false
+    }
+   ]
+  }
+ ]
+}

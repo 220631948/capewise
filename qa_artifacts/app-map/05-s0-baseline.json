@@ -1,0 +1,36 @@
+{
+  "status": 200,
+  "errors": [],
+  "pageErrors": [],
+  "state": {
+    "mapNode": true,
+    "canvas": [
+      {
+        "w": 1121,
+        "h": 804
+      }
+    ],
+    "skeletons": 1,
+    "bigOverlays": [],
+    "hits": [
+      {
+        "sel": ".maplibregl-ctrl-zoom-in",
+        "present": false
+      },
+      {
+        "sel": "[data-testid=\"unified-map-controls\"] button",
+        "present": false
+      },
+      {
+        "sel": "aside button",
+        "present": false
+      },
+      {
+        "sel": "[role=\"tab\"]",
+        "present": false
+      }
+    ],
+    "vw": 1440,
+    "sw": 1440
+  }
+}
