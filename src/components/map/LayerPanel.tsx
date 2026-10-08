@@ -38,6 +38,14 @@
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
  *   - Added ARIA accessible labels to drag handles, toggle buttons, and inputs.
  *   - Fixed layer label truncation with flex-1 min-w-0 layout and full-name hover title (R3).
+ *   - 2026-10-04: R3 extended to GROUP headers, and the row restructured. The R3 fix had been
+ *     applied to layer rows only, so all 9 group labels rendered at 9-18px of a measured
+ *     125-228px requirement. Root cause was arithmetic, not the flex class: icon + label +
+ *     count badge + chevron + a shrink-0 "Enable All" text button (~70px) cannot fit the
+ *     ~250px dock content width. The batch control is now icon-only (Eye/EyeOff, full text
+ *     retained in aria-label and title) and the label now wraps via line-clamp-3 instead of
+ *     truncating, since ~86px of single-line width still clamped 125-228px names and clamp-2
+ *     hid a third line that a horizontal overflow check cannot detect.
  *   - Deduplicate activeLayers on sortable list render to guarantee unique React keys.
  *   - 2026-09-04: opacity sliders + drag/toggle/export/clear controls wrapped to 44px
  *     targets with focus-visible rings (WCAG 2.2 AA).
@@ -603,7 +611,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-surface-700 dark:hover:text-surface-300 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
           >
             {icon}
-            <span className="truncate">{groupName}</span>
+            <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
             <span className={cn(
               "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0",
               activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800"
@@ -617,9 +625,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             onClick={handleBatchToggleGroup}
             title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
             aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
-            className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:text-primary-600 dark:text-primary-400 bg-surface-50 dark:bg-surface-900 shadow-2xs transition-colors shrink-0 cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="p-1 rounded border border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 text-surface-600 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 bg-surface-50 dark:bg-surface-900 shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            {isAllActive ? "Disable All" : "Enable All"}
+            {isAllActive ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
           </button>
         </div>
         {!searchTerm && (

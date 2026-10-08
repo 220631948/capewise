@@ -61,6 +61,7 @@
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
+import { resolveApiUrl } from '../utils/apiConfig';
 
 export const WcgpCadastreSource: MapSourceContract = {
   id: 'wcgp-cadastre-vector',
@@ -72,7 +73,7 @@ export const WcgpCadastreSource: MapSourceContract = {
   mapLibreSource: {
     type: 'vector',
     tiles: [
-      '/api/tiles/properties/{z}/{x}/{y}.pbf'
+      resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')
     ],
     minzoom: 10,
     maxzoom: 20
@@ -126,7 +127,7 @@ export const WcgProvincialCadastreSource: MapSourceContract = {
   mapLibreSource: {
     type: 'vector',
     tiles: [
-      '/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf'
+      resolveApiUrl('/api/tiles/wcg-provincial-cadastre/{z}/{x}/{y}.pbf')
     ],
     minzoom: 10,
     maxzoom: 22
