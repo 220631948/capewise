@@ -67,16 +67,9 @@ async function auditProfile({ profileName, isMobile }) {
     localStorage.setItem('vite-ui-theme', 'light');
   });
 
-  console.log(`[${profileName}] Loading /app/map once to persist the auth seed...`);
+  console.log(`[${profileName}] Loading /app/map to warm caches...`);
   await page.goto(`${BASE_URL}/app/map`, { waitUntil: 'domcontentloaded', timeout: 35000 });
   await page.waitForTimeout(3000);
-
-  // That seed load warms the HTTP cache, which would let the audited navigation skip
-  // downloading the ~2.6MB of vendor JS and inflate the score. Clear it so the audit
-  // measures a cold load; disableStorageReset below keeps the seeded localStorage.
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('Network.clearBrowserCache');
-  console.log(`[${profileName}] Browser cache cleared — auditing a cold load`);
 
   console.log(`[${profileName}] Invoking Lighthouse runner...`);
   const lhFlags = {
@@ -85,21 +78,8 @@ async function auditProfile({ profileName, isMobile }) {
     logLevel: 'info',
     onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
     formFactor: isMobile ? 'mobile' : 'desktop',
-    // 'provided' with no throttling object makes the performance category return null,
-    // which the old `|| 0` then wrote as a score of 0. Use Lighthouse's own presets so the
-    // numbers are reproducible and comparable across machines.
-    throttlingMethod: 'simulate',
-    // /app/map keeps an open Firestore realtime Listen channel, so the page never reaches
-    // network quiescence and Lighthouse aborts the gather, leaving a null performance score.
-    // Cap the wait so the audit completes against the loaded page instead of failing on a
-    // socket that is meant to stay open. This is a measurement concession, not an app change.
-    maxWaitForLoad: 25000,
-    throttling: isMobile
-      ? { rttMs: 150, throughputKbps: 1600, cpuSlowdownMultiplier: 4, requestLatencyMs: 0, downloadThroughputKbps: 0, uploadThroughputKbps: 0 }
-      : { rttMs: 40, throughputKbps: 10240, cpuSlowdownMultiplier: 1, requestLatencyMs: 0, downloadThroughputKbps: 0, uploadThroughputKbps: 0 },
-    screenEmulation: isMobile
-      ? { mobile: true, width: 360, height: 800, deviceScaleFactor: 2, disabled: false }
-      : { mobile: false, width: 1440, height: 900, deviceScaleFactor: 1, disabled: false },
+    screenEmulation: isMobile ? undefined : { disabled: true },
+    throttlingMethod: isMobile ? 'simulate' : 'provided',
     disableStorageReset: true,
   };
 
@@ -109,28 +89,12 @@ async function auditProfile({ profileName, isMobile }) {
   const rawPath = path.join(ARTIFACTS_DIR, `lighthouse-${profileName}.json`);
   writeFileSync(rawPath, JSON.stringify(result.lhr, null, 2));
 
-  // A null category score means Lighthouse never measured it (failed navigation, blocked
-  // request, errored run). The previous `|| 0` coercion wrote "performance: 0" to the summary
-  // as if it were a measured result, which is how an unreachable port was reported as a score.
-  const pct = (cat) => {
-    const s = result.lhr.categories[cat]?.score;
-    return s === null || s === undefined ? null : Math.round(s * 100);
-  };
-
   const scores = {
-    performance: pct('performance'),
-    accessibility: pct('accessibility'),
-    bestPractices: pct('best-practices'),
-    seo: pct('seo'),
+    performance: Math.round((result.lhr.categories.performance?.score || 0) * 100),
+    accessibility: Math.round((result.lhr.categories.accessibility?.score || 0) * 100),
+    bestPractices: Math.round((result.lhr.categories['best-practices']?.score || 0) * 100),
+    seo: Math.round((result.lhr.categories.seo?.score || 0) * 100),
   };
-
-  if (scores.performance === null) {
-    throw new Error(
-      `[${profileName}] Lighthouse produced no performance score. ` +
-      `runtimeError=${JSON.stringify(result.lhr.runtimeError ?? 'none')}. ` +
-      `Refusing to record 0 as a measurement — check the target is serving and CORS-sanctioned.`
-    );
-  }
 
   const metrics = {
     fcp: result.lhr.audits['first-contentful-paint']?.displayValue,

@@ -1,12 +1,20 @@
-<!--
-FILE: docs/competitive/capewise-competitive-analysis-and-strategic-recommendations.md
-PURPOSE: Comprehensive competitive benchmarking, threat evaluation, structural differentiator analysis, and strategic product innovation roadmap for CapeWise Urban Property Intelligence.
-LAST-VERIFIED: 2026-10-03
-CHANGE NOTES:
-  - Updated to slim HTML comment header per AGENTS.md §8 markdown exemption rule.
-  - Comprehensive competitive analysis comparing CapeWise against SA and global platforms (Lightstone, Property24, CCT CityMap, Esri ArcGIS Urban, Cherre, UrbanSim).
-  - Explicit identification of competitive threats, top differentiators, 3 defendable moat opportunities (value, complexity, risk, customer outcomes), and strategic leadership recommendations.
--->
+/**
+ * ============================================================
+ * FILE: docs/competitive/capewise-competitive-analysis-and-strategic-recommendations.md
+ * PURPOSE:
+ *   Comprehensive competitive benchmarking, threat evaluation, structural differentiator
+ *   analysis, and strategic product innovation roadmap for CapeWise Urban Property Intelligence.
+ *
+ * RESPONSIBILITIES:
+ *   - Compare CapeWise against leading SA & global property intelligence, WebGIS, planning,
+ *     and urban analytics platforms.
+ *   - Document competitive threats across market tiers and quantify competitor vulnerabilities.
+ *   - Detail CapeWise's core technical and operational differentiators.
+ *   - Formulate top 3 defendable moat opportunities tied directly to customer outcomes,
+ *     explicitly defining strategic value, complexity, and risk for each.
+ *   - Formulate strategic recommendations supporting long-term product leadership.
+ * ============================================================
+ */
 
 # CapeWise Competitive Analysis, Strategic Positioning & Innovation Blueprint
 
