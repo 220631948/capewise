@@ -1,0 +1,103 @@
+{
+  "at": "2026-10-08T15:36:21.574Z",
+  "outDir": ".qa/ab34/after",
+  "steps": [
+    {
+      "step": "@14 s",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "styleReady": false,
+      "terrain": {
+        "source": "demotiles-terrain",
+        "ex": 0.8
+      },
+      "visibility": {
+        "hillshade": "(unset=visible)",
+        "hero-buildings-fill": "(unset=visible)",
+        "hero-parcels-fill": "(unset=visible)",
+        "hero-parcels-stroke": "(unset=visible)",
+        "hero-flow-lines": "(unset=visible)",
+        "hero-labels": "(unset=visible)",
+        "hero-analysis-ring-fill": "(unset=visible)",
+        "hero-analysis-ring-stroke": "(unset=visible)",
+        "hero-inspected-point": "MISSING"
+      },
+      "perSource": "esri-dark-gray:- esri-dark-gray-labels:- demotiles-terrain:- openfreemap-buildings:L hero-parcels:L hero-flows:L hero-analysis-ring:L",
+      "camera": {
+        "zoom": 14,
+        "pitch": 55,
+        "center": [
+          18.4241,
+          -33.9249
+        ]
+      },
+      "canvas": "1440x2231",
+      "heroPresent": true,
+      "ariaPressed": [
+        "Valuation CoreFY20=false",
+        "Growth CorridorC3=false",
+        "Zoning CoverageSR1=false",
+        "Macro Orbit=false",
+        "District Massing=true",
+        "Buildings 3D=true",
+        "Parcels=true",
+        "Analysis=true",
+        "Data Flows=true"
+      ]
+    },
+    {
+      "step": "@30 s",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "styleReady": false,
+      "terrain": {
+        "source": "demotiles-terrain",
+        "ex": 0.8
+      },
+      "visibility": {
+        "hillshade": "(unset=visible)",
+        "hero-buildings-fill": "(unset=visible)",
+        "hero-parcels-fill": "(unset=visible)",
+        "hero-parcels-stroke": "(unset=visible)",
+        "hero-flow-lines": "(unset=visible)",
+        "hero-labels": "(unset=visible)",
+        "hero-analysis-ring-fill": "(unset=visible)",
+        "hero-analysis-ring-stroke": "(unset=visible)",
+        "hero-inspected-point": "MISSING"
+      },
+      "perSource": "esri-dark-gray:- esri-dark-gray-labels:- demotiles-terrain:- openfreemap-buildings:L hero-parcels:L hero-flows:L hero-analysis-ring:L",
+      "camera": {
+        "zoom": 14,
+        "pitch": 55,
+        "center": [
+          18.4241,
+          -33.9249
+        ]
+      },
+      "canvas": "1440x2231",
+      "heroPresent": true,
+      "ariaPressed": [
+        "Valuation CoreFY20=false",
+        "Growth CorridorC3=false",
+        "Zoning CoverageSR1=false",
+        "Macro Orbit=false",
+        "District Massing=true",
+        "Buildings 3D=true",
+        "Parcels=true",
+        "Analysis=true",
+        "Data Flows=true"
+      ]
+    }
+  ],
+  "buildTail": [
+    ".qa/ab34/after/assets/index-BTkAmk6g.css                            330.21 kB │ gzip:  39.89 kB",
+    ".qa/ab34/after/assets/index-Baczn-mZ.js                             104.99 kB │ gzip:  30.54 kB",
+    "\u001b[32m✓ built in 3.05s\u001b[39m"
+  ],
+  "decodeErrorConsoleLines": 0,
+  "events": [
+    "console: Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+}
