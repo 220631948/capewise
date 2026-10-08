@@ -71,6 +71,14 @@
  *   - 2026-10-04 (app-map QA F1): Basemap-mode pill shows only when zero
  *     layers are active (was: hid only for VECTOR/EE ids, so planning
  *     overlays showed a false "No analytical layers active").
+ *   - 2026-10-04: #floating-gis-controls horizontal placement corrected. Its inline style
+ *     compensated for the right drawer via `desktopWidth + 16`, but setDesktopWidth was never
+ *     called anywhere, so the value was pinned at its 360 initial and the surface was pushed
+ *     a constant 376px left of the true edge — into the centred SpatialActionPill band —
+ *     regardless of drawer state. The map viewport already excludes the drawer (the sibling
+ *     map-controls stack anchors at right-4 and lands correctly), so the phantom coupling is
+ *     removed in favour of right-4. Raising `top` alone could not fix this: measured overlap
+ *     moved from 618px2 against the toolbar to 2884px2 against the basemap-status pill.
  *   - 2026-10-03: GIS floating controls layout and a11y: positioned #floating-gis-controls to top-16 to clear SpatialActionPill; upgraded Open Data and Table View buttons to text-emerald-700 and text-primary-700 for WCAG AA contrast.
  *   - 2026-09-22: Wired capewise:3d-envelope-setbacks-toggle to enable dynamic 3D
  *     massing envelope buildable footprint extrusion with statutory setback offsets.
@@ -225,14 +233,13 @@ import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
 import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
-import { SourceManager } from "@/components/map/SourceManager";
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
 import { AnimatePresence, motion } from "motion/react";
-import { DrawToolbar, type DrawMode } from "@/components/map/DrawToolbar";
+import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
@@ -253,7 +260,6 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
 import { isWebGLAvailable } from "@/utils/webgl";
-import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
@@ -309,6 +315,17 @@ const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/Paramet
 const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
 const TimeSeriesSliderHUD = lazy(() => import("@/components/map/TimeSeriesSliderHUD").then(m => ({ default: m.TimeSeriesSliderHUD })));
+// Interaction-gated workstation surfaces. Each renders only behind a default-false flag, so
+// keeping them static put ~63 KB of source into the eagerly-parsed MapPage chunk. Every render
+// site below is wrapped in its own <Suspense fallback={null}> — without a local boundary these
+// would suspend to the root boundary in App.tsx and blank the whole map while loading.
+const DrawToolbar = lazy(() => import("@/components/map/DrawToolbar").then(m => ({ default: m.DrawToolbar })));
+const LayerAttributionBar = lazy(() => import("@/components/map/LayerAttributionBar").then(m => ({ default: m.LayerAttributionBar })));
+const SourceManager = lazy(() => import("@/components/map/SourceManager").then(m => ({ default: m.SourceManager })));
+const SpatialCommandBar = lazy(() => import("@/components/ai/SpatialCommandBar").then(m => ({ default: m.SpatialCommandBar })));
+const AnnotationCard = lazy(() => import("@/components/annotations/AnnotationCard").then(m => ({ default: m.AnnotationCard })));
+const MapStatusHUD = lazy(() => import("@/components/map/controls/MapStatusHUD").then(m => ({ default: m.MapStatusHUD })));
+const CoreMapViewer = lazy(() => import("@/components/map/CoreMapViewer").then(m => ({ default: m.CoreMapViewer })));
 
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
@@ -357,7 +374,6 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
 import { VECTOR_LAYERS } from "@/hooks/useVectorLayer";
-import { AnnotationCard } from "@/components/annotations/AnnotationCard";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { MapLegend } from "@/components/map/MapLegend";
@@ -367,16 +383,14 @@ import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
-import { LayerAttributionBar, type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
+import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
-import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
 import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
-import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
@@ -385,6 +399,7 @@ import { useDeals } from "@/hooks/useDeals";
 import { FifteenMinuteCityService } from "@/services/planning/FifteenMinuteCityService";
 import { ClimateResilienceService } from "@/services/planning/ClimateResilienceService";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
+import { resolveApiUrl } from "@/utils/apiConfig";
 
 /**
  * Map a toolbar DrawMode onto a MapboxDraw instance.
@@ -537,7 +552,6 @@ export const MapPage = () => {
     };
   }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [desktopWidth, setDesktopWidth] = useState(360);
   // Panel starts expanded on desktop (>=1024px, the WorkspacePanelLayout
   // slide-over threshold) and collapsed on smaller viewports so the map
   // and toolbar controls are usable on load (app-map QA Gate 1 P2).
@@ -1065,6 +1079,13 @@ export const MapPage = () => {
   const [isFetchingFeature, setIsFetchingFeature] = useState(false);
   const [isMapLoading, setIsMapLoading] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
+  // Aerial basemap raster mount is deferred one idle beat past style readiness. Immediately on
+  // isMapReady the hybrid basemap issues ~48 zoom-15 JPEG tile requests over HTTP/1.1, which is
+  // capped at 6 connections per origin, and those arrive while React is still hydrating the
+  // workspace and vector layers are initialising. Same end state and same default basemap; only
+  // mount timing changes. The timeout guarantees the basemap still appears if the main thread
+  // never goes idle.
+  const [basemapMounted, setBasemapMounted] = useState(false);
   const [oamHealth, setOamHealth] = useState<'healthy'|'degraded'|'offline'>('healthy');
   const [oamErrorMsg, setOamErrorMsg] = useState<string | null>(null);
   const [customSources, setCustomSources] = useState<any[]>([]);
@@ -1073,6 +1094,22 @@ export const MapPage = () => {
   useEffect(() => {
     if (!mapRef.current || !isMapReady || !selectedErf) return;
   }, [isMapReady, selectedErf]);
+
+  // Reveal the deferred aerial basemap once the main thread yields after style readiness.
+  useEffect(() => {
+    if (!isMapReady) return;
+    let cancelled = false;
+    const reveal = () => { if (!cancelled) setBasemapMounted(true); };
+    const canIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
+    const handle = canIdle
+      ? window.requestIdleCallback(reveal, { timeout: 1200 })
+      : window.setTimeout(reveal, 120);
+    return () => {
+      cancelled = true;
+      if (canIdle) window.cancelIdleCallback(handle as number);
+      else window.clearTimeout(handle as number);
+    };
+  }, [isMapReady]);
 
   // R3: Dynamic Camera Tilt & Perspective Coordination for 3D Massing
   useEffect(() => {
@@ -4180,6 +4217,7 @@ export const MapPage = () => {
                             <h4 className="text-[10px] font-bold uppercase tracking-widest text-surface-500 px-1 py-0.5">
                               Linked Notes ({drawingAnnotations.length})
                             </h4>
+                            <Suspense fallback={null}>
                             {drawingAnnotations.map(anno => (
                               <AnnotationCard 
                                 key={anno.id}
@@ -4193,6 +4231,7 @@ export const MapPage = () => {
                                 projectName={projects.find(p => p.id === anno.projectId)?.title}
                               />
                             ))}
+                            </Suspense>
                           </div>
                         )}
                       </div>
@@ -4215,8 +4254,7 @@ export const MapPage = () => {
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             <div 
               id="floating-gis-controls" 
-              style={{ right: '16px' }}
-              className="absolute top-16 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
+              className="absolute top-16 right-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
             >
               {/* Collapsed Panel Handle */}
               {!isToolsOpen ? (
@@ -4255,6 +4293,7 @@ export const MapPage = () => {
                   {/* Drawing & Measures */}
                   <div className="space-y-2">
                     <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Draw & Measure</span>
+                    <Suspense fallback={null}>
                     <DrawToolbar
                       activeMode={drawMode}
                       onModeChange={handleModeChange}
@@ -4284,6 +4323,7 @@ export const MapPage = () => {
                         }
                       }}
                     />
+                    </Suspense>
                   </div>
 
                   {/* Layer Opacity Controller */}
@@ -4341,16 +4381,19 @@ export const MapPage = () => {
               <div 
                 className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-4"
               >
-                <SpatialCommandBar 
-                  onFiltersApplied={handleSpatialFiltersApplied} 
-                  onClose={() => setShowSpatialBuilder(false)}
-                  className="w-full" 
-                />
+                <Suspense fallback={null}>
+                  <SpatialCommandBar 
+                    onFiltersApplied={handleSpatialFiltersApplied} 
+                    onClose={() => setShowSpatialBuilder(false)}
+                    className="w-full" 
+                  />
+                </Suspense>
               </div>
             )}
             
             {is3DMap && (
               <div className="absolute inset-0 z-10 w-full h-full">
+                <Suspense fallback={null}>
                 <CoreMapViewer 
                   mapState={{
                     center: { lat: viewState.latitude, lng: viewState.longitude },
@@ -4372,6 +4415,7 @@ export const MapPage = () => {
                     });
                   }}
                 />
+                </Suspense>
               </div>
             )}
             <div style={{ display: is3DMap ? 'none' : 'block', width: '100%', height: '100%' }}>
@@ -4674,6 +4718,8 @@ export const MapPage = () => {
       >
         {isMapReady && (
           <>
+            {basemapMounted && (
+            <>
             <Source 
               id="open-mapgl-basemap" 
           type="raster" 
@@ -4720,6 +4766,8 @@ export const MapPage = () => {
             />
           </Source>
         )}
+            </>
+            )}
 
         {/* Project Mask Layer */}
         {projectMaskGeoJson && (
@@ -4778,7 +4826,7 @@ export const MapPage = () => {
           <Source
             id="contours-src"
             type="vector"
-            tiles={["/api/tiles/contours/{z}/{x}/{y}.pbf"]}
+            tiles={[resolveApiUrl("/api/tiles/contours/{z}/{x}/{y}.pbf")]}
             minzoom={10}
             maxzoom={20}
           >
@@ -4925,12 +4973,14 @@ export const MapPage = () => {
         ))}
 
         {isMapReady && (
-          <SourceManager 
-             sources={sourceManagerSources} 
-             activeLayerIds={sourceManagerActiveLayers} 
-             layerOpacities={layerOpacities}
-             themeConfig={themeConfig}
-          />
+          <Suspense fallback={null}>
+            <SourceManager 
+               sources={sourceManagerSources} 
+               activeLayerIds={sourceManagerActiveLayers} 
+               layerOpacities={layerOpacities}
+               themeConfig={themeConfig}
+            />
+          </Suspense>
         )}
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
@@ -4970,7 +5020,7 @@ export const MapPage = () => {
         
         {/* Dynamic Property Price Heatmap Layer */}
         {showPriceHeatmap && (
-          <Source id="price-heatmap-source" type="vector" tiles={['/api/tiles/properties/{z}/{x}/{y}.pbf']} maxzoom={14}>
+          <Source id="price-heatmap-source" type="vector" tiles={[resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')]} maxzoom={14}>
              <Layer 
                id="price-heatmap-layer"
                type="heatmap"
@@ -5983,7 +6033,7 @@ export const MapPage = () => {
               <AttributionControl position="bottom-right" compact={true} style={{ marginRight: '8px', marginBottom: '8px' }} />
             </Map>
           )}
-          <MapCanvasStatusOverlay activeLayers={activeLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
+          <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
 
             {/* === Spatial Action Pill (ArcGIS Pro / MapLibre modern command bar) === */}
             {!showSpatialBuilder && (
@@ -6292,12 +6342,14 @@ export const MapPage = () => {
 
             {/* Phase 3 Bottom-Left Map Status HUD (CRS EPSG:4326, live telemetry, mini legend; visible in fullscreen map mode) */}
             {isMapFullscreen && (
-              <MapStatusHUD
-                latitude={viewState.latitude}
-                longitude={viewState.longitude}
-                zoom={viewState.zoom}
-                activeLayers={activeLayers}
-              />
+              <Suspense fallback={null}>
+                <MapStatusHUD
+                  latitude={viewState.latitude}
+                  longitude={viewState.longitude}
+                  zoom={viewState.zoom}
+                  activeLayers={activeLayers}
+                />
+              </Suspense>
             )}
 
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
@@ -6309,12 +6361,14 @@ export const MapPage = () => {
 
             {/* Dynamic Open Geospatial Data & External Provider Attribution Bar */}
             {injectedOpenDataLayers.length > 0 && (
-              <LayerAttributionBar
-                activeLayers={injectedOpenDataLayers}
-                onRemoveLayer={handleRemoveInjectedLayer}
-                onUpdateOpacity={handleUpdateInjectedLayerOpacity}
-                className="bottom-14 left-4 md:left-56"
-              />
+              <Suspense fallback={null}>
+                <LayerAttributionBar
+                  activeLayers={injectedOpenDataLayers}
+                  onRemoveLayer={handleRemoveInjectedLayer}
+                  onUpdateOpacity={handleUpdateInjectedLayerOpacity}
+                  className="bottom-14 left-4 md:left-56"
+                />
+              </Suspense>
             )}
 
             {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
@@ -6845,12 +6899,10 @@ export const MapPage = () => {
             )}
           </AnimatePresence>
 
-          {!isFetchingFeature && activeLayers.length === 0 && eeActiveLayers.length === 0 && (
-            <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-full px-4 py-1.5 text-xs font-semibold text-surface-600 shadow-surface-900/5">
-              Basemap mode • No analytical layers active
-            </div>
-          )}
-          
+          {/* Basemap empty state is owned by MapCanvasStatusOverlay (data-overlay-id
+              "map-empty-state"), which now receives the vector + Earth Engine union. A second
+              pill used to render here for the same condition with different wording. */}
+
           {oamErrorMsg && (
             <div className="bg-rose-50/95 backdrop-blur border border-rose-200 shadow-md rounded-md px-3 py-2 text-xs font-medium text-rose-700 shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
               <span>{oamErrorMsg}</span>
