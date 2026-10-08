@@ -53,7 +53,6 @@ import { geminiService } from '@/services/geminiService';
 import { ErfRecord } from '@/hooks/useErfSearch';
 import ReactMarkdown from 'react-markdown';
 import { cn } from '@/lib/utils';
-import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
 
 interface ReportGeneratorPanelProps {
   feature: Partial<ErfRecord>;
@@ -148,14 +147,17 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
           <div className="mt-4 flex justify-end gap-2">
             <Button 
               size="sm" 
-              onClick={() => generatePropertyPDFReport({
-                erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
-                suburb: String(feature.allotmentArea || 'Cape Town Metro'),
-                zoningCode: String(feature.zoning || 'N/A'),
-                officialValue: feature.lastValuation || null,
-                lngLat: [feature.center?.lng || 18.4241, feature.center?.lat || -33.9249],
-                properties: feature,
-              })}
+              onClick={async () => {
+                const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
+                await generatePropertyPDFReport({
+                  erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
+                  suburb: String(feature.allotmentArea || 'Cape Town Metro'),
+                  zoningCode: String(feature.zoning || 'N/A'),
+                  officialValue: feature.lastValuation || null,
+                  lngLat: [feature.center?.lng || 18.4241, feature.center?.lat || -33.9249],
+                  properties: feature,
+                });
+              }}
               className="h-8 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer font-mono"
             >
               <FileDown className="w-3.5 h-3.5" /> Export PDF Summary

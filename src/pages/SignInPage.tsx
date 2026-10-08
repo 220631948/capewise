@@ -69,7 +69,13 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignInPage = () => {
+  useRouteMeta({
+    title: 'Sign in — CapeWise GIS',
+    description:
+      'Sign in to your CapeWise workspace to open the spatial property intelligence terminal for the City of Cape Town.',
+  });
   const { signInWithGoogle, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -205,7 +211,7 @@ export const SignInPage = () => {
           <div className="w-14 h-14 bg-surface-900/60 rounded-2xl flex items-center justify-center border border-surface-700/50 mb-5 backdrop-blur-xl shadow-[0_0_30px_rgba(14,152,217,0.15)] ring-1 ring-primary-500/20">
             <MapPin aria-hidden="true" className="h-6 w-6 text-primary-400 drop-shadow-[0_0_8px_rgba(14,152,217,0.5)]" />
           </div>
-          <h2 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Access Terminal</h2>
+          <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Access Terminal</h1>
           <p className="text-surface-400 text-sm font-light tracking-wide">Authenticate to secure spatial workspace</p>
         </div>
 

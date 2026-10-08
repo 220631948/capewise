@@ -47,6 +47,8 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 (OPT-016): "Low-Lying" chip dark mode tokenised from raw `dark:text-cyan-300`
+ *     to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-09-22 (Boost P0): Implemented multi-attribute relevance ranking (exact Erf, SG26, address, suburb, proximity),
  *     in-memory query caching for sub-16ms responsive typing, dual flood hazard & shallow water-table badges (<1.5m),
  *     and touch-first mobile responsiveness (min 44px touch targets, responsive badge wrapping, safe viewport).
@@ -1266,7 +1268,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                               {isLowLying && (
-                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20 shrink-0" title="Low-lying stormwater retention basin">
+                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-700 dark:text-state-info border border-cyan-500/20 shrink-0" title="Low-lying stormwater retention basin">
                                   🌊 Low-Lying
                                 </span>
                               )}

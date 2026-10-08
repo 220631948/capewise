@@ -176,6 +176,13 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-ui';
   }
+  // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
+  if (
+    id.includes('/pdf-lib/') ||
+    id.includes('pdf-lib')
+  ) {
+    return 'vendor-pdf';
+  }
   return undefined;
 }
 
@@ -209,6 +216,7 @@ export default defineConfig(({mode}) => {
           codeSplitting: {
             groups: [
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
+              { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
               { name: manualChunks },
             ],
           },

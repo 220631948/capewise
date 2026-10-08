@@ -284,16 +284,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           {/* Footer Controls */}
           <div className="p-5 bg-surface-950 border-t border-surface-800 flex items-center justify-between">
             {/* Step Indicators */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               {STEPS.map((_, idx) => (
                 <button
                   key={idx}
                   onClick={() => setCurrentStep(idx)}
-                  className={`h-2 rounded-full transition-all ${
-                    idx === currentStep ? 'w-6 bg-cyan-400' : 'w-2 bg-surface-700 hover:bg-surface-600'
-                  }`}
+                  className="min-h-[44px] min-w-[32px] flex items-center justify-center p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
                   aria-label={`Go to step ${idx + 1}`}
-                />
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 rounded-full transition-all ${
+                      idx === currentStep ? 'w-6 bg-cyan-400' : 'w-2 bg-surface-700 hover:bg-surface-600'
+                    }`}
+                  />
+                </button>
               ))}
             </div>
 

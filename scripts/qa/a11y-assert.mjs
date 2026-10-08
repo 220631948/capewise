@@ -1,0 +1,255 @@
+#!/usr/bin/env node
+/**
+ * ============================================================
+ * FILE: scripts/qa/a11y-assert.mjs
+ * PURPOSE:   Fail-closed axe assertion harness for the docs/performance/ audit.
+ *   Lighthouse's accessibility score is weighted so that `target-size` and
+ *   `label-content-name-mismatch` barely move it (03 §1), so a score cannot be
+ *   the regression gate. This tool asserts on named rules and exits non-zero
+ *   when any of them still has violating nodes.
+ * RESPONSIBILITIES:
+ *   - Load a route in Playwright Chromium at both audited viewports.
+ *   - Run axe-core with WCAG 2.0/2.2 A+AA tags.
+ *   - Exit 1 when a forbidden rule has >=1 node, 0 when clean, 2 on tooling error.
+ *   - Persist per-viewport violation counts as machine-readable evidence.
+ * ARCHITECTURE ROLE: QA harness under scripts/qa/, peer of perf-matrix.mjs and
+ *   perf-extract.mjs. Consumed by Wave 1 of docs/performance/09 as the before/after
+ *   gate for every OPT-010..OPT-018 task, and by 10/11 for the a11y regression check.
+ * KEY ELEMENTS:       VIEWPORTS, unknownRules(), analyzeAt(), main()
+ * DEPENDENCIES:       @playwright/test (devDep), @axe-core/playwright (devDep),
+ *   node:fs. No new packages; Playwright chromium is already installed.
+ * DATA FLOW: Input: --url --forbid [--profile|--storageState] [--only] [--settle]
+ *                    [--theme light|dark]
+ *            Output: docs/performance/artifacts/diagnostics/a11y-<slug>[-<theme>].json,
+ *                    stdout counts per rule per viewport, process exit code.
+ * CHANGE NOTES:
+ *   - Unknown rule ids ABORT (exit 2) instead of reporting 0: axe 4.13 renamed
+ *     `target-size` to `target-size-minimum`, and a silent zero is the failure mode
+ *     that would let a real violation pass as fixed.
+ *   - Both viewports are measured because the audit found failures that exist only
+ *     at mobile size (/sources color-contrast: 10 nodes mobile vs 1 desktop).
+ *   - `--settle` delay is required: the app mounts overlays and hydration-dependent
+ *     nodes after first paint, so a DOMContentLoaded snapshot under-reports.
+ *   - `--theme light|dark` seeds localStorage['vite-ui-theme'] in a Playwright init
+ *     script, i.e. before any page script runs, so ThemeContext mounts already in the
+ *     requested theme; the value is recorded in the result JSON and appended to the
+ *     default output slug (a11y-<route>-<theme>.json). Omitting --theme leaves the
+ *     previous behaviour (context default) unchanged. "system" is rejected: it
+ *     resolves to the host OS preference and would not be reproducible evidence.
+ * AI AGENT NOTES:
+ *   - This proves the named rules only. It does NOT prove WCAG conformance and must
+ *     never be quoted as a conformance statement (03 §1).
+ *   - Never commit a --storageState or --profile path into a report; they hold sessions.
+ * ============================================================
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
+
+function arg(name, fallback) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > -1 ? process.argv[i + 1] : fallback;
+}
+function hasFlag(name) {
+  return process.argv.includes(`--${name}`);
+}
+
+const URL_ = arg('url', 'http://127.0.0.1:4173/');
+const FORBID_RAW = arg('forbid', '');
+const SETTLE_MS = Number(arg('settle', 2500));
+const THEME = arg('theme', '');
+if (THEME && !['light', 'dark'].includes(THEME)) {
+  console.error(`ERROR: --theme must be "light" or "dark" (got "${THEME}"). ` +
+    '"system" is rejected because it resolves to the host OS preference, which is not reproducible evidence.');
+  process.exit(2);
+}
+const SLUG = (new URL(URL_).pathname.replace(/^\/|\/$/g, '').replace(/\W+/g, '-') || 'root');
+const OUT = arg('out', path.join(
+  'docs/performance/artifacts/diagnostics',
+  `a11y-${SLUG}${THEME ? `-${THEME}` : ''}.json`,
+));
+const ONLY = arg('only', 'mobile,desktop').split(',');
+// best-practice is included on purpose: `region`, `label-content-name-mismatch` and
+// `nested-interactive` — three of the audit's A11Y findings — are best-practice rules
+// in axe 4.13 and would be invisible under a WCAG-tags-only run.
+const TAGS = arg('tags', 'wcag2a,wcag2aa,wcag21a,wcag21aa,wcag22aa,best-practice').split(',');
+
+/**
+ * Playwright 1.63 on this host expects a browser build that is not installed
+ * (chromium_headless_shell-1243 vs the installed -1208). Driving the system Chrome
+ * instead is not a workaround for its own sake: perf-matrix.mjs audits through
+ * chrome-launcher, i.e. the very same binary, so a11y and perf evidence come from one
+ * engine and stay comparable.
+ */
+function systemChrome() {
+  for (const p of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+const EXECUTABLE = arg('executablePath', '') || process.env.QA_CHROME_PATH || systemChrome();
+
+async function launchBrowser() {
+  try {
+    return await chromium.launch({
+      executablePath: EXECUTABLE || undefined,
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    });
+  } catch (e) {
+    console.error(`ERROR: cannot launch a browser (${EXECUTABLE || 'playwright bundled chromium'}). ` +
+      `Install one with \`npx playwright install chromium\` or pass --executablePath. Detail: ${e.message.split('\n')[0]}`);
+    process.exit(2);
+  }
+}
+
+
+// Must match the screenEmulation used by scripts/qa/perf-matrix.mjs, or the a11y
+// "after" numbers are not comparable with the Lighthouse "after" numbers.
+const VIEWPORTS = {
+  mobile: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.75, isMobile: true, hasTouch: true },
+  desktop: { viewport: { width: 1350, height: 900 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+};
+
+function contextOptions() {
+  const state = arg('storageState', '');
+  if (state && fs.existsSync(state)) return { storageState: path.resolve(state) };
+  return {};
+}
+
+/**
+ * @param {string[]} candidateIds rule names the caller asked to forbid
+ * @param {string[]} liveIds      rule ids axe actually loaded
+ * @returns {string[]} unknown ids
+ */
+export function unknownRules(candidateIds, liveIds) {
+  return candidateIds.filter((id) => !liveIds.includes(id));
+}
+
+async function analyzeAt(browser, opts, viewportName) {
+  const ctx = await browser.newContext({ ...opts, ...VIEWPORTS[viewportName] });
+  const page = await ctx.newPage();
+  let landed = null;
+  try {
+    if (THEME) {
+      // Init scripts run before any page script on every navigation, so
+      // ThemeContext's mount-time read (localStorage['vite-ui-theme']) sees the value.
+      await page.addInitScript((t) => {
+        try { localStorage.setItem('vite-ui-theme', t); } catch { /* storage disabled: theme stays default */ }
+      }, THEME);
+    }
+    // 'load' + a fixed settle, NOT 'networkidle': /app/map and /sources keep live
+    // connections open (SSE, tile streams) and never go idle, so networkidle times out
+    // and the harness would report nothing for the busiest pages in the audit.
+    await page.goto(URL_, { waitUntil: 'load', timeout: 45000 })
+      .catch(() => page.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 20000 }));
+    await page.waitForTimeout(SETTLE_MS);
+    landed = page.url();
+    const builder = new AxeBuilder({ page }).withTags(TAGS);
+    const res = await builder.analyze();
+    const ids = res.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      wcag: (v.tags || []).filter((t) => /^wcag|^best-practice/.test(t)).sort(),
+      nodes: v.nodes.map((n) => ({
+        target: (n.target || []).join(' '),
+        html: (n.html || '').replace(/\s+/g, ' ').slice(0, 180),
+      })),
+      nodeCount: v.nodes.length,
+    }));
+    // The rules axe actually executed this run, taken from the result buckets. axe 4.13's
+    // getRules() objects expose `ruleId` (not `id`) and toolOptions carries no `ran` list,
+    // so the executed set is the only list a --forbid id can honestly be checked against:
+    // validating against a wrong list would turn a typo into a false pass.
+    const ruleIds = [...new Set(['passes', 'violations', 'incomplete', 'inapplicable']
+      .flatMap((k) => (res[k] || []).map((r) => r.id)))].filter(Boolean);
+    // DOM sanity: "0 violations" on a route whose controls never mounted is not a pass.
+    // Recorded so a clean reading can be told apart from an under-rendered one.
+    const rendered = await page.evaluate(() => ({
+      buttons: document.querySelectorAll('button, a[href], input, select, textarea').length,
+      nodes: document.querySelectorAll('*').length,
+      title: document.title,
+      // Proof the --seed actually took: ThemeContext toggles these root classes
+      // (src/contexts/ThemeContext.tsx). Without this, a no-op seed would let a
+      // light-theme run masquerade as dark evidence in the result JSON.
+      appliedTheme: document.documentElement.classList.contains('dark') ? 'dark'
+        : document.documentElement.classList.contains('light') ? 'light' : 'none',
+    }));
+    return { landed, violations: ids, ruleIds, rendered, axeVersion: res.testEngine?.version ?? null };
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function main() {
+  if (!FORBID_RAW) {
+    console.error('ERROR: --forbid is required (comma-separated axe rule ids, or "all"). ' +
+      'A gate with no rules cannot fail, so it cannot prove a fix.');
+    process.exit(2);
+  }
+  // Preflight: a target that never answered must abort. Falling through would print
+  // "0 forbidden hits" and a caller would read a dead server as an accessibility pass.
+  try {
+    await fetch(URL_, { method: 'GET' });
+  } catch (e) {
+    console.error(`ERROR: ${URL_} is not reachable (${e.message}). Start a preview server — ` +
+      'an unreachable target is never evidence of zero violations.');
+    process.exit(2);
+  }
+  const browser = await launchBrowser();
+  const opts = contextOptions();
+  const result = { url: URL_, at: new Date().toISOString(), settleMs: SETTLE_MS, tags: TAGS, theme: THEME || 'unset', viewports: {} };
+  let forbid = FORBID_RAW.split(',').map((s) => s.trim()).filter(Boolean);
+  let totalHits = 0;
+
+  for (const name of ONLY) {
+    if (!VIEWPORTS[name]) { console.error(`ERROR: unknown --only value "${name}" (mobile|desktop)`); process.exit(2); }
+    const r = await analyzeAt(browser, opts, name);
+    result.viewports[name] = {
+      landed: r.landed,
+      axeVersion: r.axeVersion,
+      violationRules: r.violations.length,
+      violationNodes: r.violations.reduce((a, v) => a + v.nodeCount, 0),
+      byRule: r.violations.map(({ id, impact, nodeCount, wcag, nodes }) => ({ id, impact, nodeCount, wcag, nodes: nodes.slice(0, 12) })),
+      appliedTheme: r.rendered.appliedTheme,
+    };
+    if (THEME && r.rendered.appliedTheme !== THEME) {
+      console.error(`ERROR: --theme ${THEME} but ${name} mounted as "${r.rendered.appliedTheme}" — ` +
+        'the seed did not take. Aborting fail-closed rather than recording another theme\'s result.');
+      process.exitCode = 2;
+      continue;
+    }
+    if (!r.ruleIds.length) {
+      console.error(`ERROR: could not enumerate axe rules at ${name} — cannot validate --forbid ids. Aborting fail-closed.`);
+      process.exitCode = 2;
+      continue;
+    }
+    const unknown = unknownRules(forbid.filter((f) => f !== 'all'), r.ruleIds);
+    if (unknown.length) {
+      console.error(`ERROR: rule id(s) not present in axe ${r.axeVersion}: ${unknown.join(', ')}. ` +
+        `Reporting zero would be a false pass — aborting.`);
+      process.exitCode = 2;
+      continue;
+    }
+    const hits = r.violations.filter((v) => forbid.includes('all') || forbid.includes(v.id));
+    const nodes = hits.reduce((a, h) => a + h.nodeCount, 0);
+    totalHits += nodes;
+    result.viewports[name].forbiddenHits = nodes;
+    result.viewports[name].forbiddenRules = hits.map((h) => h.id);
+    console.log(`${URL_} [${name}]${THEME ? ` theme=${THEME}` : ''} landed=${new URL(r.landed).pathname} ` +
+      `axe ${r.axeVersion}: ${result.viewports[name].violationRules} rules / ` +
+      `${result.viewports[name].violationNodes} nodes violating; forbidden hits: ${nodes}`);
+    for (const h of hits) console.log(`    ${h.id} (${h.impact}) x${h.nodeCount} — ${h.nodes[0]?.target}`);
+  }
+
+  await browser.close();
+  fs.mkdirSync(path.dirname(OUT), { recursive: true });
+  fs.writeFileSync(OUT, JSON.stringify(result, null, 1));
+  console.log(`wrote ${OUT}`);
+  if (process.exitCode === 2) return;
+  console.log(totalHits ? `FAIL: ${totalHits} forbidden node(s) remain` : `PASS: no forbidden rule violated`);
+  process.exit(totalHits ? 1 : 0);
+}
+
+await main();
