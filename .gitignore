@@ -145,3 +145,11 @@ docs/testing/lighthouse-full.json
 .qa/
 dist-perf/
 dist-a11y/
+
+# Raw Lighthouse reports from the performance campaign. Verified 2026-10-08: all 22
+# docs/performance/artifacts/lh-page-*.json embed the Firebase web apiKey inside an auth-iframe
+# URL, and each is ~MB. The committed evidence is the reduced summaries + diagnostics/*.tsv.
+# Scripts must write raw reports here for local analysis only — never stage them.
+docs/performance/artifacts/lh-page-*.json
+docs/performance/artifacts/lighthouse-hosttest.json
+docs/performance/artifacts-baseline/

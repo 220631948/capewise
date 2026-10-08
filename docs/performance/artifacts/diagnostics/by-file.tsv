@@ -1,0 +1,267 @@
+page	ff	chunk	totalMs	scriptingMs	parseMs	unusedKB	transferKB
+PAGE-001	desktop	vendor-gis-1JU3cOkT.js	12145	2849	2	146	231
+PAGE-001	desktop	vendor-react-BiS5rDNC.js	4588	733	0	31	72
+PAGE-001	desktop	Unattributable	1886	1081	0		
+PAGE-001	desktop	vendor-ui-DhYdaggq.js	549	121	0	48	96
+PAGE-001	desktop	/	429	14	0		
+PAGE-001	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-001	desktop	vendor-turf-DWf4VwUe.js				77	78
+PAGE-001	desktop	maplibre-gl-shared.mjs					118
+PAGE-001	desktop	iframe.js					93
+PAGE-001	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					47
+PAGE-001	desktop	cb=gapi.loaded_0?le=scs					34
+PAGE-001	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-001	mobile	vendor-ui-DhYdaggq.js	6036	999	0	49	96
+PAGE-001	mobile	/	2434	19	1		
+PAGE-001	mobile	vendor-react-BiS5rDNC.js	1282	1005	1	31	72
+PAGE-001	mobile	Unattributable	934	45	0		
+PAGE-001	mobile	cb=gapi.loaded_0?le=scs	257	235	14		34
+PAGE-001	mobile	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-001	mobile	vendor-turf-DWf4VwUe.js				77	78
+PAGE-001	mobile	iframe.js					93
+PAGE-001	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-001	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-001	mobile	index-DhlFGVbO.css					27
+PAGE-001	mobile	index-DRXUi8Ws.js					25
+PAGE-002	desktop	vendor-ui-DhYdaggq.js	14891	79	0	49	96
+PAGE-002	desktop	sign-in	254	10	4		
+PAGE-002	desktop	Unattributable	207	26	0		
+PAGE-002	desktop	vendor-react-BiS5rDNC.js	188	174	0	31	72
+PAGE-002	desktop	cb=gapi.loaded_0?le=scs	104	91	5		34
+PAGE-002	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-002	desktop	iframe.js					93
+PAGE-002	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-002	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-002	desktop	index-DhlFGVbO.css					27
+PAGE-002	desktop	index-DRXUi8Ws.js					25
+PAGE-002	desktop	V8mDoQDjQSkFtoMM3T6r8E7mPbF4C_k3HqU.woff					22
+PAGE-002	mobile	vendor-react-BiS5rDNC.js	783	552	0	31	72
+PAGE-002	mobile	Unattributable	530	52	0		
+PAGE-002	mobile	sign-in	236	21	1		
+PAGE-002	mobile	cb=gapi.loaded_0?le=scs	188	172	10		34
+PAGE-002	mobile	vendor-ui-DhYdaggq.js	132	48	0	49	96
+PAGE-002	mobile	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-002	mobile	iframe.js					93
+PAGE-002	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-002	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-002	mobile	index-DhlFGVbO.css					27
+PAGE-002	mobile	index-DRXUi8Ws.js					25
+PAGE-002	mobile	V8mDoQDjQSkFtoMM3T6r8E7mPbF4C_k3HqU.woff					22
+PAGE-005	desktop	vendor-ui-DhYdaggq.js	850	29	0	48	96
+PAGE-005	desktop	vendor-react-BiS5rDNC.js	438	231	0	31	72
+PAGE-005	desktop	Unattributable	178	1	0		
+PAGE-005	desktop	sources	175	4	0		
+PAGE-005	desktop	cb=gapi.loaded_0?le=scs	72	66	4		34
+PAGE-005	desktop	vendor-firebase-DvNcIUEv.js				114	159
+PAGE-005	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-005	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-005	desktop	index-DhlFGVbO.css					27
+PAGE-005	desktop	index-DRXUi8Ws.js					25
+PAGE-005	desktop	V8mDoQDjQSkFtoMM3T6r8E7mPbF4C_k3HqU.woff					22
+PAGE-005	desktop	GeospatialProviderRegistry-BJBWjsnj.js					15
+PAGE-005	mobile	vendor-react-BiS5rDNC.js	2608	1315	0	31	72
+PAGE-005	mobile	sources	942	5	1		
+PAGE-005	mobile	Unattributable	460	4	0		
+PAGE-005	mobile	cb=gapi.loaded_0?le=scs	258	227	22		34
+PAGE-005	mobile	vendor-ui-DhYdaggq.js	247	99	0	48	96
+PAGE-005	mobile	vendor-firebase-DvNcIUEv.js				121	159
+PAGE-005	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-005	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-005	mobile	index-DhlFGVbO.css					27
+PAGE-005	mobile	index-DRXUi8Ws.js					25
+PAGE-005	mobile	V8mDoQDjQSkFtoMM3T6r8E7mPbF4C_k3HqU.woff					22
+PAGE-005	mobile	GeospatialProviderRegistry-BJBWjsnj.js					15
+PAGE-008	desktop	vendor-gis-1JU3cOkT.js	7945	750	3	141	231
+PAGE-008	desktop	vendor-react-BiS5rDNC.js	2645	1269	0	29	72
+PAGE-008	desktop	Unattributable	494	140	0		
+PAGE-008	desktop	map	305	15	0		
+PAGE-008	desktop	vendor-ui-DhYdaggq.js	271	29	0	50	96
+PAGE-008	desktop	MapPage-Dm_rTiUH.js	193	161	1	31	80
+PAGE-008	desktop	cb=gapi.loaded_0?le=scs	115	100	12		34
+PAGE-008	desktop	vendor-firebase-DvNcIUEv.js				114	159
+PAGE-008	desktop	vendor-turf-DWf4VwUe.js				49	78
+PAGE-008	desktop	maplibre-gl-shared.mjs					118
+PAGE-008	desktop	iframe.js					93
+PAGE-008	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-008	mobile	vendor-gis-1JU3cOkT.js	48538	2355	25	141	231
+PAGE-008	mobile	vendor-react-BiS5rDNC.js	6888	6042	0	31	72
+PAGE-008	mobile	Unattributable	1566	178	0		
+PAGE-008	mobile	vendor-ui-DhYdaggq.js	1361	91	0	50	96
+PAGE-008	mobile	MapPage-Dm_rTiUH.js	866	577	4	41	80
+PAGE-008	mobile	map	775	45	1		
+PAGE-008	mobile	cb=gapi.loaded_0?le=scs	283	256	19		
+PAGE-008	mobile	vendor-firebase-DvNcIUEv.js	96	75	1	115	159
+PAGE-008	mobile	vendor-turf-DWf4VwUe.js				49	78
+PAGE-008	mobile	maplibre-gl-shared.mjs					118
+PAGE-008	mobile	iframe.js					93
+PAGE-008	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					47
+PAGE-008	mobile	sprite@2x.png					44
+PAGE-009	desktop	vendor-ui-DhYdaggq.js	13700	67	0	48	96
+PAGE-009	desktop	vendor-react-BiS5rDNC.js	348	299	0	30	72
+PAGE-009	desktop	Unattributable	279	42	0		
+PAGE-009	desktop	dashboard	246	21	0		
+PAGE-009	desktop	cb=gapi.loaded_0?le=scs	88	78	7		34
+PAGE-009	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-009	desktop	vendor-turf-DWf4VwUe.js				64	78
+PAGE-009	desktop	iframe.js					93
+PAGE-009	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					47
+PAGE-009	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-009	desktop	index-DhlFGVbO.css					27
+PAGE-009	desktop	index-DRXUi8Ws.js					25
+PAGE-009	mobile	vendor-react-BiS5rDNC.js	1026	750	0	30	72
+PAGE-009	mobile	Unattributable	513	54	0		
+PAGE-009	mobile	dashboard	396	22	1		
+PAGE-009	mobile	cb=gapi.loaded_0?le=scs	202	185	12		34
+PAGE-009	mobile	vendor-ui-DhYdaggq.js	146	54	1	48	96
+PAGE-009	mobile	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-009	mobile	vendor-turf-DWf4VwUe.js				64	78
+PAGE-009	mobile	iframe.js					93
+PAGE-009	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					47
+PAGE-009	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-009	mobile	index-DhlFGVbO.css					27
+PAGE-009	mobile	index-DRXUi8Ws.js					25
+PAGE-010	desktop	vendor-ui-DhYdaggq.js	14079	77	0	48	96
+PAGE-010	desktop	vendor-react-BiS5rDNC.js	335	277	0	30	72
+PAGE-010	desktop	Unattributable	278	67	0		
+PAGE-010	desktop	planning	224	8	0		
+PAGE-010	desktop	cb=gapi.loaded_0?le=scs	85	76	7		34
+PAGE-010	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-010	desktop	vendor-turf-DWf4VwUe.js				64	78
+PAGE-010	desktop	iframe.js					93
+PAGE-010	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-010	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-010	desktop	index-DhlFGVbO.css					27
+PAGE-010	desktop	index-DRXUi8Ws.js					25
+PAGE-010	mobile	vendor-react-BiS5rDNC.js	1623	1201	0	30	72
+PAGE-010	mobile	Unattributable	972	99	0		
+PAGE-010	mobile	planning	587	89	1		
+PAGE-010	mobile	cb=gapi.loaded_0?le=scs	382	340	27		34
+PAGE-010	mobile	vendor-ui-DhYdaggq.js	188	97	1	48	96
+PAGE-010	mobile	useErfSearch-C4W0ybDZ.js	79	71	1		
+PAGE-010	mobile	vendor-firebase-DvNcIUEv.js	63	50	0	115	159
+PAGE-010	mobile	vendor-turf-DWf4VwUe.js				64	78
+PAGE-010	mobile	iframe.js					93
+PAGE-010	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-010	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-010	mobile	index-DhlFGVbO.css					27
+PAGE-010	mobile	index-DRXUi8Ws.js					25
+PAGE-021	desktop	vendor-ui-DhYdaggq.js	14597	66	0	48	96
+PAGE-021	desktop	vendor-react-BiS5rDNC.js	493	420	0	30	72
+PAGE-021	desktop	Unattributable	396	44	0		
+PAGE-021	desktop	deals	325	23	0		
+PAGE-021	desktop	cb=gapi.loaded_0?le=scs	116	108	5		34
+PAGE-021	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-021	desktop	vendor-turf-DWf4VwUe.js				64	78
+PAGE-021	desktop	iframe.js					93
+PAGE-021	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-021	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-021	desktop	index-DhlFGVbO.css					27
+PAGE-021	desktop	index-DRXUi8Ws.js					25
+PAGE-021	mobile	vendor-react-BiS5rDNC.js	799	606	0	30	72
+PAGE-021	mobile	Unattributable	511	50	0		
+PAGE-021	mobile	deals	315	15	1		
+PAGE-021	mobile	cb=gapi.loaded_0?le=scs	159	143	9		34
+PAGE-021	mobile	vendor-ui-DhYdaggq.js	120	48	0	48	96
+PAGE-021	mobile	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-021	mobile	vendor-turf-DWf4VwUe.js				64	78
+PAGE-021	mobile	iframe.js					93
+PAGE-021	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-021	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-021	mobile	index-DhlFGVbO.css					27
+PAGE-021	mobile	index-DRXUi8Ws.js					25
+PAGE-025	desktop	vendor-ui-DhYdaggq.js	14008	72	0	48	96
+PAGE-025	desktop	vendor-react-BiS5rDNC.js	255	221	0	30	72
+PAGE-025	desktop	Unattributable	212	21	0		
+PAGE-025	desktop	analytics	199	15	0		
+PAGE-025	desktop	cb=gapi.loaded_0?le=scs	62	56	4		34
+PAGE-025	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-025	desktop	vendor-turf-DWf4VwUe.js				64	78
+PAGE-025	desktop	iframe.js					93
+PAGE-025	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-025	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-025	desktop	index-DhlFGVbO.css					27
+PAGE-025	desktop	index-DRXUi8Ws.js					25
+PAGE-025	mobile	vendor-react-BiS5rDNC.js	735	558	0	30	72
+PAGE-025	mobile	Unattributable	389	38	0		
+PAGE-025	mobile	analytics	255	15	1		
+PAGE-025	mobile	cb=gapi.loaded_0?le=scs	137	123	10		34
+PAGE-025	mobile	vendor-ui-DhYdaggq.js	123	50	0	48	96
+PAGE-025	mobile	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-025	mobile	vendor-turf-DWf4VwUe.js				64	78
+PAGE-025	mobile	iframe.js					93
+PAGE-025	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-025	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-025	mobile	index-DhlFGVbO.css					27
+PAGE-025	mobile	index-DRXUi8Ws.js					25
+PAGE-029	desktop	vendor-ui-DhYdaggq.js	13842	68	0	48	96
+PAGE-029	desktop	vendor-react-BiS5rDNC.js	371	312	0	30	72
+PAGE-029	desktop	Unattributable	267	47	0		
+PAGE-029	desktop	library	201	7	0		
+PAGE-029	desktop	cb=gapi.loaded_0?le=scs	93	84	6		34
+PAGE-029	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-029	desktop	vendor-turf-DWf4VwUe.js				64	78
+PAGE-029	desktop	iframe.js					93
+PAGE-029	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-029	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-029	desktop	index-DhlFGVbO.css					27
+PAGE-029	desktop	index-DRXUi8Ws.js					25
+PAGE-029	mobile	vendor-react-BiS5rDNC.js	1187	867	0	30	72
+PAGE-029	mobile	Unattributable	618	64	0		
+PAGE-029	mobile	library	347	24	1		
+PAGE-029	mobile	cb=gapi.loaded_0?le=scs	218	198	12		34
+PAGE-029	mobile	vendor-ui-DhYdaggq.js	185	85	1	48	96
+PAGE-029	mobile	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-029	mobile	vendor-turf-DWf4VwUe.js				64	78
+PAGE-029	mobile	iframe.js					93
+PAGE-029	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-029	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-029	mobile	index-DhlFGVbO.css					27
+PAGE-029	mobile	index-DRXUi8Ws.js					25
+PAGE-037	desktop	vendor-ui-DhYdaggq.js	14589	68	0	48	96
+PAGE-037	desktop	vendor-react-BiS5rDNC.js	308	269	0	30	72
+PAGE-037	desktop	settings	236	11	1		
+PAGE-037	desktop	Unattributable	225	47	0		
+PAGE-037	desktop	cb=gapi.loaded_0?le=scs	89	74	6		34
+PAGE-037	desktop	vendor-firebase-DvNcIUEv.js				115	159
+PAGE-037	desktop	vendor-turf-DWf4VwUe.js				64	78
+PAGE-037	desktop	iframe.js					93
+PAGE-037	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-037	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-037	desktop	index-DhlFGVbO.css					27
+PAGE-037	desktop	index-DRXUi8Ws.js					25
+PAGE-037	mobile	vendor-react-BiS5rDNC.js	1012	783	1	30	72
+PAGE-037	mobile	Unattributable	537	84	0		
+PAGE-037	mobile	cb=gapi.loaded_0?le=scs	316	280	26		34
+PAGE-037	mobile	settings	309	23	1		
+PAGE-037	mobile	vendor-ui-DhYdaggq.js	147	54	0	48	96
+PAGE-037	mobile	vendor-firebase-DvNcIUEv.js	50	41	0	115	159
+PAGE-037	mobile	vendor-turf-DWf4VwUe.js				64	78
+PAGE-037	mobile	iframe.js					93
+PAGE-037	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-037	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-037	mobile	index-DhlFGVbO.css					27
+PAGE-037	mobile	index-DRXUi8Ws.js					25
+PAGE-038	desktop	vendor-ui-DhYdaggq.js	13852	64	0	48	96
+PAGE-038	desktop	vendor-react-BiS5rDNC.js	969	820	0	30	72
+PAGE-038	desktop	Unattributable	636	131	0		
+PAGE-038	desktop	admin-dashboard	552	31	0		
+PAGE-038	desktop	cb=gapi.loaded_0?le=scs	192	171	12		34
+PAGE-038	desktop	vendor-firebase-DvNcIUEv.js	86	72	0	115	159
+PAGE-038	desktop	index-DhlFGVbO.css	50	0	0		27
+PAGE-038	desktop	vendor-turf-DWf4VwUe.js				64	78
+PAGE-038	desktop	iframe.js					93
+PAGE-038	desktop	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-038	desktop	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-038	desktop	index-DRXUi8Ws.js					25
+PAGE-038	mobile	vendor-react-BiS5rDNC.js	2023	1459	0	30	72
+PAGE-038	mobile	Unattributable	1066	147	0		
+PAGE-038	mobile	admin-dashboard	602	49	1		
+PAGE-038	mobile	cb=gapi.loaded_0?le=scs	454	379	31		34
+PAGE-038	mobile	vendor-ui-DhYdaggq.js	134	56	1	48	96
+PAGE-038	mobile	index-DhlFGVbO.css	77	0	0		27
+PAGE-038	mobile	vendor-firebase-DvNcIUEv.js	59	43	1	115	159
+PAGE-038	mobile	vendor-turf-DWf4VwUe.js				64	78
+PAGE-038	mobile	iframe.js					93
+PAGE-038	mobile	UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5					48
+PAGE-038	mobile	tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8					31
+PAGE-038	mobile	index-DRXUi8Ws.js					25

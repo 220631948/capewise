@@ -5,6 +5,15 @@ PURPOSE: The dependency-ordered implementation plan derived from the measured au
 LAST-VERIFIED: 2026-10-08. Every task cites a finding ID from 03/04/06 and a file:line pointer captured at
   audit time. Plan produced with the superpowers:writing-plans skill.
 CHANGE NOTES:
+  - 2026-10-08 (OPT-053, OPT-054): added two tasks from the `02` §4 per-host recompute. **OPT-053** owns
+    PERF-023 (the app-wide connection-health probe firing on the four public routes with no consumer). Its task
+    leads with the **prohibited** fix, because the obvious one — moving `ConnectionHealthProvider` into
+    `AppLayout` — throws on `/sources` and `/sources/:sourceId`, which are public and do consume the context
+    (`ConnectionHealthContext.tsx:284-288`); a P3 saving must not become a white screen on an indexable page.
+    **OPT-054** owns PERF-024 (`services.arcgisonline.com`, the workstation's largest third-party payload, never
+    registered before today) and its Step 0 is an Esri attribution check that can raise the task's own priority.
+    Both are leaf tasks in the dependency graph and explicitly must not be bundled with OPT-023/OPT-024 —
+    different hosts, different code paths.
   - 2026-10-08: OPT-016 completed — root cause was a premature `*/` at `src/index.css:366` that
     silenced the `.dark .public-editorial` re-pin; after the fix the 5-route × 2-theme matrix is GREEN
     (**149 → 0** color-contrast nodes, both themes, mobile+desktop) and the Wave-1 validation table is
@@ -278,13 +287,70 @@ no save/bookmark/draw flows are exercised. **Rollback** delete `.qa/` (via the T
 
 ### OPT-004 · Re-baseline critical rows and publish variance
 
-**Finding** PERF-000, 07 §4 · **Priority** P1 · **Complexity** S · **Status** Not started
-- [ ] `node scripts/qa/perf-matrix.mjs --tag baseline-v2 --repeats 3` on a quiet host (OPT-001 gate),
-  covering every reachable route; `node scripts/qa/perf-extract.mjs`.
+**Finding** PERF-000, 07 §4 · **Priority** P1 · **Complexity** S · **Status** In progress — two prerequisites now
+cleared: the harness (2026-10-08, below) and the **target identity** (2026-10-08, below). Remaining work is the
+repeated-run pass, gated on host load.
+- [ ] `node scripts/qa/perf-matrix.mjs --routes docs/performance/artifacts/routes-deployed.json --tag baseline-v2
+  --repeats 3 --require-landed 1 --quiet-timeout-ms 900000` on a quiet host (OPT-001 gate), covering every reachable
+  route; `node scripts/qa/perf-extract.mjs`.
 - [ ] Publish medians + spread into a new §2 of `08-LIGHTHOUSE-BASELINE.md` labelled `baseline-v2`, and
   **keep the n=1 table** marked as the contended first pass. Do not overwrite §2.
 - [ ] Reject any row whose intra-route spread exceeds 25 % and record why (07 §2 targets depend on this).
 **DoD** `08` has medians; `07`'s CURRENT column is replaced by numbers that repeat.
+
+**Harness prerequisite — cleared 2026-10-08.** The first re-baseline attempt died at `PAGE-001 mobile run 2/3`
+and `08` §7 originally told the next agent to "add a per-run catch", which was **wrong** — that catch already
+existed and never fired. The real cause was a **detached** Lighthouse rejection, which Node 24 treats as fatal
+(`08` §7.1 has the reproduction and the log evidence). Three guards now exist in `scripts/qa/perf-matrix.mjs`, each
+verified separately: a recording `unhandledRejection` handler (mechanism probe: matrix completes, `detachedErrors`
+populated, `exit=0`), a `--run-timeout-ms` wall-clock cap with explicit Chrome-handle kill (forced end-to-end:
+matrix continued past every failed run, `MATRIX_EXIT=3`, summary still written), and per-row `wantedRuns` /
+`failedRuns` / `short` accounting so a 1-of-3 median cannot masquerade as a 3-of-3 one. Rows with zero usable runs
+are printed as `ERRORED … never table these`. **Residual, not hidden:** a run abandoned before Chrome finishes
+launching is reaped by `runOne`'s own `finally`, not by the timeout path, and process-count drift on this shared
+host was not attributable, so leak behaviour is **NOT MEASURED**.
+
+**Target-identity prerequisite — cleared 2026-10-08 (a defect in this plan, not in the harness).** The Step 1
+command above originally read `perf-matrix.mjs --tag baseline-v2 --repeats 3` with no `--routes`, so it took the
+harness default `docs/performance/artifacts/routes.json` — and **all 8 rows of that file are
+`http://127.0.0.1:4173/…`**, which `08` §1 classifies as the *secondary* reference target. `08` §2 and `07`'s CURRENT
+column are the **deployed** target (`08` §2 heading; `artifacts-baseline/lh-page-001-*.json` `requestedUrl` =
+`https://capewise-fd-dev.web.app/`). Had the pass completed, it would have replaced a deployed-subject column with
+local-preview numbers — the exact "do not compare different conditions" error the campaign prohibits. Three attempts
+were dispatched against the wrong subject before this was caught by reading `routes.json` rather than trusting §1.
+**Correction inside the same hour this block was written:** it first claimed "no deploy was run, so deployed is still
+the §2 build and repeatable." Measured, that is false — deployed CSS is `index-BTkAmk6g.css` and the freshly built
+working tree emits **the same CSS hash**, so at least one deploy happened after §2 (the differing entry JS,
+`index-OTJhu-kH.js` vs `index-ClF1zG3Y.js`, is consistent with the uncommitted OPT-034 edits). **Therefore
+`baseline-v2` is not a repeat of §2's subject; it is the median baseline of the current deployed build,** and §2
+stays the record of the 2026-10-07 build. The two must not be joined into one series. Evidence and the build-identity
+row added to §1: `08` §7.2. Fix: the new
+`routes-deployed.json` + `--require-landed 1`. Full evidence and the incidental secondary-target rows: `08` §7.2.
+**Consequence for the other tasks:** every before/after row in `10`/`11` must state which matrix it came from; a
+local-preview "after" may not be subtracted from a deployed "before".
+
+**PROPOSED CHANGE — evidence reproducibility (measured 2026-10-08; not applied, awaiting a commit decision).**
+Audited which of the files the reports cite actually exist in git:
+
+| Set | In git? | Size | Should it be? |
+|---|---|---|---|
+| `artifacts-baseline/**` — the 22 LH reports §2 is built from | **0 files tracked** | 12 MB | the *derived* rows yes, the per-run JSONs no |
+| `artifacts/{routes,routes-deployed,critical}.json` | untracked | 1.9 K + 2.3 K + 24 B | **yes** — they define the matrix and the critical-row set |
+| `artifacts/diagnostics/{metrics,by-file}.tsv` | untracked | 4.2 K + 13 K | **yes** — §2/§3 and `07`'s CURRENT are read from these |
+| `artifacts/site-wide-{baseline,after}-summary.json` | untracked | 9 K each | **yes** — `10`/`11` inputs |
+| `artifacts/repro/*.mjs` (cls-attrib, cls-cause, meta-probe) | untracked | 3–4 K | **yes** — PERF-021's fix is attributed by them |
+| `artifacts/diagnostics/a11y-*.json` | **27 tracked** | small | yes (already correct) |
+| `lh-page-*.json` per-run reports | untracked | 0.8–1.0 MB each | **no** — enormous, redundant with the TSVs |
+
+`git check-ignore` matches none of these, so the gap is not a policy — it is that the last commit added what was
+staged, not what the conclusions depend on. The result is inverted: the campaign's headline metrics have no
+git-resident evidence while a less load-bearing a11y dump does. A fresh clone cannot reproduce §2, cannot re-run the
+matrix, and cannot check the critical-row list. **Recommend, in one commit when authorized:** `git add` the seven
+small files in the "yes" rows above; add `docs/performance/artifacts/lh-page-*.json` and
+`docs/performance/artifacts-baseline/lh-page-*.json` to `.gitignore` so a blanket `git add docs/performance` cannot
+pull 25 MB (AGENTS.md §16: a new tracked surface needs its negation in the same commit). **Not done:** no staging,
+no commit, no `.gitignore` edit — the standing instruction is no commits without explicit instruction, and a
+gitignore entry that hides evidence is the kind of control change that needs a decision, not a convenience.
 
 ---
 
@@ -741,6 +807,13 @@ measure request count too. **DoD** `/` JS drops by the turf delta with `reqCount
 285 third-party tile requests on `/` desktop (335 total requests vs 42 mobile); CLS 0.258 with the shell
 `<div class="relative z-[2] flex min-h-screen flex-col">` as the shifting node; ≥10
 `InvalidStateError: The source image could not be decoded` console errors on `/` desktop only.
+**Corrected 2026-10-08 by three deployed repeats (`08` §7.3): the desktop request count is not 335, it is
+778 / 912 / 997 (median 912, third-party 743 / 877 / 962) — a 28.1 % intra-route spread, which fails OPT-004's own
+25 % rule, so the desktop row is rejected as a budget input. Mobile is exactly 44/44/44 with third-party
+16/16/16, i.e. the fan-out appears only where the hero map mounts. Every benefit figure below that quotes "285
+requests" understates the desktop cost by 2.7–3.5× (778–997 ÷ 285); one quoting "335 total" understates it by
+2.3–3.0× (778–997 ÷ 335). The two stale numbers are different quantities — 285 was Esri + `demotiles` tile
+requests only, 335 was all requests — so each comparison must name its denominator.**
 - [ ] **Step 0 — prove the console hypothesis before touching anything:** run the preview at a mobile
   viewport (hero = fallback) and at desktop (hero = map) and diff the `errors-in-console` list. If the
   `InvalidStateError` appears only with the hero, PERF-006 is attributed to the hero.
@@ -777,9 +850,30 @@ that held this item is moot. Measured, production build, 3 runs per viewport, 6 
 | 412x915  | 0.0104 (n=1 pre-fix) | **median 0.0104**, range 0.0069–0.0140, n=6 | within noise — defect was desktop-only |
 
 Residual after the fix is a webfont metric swap (desktop −6 px, mobile −26 px on the hero copy at
-~1.5-1.8 s) which is the OPT-024/`size-adjust` work item, not this one. Its run-to-run presence is what
+~1.5-1.8 s), **not** this task. Its run-to-run presence is what
 produces the ranges above (the swap sometimes lands outside the 6 s settle window) — the earlier
 "variance 0" note in this record was wrong and is corrected here: 8 desktop runs were never identical. Regression evidence:
+
+**Correction 2026-10-08 — this residual was pointing at a task that does not own it.** The sentence above
+first read "which is the OPT-024/`size-adjust` work item". OPT-024 (`:808`) is *self-host MapLibre glyph and
+sprite assets from `demotiles.maplibre.org`* — map label glyphs fetched as `.pbf` by the renderer, an entirely
+different subsystem from document webfonts. `grep -rn "size-adjust" docs/performance/` returns **exactly one
+hit, this sentence**: no task in this plan owns the webfont metric override. Same defect class as the
+`PERF-005` missing pointer found by the coverage sweep — a finding whose only owner was a wrong ID is
+effectively unowned.
+
+**And the named remedy is not implementable as written.** FACT: `grep -rn "@font-face" src/` → no matches,
+`find public src -iname "*.woff*"` → no files, and `index.html:41-43` loads Inter, Space Grotesk and
+JetBrains Mono from `fonts.googleapis.com` with `display=swap`. A CSS `size-adjust` / `ascent-override` has to
+be authored on an `@font-face` rule we control, so the option is either (a) mirror Google's `@font-face` blocks
+locally (keeping the remote `.woff2` URLs) and add the overrides, or (b) self-host the faces. Both are new
+subsystem surface, not a CSS tweak.
+
+**Recommendation: accept the residual, do not do font surgery.** The measured values — desktop median
+**0.0077**, mobile median **0.0104** — are already inside the ≤ 0.10 CLS budget in `07`, and this campaign's
+own rule is to avoid premature font work when fonts are not a meaningful bottleneck. If the owner later wants
+0, prerequisite (a) above must be decided first, because it changes how every font on the site is delivered.
+Recorded as **UNRESOLVED by choice**, not as a pass: nothing is implemented here and no task will be.
 `getComputedStyle(container).position === "absolute"`, canvas 1350x2271, screenshot shows the terrain
 mesh painting behind the copy, `a11y-assert` on `/` = 0 forbidden nodes on both viewports (was 1
 `link-name` node on mobile at baseline), and `tsc`/`eslint`/`test:quality`(40/0)/`security:scan` clean.
@@ -794,7 +888,19 @@ residual error explained.
 
 ### OPT-024 · Self-host glyphs and sprite; retire `demotiles.maplibre.org`
 
-**Finding** PERF-020 · **P2** (operational risk, not only perf) · **M** · **Not started**
+**Finding** PERF-020 · **P2 → P1** (operational risk, and now measured request cost) · **M** · **Not started**
+**Priority raised 2026-10-08 on measurement, not opinion** (`08` §7.3): deployed `/` desktop carries
+**743 / 877 / 962 third-party requests** per load across three repeats (28.1 % spread — the row fails
+OPT-004's repeatability rule), against the 285 tile requests recorded when this plan was written. What the
+measurement proves is the *reason for the raise*: the landing page's desktop request count has no stable
+value while it pulls from an external tile host, so `07` cannot hold a desktop ceiling and this host is on
+the critical path of that instability.
+**What it does NOT prove — disclosed rather than assumed:** 743–962 is Lighthouse's *all third-party origins*
+count. The repeats were not split by host, so how much belongs to `demotiles.maplibre.org` (this task's scope)
+versus Esri tiles (OPT-023's) is **UNATTRIBUTED**; the only per-host split on record is the single 2026-10-07
+sample (`02` §4: Esri 158 + maplibre 127 of 335). This task must therefore **not** claim a request-count
+reduction equal to the third-party total. Validation requires a per-host request count before/after — which
+`perf-matrix.mjs` does not currently emit; adding it is part of this task's DoD.
 **Evidence** `MapPage.tsx:3562-3563` and `src/components/landing/storyMapStyle.ts` point `glyphs`/`sprite`
 at MapLibre's demo host; `index.html:33-37` deliberately preconnects only, so per-glyph-range `.pbf`
 requests begin after style resolution — inside the 8.8 s render delay on `/app/map`.
@@ -804,6 +910,10 @@ preconnect.
 **Regression risk** label rendering parity per font/style — screenshot diff before/after on `/app/map` and
 `Map3DPage`; confirm attribution requirements are met for any hosted tiles. **Depends on** nothing; pairs
 naturally with OPT-023.
+**DoD (2026-10-08 addition)** (a) no request to `demotiles.maplibre.org` in any deployed report; (b) labels
+identical before/after on both map routes; (c) `scripts/qa/perf-matrix.mjs` reports **requests per host**, so
+the `demotiles` share of the 743–962 third-party count is measured rather than assumed — without (c) this
+task cannot state a request-count benefit anywhere in `10`/`11`.
 
 ---
 
@@ -1215,6 +1325,133 @@ verification tail (commands actually run + result, or an explicit "NOT RUN: reas
 
 ---
 
+### OPT-053 · Stop the workstation health probe from running on routes that render no consumer of it
+
+**P3** · **S** · **Not started** · owns **PERF-023** · added 2026-10-08 from the `02` §4 per-host recompute
+
+**Problem** Every anonymous load of the marketing and auth pages issues three health requests — two to
+`services6.arcgis.com` and one to `/api/health` — for a state tree nothing on those pages reads. The set is then
+re-issued every 5 minutes for as long as the tab stays open.
+
+**Evidence** `02` §4's per-host table (recomputed from `artifacts/lh-page-001-{desktop,mobile}.json`,
+`lh-page-002-desktop.json`): `services6.arcgis.com` = **2 requests / 8 kB** on `/` mobile and on `/sign-in`
+desktop, where no map exists. Producer: `src/contexts/ConnectionHealthContext.tsx:86,93` (two of the four
+`INITIAL_SERVICES` entries, `:75-104`). Mounted app-wide at `src/App.tsx:195`; scheduled by the effect at
+`:234-251` (`requestIdleCallback(…, { timeout: 8000 })`, then `setInterval(…, 5 * 60 * 1000)`); fired
+unconditionally by `checkAllServices`' `Promise.all` at `:227`.
+
+**Root cause** Provider placement, not a bad request. It was mounted at the app root for convenience and has no
+consumer-awareness.
+
+**First, the prohibited approach — do not implement this.** The obvious edit ("move `ConnectionHealthProvider`
+out of `App.tsx` and into `AppLayout`") **breaks two publicly indexed pages.** `/sources` and
+`/sources/:sourceId` are public (`App.tsx:213,214`, inside `PublicLayout`, no `RequireAuth`) and both render
+consumers: `SourcesPage.tsx:238` (`ConnectionDashboard`), `:260` and `SourceDetailPage.tsx:101,107`
+(`DataStatusBanner`). `useConnectionHealth()` throws on a missing provider (`ConnectionHealthContext.tsx:284-288`)
+and both components call it unconditionally (`:83`, `:52`). Relocating the provider therefore turns a 8 kB saving
+into a white screen on `/sources` — the route that already carries PERF-004's TTFB problem. Rejected under
+NO-SCORE-GAMING and the SEO regression rule.
+
+**Proposed change** Keep `App.tsx:195` exactly as it is. Make the probe **consumer-aware instead of
+route-aware**: the provider holds a subscriber count, `useConnectionHealth()` registers the consumer for the
+lifetime of the component, and the idle/interval effect returns early when the count is zero. On `/`, `/sign-in`,
+`/sign-up` and `/register-tenant` nothing subscribes, so nothing is fetched; on `/sources`, `/sources/:id` and
+every `/app/*` route behaviour is unchanged.
+
+- **Files:** modify `src/contexts/ConnectionHealthContext.tsx` (add the subscribe/unsubscribe in the hook at
+  `:284`, guard the effect at `:234-251` and `checkAllServices` at `:227`); no change to `src/App.tsx`,
+  `DataStatusBanner.tsx` or `ConnectionDashboard.tsx`.
+- **Dependencies:** none. Independent of OPT-003/OPT-004. Must not be bundled with OPT-024 (hero tiles) —
+  different host, different code path.
+- **Expected:** request count −3 on PAGE-001/002/003/004 and −3 per 5-minute dwell window; `services6.arcgis.com`
+  → 0 on those routes. **No timing claim**: these requests already issue from idle time and no before/after
+  timing exists, so do not state an LCP/TBT benefit in `10`/`11`.
+- **Regression risk:** M, and it is entirely in the provider/hook contract. Three specific checks: (1) the effect
+  must re-arm when a consumer mounts *after* the zero-count early return — navigating `/` → `/app/map` in the
+  same session must still probe, otherwise this fix ships a stale "operational" status; (2)
+  `ConnectionDashboard`'s manual `checkAllServices()` (`:52`) must keep working when invoked directly even if the
+  early return has fired; (3) unsubscribe on unmount must be symmetric or the count leaks upward and the probe
+  never stops.
+- **Validation:** `node scripts/qa/perf-matrix.mjs` + `perf-extract.mjs` on `/` and `/sign-in`, then re-run the
+  `requestsByHost` field and confirm `services6.arcgis.com` is absent; repeat on `/sources` and `/app/map` and
+  confirm it is **still present** (2 requests). `grep`-confirm `/app/map`'s `DataStatusBanner` and
+  `ConnectionDashboard` render with real statuses, not the initial `operational` placeholder.
+- **Tests required:** `npm run test:quality`; `npx tsc --noEmit`; `npx eslint src/ --quiet`. If the context gains
+  a subscribe contract, add a case asserting `useConnectionHealth()` outside a provider still throws (that
+  behaviour is the safety net the prohibited fix would have tripped over).
+- **Rollback:** revert the one file; the probe returns to firing on every route. No persisted state, no schema,
+  no deploy-order constraint.
+- **DoD:** (a) `requestsByHost` shows `services6.arcgis.com: 0` on `/` and `/sign-in`; (b) unchanged (still 2) on
+  `/sources` and `/app/map`; (c) in-app navigation from a no-consumer route to `/app/map` still refreshes statuses;
+  (d) gates green; (e) `02` §4 and `06` §PERF-023 updated with the measured numbers, not with this paragraph's
+  predictions.
+
+---
+
+### OPT-054 · Register the workstation basemap host, and fix the preconnect list's inverted priority
+
+**P2** · **XS** · **Not started** · owns **PERF-024** · added 2026-10-08 from the same per-host recompute
+
+**Problem** Two separable things surfaced together, and only one of them is a code change:
+
+1. `/app/map`'s largest third-party payload — **48 requests / 536 kB desktop**, **16 / 201 kB mobile** — comes
+   from `services.arcgisonline.com`, a host that appeared in no finding, no table and no budget, because `02` §4
+   collapsed two near-identical Esri hostnames into one "Esri ArcGIS" column computed from the landing reports.
+2. While filing it: `index.html:38-40` preconnects `services.arcgisonline.com`, `services6.arcgis.com` and
+   `demotiles.maplibre.org`, but **not** `server.arcgisonline.com` — the host that fans out **156 tile requests**
+   on the landing page desktop, the largest single-host fan-out in the audit.
+
+**Evidence** `02` §4 sum-asserted rows. Code: `MapPage.tsx:4776-4803` (one raster `<Source>` whose tile URL is
+chosen by `baseMap`/`mapTheme`; four of the five options resolve to `services.arcgisonline.com`, `terrain`
+resolves to `tile.opentopomap.org` at `:4783`), `:4805-4811` (labels source only when `baseMap === 'hybrid'`),
+`Map3DPage.tsx:248,256`, `storyMapStyle.ts:59,67`.
+
+**Root cause** For (1): a reporting bucket named after a vendor rather than a host. For (2): a preconnect list
+written per-host-by-memory, not per-host-by-measured-fan-out.
+
+**Proposed change**
+- **Step 0 (no edit) — attribution check first.** Confirm `/app/map` and `/app/map3d` render the attribution Esri
+  World Basemap terms require for these raster sources. This was **not checked** when the finding was filed and
+  must not be assumed either way. If attribution is missing, that is a licensing/correctness defect that outranks
+  the performance work and changes this task's priority.
+- **Step 1 — the head change.** Add one element beside `index.html:38-40`:
+  `<link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />`. Nothing else in the head moves.
+- **Step 2 — documentation, which is the larger half of this task.** `07` gains an explicit per-host third-party
+  payload line so a vendor rollup can never hide a host again; `02` §4 already carries the split table.
+- **Explicitly NOT in scope**: changing the basemap provider, dropping tiles, deferring the basemap behind
+  interaction, or replacing a working map with a placeholder. The basemap is the product. Per NO-SCORE-GAMING,
+  reducing 536 kB by degrading the map is not an optimization.
+
+**Files** `index.html` (one link), `docs/performance/07-PERFORMANCE-BUDGET.md` (per-host line).
+
+**Dependencies** none. Independent of OPT-053 and of OPT-024 (hero tiles) — different host, different route.
+
+**Expected** One fewer TCP+TLS round trip before the first of 156 landing tiles, *if* the connection was not
+already warm. That is a hypothesis with a defined test, not a claimed gain. Request count and payload are
+unchanged by design.
+
+**Regression risk** XS. A preconnect to a host the page will contact anyway cannot break rendering, a11y or SEO;
+the only failure mode is an unused socket, which is measurable and bounded.
+
+**Validation** `npm run build`; then a `perf-matrix` desktop run on `/` comparing the `server.arcgisonline.com`
+first-request start time before/after — this is the only legitimate claim available, and it must be reported with
+the host named. Note the standing PERF-000 caveat: timings on this shared host are not trustworthy until OPT-004's
+quiet-host baseline lands, so if the before/after spread exceeds 25 % the result is "not measurable here", not a
+number.
+
+**Tests required** `npm run test:quality`; `npx tsc --noEmit`. No new tooling.
+
+**Rollback** delete the one `<link>` element.
+
+**Definition of Done** (a) attribution state for both map routes checked and recorded either way; (b) the
+preconnect element present and `npm run build` clean; (c) `07` carries a per-host third-party payload line naming
+both `server.arcgisonline.com` and `services.arcgisonline.com` separately; (d) any timing claim is stated with
+its denominator and its repeatability, or explicitly withheld.
+
+**Priority** P2 · **Complexity** XS
+
+---
+
 ## Dependency order (execute top to bottom)
 
 ```
@@ -1225,6 +1462,13 @@ OPT-001 ─┬─▶ OPT-002 ─▶ OPT-003 ─▶ OPT-004 ─┐
                                              ├─▶ OPT-040 … OPT-046   (OPT-045 owner gate; OPT-040 needs the
                                              └──────────────────────   capewise.co.za answer first)
                                                         └─▶ OPT-050 ─▶ OPT-051 ─▶ OPT-052
+
+OPT-053 is independent of every chain above (single-file provider change, no gate, no owner decision) and may be
+executed at any point; it must NOT be bundled into the OPT-023/OPT-024 hero-tile work — different host, path.
+
+OPT-054 is also independent (one head element + one attribution check + a budget line). It is the only task in
+this plan whose Step 0 can raise its own priority: if Esri raster attribution is missing on `/app/map`, that is a
+licensing defect, not a performance one, and it goes first.
 ```
 
 ## Plan review gate — answered before any edit begins

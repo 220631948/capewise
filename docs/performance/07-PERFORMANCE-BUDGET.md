@@ -8,6 +8,13 @@ LAST-VERIFIED: 2026-10-07. Baseline columns are copied from docs/performance/08-
 CHANGE NOTES:
   - CURRENT and PROPOSED are separate columns on purpose. Nothing in the PROPOSED column has been
     met yet, and nothing here was agreed with anyone outside this audit.
+  - CURRENT is the 2026-10-07 deployed BUILD, not "what the host serves today". Measured 2026-10-08:
+    the deployed CSS hash already equals a post-fix working-tree build, so at least one deploy
+    happened after 08 §2 was collected (08 §7.2). Any CURRENT value below may therefore be a stale
+    description of a build that is no longer live; OPT-004 (baseline-v2, medians) is what replaces it.
+  - Requests row corrected 2026-10-08: it was labelled "excluding tiles" while its desktop cell (335)
+    included 285 tile/glyph requests per `02` §4's own breakdown, and three deployed repeats put the
+    desktop total at 778 / 912 / 997 (`08` §7.3). The desktop ceiling is withdrawn, not lowered.
   - The budget is per route class, because a WebGL workstation and a login form cannot share a ceiling.
 -->
 
@@ -43,11 +50,12 @@ legitimate.
 | FCP | 1,394 / 445 · worst 5,452 ms | ≤ 1,200 ms | ≤ 1,500 ms | 1,366 / 426 ms | ≤ 1,200 ms | A already achieves 445 ms on desktop; the mobile cost is payload ahead of first paint |
 | Initial JS (transferred, first route) | **600 kB** `/`, **513 kB** `/sign-in`, 446 kB `/sources` | ≤ 200 kB | ≤ 350 kB | 1,149 kB | ≤ 700 kB | the eager preload graph is ≈327 kB brotli (02 §3); the ceiling forces route-only code out of it |
 | Total transfer (cold) | 743 / 1,299 kB · map 1,346 kB | ≤ 500 kB | ≤ 700 kB | 1,320 kB | ≤ 1,000 kB | excludes tile traffic, which is cached by the service worker (`tile-cache-v1`) and budgeted separately |
-| Requests (excluding tiles) | 42 / 335 · map 103 / 135 | ≤ 45 | ≤ 60 | — | ≤ 90 | A/desktop's 335 is tile-driven (02 §4); the non-tile count is what the graph controls |
+| Requests (total, all origins) | mobile 44 / 44 / 44 · desktop **778 / 912 / 997** (spread 28.1 % → row **REJECTED** under OPT-004's own rule) · map 103 / 135 | ≤ 45 **(mobile only)** · desktop ceiling **cannot be stated** | ≤ 60 | — | ≤ 90 | This row read "Requests (excluding tiles) — 42 / 335", but `02` §4 accounts **158 Esri + 127 `demotiles.maplibre.org` requests inside that 335**: the label never described the number. Three deployed repeats of the same route (`08` §7.3) then showed the desktop total has no stable value while the hero pulls from a tile host, so a single desktop ceiling would be a fabricated precision. Mobile repeats exactly (44, three runs) because `HeroSection.tsx:130` never mounts the map there — only mobile keeps a ceiling |
 | Long tasks | 11 / 20 (`/`), 20 (map) | ≤ 5 | ≤ 8 | 20+ | ≤ 12 | a long task is the unit TBT is made of; this is the leading indicator for interaction latency |
 | Script evaluation (`bootup-time`) | 2,319 / 4,801 ms · map 9,668 ms | ≤ 1,200 ms | ≤ 2,000 ms | 9,668 ms | ≤ 3,500 ms | the load-insensitive JS-cost measure (08 §4); this is the number a code change actually moves |
 | CSS | 321 kB raw / **27 kB brotli**, 1 file | ≤ 40 kB br | — | — | — | already compliant; budgeted only to stop it regressing |
 | Font payload | 3 families × 5+5+2 weights via Google Fonts, deferred + `display=swap` | no new families without a measured need | — | — | — | refuted as a bottleneck in 02 §6 — budgeted to prevent speculative "font optimization" |
+| Third-party tile payload, **named per host** | `server.arcgisonline.com` **156 req / 384 kB** (`/` desktop) · `services.arcgisonline.com` **48 req / 536 kB** desktop, **16 / 201 kB** mobile (`/app/map`) · `demotiles.maplibre.org` 127 req / 127 kB (`/` desktop), 2 req (`/app/map`) · `tiles.openfreemap.org` 1 req · `services6.arcgis.com` **2 req on all 22 reports** | **no host may be budgeted inside a vendor rollup** — each tile origin gets its own line, and a new tile origin requires a new row | — | — | — | Added 2026-10-08 after PERF-024: two Esri hostnames one character apart were collapsed into one "Esri ArcGIS" column in `02` §4, which hid the workstation's largest third-party payload (536 kB) from every table, ceiling and task. `06` §PERF-024, `09` §OPT-054. The `services6` line is the PERF-023 probe: constant at 2 across all 22 archived reports. |
 | DOM size | UNRESOLVED (`dom-size-insight` yielded no value in this pass) | TBD after measurement | TBD | TBD | TBD | not guessed. First run that reports it sets the baseline |
 
 ## 3. What the ceilings demand, in engineering terms

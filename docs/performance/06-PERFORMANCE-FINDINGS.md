@@ -3,11 +3,37 @@ FILE: docs/performance/06-PERFORMANCE-FINDINGS.md
 PURPOSE: Consolidated cross-site root causes. Shared architecture problems are stated once with their
   affected-page range, instead of being re-reported per route. This is the input to
   09-PERFORMANCE-IMPLEMENTATION-PLAN.md; no finding here may become a task without evidence.
-LAST-VERIFIED: 2026-10-07. Measurement evidence: artifacts/diagnostics/{metrics.tsv,by-file.tsv,diagnostics.json}
+LAST-VERIFIED: 2026-10-08. Measurement evidence: artifacts/diagnostics/{metrics.tsv,by-file.tsv,diagnostics.json}
   (reduced from 22 Lighthouse 13.5.0 reports). Code evidence: static import/behaviour trace of
   src/main.tsx, src/App.tsx, src/contexts/*, src/hooks/*, src/components/landing/*, src/registry/*,
   src/pages/app/MapPage.tsx, vite.config.ts, index.html, dist/index.html, public/sw.js.
 CHANGE NOTES:
+  - 2026-10-08 (PERF-024): added **PERF-024** — `/app/map`'s largest third-party payload (48 requests / 536 kB
+    desktop, 16 / 201 kB mobile) comes from `services.arcgisonline.com`, a host that appeared in no finding, no
+    table and no budget until today. The root cause is a reporting one: `02` §4's "Esri ArcGIS" column was a
+    vendor rollup computed from the landing reports, where the value is `server.arcgisonline.com`, so two hostnames
+    one character apart were merged and the workstation's actual tile host was invisible. Filed **P2, not P1**,
+    deliberately: the basemap is necessary functionality, and shrinking it by degrading the map is the exact
+    score-gaming this campaign prohibits. One genuine asymmetry fell out of it — `index.html:38-40` preconnects
+    `services.arcgisonline.com` but **not** `server.arcgisonline.com`, the largest fan-out in the audit (156 tiles)
+    — owned by new plan task **OPT-054**. Esri raster attribution was **not checked** and is recorded as an
+    open question inside that task's Step 0, not as a pass.
+  - 2026-10-08 (PERF-023 + register completion): added **PERF-023** (app-wide connection-health probe fetches
+    ArcGIS endpoints on the four public routes that render no consumer of it), found while recomputing `02` §4
+    per-host from the raw reports. Filed **P3** and owned by new plan task **OPT-053**. Its first draft claimed
+    "no public route consumes this context"; that was disproved before publishing — `/sources` and
+    `/sources/:sourceId` are public and do consume it (`SourcesPage.tsx:238,260`), so the finding's scope is
+    narrower than it first looked, and the obvious fix (moving the provider into `AppLayout`) would throw at
+    `ConnectionHealthContext.tsx:284-288` on two indexable pages. The probe's constancy is now measured across
+    **all 22** archived reports (exactly 2 requests on every one), not on a three-report sample. Also added the
+    missing **PERF-021** and **PERF-022** register rows: both had sections but no row, so the register
+    under-reported its own contents.
+  - 2026-10-08 (request-cost correction): **PERF-020 raised P2 → P1** and **PERF-002's request figures
+    restated** from the three deployed `baseline-v2` repeats in `08` §7.3 — PAGE-001 desktop totals
+    778 / 912 / 997 requests (743 / 877 / 962 third-party), so the single-sample "335 total / ~285 tile"
+    numbers this file carried from 2026-10-07 understate the desktop cost by ~2.3–3×. Mobile is the
+    repeatable row (44, three runs). No severity here changed except PERF-020, and it changed on a
+    measurement rather than an opinion.
   - 2026-10-08: added **PERF-022** (Google Maps key rejects an unlisted referrer → a console error on
     local-origin `/app/map` runs) from `node scripts/qa/verify-lazy-regressions.mjs http://localhost:4188`
     against `dist/`. Filed first as P2/measurement-contaminant; **downgraded to P3/developer-experience the
@@ -16,7 +42,12 @@ CHANGE NOTES:
     census could not answer was then settled directly: the deployed `/app/map` logs **zero** console errors.
     PERF-021 is unchanged apart from section order.
   - "PROVEN" = a file:line fact or a measured number. "HYPOTHESIS" = mechanism not yet demonstrated;
-    each carries the test that would prove or kill it. Nothing in this file was fixed.
+    each carries the test that would prove or kill it.
+  - **Corrected 2026-10-08:** this header previously asserted "Nothing in this file was fixed." That stopped
+    being true while the campaign was still running — PERF-021 is VALIDATED (landing CLS 0.2707 → 0.0077),
+    PERF-014 is FIXED-MEASURED (localStorage reads 35–54 → 1) and PERF-005 is FIXED-MEASURED with partial
+    attribution. The register `State` column, not this header, is the authority on which findings have shipped.
+    A blanket claim in a header that three rows below contradict is a defect, not a summary.
   - Severity is USER IMPACT × FREQUENCY × MEASURED COST ÷ IMPLEMENTATION RISK, not ease of fix.
   - PERF-000 and PERF-00A are measurement-validity findings. They come first because every other number
     depends on them.
@@ -24,9 +55,11 @@ CHANGE NOTES:
 
 # 06 · Performance Findings
 
-Scope of what follows: 4 routes measured on the deployed origin (n=1 each, mobile+desktop), 18 code-level
-root causes, 2 measurement-validity defects. Authenticated routes other than `/app/map` remain
-**UNRESOLVED** — they have never been measured, and this file does not pretend otherwise.
+Scope of what follows: 4 routes measured on the deployed origin (n=1 each, mobile+desktop), plus
+measurement-validity defects and code-level root causes. The register below is the authoritative list — counts
+are deliberately not restated here, because a prose count goes stale on every new finding (this line said "18"
+while the register reached PERF-023). Authenticated routes other than `/app/map` remain **UNRESOLVED** — they
+have never been measured, and this file does not pretend otherwise.
 
 | ID | Title | Cat. | Pages | Sev | State |
 |---|---|---|---|---|---|
@@ -51,7 +84,11 @@ root causes, 2 measurement-validity defects. Authenticated routes other than `/a
 | PERF-017 | Single-flight guard re-initialises per render and IndexedDB connections are never closed | correctness/leak | 006 + prefs | P2 | **SHIPPED, NOT MEASURED** — the code path is user-gated; a guest `/app/map` never opens `capewise_offline_db` (`09` §OPT-034 Result) |
 | PERF-018 | Generated CSS is 328 kB for a Tailwind v4 app with no `@source` bounds | bundle | all | P2 | **HYPOTHESIS** |
 | PERF-019 | Landing fetch helpers have no timeout, abort, or response cache | network | 001 | P3 | PROVEN |
-| PERF-020 | Glyphs/sprite served from MapLibre's **demo** host, preconnect-only | network/ops | 001, 006 | P2 | PROVEN |
+| PERF-020 | Glyphs/sprite served from MapLibre's **demo** host, preconnect-only | network/ops | 001, 006 | **P1** (was P2; raised 2026-10-08 on measured request cost) | PROVEN |
+| PERF-021 | Lazy third-party CSS flips a decorative absolute canvas into the document flow (landing CLS 0.2707) | render/CLS | 001 | **P1** | **VALIDATED** 0.2707 → 0.0077 — register row added 2026-10-08; the section existed without one |
+| PERF-022 | Google Maps key rejects non-allowlisted referrers → console error + Best Practices penalty | errors/best-practices | 006 (local origins only) | P3 (was P2; demoted by origin census) | **RESOLVED-AS-DEV-ONLY** — 0/22 published reports affected |
+| PERF-023 | Workstation connection-health probe fires on public routes that render no consumer of it | network/waste | 001, 002, 003, 004 (+ `/app/*` every 5 min) | P3 | PROVEN (scope corrected same day — see section) |
+| PERF-024 | Workstation basemap pulls a **fourth** Esri host — the audit's largest unregistered third-party payload | network/payload | 006 (+007 3D, story-map style) | P2 | PROVEN (host never registered before 2026-10-08) |
 
 ---
 
@@ -102,13 +139,22 @@ existing authorization tests and a re-run of the a11y/SEO probes (focus + metada
 **Measured impact** PAGE-001 desktop: `vendor-gis` (1,040 kB raw / 231 kB br) requested at priority High
 with `vendor-gis-*.css` at VeryHigh; 146 kB of it unexecuted; 335 requests of which Esri 158 +
 `demotiles.maplibre.org` 127. Mobile same route: none of it — 42 requests.
+**Corrected 2026-10-08 by three deployed repeats (`08` §7.3):** the desktop request total is **778 / 912 /
+997** (median 912, spread 28.1 % → row REJECTED), of which **743 / 877 / 962 are third-party**. So the
+"335" above was one observation of a quantity that has no stable value, and it understates the desktop cost
+by ~2.3–3×. The mobile figure is the stable one: **44 in all three repeats** (42 in the 2026-10-07 sample —
+a two-request difference, not a different page), because the mobile hero never mounts the map.
 **Root cause (proven)** `HeroSection.tsx:111` lazy-mounts `TerrainHeroMap`, which at
 `TerrainHeroMap.tsx:62` does `import * as maplibregl` (+`:63` CSS, `:64` config); the scene decision at
 `HeroSection.tsx:127-138` returns `"fallback"` under `max-width: 767px` (`:130`).
 **Proposed fix** replace the decorative hero canvas with a static/pre-rendered visual or a prefetch-on-idle
 chunk; if a live map is a product requirement, self-host its style and gate it behind interaction.
-**Benefit** removes ~285 third-party requests and the largest single chunk from the public page; FCP/SI/
-LCP on `/` desktop and the TTI floor.
+**Benefit** removes the hero's tile/glyph traffic and the largest single chunk from the public page;
+FCP/SI/LCP on `/` desktop and the TTI floor. Size of the win, stated honestly: all three repeats put the
+page's **third-party** request count at 743–962, but that total spans every external origin, and the only
+per-host split on record is the 2026-10-07 sample (Esri 158 + `demotiles` 127 = 285). So this task provably
+removes the tile-host traffic and the MapLibre module loads; how much of the larger third-party number is
+tile-originated is **UNATTRIBUTED** until the harness counts requests per host.
 **Complexity** M · **Regression risk**: this is a *brand* element — a product decision, not a pure perf
 change. Flag for owner approval; do not silently downgrade the hero. **Depends on** PERF-000, PERF-020.
 
@@ -211,6 +257,13 @@ whatever `useRef` semantics; that function does `getItem` + `JSON.parse` + `Arra
   `storyMapStyle.ts`); `index.html:33-37` deliberately offers preconnect only, so per-glyph-range `.pbf`
   requests start after style resolution — inside the 8.8 s render delay. Self-host glyphs/sprite; preload
   the two constant ranges.
+  **Severity raised P2 → P1 on 2026-10-08, on measurement.** Three deployed repeats of PAGE-001 desktop
+  counted **743 / 877 / 962 third-party requests per load** (`08` §7.3); that spread (28.1 %) is what makes
+  the landing page's desktop request count fail OPT-004's repeatability rule and is why `07` withdrew its
+  desktop ceiling. Before this, the host was flagged only as an uptime / attribution risk; it is now also
+  implicated in the measured instability. **Scope limit stated, not assumed:** 743–962 covers *all* third-party
+  origins; the per-host share belonging to `demotiles.maplibre.org` is unmeasured in the repeats, the only
+  split on record being the 2026-10-07 sample's 127 of 335.
 
 ## PERF-006, PERF-008, PERF-009, PERF-018 — remaining items
 - **PERF-006** `errors-in-console` (PAGE-001 desktop, BP 96): ≥10×
@@ -356,3 +409,128 @@ this pass; it is not a claim that every deployed route is console-clean.
 
 The same pass reproduced the identical three `NOT RENDERED` rows seen locally (`SourceManager`,
 `SpatialCommandBar`, `CoreMapViewer(3D)`) — already explained as auth/gated boundaries, not regressions.
+
+---
+
+### PERF-023 · The workstation connection-health probe runs on public routes that render no consumer of it
+
+**Category** network waste · **Severity P3** · **State PROVEN** (scope corrected the same day it was filed — see
+"Scope correction" below) · **Discovered** 2026-10-08 while recomputing `02` §4 per-host from the raw reports
+
+**Affected** PAGE-001 `/`, PAGE-002 `/sign-in`, PAGE-003 `/sign-up`, PAGE-004 `/register-tenant` — plus one
+extra probe cycle per 5 minutes of dwell on every route, including these four.
+
+**Evidence (network)** `02` §4's per-host table, recomputed from `docs/performance/artifacts/lh-page-001-*.json`
+and `lh-page-002-desktop.json`: `services6.arcgis.com` issues **2 requests / 8 kB** on `/sign-in` desktop and on
+`/` mobile — routes on which no MapLibre instance and no map layer exists. The only code in the repo that
+requests `services6.arcgis.com` outside the map is the health probe:
+`src/contexts/ConnectionHealthContext.tsx:86` (`${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}?f=json`) and `:93`
+(`zoningEndpoint}?f=json`), i.e. two of the four entries in `INITIAL_SERVICES` (`:75-104`). The other two are a
+Firestore check and `/api/health` (`:100`).
+
+**Evidence (code)** The provider is mounted above the entire route tree at `src/App.tsx:195` (closing at `:308`),
+so it exists on every route regardless of whether anything reads it. Its effect (`:234-251`) schedules
+`checkAllServices()` on `requestIdleCallback(..., { timeout: 8000 })` at mount and then re-runs the whole set on
+`setInterval(..., 5 * 60 * 1000)`. `checkAllServices` is an unconditional `Promise.all` over all four services
+(`:227`) — there is no per-route gating and no consumer check.
+
+**Root cause** A provider mounted for convenience at the app root, not for need. The probe's *payload* is small;
+the defect is that it is **unconditional**, so anonymous marketing traffic pays a third-party round trip to an
+ArcGIS host that the page never displays anything from.
+
+**Scope correction — stated because the first draft of this finding was wrong.** The finding was initially going
+to be written as "no public route consumes this context". That is false and was disproved before publishing:
+`/sources` (PAGE-005) and `/sources/:sourceId` (PAGE-007) are **inside `PublicLayout`** (`App.tsx:213,214` — no
+`RequireAuth`) and both render live consumers of it: `src/pages/SourcesPage.tsx:238` mounts
+`<ConnectionDashboard />` and `:260` a `<DataStatusBanner>`, and `src/pages/SourceDetailPage.tsx:101,107` render
+`DataStatusBanner`. So the probe **belongs** on `/sources`; the waste is confined to the four public routes that
+render neither component. This is the same class of error as the PERF-022 P2 demotion — a plausible-sounding
+"no consumer" claim that one grep overturns.
+
+**Negative check, run because the correction above showed how easy this is to get wrong.** No transitive consumer
+reaches the four affected routes: a scan of `src/components/landing/`, `src/pages/LandingPage.tsx`,
+`SignInPage.tsx`, `SignUpPage.tsx`, `RegisterTenantPage.tsx` and `src/layouts/PublicLayout.tsx` for
+`DataStatusBanner|ConnectionDashboard|ProvenanceCard|useConnectionHealth` returns **zero files**. The only other
+`DataStatusBanner` render site reachable through a wrapper is `ProvenanceCard.tsx:62-64`, and its consumers are
+`SourcesPage.tsx`, `app/ParcelDetailPage.tsx`, `app/AreaDetailPage.tsx` and
+`components/compare/LiveCompareColumn.tsx` — the last reachable only from `/app/compare` (`App.tsx:272`,
+`RequireAuth`).
+
+**Why this matters more than 8 kB — the prohibited fix.** The obvious remediation is "move
+`ConnectionHealthProvider` from `App.tsx` into `AppLayout`". **Do not do that.** `useConnectionHealth()` throws
+when the context is undefined (`ConnectionHealthContext.tsx:284-288`: `throw new Error('useConnectionHealth must
+be used within a ConnectionHealthProvider')`), and `DataStatusBanner` / `ConnectionDashboard` call it
+unconditionally (`:83`, `:52`). Removing the provider from above `PublicLayout` would therefore **crash
+`/sources` and `/sources/:sourceId`** — two publicly indexed pages, one of which (`/sources`) is the page that
+already carries PERF-004's 3.5–4.8 s TTFB. Turning a P3 network saving into a P0 white screen on an indexable
+page is exactly the trade the NO-SCORE-GAMING rule forbids. Any fix must keep the provider reachable by every
+route that consumes it.
+
+**Measured cost, bounded honestly.** 2 requests + 1 `/api/health` per load on four public routes, repeated every
+5 minutes while the tab stays open. Not claimed: any effect on LCP, TBT or CLS. These requests are issued from
+idle-time callback (`:234-251`), are 8 kB total, and no row in `08` was measured with and without them, so
+asserting a timing benefit here would be fabrication. The finding is a **request-count and third-party-dependency**
+finding, not a Core Web Vitals finding.
+
+**Proposed fix (PROPOSED, not implemented)** Gate the probe on the presence of a consumer rather than relocating
+the provider — e.g. have the effect no-op until a consumer registers with the provider (a ref-counted subscribe
+in context), so `/` and the auth pages never fetch, while `/sources` and `/app/*` behave exactly as today. This
+keeps `App.tsx:195` untouched and cannot crash a consumer. Owner: **OPT-053** in
+[09-PERFORMANCE-IMPLEMENTATION-PLAN](./09-PERFORMANCE-IMPLEMENTATION-PLAN.md).
+
+**Complexity** S · **Regression risk** M — the risk is not the network change, it is the provider/consumer
+contract; a naive move is a crash, and the ref-count must also keep `checkAllServices` manual re-check working for
+`ConnectionDashboard` (`:52`).
+
+**Validation** `02` §4 per-host recount must show `services6.arcgis.com: 0` on `/` and `/sign-in` while still
+showing `2` on `/sources`; `/app/map` unchanged; no new console errors; `test:quality` green.
+
+---
+
+### PERF-024 · The workstation's largest third-party payload sits on a host no register, budget or finding named
+
+**Category** network / payload · **Severity P2** · **State PROVEN** · **Discovered** 2026-10-08 by the same
+per-host recompute that produced PERF-023
+
+**Affected** PAGE-006 `/app/map` (both viewports); the same host is also declared for `/app/map3d`
+(`Map3DPage.tsx:248,256`) and for the landing story-map style (`storyMapStyle.ts:59,67`, which did **not**
+request tiles in any archived run — `02` §4 shows `services.arcgisonline.com = 0` on `/`).
+
+**Evidence (measured)** `02` §4, sum-asserted rows: `/app/map` desktop = **48 requests / 536 kB**,
+`/app/map` mobile = **16 requests / 201 kB** from `services.arcgisonline.com`. That is the single largest
+third-party payload on the application's most important route — roughly 4× the `demotiles.maplibre.org` cost on
+the same page and the only tile host the workstation uses at all.
+
+**Evidence (code)** The basemap picker at `MapPage.tsx:4776-4803` is **one** `<Source type="raster">` whose tile
+URL is selected by `baseMap` / `mapTheme`: `World_Imagery` (`:4781`), `World_Dark_Gray_Base` (`:4785`),
+`World_Street_Map` (`:4787`) and `World_Light_Gray_Base` (`:4788`) are all on
+`services.arcgisonline.com`; only `terrain` (`:4783`) leaves it (`tile.opentopomap.org`). A second source,
+`World_Boundaries_and_Places` labels (`:4809`), mounts **only** when `baseMap === 'hybrid'` (`:4805`).
+
+**Why the audit missed it** This is a *reporting* root cause, not a code one. `02` §4's previous column was
+labelled "Esri ArcGIS" and was computed from the **landing** reports, where the value is
+`server.arcgisonline.com`. Two Esri hosts with names one character apart were collapsed into one bucket, so the
+workstation's actual tile host was never visible in any table — and a dependency that appears in no table appears
+in no budget and no task. `07`'s third-party ceiling and `06`'s PERF-007 (vector GeoJSON) both silently excluded it.
+
+**The distinction that matters for severity**: this is **necessary functionality**, not waste. The basemap *is*
+the map. Removing it or swapping it to a placeholder to reduce a number would be the exact score-gaming the
+brief prohibits, and the picker is user-visible state (`AGENTS.md` §4 persists `baseMap`). So P2, not P1.
+
+**One real, cheap asymmetry found while filing this** — the preconnect list is inverted relative to the cost.
+`index.html:38-40` preconnects `services.arcgisonline.com` (48 tiles on one route), `services6.arcgis.com` (the
+probe, 2 tiles everywhere) and `demotiles.maplibre.org`. It does **not** preconnect
+`server.arcgisonline.com` — the host that fires **156 tile requests** on the landing page desktop
+(`02` §4). The host with the largest fan-out in the whole audit is the one with no connection warm-up.
+**PROPOSED CHANGE**: add `<link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />` beside
+`:38-40`. That is a head-only change to a tile origin already in use; it does not hide content, change rendering
+or affect a11y/SEO. It must still be measured, not assumed — `07`'s own caveat is that head hints without a
+before/after trace are decoration.
+
+**Also unresolved by this finding**: Esri World Basemap terms require visible attribution. Whether `/app/map` and
+`/app/map3d` render the required Esri/Maxar attribution string for these raster sources was **not checked** and
+is not claimed either way. It belongs to the same task, as a check before any change to the basemap sources.
+
+**Owner**: **OPT-054** in [09-PERFORMANCE-IMPLEMENTATION-PLAN](./09-PERFORMANCE-IMPLEMENTATION-PLAN.md).
+**Complexity** XS (one link element + one attribution check) · **Regression risk** XS — a preconnect to a host
+already contacted cannot break rendering; the only failure mode is a wasted connection, which is measurable.
