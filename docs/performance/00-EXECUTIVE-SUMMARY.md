@@ -191,6 +191,9 @@ for it.
 | OPT-014 | P2 | Not started | `OnboardingFlow` step dots below 44 px; only mounts under `/app/*`, so also needs OPT-003 to verify |
 | OPT-040 canonical | P2 | Blocked | `capewise.co.za` unreachable from this network — needs a second network or the owner before any value ships |
 | SEO-013 / OPT-041 | **P1** | Opened 2026-10-08 | The sitemap **is** live (deployed `web.app` serves it, `200 application/xml`, byte-identical to `public/sitemap.xml`) but all 10 `<loc>` values point at `capewise.co.za`, a host that returns no response here — so the file is probably inert. Worse: `public/sitemap.xml` is **untracked** and `robots.txt` modified, yet production already serves them, so a rebuild from a clean checkout silently reverts the fix |
+| OPT-024 / PERF-020 | **P1** (raised from P2, 2026-10-08) | Not started | Glyphs/sprite are served from MapLibre's **demo** host. Three deployed repeats put `/` desktop at 743 / 877 / 962 **third-party** requests per load (`08` §7.3) — a 28.1 % spread that makes the desktop request count unrepeatable, so `07` withdrew its desktop request ceiling. The per-host share owned by this finding is **not** yet measured (the repeats classify by origin type, not host); claiming a request-count win here requires the harness to count per host first |
+| OPT-053 / PERF-023 | **P3** | Not started | The connection-health probe runs on every route. `services6.arcgis.com` issues exactly **2 requests on all 22** archived reports — including `/`, `/sign-in`, `/sign-up` and `/register-tenant`, which render no consumer of it. 8 kB per load, re-issued every 5 min. Low value, but the interesting part is the trap: the obvious fix (moving the provider into `AppLayout`) **throws** on `/sources`, a public route that does consume it, so the task records the prohibited approach explicitly |
+| OPT-054 / PERF-024 | **P2** | Not started | `/app/map`'s largest third-party payload — 48 requests / **536 kB** desktop (16 / 201 kB mobile) — comes from `services.arcgisonline.com`, a host absent from every finding, table and ceiling until 2026-10-08, because `02` §4 merged it into a vendor rollup computed from the landing reports. Filed P2, not P1: the basemap is the product, and shrinking it by degrading the map is score-gaming. Sub-finding: `index.html:38-40` preconnects this host but **not** `server.arcgisonline.com`, which fans out 156 tiles on `/`. Esri raster attribution is **unchecked** and gates this task's priority |
 | OPT-047 / SEO-012 | P2 | Not started | needs an owner decision on the card interaction |
 | PERF-005 | **P0/P1** | **Pointer was missing, now owned — and now shipped** | Map workstation blocks the main thread through first commit. The coverage sweep found this registered at the campaign's highest performance severity but cited by **no task** — its substance was OPT-034, rated P2. OPT-034 now cites it, is re-prioritised to P1, and **was implemented and measured on 2026-10-08**: map-session `localStorage` reads went 35–54 → **1** at load and +7–13 → **+0** per 10 forced re-renders (`11` §OPT-034, `09` §OPT-034). The IndexedDB/shared-guard halves of that task are shipped but **not runtime-verified**: a guest `/app/map` never opens that database |
 | PERF-004 | P1 | Deferred deliberately | `/sources` TTFB 3.5–4.8 s on the deployed host. Its own register status is **HYPOTHESIS**; testing it needs field/infra data from the Azure host, not a code change. No task assigned, by decision rather than by oversight |
@@ -242,10 +245,43 @@ task. That had never been checked mechanically, so it was: for all 56 declared I
 | `SEO-011` | P3 | Genuinely unassigned. Registered; latent while SEO-001 canonicalises everything |
 | `PERF-021`, `PERF-022` | P3 | **Not defects.** `06` declares 21 findings as table rows but these two as `###` sections, so a table scan misses them. The checker was wrong, not the document; `PERF-022` is intentionally taskless |
 
+**Second failure mode the sweep could not see: a citation to the *wrong* task.** The check was
+declare-and-cite, so any pointer that exists passes — even a false one. Found 2026-10-08 while re-reading
+`09`: the PERF-021 residual (webfont metric swap on `/`) was assigned to "the **OPT-024**/`size-adjust` work
+item", but OPT-024 self-hosts **MapLibre glyph/sprite** assets — a different subsystem from document webfonts.
+`grep -rn "size-adjust" docs/performance/` returned exactly one hit: that sentence. So the residual had no
+owner, and the named remedy is not implementable as written — `size-adjust` needs an `@font-face` rule we
+control, and there is none (no `@font-face` in `src/`, no font files in the repo; `index.html:41-43` pulls
+three Google font families with `display=swap`). Corrected in `09` §OPT-021, where it is now recorded as an
+**accepted residual**: desktop 0.0077 / mobile 0.0104 are already inside `07`'s ≤ 0.10 budget, and this
+campaign's own rule is to avoid font surgery when fonts are not the bottleneck. Closure-type lesson: a
+coverage checker that only asks *"is it cited?"* measures citation, not correctness.
+
 **Retracted in the same pass.** This section first read *"orphans printed: none after the corrections"*. That was
 generalised from the SEO-only output and was false — re-running across all three families printed five gaps. The
 correction is the point: a coverage claim is a measurement, and I published it before measuring, for the third
 time in this campaign.
+
+**Third failure mode, found while fixing the first two: a measurement whose subject was never identified (2026-10-08).**
+Two defects, same root: *what was actually being measured was never pinned down.*
+
+1. `09` OPT-004's command omitted `--routes`, so it silently took the harness default — `routes.json`, all 8 rows of
+   which are `http://127.0.0.1:4173/…`, the **secondary** target — to re-baseline a table published from the
+   **deployed** host. Three passes were dispatched at the wrong subject before I read the file.
+2. Having found that, I asserted "no deploy was run, so deployed is still the §2 build" and published it — then
+   measured it. Deployed CSS and freshly-built CSS are the **same hash** (`index-BTkAmk6g.css`), so a deploy had in
+   fact happened after §2, and `baseline-v2` is a baseline of a *different build* than the one §2 recorded.
+
+| What the campaign had assumed | What a 2-command probe showed |
+|---|---|
+| "the deployed target" names a stable subject | the subject moved mid-campaign and nothing recorded where |
+| "the route matrix is fixed, per the harness note" | the fixed matrix described the wrong host |
+| "before/after numbers are comparable" | comparability rested on prose, not on a build hash |
+
+**The durable control:** every measurement table now states the entry-JS and CSS asset hashes it measured
+(`08` §1 "Build identity"), and any command that selects a subject must name it explicitly
+(`--routes docs/performance/artifacts/routes-deployed.json`). A citation checker can verify that an ID exists; only
+a build hash verifies that two numbers describe the same thing. Full record: `08` §7.2.
 
 **Lesson:** a register is only trustworthy if it is *checked*, not if it is *written*. Prose that cites the wrong
 ID is worse than prose that cites none, because it closes the gap visually while leaving the finding ownerless.

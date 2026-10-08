@@ -3,10 +3,29 @@ FILE: docs/performance/02-BUNDLE-ANALYSIS.md
 PURPOSE: Rank what the production build actually ships, what each route is forced to download, and which
   dependencies are paying for pages that do not use them. Evidence for PERF-001…PERF-004 in
   06-PERFORMANCE-FINDINGS.md.
-LAST-VERIFIED: 2026-10-07 against a fresh `vite build --outDir dist-perf` (Vite ^8.3.1, rolldown runtime),
-  byte sizes measured with node:zlib on dist-perf/assets, and per-route request/unused-JS data extracted
-  from artifacts/lh-page-00{1,2,5,8}-*.json via scripts/qa/perf-extract.mjs.
+LAST-VERIFIED: 2026-10-08 for §4 (per-host tables recomputed from all 22 `artifacts/lh-page-*.json` full reports,
+each row sum-asserted against its own total); 2026-10-07 for bundle sizes, against a fresh
+`vite build --outDir dist-perf` (Vite ^8.3.1, rolldown runtime), byte sizes measured with node:zlib on
+dist-perf/assets, and per-route request/unused-JS data extracted from artifacts/lh-page-00{1,2,5,8}-*.json via
+scripts/qa/perf-extract.mjs.
 CHANGE NOTES:
+  - 2026-10-08 (§4 rewritten twice in one day; the second rewrite corrected the first): §4 is now a per-host
+    table across **four** distinct routes (`/`, `/sign-in`, `/sources`, `/app/map`), every row sum-asserted.
+    Three new facts came out of it. (1) **PERF-023** — `services6.arcgis.com` issues exactly 2 requests on
+    **all 22** archived reports, on map-less routes included, which proves the connection-health probe is
+    unconditional (`ConnectionHealthContext.tsx:86,93`, provider at `App.tsx:195`). (2) **PERF-024** — the
+    workstation's largest third-party payload, `services.arcgisonline.com` 48 req / 536 kB desktop, had never
+    appeared in this file, because the old "Esri ArcGIS" column was a **vendor rollup computed from the landing
+    reports** and silently merged two hostnames one character apart (`server.` vs `services.arcgisonline.com`).
+    (3) `/app/map` rows were restored, not withdrawn: an earlier draft of this rewrite claimed they were
+    unrecoverable because `lh-page-006-mobile.json` does not exist — true, but irrelevant, because `/app/map`
+    is archived as `lh-page-008-*.json`. **All 22 `lh-page-*.json` are full reports carrying
+    `network-requests`.** The lesson is the one `01` §8 already teaches: identify evidence by route, never by
+    filename number.
+  - §4's request counts are **n = 1** and now known to understate: three deployed repeats of PAGE-001
+    desktop measured 778 / 912 / 997 requests (743 / 877 / 962 third-party), 28.1 % spread — see
+    08-LIGHTHOUSE-BASELINE.md §7.3. The desktop rows in §4 are kept as the observation they were, with
+    that correction attached; the mobile row is the one that repeats.
   - Sizes are stated three ways (raw / gzip / brotli) because Firebase Hosting negotiates on
     `accept-encoding` (observed `vary: x-fh-requested-host, accept-encoding`); comparing a raw number to
     a transferred number is how bundle audits usually lie to themselves.
@@ -123,16 +142,68 @@ removing turf**; use the landing rows.
 
 ## 4. Third-party request cost (from `network-requests` entities)
 
-| Route | Esri ArcGIS | maplibre.org | Google Fonts | Other Google | web.app (self) | total reqs |
-|---|---|---|---|---|---|---|
-| PAGE-001 `/` desktop | **158** | **127** | 4 | 4 | 34 | 335 |
-| PAGE-001 `/` mobile | 2 | **0** | 4 | 4 | 25 | 42 |
-| PAGE-002 `/sign-in` desktop | 2 | 0 | 4 | 4 | 21 | 38 |
-| PAGE-006 `/app/map` mobile | 18 | 2 | 4 | 4 | 66 | 103 |
+| Route (final path) | `services6.arcgis.com` (probe) | `server.arcgisonline.com` | `services.arcgisonline.com` | `demotiles.maplibre.org` | `tiles.openfreemap.org` | Google family | CapeWise origins | other | **total** |
+|---|---|---|---|---|---|---|---|---|---|
+| `/` desktop | 2 | **156** (384 kB) | 0 | **127** (127 kB) | **1** | 11 (142 kB) | 37 (1 065 kB) | 1 | **335** ✓ |
+| `/` mobile | 2 | 0 | 0 | **0** | 0 | 11 (143 kB) | 28 (689 kB) | 1 | **42** ✓ |
+| `/sign-in` desktop | 2 | 0 | 0 | 0 | 0 | 11 (143 kB) | 24 (602 kB) | 1 | **38** ✓ |
+| `/sign-in` mobile | 2 | 0 | 0 | 0 | 0 | 11 (143 kB) | 24 (602 kB) | 1 | **38** ✓ |
+| `/sources` desktop | 2 | 0 | 0 | 0 | 0 | 11 (143 kB) | 28 (629 kB) | 2 ᶠ | **43** ✓ |
+| `/sources` mobile | 2 | 0 | 0 | 0 | 0 | 11 (142 kB) | 28 (628 kB) | 2 ᶠ | **43** ✓ |
+| `/app/map` desktop | 2 | 0 | **48** (536 kB) | 2 (18 kB) | 0 | 12 (143 kB) | 69 (1 272 kB) | 2 | **135** ✓ |
+| `/app/map` mobile | 2 | 0 | **16** (201 kB) | 2 (45 kB) | 0 | 12 (143 kB) | 69 (1 273 kB) | 2 | **103** ✓ |
 
-Two things fall out of this table — both now traced to code:
+Recomputed 2026-10-08 from the raw `network-requests` items of all 22 archived reports (`perf-matrix`'s
+`originSummary` cannot answer this — it buckets by entity kind, not host). Every row was checked with a
+programmatic column-sum assertion (`sum == total`, shown as ✓); the "Google family" column is
+`fonts.googleapis.com` + `fonts.gstatic.com` + `firestore.googleapis.com` + `apis.google.com` +
+`www.googleapis.com`, and "CapeWise origins" is `*.web.app` + `*.firebaseapp.com` +
+`*.azurewebsites.net`. ᶠ = `www.transparenttextures.com` 1 + `(non-host)` 1.
+
+**The previous version of this table was wrong in four ways, all now fixed:**
+
+1. **Its columns did not sum to its own total.** `158 + 127 + 4 + 4 + 34 = 327`, not 335. Eight requests per
+   desktop load were unaccounted for, and the row looked plausible anyway. Every row here is sum-asserted.
+2. **A third tile/vector host was missing entirely: `tiles.openfreemap.org`.** The hero style declares
+   `openfreemap-buildings` at `TerrainHeroMap.tsx:331-333` (`url: 'https://tiles.openfreemap.org/planet'`),
+   consumed by layers at `:365` and `:437`. So the desktop hero depends on **three** external map hosts, not
+   two. It is 1 request, so the *cost* is negligible; the *dependency* is the finding.
+3. **"Esri ArcGIS 158" was a vendor rollup of two hosts** (`server.arcgisonline.com` 156 +
+   `services6.arcgis.com` 2). Splitting it is what exposed PERF-023 below.
+4. **NEW — the largest third-party dependency on the workstation was not in this file at all.**
+   `/app/map` pulls **48 requests / 536 kB (desktop)** and **16 requests / 201 kB (mobile)** from
+   `services.arcgisonline.com` — a host that appears in **no** register, **no** budget row and **no** finding
+   in `06`, because `02` §4 previously collapsed "Esri ArcGIS" into one column and that column was computed
+   from the *landing* reports. Note it is a different host from the one the hero uses: the landing page pulls
+   `server.arcgisonline.com`, the workstation pulls `services.arcgisonline.com`. Recorded as **PERF-024**.
+
+**Why `services6.arcgis.com` appears on routes that render no map** — 2 requests occur on **every one of the 22
+archived reports**, on `/`, `/sign-in`, `/sources` and `/app/map` alike. That constancy is the proof: the producer
+is not the hero and not the workstation map, it is the connection-health probe,
+`ConnectionHealthContext.tsx:86,93`, whose provider is mounted app-wide at `App.tsx:195` and whose idle-time
+effect at `:234-251` re-runs the whole set every 5 minutes. Recorded as **PERF-023** in
+[06-PERFORMANCE-FINDINGS](./06-PERFORMANCE-FINDINGS.md), owned by **OPT-053** in
+[09-PERFORMANCE-IMPLEMENTATION-PLAN](./09-PERFORMANCE-IMPLEMENTATION-PLAN.md). The scope limit matters: `/sources`
+and `/sources/:sourceId` are public routes that *do* consume this context (`SourcesPage.tsx:238,260`), so it is
+waste only on `/`, `/sign-in`, `/sign-up` and `/register-tenant`.
+
+**Correction to a claim this rewrite first made, then disproved.** An earlier draft of this section said the
+`/app/map` row had to be withdrawn because its source report was no longer on disk, citing
+`artifacts/lh-page-006-mobile.json`. That was an artifact-*number* assumption, not a check. The file simply is not
+named after the canonical PAGE id: `/app/map` is archived as **`lh-page-008-{desktop,mobile}.json`**, and all 22
+`lh-page-*.json` files are full reports carrying `network-requests`. So nothing was lost, the row is restorable,
+and it is restored above. This is the exact failure mode `01-ROUTE-INVENTORY.md` §8 warns about — **match evidence
+by route, never by number** — and this session walked into it anyway. The `ls` of `artifacts/` is the check that
+settles it; run it before declaring any evidence unrecoverable.
+
+Two things fall out of this table — both traced to code:
 
 1. A marketing page fires **285 tile requests to two third-party hosts** on a desktop viewport.
+   **Corrected 2026-10-08: 285 is one sample, and it understates the cost.** Three deployed repeats of
+   PAGE-001 desktop measured **743 / 877 / 962 third-party requests** per load (`08` §7.3), with a 28.1 %
+   spread that fails OPT-004's own repeatability rule. Treat every number in the desktop row above as a
+   single observation of a fan-out that has no stable value while the hero pulls live tiles; the mobile row
+   is the one that repeats (44 across all three runs) because the mobile hero never mounts the map.
    The producer is the hero, not the proof card: `src/components/landing/HeroSection.tsx:111` lazily
    mounts `TerrainHeroMap`, which at `src/components/landing/TerrainHeroMap.tsx:62` does
    `import * as maplibregl` (plus `:63` `maplibre-gl.css`, `:64` config). The style behind it points

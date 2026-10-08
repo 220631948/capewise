@@ -33,9 +33,26 @@
  *   - OPT-003: --profile points Chrome at a persistent user-data-dir. Firebase Auth
  *     keeps the session in IndexedDB, which a Playwright storageState does NOT capture,
  *     so profile reuse — not cookie replay — is the only working authenticated path.
+ *   - OPT-004 (2026-10-08): a detached Lighthouse rejection used to kill the whole
+ *     matrix. The awaited chain has always had a try/catch and a 2-try retry, but the
+ *     `checkForQuiet` poll rejects a promise NOBODY awaits, so it reached Node's
+ *     default handler and terminated the process mid-run (see 08 §7). Three guards now:
+ *     a process-level `unhandledRejection` recorder, a wall-clock `--run-timeout-ms`
+ *     cap per run (a rejected-but-never-awaited chain can otherwise hang forever), and
+ *     `failedRuns` + `wantedRuns` on every row so a median built from fewer runs than
+ *     asked for is visible instead of implied.
  * AI AGENT NOTES:
+ *   - The --routes file decides WHICH SUBJECT you are measuring, and the default
+ *     (routes.json) is the LOCAL preview on 127.0.0.1:4173. The published baseline in
+ *     docs/performance/08 §2 is the DEPLOYED host, whose matrix is routes-deployed.json.
+ *     Passing no --routes therefore re-baselines the wrong subject (this happened; see
+ *     08 §7.2). Before any run, echo the origin of the file you are using and match it to
+ *     the table you intend to compare against.
  *   - Never edit the route list mid-campaign: baseline and after must be the same
  *     matrix, or the comparison is invalid. Add a new tag instead.
+ *   - The `unhandledRejection` handler records, it does not hide: every capture is
+ *     written to the summary and counted in the `errored` rows. Do not extend it to
+ *     swallow errors silently.
  *   - Authenticated routes need a storage-state cookie file that is never committed;
  *     pass --cookie-file and the script keeps it out of every artifact.
  *   - Routes marked "auth":"session" are SKIPPED when no --profile is supplied; a
@@ -66,9 +83,32 @@ const REQUIRE_LANDED = Number(arg('require-landed', 0)) === 1;
 const PROFILE = arg('profile', '');
 const MAX_LOAD_RATIO = Number(arg('max-load-ratio', 0.5));
 const QUIET_TIMEOUT_MS = Number(arg('quiet-timeout-ms', 300000));
+// OPT-004: generous on purpose — 25s is the navigation budget, not the whole audit.
+const RUN_TIMEOUT_MS = Number(arg('run-timeout-ms', 180000));
 const CRITICAL = new Set(JSON.parse(await fs.readFile(arg('critical', 'docs/performance/artifacts/critical.json'), 'utf8')));
 
 const num = (x) => (typeof x === 'number' ? x : Number.NaN);
+
+/**
+ * OPT-004. Lighthouse rejects some internal promises (the `checkForQuiet` poll among
+ * them) without those promises being part of the awaited chain, so a per-run try/catch
+ * never sees them and Node's default handler terminates the whole matrix mid-run.
+ * Record each one and keep going: the run it belonged to is already accounted for by
+ * the wall-clock timeout below, so nothing is silently lost — every capture lands in
+ * the summary and is counted on stderr at the end.
+ */
+const detachedErrors = [];
+process.on('unhandledRejection', (reason) => {
+  const e = reason instanceof Error ? reason : new Error(String(reason));
+  const record = {
+    at: new Date().toISOString(),
+    message: e.message,
+    protocolMethod: e.protocolMethod ?? null,
+    stack: (e.stack || '').split('\n').slice(0, 6).join('\n'),
+  };
+  detachedErrors.push(record);
+  process.stderr.write(`  ~ unhandled rejection recorded (${detachedErrors.length}): ${record.message.slice(0, 100)}\n`);
+});
 
 /**
  * OPT-001. `throttlingMethod: 'simulate'` fakes network and CPU speed but cannot
@@ -118,12 +158,47 @@ function median(xs) {
   return { value: m, min: v[0], max: v[v.length - 1], spread: v[v.length - 1] - v[0], n: v.length };
 }
 
-async function runOne(url, formFactor, { warm = false, profile = '' } = {}) {
+/**
+ * Count requests per host. `resource-summary` (saved as originSummary) buckets by ENTITY KIND, so it can
+ * say "743 third-party requests" but cannot say how many came from one host — the split OPT-023/OPT-024
+ * need to claim a request-count benefit at all (docs/performance/08 §7.3).
+ */
+function requestsByHost(items, pageUrl) {
+  let pageHost = null;
+  try {
+    pageHost = new URL(pageUrl).host;
+  } catch {
+    pageHost = null;
+  }
+  const byHost = new Map();
+  for (const r of items || []) {
+    let host = null;
+    try {
+      host = new URL(r.url).host || null;
+    } catch {
+      host = null;
+    }
+    const key = host || '(non-host)';
+    const row = byHost.get(key) || { host: key, count: 0, kb: 0, firstParty: pageHost !== null && host === pageHost };
+    row.count += 1;
+    row.kb += (r.transferSize || 0) / 1024;
+    byHost.set(key, row);
+  }
+  return [...byHost.values()]
+    .map((row) => ({ ...row, kb: Math.round(row.kb) }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 15);
+}
+
+async function runOne(url, formFactor, { warm = false, profile = '' } = {}, handles = []) {
   const chromeFlags = ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'];
   // OPT-003: a persistent profile is the only way to carry a Firebase Auth session
   // (IndexedDB) into the Lighthouse navigation; cookies alone are not the session.
   if (profile) chromeFlags.push(`--user-data-dir=${path.resolve(profile)}`);
   const chrome = await chromeLauncher.launch({ chromeFlags });
+  // OPT-004: publish the handle so the timeout path can kill Chrome even though this
+  // function's own `finally` will not run until the abandoned await settles.
+  handles.push(chrome);
   try {
     if (warm) {
       // Prime the HTTP cache with a real load, then audit without resetting storage so
@@ -244,6 +319,7 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}) {
         .map((r) => ({ url: (r.url || '').replace(/^https?:\/\/[^/]+/, '').slice(0, 90), kb: Math.round((r.transferSize || 0) / 1024), type: r.resourceType, cacheTtl: r.cacheLifetimeMs ?? null }))
         .sort((a2, b2) => b2.kb - a2.kb).slice(0, 15),
       originSummary: lhr.audits['resource-summary']?.details?.items?.map((i) => ({ kind: i.label, count: i.requestCount, kb: Math.round(i.size / 1024) })) || [],
+      requestsByHost: requestsByHost(lhr.audits['network-requests']?.details?.items || [], lhr.finalDisplayedUrl),
     };
   } finally {
     await chrome.kill();
@@ -253,14 +329,27 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}) {
 async function runWithRetry(url, formFactor, opts, tries = 2) {
   let last;
   for (let t = 1; t <= tries; t++) {
+    const handles = [];
+    let timer;
     try {
-      return await runOne(url, formFactor, opts);
+      // OPT-004: wall-clock cap. A run whose awaited chain never settles (Chrome gone,
+      // poll promise rejected out-of-band) would otherwise hang the matrix forever.
+      // Losing the race does not cancel the work, so `handles` is killed explicitly here.
+      const guard = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(
+          `RUN TIMEOUT after ${RUN_TIMEOUT_MS}ms — page never settled; recorded as errored, NOT as slow`)),
+        RUN_TIMEOUT_MS);
+      });
+      return await Promise.race([runOne(url, formFactor, opts, handles), guard]);
     } catch (e) {
       last = e;
       // Chrome frequently reports "navigated or closed" when an SPA redirects or a
       // WebGL canvas restarts the target; one retry keeps the matrix complete.
       process.stderr.write(`     retry ${t}/${tries} after: ${String(e.message).slice(0, 90)}\n`);
       await new Promise((r) => setTimeout(r, 2500));
+    } finally {
+      clearTimeout(timer);
+      for (const c of handles) { await Promise.resolve(c.kill()).catch(() => {}); }
     }
   }
   throw last;
@@ -291,6 +380,7 @@ for (const route of routes) {
   }
   for (const formFactor of ['mobile', 'desktop']) {
     const runs = [];
+    const failedRuns = [];
     const wanted = CRITICAL.has(route.id) ? REPEATS : Math.min(2, REPEATS);
     for (let i = 1; i <= wanted; i++) {
       process.stderr.write(`  ${route.id} ${formFactor} run ${i}/${wanted}\n`);
@@ -299,6 +389,7 @@ for (const route of routes) {
         host = await waitForQuietHost(`${TAG}/${route.id}/${formFactor}/${i}`);
       } catch (e) {
         process.stderr.write(`  !! ${route.id} ${formFactor} run ${i} aborted: ${e.message}\n`);
+        failedRuns.push({ run: i, stage: 'host-gate', message: e.message, host: null });
         continue;
       }
       try {
@@ -310,14 +401,24 @@ for (const route of routes) {
         );
       } catch (e) {
         process.stderr.write(`  !! ${route.id} ${formFactor} run ${i} failed: ${e.message}\n`);
+        failedRuns.push({ run: i, stage: 'lighthouse', message: e.message, host });
       }
     }
-    if (!runs.length) { rows.push({ ...route, formFactor, error: 'all runs failed or host never went quiet' }); continue; }
+    if (!runs.length) {
+      rows.push({ ...route, formFactor, wantedRuns: wanted, runs: 0, failedRuns,
+        error: 'all runs failed or host never went quiet' });
+      continue;
+    }
     const landed = [...new Set(runs.map((r) => bounceOf(route.url, r.finalUrl)).filter(Boolean))];
     const med = (get) => median(runs.map(get));
     rows.push({
       id: route.id, route: route.route, label: route.label, auth: route.auth, formFactor,
       runs: runs.length,
+      wantedRuns: wanted,
+      failedRuns,
+      // A median from fewer runs than the row asked for is a different claim from one
+      // built from the full set; say so in the data instead of in a footnote.
+      short: runs.length < wanted,
       requested: new URL(route.url).pathname,
       landed: landed.length ? landed.join(',') : new URL(runs[0].finalUrl).pathname,
       bounced: landed.length > 0,
@@ -348,7 +449,8 @@ for (const route of routes) {
     const last = rows.at(-1);
     console.log(`${route.id} ${formFactor}: perf=${last.perf?.value ?? '-'} lcp=${Math.round(last.lcp?.value ?? 0)}ms `
       + `tbt=${Math.round(last.tbt?.value ?? 0)}ms cls=${last.cls?.value ?? '-'}`
-      + `${last.bounced ? ` BOUNCED→${last.landed}` : ''} load1=${last.hostLoad1.toFixed(1)}`);
+      + `${last.bounced ? ` BOUNCED→${last.landed}` : ''} load1=${last.hostLoad1.toFixed(1)}`
+      + `${last.short ? ` [SHORT ${last.runs}/${last.wantedRuns}]` : ''}`);
   }
 }
 
@@ -356,20 +458,33 @@ const summaryDir = 'docs/performance/artifacts';
 await fs.mkdir(summaryDir, { recursive: true });
 const bouncedRows = rows.filter((r) => r.bounced);
 const skipped = rows.filter((r) => r.formFactor === 'skipped');
+const errored = rows.filter((r) => r.runs === 0);
+const shortRows = rows.filter((r) => r.short);
 const summary = {
   tag: TAG,
   generated: new Date().toISOString(),
   repeats: REPEATS,
   cache: CACHE,
+  runTimeoutMs: RUN_TIMEOUT_MS,
   profile: PROFILE ? '<persistent user-data-dir, not recorded>' : null,
   routes: routes.length,
   maxLoadRatio: MAX_LOAD_RATIO,
   cores: CORES,
+  // OPT-004: rejections that never reached an await are part of the record, not noise.
+  detachedErrors,
   rows,
 };
 await fs.writeFile(path.join(summaryDir, `lighthouse-${TAG}.json`), JSON.stringify(summary, null, 1));
 console.log(`\nwrote ${summaryDir}/lighthouse-${TAG}.json (${rows.length} route/device rows)`);
 if (skipped.length) console.log(`skipped ${skipped.length} row(s): auth=session routes need --profile`);
+if (errored.length) console.warn(`ERRORED ${errored.length} row(s) have zero usable runs — never table these`);
+if (shortRows.length) {
+  console.warn(`SHORT ${shortRows.length} row(s) mediate fewer runs than wanted: ` +
+    shortRows.map((r) => `${r.id}/${r.formFactor} ${r.runs}/${r.wantedRuns}`).join(', '));
+}
+if (detachedErrors.length) {
+  console.warn(`DETACHED ${detachedErrors.length} unhandled rejection(s) survived without aborting the matrix`);
+}
 if (bouncedRows.length) {
   console.warn(`WARN ${bouncedRows.length} row(s) landed elsewhere: ` +
     bouncedRows.map((r) => `${r.id}/${r.formFactor} ${r.requested} → ${r.landed}`).join(', '));
@@ -379,4 +494,5 @@ if (REQUIRE_LANDED && bouncedRows.length) {
     'These numbers cannot go in any table.');
   process.exit(2);
 }
+if (errored.length) process.exitCode = 3;
 
