@@ -1,0 +1,70 @@
+{
+  "file": "docs/performance/artifacts/hero-map/dem-endpoint-probe-2026-10-08.json",
+  "purpose": "Reproducible evidence for PERF-025 / OPT-055: the demotiles terrain pyramid is region-limited, so correcting the hero DEM source's tile template alone cannot deliver elevation over Cape Town.",
+  "last-verified": "2026-10-08T18:50+02:00",
+  "method": "curl -s -o /tmp/x -w 'http=%{http_code} type=%{content_type} len=%{size_download} time=%{time_total}' --max-time 20 <url>  (run from this host; repeat timings are single-shot, not medians)",
+  "subject-coordinates": { "cape-town": [18.4241, -33.9249], "note": "tile indices computed with the standard Web-Mercator formulas in node; z/x/y shown per tile" },
+  "defect": {
+    "file": "src/components/landing/TerrainHeroMap.tsx",
+    "lines": "370-374",
+    "declaration": "demotiles-terrain: { type: 'raster-dem', tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json'], tileSize: 256 }",
+    "why-it-fails": "a raster-dem `tiles` array must contain a {z}/{x}/{y} template; this holds the source's own TileJSON manifest, so every tile response is a JSON document that the image decoder rejects",
+    "measured-consequence": "19 x 'The source image could not be decoded' vs 0 on the identical arm using a real template (ab33-demgate.json)"
+  },
+  "manifest": {
+    "url": "https://demotiles.maplibre.org/terrain-tiles/tiles.json",
+    "http": 200,
+    "content-type": "application/json; charset=utf-8",
+    "bytes": 641,
+    "tiles": ["https://demotiles.maplibre.org/terrain-tiles/{z}/{x}/{y}.png"],
+    "minzoom": 0,
+    "maxzoom": 12,
+    "bounds": [-180, -85.05112877980659, 180, 85.0511287798066],
+    "verdict": "the manifest's own bounds/maxzoom advertisement is FALSE for this pyramid"
+  },
+  "demotiles-probes": [
+    { "tile": "0/0/0", "http": 200, "content-type": "image/png", "bytes": 1907 },
+    { "tile": "3/4/2", "http": 200, "content-type": "image/png", "bytes": 2617 },
+    { "tile": "4/8/5", "http": 200, "content-type": "image/png", "bytes": 4151, "note": "approx (0E, 55.8N) - a European demo tile" },
+    { "tile": "4/0/0", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "4/4/4", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "4/8/9 (Cape Town)", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "4/15/15", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "5/1/1", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "5/8/9", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "5/16/16", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "5/17/19 (Cape Town)", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "5/31/31", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "11/1051/730 (Mont Blanc demo area)", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "12/2102/1461 (Mont Blanc demo area)", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "12/2257/2458 (Cape Town)", "http": 404, "content-type": "text/html", "bytes": 9379 },
+    { "tile": "13/4515/4917 (Cape Town)", "http": 404, "content-type": "text/html", "bytes": 9379 }
+  ],
+  "demotiles-conclusion": "only a handful of coarse z0-z4 tiles exist; every z>=5 tile attempted 404s, in Cape Town AND in the Mont Blanc demo area. No correct {z}/{x}/{y} template against this host can produce relief over the region the product depicts.",
+  "alternative-candidate": {
+    "name": "Mapzen / AWS terrain tiles (terrarium encoding), keyless",
+    "template": "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png",
+    "maplibre-requirements": "type 'raster-dem' + encoding 'terrarium' + tileSize 256",
+    "cape-town-probes": [
+      { "tile": "8/35/38", "http": 200, "content-type": "image/png", "bytes": 91873, "seconds": 1.566983 },
+      { "tile": "9/70/77", "http": 200, "content-type": "image/png", "bytes": 72872, "seconds": 1.623668 },
+      { "tile": "10/564/614", "http": 200, "content-type": "image/png", "bytes": 71636, "seconds": 1.407937 },
+      { "tile": "11/1128/1229", "http": 200, "content-type": "image/png", "bytes": 32031, "seconds": 1.150435 },
+      { "tile": "12/2257/2458", "http": 200, "content-type": "image/png", "bytes": 31741, "seconds": 1.203688 },
+      { "tile": "13/4515/4917", "http": 200, "content-type": "image/png", "bytes": 39298, "seconds": 1.192712 },
+      { "tile": "14/9030/9834", "http": 200, "content-type": "image/png", "bytes": 81059, "seconds": 1.392968 },
+      { "tile": "15/18061/19669", "http": 200, "content-type": "image/png", "bytes": 68631, "seconds": 1.460968 }
+    ],
+    "cost-warning": "working != free. The campaign separately measured 237-347 DEM tile requests at the hero's shipped camera (ab32-arms.json, ab33-demgate.json). Hundreds of 32-92 KB tiles would be a landing-page payload regression worse than today's broken-but-empty state, so the source choice must be settled by measured request count + transferred bytes per variant (OPT-055 Step 2 / ab43), not by availability."
+  },
+  "scope": {
+    "second-instance-check": "src/components/landing/storyMapStyle.ts:72-78 declares the same host CORRECTLY (type raster-dem + url manifest + maxzoom 14), but that module is DEAD: a grep for 'storyMapStyle|buildKeylessLandingStyle' across src/ matches that file only. No route builds that style, so it is not a second live instance. It additionally over-declares maxzoom 14 against a pyramid that does not reach z5.",
+    "not-claimed": "no bundle-size claim is made for the dead module (an unreferenced module is expected to be tree-shaken; not measured)"
+  },
+  "bounds": [
+    "single-shot curl timings from one Kali host on one network; not medians, not throttled, not the deployed origin",
+    "one transient batch of these probes returned http=000 (no connection); re-run returned 200, so 000 is treated as a local network artifact and not as evidence about the host",
+    "404 bodies were confirmed HTML by content-type and by `file` on a saved copy",
+    "no variant has been built or shipped yet; this file records endpoint facts only"
+  ]
+}
