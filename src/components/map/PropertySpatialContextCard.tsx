@@ -347,7 +347,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       {/* Sentinel-2 Earth Observation & Environmental Intelligence Card */}
       <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2.5">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+          <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
             <Trees className="w-4 h-4" />
             <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
               Earth Observation (Sentinel-2 STAC 10m)
@@ -357,7 +357,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <div className="flex items-center gap-1.5">
               <span className={cn(
                 'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                eo.lifecycleStatus === 'LIVE' ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                eo.lifecycleStatus === 'LIVE' ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400' :
                 eo.lifecycleStatus === 'RECENT' ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
                 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
               )}>
@@ -365,7 +365,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </span>
               <span className={cn(
                 'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
-                eo.canopyHealthRating === 'EXCELLENT' ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                eo.canopyHealthRating === 'EXCELLENT' ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400' :
                 eo.canopyHealthRating === 'MODERATE' ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
                 eo.canopyHealthRating === 'SPARSE' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
                 'bg-rose-500/20 text-rose-700 dark:text-rose-400'
@@ -552,7 +552,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         {/* 4. Transit Accessibility (OSM) */}
         <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
               <Bus className="w-4 h-4" />
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
                 Transit (Overpass/OSM)
@@ -584,7 +584,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         {/* 5. Earth Observation & Vegetation (Sentinel-2 STAC) */}
         <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2 md:col-span-2">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
               <Satellite className="w-4 h-4" />
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
                 Earth Observation (Sentinel-2 STAC)
@@ -594,7 +594,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <div className="flex items-center gap-1.5">
                 <span className={cn(
                   'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase font-mono',
-                  eo.ndvi >= 0.4 ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' :
+                  eo.ndvi >= 0.4 ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-400' :
                   eo.ndvi >= 0.2 ? 'bg-blue-500/20 text-blue-700 dark:text-blue-400' :
                   eo.ndvi >= 0.1 ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' :
                   'bg-rose-500/20 text-rose-700 dark:text-rose-400'

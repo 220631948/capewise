@@ -1,0 +1,69 @@
+{
+ "url": "http://localhost:4183/sources",
+ "at": "2026-10-07T14:28:52.908Z",
+ "settleMs": 6000,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4183/sources",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 1,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 1,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".dark\\:border-surface-700",
+       "html": "<button class=\"inline-flex items-ce...\">"
+      }
+     ]
+    }
+   ],
+   "forbiddenHits": 1,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
+  },
+  "desktop": {
+   "landed": "http://localhost:4183/sources",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 1,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 1,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".dark\\:border-surface-700",
+       "html": "<button class=\"inline-flex items-ce...\">"
+      }
+     ]
+    }
+   ],
+   "forbiddenHits": 1,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
+  }
+ }
+}

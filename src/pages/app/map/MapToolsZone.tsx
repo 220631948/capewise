@@ -1,0 +1,398 @@
+/**
+ * ============================================================
+ * FILE: src/pages/app/map/MapToolsZone.tsx
+ * PURPOSE:
+ *   Domain orchestrator zone for active spatial GIS tools (Draw, Buffer,
+ *   Measure, Selection, Geoprocessing) on /app/map. Manages parameter panels,
+ *   measurement HUDs, and intersection result displays with mutual exclusivity.
+ *
+ * RESPONSIBILITIES:
+ *   - Render SpatialActionPill with tool selection modes
+ *   - Coordinate ParametricBufferPanel and IntersectionResultsPanel
+ *   - Render SiteMeasurementHUD when measuring mode is active
+ *   - Render ArcGisSpatialGeoprocessingHUD when geoprocessing is requested
+ *   - Render Similar Parcels highlight banner when similarity results exist
+ *   - Forward spatial calculations to spatialWorkerBridge.ts
+ *   - Apply isolation: isolate and semantic z-index tokens
+ *
+ * ARCHITECTURE ROLE:
+ *   One of 4 extracted zone orchestrators composing MapPage.tsx.
+ *
+ * KEY ELEMENTS:
+ *   - MapToolsZone (exported functional component)
+ *   - MapToolsZoneProps interface
+ *
+ * DEPENDENCIES:
+ *   - react (Suspense), lucide-react (Ruler, Sparkles, X)
+ *   - @/components/map/toolbars/SpatialActionPill
+ *   - @/components/map/buffer/ParametricBufferPanel
+ *   - @/components/map/intersection/IntersectionResultsPanel
+ *   - @/components/map/SiteMeasurementHUD
+ *   - @/components/map/ArcGisSpatialGeoprocessingHUD
+ *   - @/store/overlayRegistryStore (useOverlayRegistry)
+ *   - @/services/spatialWorkerBridge
+ *
+ * DATA FLOW:
+ *   Input: Tool states, selection counts, buffer parameters, parcel coordinates
+ *   Output: Dispatches geometric actions, measurements, and buffer results
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
+ *
+ * AI AGENT NOTES:
+ *   - Ensure only one contextual tool is expanded at a time (INV-02).
+ *   - Hide all floating HUDs when mobile sheet is open (<1024px).
+ * ============================================================
+ */
+
+import React, { Suspense, type RefObject } from "react";
+import type { MapRef } from "react-map-gl/maplibre";
+import { Ruler, Sparkles, X } from "lucide-react";
+import * as turf from "@turf/turf";
+import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
+import { ParametricBufferPanel } from "@/components/map/buffer/ParametricBufferPanel";
+import { IntersectionResultsPanel } from "@/components/map/intersection/IntersectionResultsPanel";
+import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
+import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
+import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import type { DrawMode } from "@/components/map/DrawToolbar";
+
+export interface MapToolsZoneProps {
+  spatialSelection: any;
+  handleSelectionModeChange: (mode: any) => void;
+  drawMode: DrawMode;
+  setDrawMode: (mode: DrawMode) => void;
+  showBuffer: boolean;
+  setShowBuffer: React.Dispatch<React.SetStateAction<boolean>>;
+  isMeasuringMode: boolean;
+  setIsMeasuringMode: React.Dispatch<React.SetStateAction<boolean>>;
+  lassoFeedback: string | null;
+  isBufferPicking: boolean;
+  setIsBufferPicking: React.Dispatch<React.SetStateAction<boolean>>;
+  isBufferPanelOpen: boolean;
+  setIsBufferPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  parametricBuffer: any;
+  selectedParcelCenter: [number, number] | null;
+  intersectionError: string | null;
+  setIntersectionError: (err: string | null) => void;
+  toast: any;
+  mapRef: RefObject<MapRef | null>;
+  setIsSpreadsheetOpen: (open: boolean) => void;
+  similarParcelsState: any;
+  setSimilarParcelsState: (state: any) => void;
+  liveMeasurement: any;
+  setLiveMeasurement: (m: any) => void;
+  selectedErf: any;
+  showGeoprocessing: boolean;
+  setShowGeoprocessing: (show: boolean) => void;
+  centerCoordinate?: [number, number];
+  onSelectParcelsFromGeoprocessing?: (parcels: any[]) => void;
+}
+
+export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
+  spatialSelection,
+  handleSelectionModeChange,
+  drawMode,
+  setDrawMode,
+  showBuffer,
+  setShowBuffer,
+  isMeasuringMode,
+  setIsMeasuringMode,
+  lassoFeedback,
+  isBufferPicking,
+  setIsBufferPicking,
+  isBufferPanelOpen,
+  setIsBufferPanelOpen,
+  parametricBuffer,
+  selectedParcelCenter,
+  intersectionError,
+  setIntersectionError,
+  toast,
+  mapRef,
+  setIsSpreadsheetOpen,
+  similarParcelsState,
+  setSimilarParcelsState,
+  liveMeasurement,
+  setLiveMeasurement,
+  selectedErf,
+  showGeoprocessing,
+  setShowGeoprocessing,
+  centerCoordinate,
+  onSelectParcelsFromGeoprocessing,
+}) => {
+  const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
+
+  if (isMobileSheetOpen) {
+    return null;
+  }
+
+  return (
+    <div
+      data-zone="map-tools"
+      className="absolute inset-0 pointer-events-none isolate z-[var(--z-tool-strip,30)]"
+    >
+      {/* Top-Center Spatial Action Pill */}
+      <div className="absolute top-16 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto">
+        <SpatialActionPill
+          selectionMode={spatialSelection.mode}
+          onSelectionModeChange={handleSelectionModeChange}
+          selectedCount={spatialSelection.selectedCount}
+          onClearSelection={() => {
+            spatialSelection.clear();
+            setIntersectionError(null);
+            toast({
+              title: "Selection cleared",
+              description: "All selected features have been cleared.",
+            });
+          }}
+          drawMode={drawMode}
+          onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
+          isBufferActive={showBuffer}
+          onToggleBuffer={() => setShowBuffer((prev) => !prev)}
+          isMeasuring={isMeasuringMode}
+          onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
+        />
+        {lassoFeedback && (
+          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
+            {lassoFeedback}
+          </div>
+        )}
+        {isBufferPicking && (
+          <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300">
+            Buffer picking: click map to set center • EPSG:4326 [lng, lat]
+          </div>
+        )}
+      </div>
+
+      {/* Parametric Buffer Panel & Intersection Results (Right Dock offset) */}
+      <div
+        style={{ right: "16px" }}
+        className="absolute top-28 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
+      >
+        {showBuffer && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsBufferPanelOpen((v) => !v)}
+              aria-pressed={isBufferPanelOpen}
+              aria-label={
+                isBufferPanelOpen
+                  ? "Hide parametric buffer tools"
+                  : "Show parametric buffer tools"
+              }
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+            >
+              <Ruler
+                className="h-4 w-4 text-primary-600 dark:text-primary-400"
+                aria-hidden
+              />
+              {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
+            </button>
+            {parametricBuffer.bufferFeature && (
+              <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-sm">
+                {parametricBuffer.intersectingFlat.length} intersecting
+              </span>
+            )}
+          </div>
+        )}
+
+        {isBufferPanelOpen && (
+          <Suspense fallback={null}>
+            <ParametricBufferPanel
+              hook={parametricBuffer}
+              selectedCenter={selectedParcelCenter}
+              onUseSelectedCenter={() => {
+                if (selectedParcelCenter) {
+                  parametricBuffer.setCenter(selectedParcelCenter);
+                  toast({
+                    title: "Center set to selection",
+                    description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326`,
+                  });
+                } else {
+                  toast({
+                    title: "No selection",
+                    description: "Select a parcel first or pick on map.",
+                    variant: "destructive",
+                  });
+                }
+              }}
+              onPickOnMap={() => setIsBufferPicking((v) => !v)}
+              isPicking={isBufferPicking}
+              onGenerateWithFeatures={() => {
+                let centerToUse: [number, number] | null =
+                  parametricBuffer.center ?? selectedParcelCenter;
+                if (!centerToUse && selectedParcelCenter) {
+                  parametricBuffer.setCenter(selectedParcelCenter);
+                  centerToUse = selectedParcelCenter;
+                }
+                if (!centerToUse) {
+                  toast({
+                    title: "No center",
+                    description:
+                      "Pick a center via selected parcel or map click.",
+                    variant: "destructive",
+                  });
+                  return;
+                }
+                try {
+                  const result = parametricBuffer.generate({
+                    center: centerToUse,
+                    distance: parametricBuffer.distance,
+                    unit: parametricBuffer.unit,
+                  });
+                  if (result) {
+                    setIntersectionError(null);
+                    toast({
+                      title: "Buffer generated",
+                      description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326`,
+                    });
+                  } else if (parametricBuffer.error) {
+                    setIntersectionError(parametricBuffer.error);
+                  }
+                } catch (e: any) {
+                  setIntersectionError(e?.message || String(e));
+                }
+              }}
+              onClose={() => setIsBufferPanelOpen(false)}
+            />
+          </Suspense>
+        )}
+
+        {(parametricBuffer.bufferFeature || intersectionError) && (
+          <Suspense fallback={null}>
+            <IntersectionResultsPanel
+              grouped={parametricBuffer.intersectingGrouped as any}
+              flat={parametricBuffer.intersectingFlat as any}
+              bufferPresent={!!parametricBuffer.bufferFeature}
+              error={intersectionError ?? parametricBuffer.error}
+              onRowClick={(feature) => {
+                const f = feature as GeoJSON.Feature;
+                try {
+                  const b = turf.bbox(f as any);
+                  mapRef.current?.fitBounds(
+                    [
+                      [b[0], b[1]],
+                      [b[2], b[3]],
+                    ],
+                    { padding: 80, duration: 900, maxZoom: 18 },
+                  );
+                } catch {
+                  const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as
+                    [number, number] | undefined;
+                  if (lngLat)
+                    mapRef.current?.flyTo({
+                      center: lngLat,
+                      zoom: 17,
+                      duration: 900,
+                    });
+                }
+                try {
+                  spatialSelection.toggleOne(f);
+                } catch {
+                  // Ignore feature selection error if geometry is unselectable
+                }
+              }}
+              onShowInTable={() => setIsSpreadsheetOpen(true)}
+              onClear={() => {
+                parametricBuffer.clear();
+                setIntersectionError(null);
+              }}
+            />
+          </Suspense>
+        )}
+      </div>
+
+      {/* Site Measurement HUD Overlay */}
+      {(isMeasuringMode || liveMeasurement) && (
+        <div
+          style={{ right: "16px" }}
+          className="absolute top-16 pointer-events-auto"
+        >
+          <Suspense fallback={null}>
+            <SiteMeasurementHUD
+              activeMode={drawMode}
+              onModeChange={(mode) => setDrawMode(mode)}
+              measurement={liveMeasurement}
+              selectedErfArea={selectedErf?.areaSqm}
+              onClear={() => setLiveMeasurement(null)}
+              onClose={() => setIsMeasuringMode(false)}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Similar Parcels Floating Intelligence HUD */}
+      {similarParcelsState && (
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="flex items-center justify-between gap-4 border-b border-surface-800 pb-2">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
+                <Sparkles className="w-4 h-4 animate-pulse" />
+              </div>
+              <div>
+                <h4 className="font-bold text-xs text-amber-300 flex items-center gap-1.5">
+                  Similar Parcels Highlighted (
+                  {similarParcelsState.matches.length} Matches)
+                </h4>
+                <p className="text-[10px] text-surface-400">
+                  Anchor: ERF {similarParcelsState.anchor.erfNo} (
+                  {similarParcelsState.anchor.suburb}) • Zoning:{" "}
+                  {similarParcelsState.anchor.zoning}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSimilarParcelsState(null)}
+              aria-label="Clear similar parcel highlights"
+              className="text-surface-400 hover:text-surface-50 min-h-[36px] min-w-[36px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-800 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex gap-2 mt-2.5 overflow-x-auto pb-1 max-w-full">
+            {similarParcelsState.matches.map((m: any) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  mapRef.current?.flyTo({
+                    center: m.lngLat,
+                    zoom: 17.5,
+                    duration: 1200,
+                  });
+                }}
+                className="shrink-0 bg-surface-900/90 hover:bg-surface-800 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all min-w-[140px] cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-xs text-surface-100">
+                    ERF {m.erfNo}
+                  </span>
+                  <span className="text-[11px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-bold font-mono">
+                    {m.similarityScore}%
+                  </span>
+                </div>
+                <p className="text-[10px] text-surface-400 mt-0.5 truncate">
+                  Zoning: {m.zoning}
+                </p>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ArcGIS Spatial Geoprocessing HUD */}
+      {showGeoprocessing && centerCoordinate && (
+        <Suspense fallback={null}>
+          <ArcGisSpatialGeoprocessingHUD
+            isOpen={showGeoprocessing}
+            onClose={() => setShowGeoprocessing(false)}
+            center={centerCoordinate}
+            onSelectParcels={onSelectParcelsFromGeoprocessing}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+};

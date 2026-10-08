@@ -35,13 +35,15 @@
  *   - Returns null when closed; modal is controlled externally
  *   - 2026-09-04: Added aria-label="Close onboarding" to the X close button
  *     and aria-hidden="true" to the icon to fix Lighthouse button-name audit.
+ *   - 2026-10-07 (map QA mini-batch): overlay carries role="dialog" +
+ *     aria-modal + step-title label; Escape closes the modal.
  *
  * AI AGENT NOTES:
  *   - Edit the STEPS array to change onboarding content
  *   - All icon-only buttons MUST carry an aria-label for accessibility
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Map,
@@ -73,6 +75,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   onStartExploration
 }) => {
   const [currentStep, setCurrentStep] = useState(0);
+
+  // Escape closes the modal (top of the Escape hierarchy: blocking modal first).
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   const STEPS = [
     {
@@ -130,7 +140,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/80 backdrop-blur-md">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={step.title}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/80 backdrop-blur-md"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -269,16 +284,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           {/* Footer Controls */}
           <div className="p-5 bg-surface-950 border-t border-surface-800 flex items-center justify-between">
             {/* Step Indicators */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               {STEPS.map((_, idx) => (
                 <button
                   key={idx}
                   onClick={() => setCurrentStep(idx)}
-                  className={`h-2 rounded-full transition-all ${
-                    idx === currentStep ? 'w-6 bg-cyan-400' : 'w-2 bg-surface-700 hover:bg-surface-600'
-                  }`}
+                  className="min-h-[44px] min-w-[32px] flex items-center justify-center p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg"
                   aria-label={`Go to step ${idx + 1}`}
-                />
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 rounded-full transition-all ${
+                      idx === currentStep ? 'w-6 bg-cyan-400' : 'w-2 bg-surface-700 hover:bg-surface-600'
+                    }`}
+                  />
+                </button>
               ))}
             </div>
 

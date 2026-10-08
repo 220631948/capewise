@@ -62,7 +62,6 @@ import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { detectOwnershipChange } from '@/services/ownershipService';
-import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
@@ -93,6 +92,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         onGenerateReport={async () => {
           if (feature) {
             const featAny = feature as any;
+            const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
             await generatePropertyPDFReport({
               erfNumber: String(feature.erfNumber || feature.id || "N/A"),
               suburb: String(featAny.suburb || feature.allotmentArea || "Cape Town Metro"),

@@ -38,6 +38,14 @@
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
  *   - Added ARIA accessible labels to drag handles, toggle buttons, and inputs.
  *   - Fixed layer label truncation with flex-1 min-w-0 layout and full-name hover title (R3).
+ *   - 2026-10-04: R3 extended to GROUP headers, and the row restructured. The R3 fix had been
+ *     applied to layer rows only, so all 9 group labels rendered at 9-18px of a measured
+ *     125-228px requirement. Root cause was arithmetic, not the flex class: icon + label +
+ *     count badge + chevron + a shrink-0 "Enable All" text button (~70px) cannot fit the
+ *     ~250px dock content width. The batch control is now icon-only (Eye/EyeOff, full text
+ *     retained in aria-label and title) and the label now wraps via line-clamp-3 instead of
+ *     truncating, since ~86px of single-line width still clamped 125-228px names and clamp-2
+ *     hid a third line that a horizontal overflow check cannot detect.
  *   - Deduplicate activeLayers on sortable list render to guarantee unique React keys.
  *   - 2026-09-04: opacity sliders + drag/toggle/export/clear controls wrapped to 44px
  *     targets with focus-visible rings (WCAG 2.2 AA).
@@ -50,6 +58,7 @@
  *     their Hide/Show title (icon-only buttons named for AT).
  *   - 2026-09-11 (Lighthouse Tier 0 / R1): Per-layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame to the latest callback — eliminating main-thread churn during high-frequency slider drags.
  *   - 2026-09-13: Panel layout refactor: search bar made sticky with backdrop-blur; scroll container upgraded to overscroll-contain; container hardened for react-resizable-panels id="layer-panel".
+ *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: geometry badges and legend overflows updated to text-surface-600 dark:text-surface-300; section helpers updated to text-surface-600 dark:text-surface-400.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -585,44 +594,44 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
 
     return (
       <div className="group">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={handleToggleGroup}
-          onKeyDown={(e) => {
-            if (e.target !== e.currentTarget) return;
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleToggleGroup(e as unknown as React.MouseEvent);
-            }
-          }}
-          aria-expanded={groupIsOpen}
-          title={helperText}
-          className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 flex items-center gap-2 cursor-pointer select-none hover:text-surface-700 transition-colors"
-        >
-          <div className="flex items-center gap-2 flex-1">
+        {/*
+          A11y fix (axe "nested-interactive", 8 serious nodes on /app/map): the group
+          header used to be a <div role="button"> that *contained* the Enable/Disable
+          All <button>. role=button may not have interactive descendants, so the inner
+          control was unreachable as a distinct accessible node. The header is now a
+          real <button> and the batch control is its sibling, which also removes the
+          e.target!==e.currentTarget keyboard guard this structure used to need.
+        */}
+        <div className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleGroup}
+            aria-expanded={groupIsOpen}
+            title={helperText}
+            className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-surface-700 dark:hover:text-surface-300 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
+          >
             {icon}
-            <span>{groupName}</span>
+            <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
             <span className={cn(
-              "text-[10px] font-semibold px-1.5 py-0.2 rounded-full font-mono",
-              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-400 bg-surface-100 dark:bg-surface-800"
+              "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0",
+              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800"
             )}>
               {activeInGroupCount}/{layersToRender.length}
             </span>
-          </div>
+            <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-auto", groupIsOpen && "rotate-90")} />
+          </button>
           <button
             type="button"
             onClick={handleBatchToggleGroup}
             title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
             aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
-            className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:text-primary-600 dark:text-primary-400 bg-surface-50 dark:bg-surface-900 shadow-2xs transition-colors shrink-0 cursor-pointer font-mono"
+            className="p-1 rounded border border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 text-surface-600 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 bg-surface-50 dark:bg-surface-900 shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            {isAllActive ? "Disable All" : "Enable All"}
+            {isAllActive ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
           </button>
-          <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-1", groupIsOpen && "rotate-90")} />
         </div>
         {!searchTerm && (
-          <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 ml-5 font-medium">
+          <p className="text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium">
             {helperText}
           </p>
         )}
@@ -687,7 +696,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     <div className="flex items-center gap-1 mt-0.5">
                       {caps.supportsOffline && <span title="Supports Offline Cache"><WifiOff className="h-2.5 w-2.5 text-surface-400" /></span>}
                       {caps.supportsFiltering && <span title="Supports Municipality Filtering"><Filter className="h-2.5 w-2.5 text-surface-400" /></span>}
-                      {caps.geometryType && <span className="text-[11px] text-surface-400 px-1 border rounded">{caps.geometryType}</span>}
+                      {caps.geometryType && <span className="text-[11px] text-surface-600 dark:text-surface-300 px-1 border border-surface-300 dark:border-surface-700 rounded font-medium">{caps.geometryType}</span>}
                     </div>
                   )}
                   {isSelected && (() => {
@@ -702,7 +711,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                             {it.label}
                           </span>
                         ))}
-                        {lg.items.length > 4 && <span className="text-[11px] text-surface-400">+{lg.items.length - 4}</span>}
+                        {lg.items.length > 4 && <span className="text-[11px] text-surface-600 dark:text-surface-300 font-medium">+{lg.items.length - 4}</span>}
                       </div>
                     );
                   })()}
@@ -922,7 +931,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
              </button>
              {!collapsedSections.municipalityFilter && (
                <div className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-surface-400 mb-2 leading-tight px-1">
+                 <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
                    Isolate features by municipality boundary.
                  </p>
                  <MunicipalitySelector />
@@ -947,7 +956,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
              </button>
              {!collapsedSections.basemaps && (
                <div className="mt-3 space-y-4 animate-fadeIn">
-                 <p className="text-[10px] text-surface-400 mb-2 leading-tight px-1">
+                 <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
                    Base contextual map style.
                  </p>
                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">

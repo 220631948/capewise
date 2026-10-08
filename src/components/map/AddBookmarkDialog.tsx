@@ -129,7 +129,13 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-surface-900/40 backdrop-blur-sm" onClick={onClose} />
+      <div
+        role="button"
+        tabIndex={-1}
+        aria-label="Close modal overlay"
+        className="absolute inset-0 bg-surface-900/40 backdrop-blur-sm focus:outline-none"
+        onClick={onClose}
+      />
       <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-10 animate-in fade-in zoom-in-95 duration-200">
         
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">

@@ -14,7 +14,7 @@
 #
 # ARCHITECTURE ROLE:
 #   Operator cron/systemd job plus manual review helper. Consumed by
-#   humans reviewing Jules output; read docs/jules-sync.md first.
+#   humans reviewing Jules output; read docs/operations/jules-sync.md first.
 #
 # KEY ELEMENTS:
 #   - list_jules_prs, ensure_clean_tree, sync_one, run_gates, main

@@ -1,0 +1,147 @@
+<!--
+FILE: docs/planning/06-TECHNICAL-ENABLER-BACKLOG.md
+PURPOSE: Inventory and mapping of foundational architectural, security, billing, and data pipeline enablers that unlock user-facing features.
+LAST-VERIFIED: 2026-10-08
+AUTHORITY: High (Technical Architecture & Enablers)
+CHANGE NOTES:
+  - 2026-10-08 (Task #27): added `ENAB-017` (tenant-attributed usage/cost ledger) and `ENAB-018`
+    (consent-separated funnel & order-ledger instrumentation) — the two foundations every imported
+    commercial item depends on but which had no planning ID. New §2a carries their specifications, plus an
+    explicit note that `ENAB-004`'s "Stripe & PayFast" naming presumes a merchant decision `RES-005` still
+    treats as OPEN (`CONFLICT-011`; `RES-005` NOT resolved, no fee percentage imported) and that the disputed
+    `ENAB-012` mapping in `WAVE-3` (`G-5`) was deliberately left unedited. §3 graph extended with the
+    `RES-005 → ENAB-004` gate edge.
+-->
+
+# Document 06 — Technical Enabler Backlog
+
+> **Status:** ACTIVE & AUTHORITATIVE  
+> **Master Index:** [00-PLANNING-INDEX.md](00-PLANNING-INDEX.md)  
+> **Principle:** Commercial features require invisible infrastructure. Every technical enabler documented here directly unlocks one or more customer-facing capabilities.
+
+---
+
+## 1. Technical Enabler Master Registry
+
+| Enabler ID | Title | Domain | Status | Target Wave | Unlocked Features | Owner Specification | Complexity |
+|---|---|---|---|---|---|---|---|
+| `ENAB-001` | **Express API Route Authorization & Guard Parity** | Security | `PLANNED` | `WAVE-0` | All paid APIs & User data | `02 §14`, `06 IMP-001` | `M` |
+| `ENAB-002` | **Privilege Escalation Closure & Secure Invite Minting** | Identity | `PLANNED` | `WAVE-0` | Multi-tenancy, RBAC | `01 §16`, `06 IMP-002` | `S` |
+| `ENAB-003` | **Multi-Tenant Firestore Security Rules Hardening** | Security | `PLANNED` | `WAVE-0` | `FEAT-COLL-001`, `FEAT-ENT-001` | `05 §14`, `06 IMP-004` | `M` |
+| `ENAB-004` | **Stripe & PayFast Payment Integration Engine** | Billing | `PLANNED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002` | `02 §17`, TRD-INT-008 | `L` |
+| `ENAB-005` | **Server-Side Entitlement & Quota Enforcement Middleware** | Entitlements | `PLANNED` | `WAVE-1` | All commercial paywalls | `02 §18`, TRD-SEC-010 | `M` |
+| `ENAB-006` | **Publication-Grade PDF Assembly Pipeline (`pdf-lib`)** | Document Gen | `CURRENT` | `WAVE-1` | `FEAT-REP-001`, `FEAT-VAL-001` | `02 §17`, TRD-INT-005 | `M` |
+| `ENAB-007` | **Cryptographic SHA-256 Report Sealing & QR Verification** | Trust & Security | `PLANNED` | `WAVE-2` | `FEAT-REP-001`, `FEAT-REP-002` | `02 §18`, TRD-SEC-007 | `M` |
+| `ENAB-008` | **Automated Vitest / Playwright CI Testing Pipeline** | Quality & CI | `PLANNED` | `WAVE-1` | Entire engineering delivery | `02 §24`, TRD-TEST-001 | `L` |
+| `ENAB-009` | **Dynamic PDF Watermark Injection for Free/Preview Tiers** | Document Gen | `PLANNED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-REP-001` | `04 §15`, UX-045 | `S` |
+| `ENAB-010` | **Asynchronous Background Job & Webhook Worker** | Infrastructure | `PLANNED` | `WAVE-2` | Deeds ingest, heavy exports | `02 §20`, TRD-REL-002 | `M` |
+| `ENAB-011` | **Transactional Email Service (SendGrid / Postmark)** | Communications | `PLANNED` | `WAVE-1` | Receipts, objection notices | `02 §17`, TRD-INT-009 | `S` |
+| `ENAB-012` | **Scheduled Cadastre-to-Algolia Sync Pipeline** | Data Pipeline | `PARTIAL` | `WAVE-2` | `CAP-002`, `FEAT-PROP-001` | `02 §19`, TRD-PERF-002 | `M` |
+| `ENAB-013` | **Outbound MCP API Key Authentication & Rate Limiter** | Developer API | `PLANNED` | `WAVE-3` | `FEAT-DEV-001` | `02 §14`, TRD-SEC-005 | `M` |
+| `ENAB-014` | **Immutable Audit Logging Stream (`/audit_logs`)** | Governance | `PARTIAL` | `WAVE-4` | `FEAT-ENT-001`, Impersonation | `02 §22`, TRD-OBS-004 | `M` |
+| `ENAB-015` | **WebGL & Three.js 3D Bundle Budget & LOD Optimization** | Performance | `PARTIAL` | `WAVE-2` | `FEAT-PLAN-001` | `02 §19`, TRD-PERF-005 | `M` |
+| `ENAB-016` | **In-Memory Cache (Redis) for Spatial API Responses** | Performance | `PROPOSED` | `WAVE-3` | Vector tile & rates endpoints | `02 §19`, TRD-PERF-003 | `M` |
+| `ENAB-017` | **Tenant-Attributed Usage, Cost & Metering Ledger** | FinOps & Cost Control | `PROPOSED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002`, `FEAT-DEV-001`, `PBI-023` | `SRC-025` `COM-08` (`07:204`), `SRC-026` `F4` (`08:523`) | `M` |
+| `ENAB-018` | **Commercial Funnel & Order-Ledger Instrumentation (consent-separated)** | Analytics & Operations | `PROPOSED` | `WAVE-1` | `MS-04`, `MS-06`, `CDG-02`, `CDG-03`, `RES-017` | `SRC-025` `COM-05` (`07:201`), `SRC-026` `CF-20` (`08:436-443`) | `M` |
+
+> **Notes added 2026-10-08 (Task #27, commercial-import reconciliation):**
+> 1. **`ENAB-004`'s title presumes a decision this repository has not made.** It names "Stripe & PayFast";
+>    `RES-005` ("PayFast vs Stripe vs Peach Payments SA Merchant Evaluation") is still **`PLANNED`/OPEN** and
+>    `MS-03` states "**`RES-005` must close first**" (`10-DELIVERY-WAVES.md` §4 row `MS-03`), while `11-RISK-ASSUMPTION-DECISION-REGISTER.md` §3 records `DEC-006`
+>    as `APPROVED` for a dual adapter. That contradiction is `CONFLICT-011`; **`RES-005` was not resolved here** and
+>    no merchant fee percentage from any mirror may be attached to this enabler. The row title was left unedited so
+>    the discrepancy stays visible rather than silently half-corrected.
+> 2. **`ENAB-017` and `ENAB-018` are new because the imported commercial items are unbuildable without them**, not
+>    because the mirrors assert they exist. `ENAB-012`'s use in `WAVE-3` remains disputed (`G-5`,
+>    `10-DELIVERY-WAVES.md` §4.1 gap **G-5**, carried in `CONFLICT-008`) and was **not** edited.
+
+---
+
+## 2. Enabler Deep Dives & Architectural Specifications
+
+### `ENAB-004`: Stripe & PayFast Payment Integration Engine
+- **Strategic Impact:** Connects CapeWise to the banking grid, unlocking ZAR-denominated credit card, EFT, and recurring debit payments.
+- **Components Required:**
+  1. `src/services/billing/PaymentGatewayService.ts`: Unified abstraction supporting both PayFast (local ZAR EFT/cards) and Stripe (international cards).
+  2. Express Route Handler: `POST /api/billing/create-checkout-session` generating signed checkout URLs.
+  3. Webhook Receiver: `POST /api/billing/webhook` with signature verification, replay protection, and idempotency key handling.
+  4. Firestore Schema: `/subscriptions/{subId}` tracking `status`, `currentPeriodEnd`, `planId`, `cancelAtPeriodEnd`.
+- **Failure Mode & Fallback:** If PayFast webhooks fail, periodic reconciliation worker polls the PayFast Subscription Query API to synchronize active statuses.
+
+### `ENAB-005`: Server-Side Entitlement & Quota Enforcement Middleware
+- **Strategic Impact:** Eliminates client-side paywall bypasses by enforcing entitlements on the Express backend before data serialization.
+- **Components Required:**
+  1. Express Middleware `requireEntitlement(feature: string, requiredTier?: PlanTier)`:
+     - Decodes user token; inspects claims and active Firestore subscription.
+     - Checks usage quota counters (e.g. `exports_used_this_month < export_limit`).
+     - Returns `402 Payment Required` with paywall metadata on failure.
+  2. Atomic Firestore Increment: Uses `FieldValue.increment(1)` inside a Firestore transaction when generating paid dossiers.
+  3. Client Entitlement Hook `useEntitlement(featureKey)`: Provides synchronous UI gating for buttons, drawers, and export triggers.
+
+### `ENAB-007`: Cryptographic SHA-256 Report Sealing & QR Verification
+- **Strategic Impact:** Establishes CapeWise as an unimpeachable legal and financial standard by rendering reports tamper-evident.
+- **Components Required:**
+  1. Hashing Algorithm: Computes `SHA-256` digest of canonical property snapshot JSON: `{ erf, valuation, zoning, date, ratesResult }`.
+  2. Public Seal Registry: Stores `{ sealId, hash, parcelId, generatedAt, expiresAt, metadata }` in Firestore `/report_seals`.
+  3. QR Code Generator: Renders vector QR pointing to `https://capewise.co.za/verify/${sealId}` embedded into the PDF footer.
+  4. Public Verification Route: Unauthenticated React route `/verify/:sealId` displaying the verified statutory parameters for banks and conveyancers.
+
+---
+
+## 2a. Import-Promoted Enabler Specifications (Task #27, 2026-10-08)
+
+### `ENAB-017`: Tenant-Attributed Usage, Cost & Metering Ledger
+- **Strategic Impact:** Makes contribution per delivered output knowable. Both mirrors make cost metering a
+  precondition for pricing decisions rather than a follow-up: the blueprint lists "Data-cost ledger and cost
+  controls" as P1 with the rationale "Protects gross margin" (`07:204`), and the report's `F4` foundation requires
+  that "Usage has real unit costs and tenant attribution; retries do not double-charge; quotas constrain paid feeds,
+  AI and imports; source failures are visible" (`08:523`).
+- **Components Required:** per-tenant usage records keyed by feature and third-party call; cost attribution for
+  Algolia / Azure / Gemini / tiles; idempotency so a retried job cannot double-charge; overage visibility.
+- **Boundary:** this enabler **does not** decide any price or margin. The report's "at least 70% contribution"
+  guardrail is its own **proposed, unvalidated** target and its scope is flagged unresolved by the mirror itself
+  (`08:677`, `08:743-748`) — see `RES-011`/`RES-012`. Existing agent-core `budgetRemainingCent` context
+  (`AGENTS.md` §13) is the current partial seed and must be reused, not forked.
+- **Interacts with:** `RISK-008` (unmetered Gemini cost runaway), `ENAB-005`, `ENAB-016`.
+
+### `ENAB-018`: Commercial Funnel & Order-Ledger Instrumentation (consent-separated)
+- **Strategic Impact:** Without it, every conversion and retention figure in the planning tree is unmeasurable —
+  gap G-1 says the targets "cannot be met *or missed*" (`10-DELIVERY-WAVES.md` §4.1 gap **G-1**). `CDG-03` cannot be accepted
+  at all until analytics exist.
+- **Components Required:** the `RES-017` event taxonomy first; then order↔delivery reconciliation records
+  (payment → dossier → refund/cancellation) and a funnel ledger.
+- **Hard privacy constraint (not negotiable):** essential order records must be **separated from consent-dependent
+  marketing analytics** (`08:440`), and GA4 stays denied-by-default (`AGENTS.md` §6). No funnel event may be added
+  before explicit consent, and no mirror-sourced percentage may be pre-loaded as a target.
+- **Interacts with:** `RES-017`, `RES-013`, `PBI-004`, `PBI-025`, `MS-04`, `CDG-02`, `CDG-03`.
+
+---
+
+## 3. Enabler-to-Feature Unlocking Graph
+
+```mermaid
+graph TD
+    ENAB001["ENAB-001 Route Auth Parity"] --> ENAB005["ENAB-005 Entitlement Guard"]
+    ENAB002["ENAB-002 Privilege Closure"] --> ENAB003["ENAB-003 Firestore Rules"]
+    ENAB004["ENAB-004 Payment Engine"] --> ENAB005
+    ENAB005 --> FEATCOMM01["FEAT-COMM-001 Pro Subscription"]
+    ENAB005 --> FEATCOMM02["FEAT-COMM-002 Pay-Per-Export"]
+    ENAB006["ENAB-006 PDF Pipeline"] --> FEATREP01["FEAT-REP-001 Due Diligence Dossier"]
+    ENAB007["ENAB-007 SHA-256 Seal"] --> FEATREP01
+    ENAB007 --> FEATVAL01["FEAT-VAL-001 Rates Objection Pack"]
+    ENAB015["ENAB-015 3D LOD Optimization"] --> FEATPLAN01["FEAT-PLAN-001 3D Massing Extrusion"]
+    ENAB013["ENAB-013 MCP Token Guard"] --> FEATDEV01["FEAT-DEV-001 Outbound MCP Server"]
+    ENAB004 --> ENAB017["ENAB-017 Usage/Cost Ledger"]
+    ENAB005 --> ENAB017
+    RES005["RES-005 merchant choice (OPEN)"] --> ENAB004
+    ENAB018["ENAB-018 Funnel & Order Ledger"] --> CDG03["CDG-03 repeatability review"]
+    RES017["RES-017 event taxonomy"] --> ENAB018
+```
+
+`ENAB-017`/`ENAB-018` and the `RES-005` → `ENAB-004` edge were added 2026-10-08 from the import reconciliation;
+the `RES-005` edge is the point `CONFLICT-011` makes — the billing engine is gated on an open research spike.
+
+---
+
+*End of Document 06 — Technical Enabler Backlog*
+

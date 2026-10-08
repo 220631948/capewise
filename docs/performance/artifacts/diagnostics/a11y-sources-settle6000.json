@@ -1,0 +1,117 @@
+{
+ "url": "http://localhost:4181/sources",
+ "at": "2026-10-07T14:15:43.854Z",
+ "settleMs": 6000,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4181/sources",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 7,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 7,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".dark\\:border-surface-700",
+       "html": "<button class=\"inline-flex items-ce...\">"
+      },
+      {
+       "target": ".opacity-60.hover\\:opacity-100.grayscale > .bg-surface-900\\/80.border-surface-800\\/60.border-b > div > h3 > .bg-emerald-500\\/15.border-emerald-500\\/30[title=\"Authoritative Public Source\"]",
+       "html": "<span class=\"inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-emerald-500/15 text-emerald-400 border-emerald-500/30 shado"
+      },
+      {
+       "target": "a[href$=\"deeds.gov.za/\"]",
+       "html": "<a href=\"https://deeds.gov.za/\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transition-col"
+      },
+      {
+       "target": ".bg-cyan-500\\/15",
+       "html": "<span class=\"inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-cyan-500/15 text-cyan-400 border-cyan-500/30\" title=\"Contex"
+      },
+      {
+       "target": ".group.cursor-pointer.block:nth-child(2) > .opacity-60.hover\\:opacity-100.grayscale > .bg-surface-900\\/80.border-surface-800\\/60.border-b > div > .text-rose-300.hover\\:text-rose-200[href$=\"property24.com/\"]",
+       "html": "<a href=\"https://www.property24.com/\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transiti"
+      },
+      {
+       "target": ".bg-amber-500\\/15",
+       "html": "<span class=\"inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-amber-500/15 text-amber-400 border-amber-500/30\" title=\"Pen"
+      },
+      {
+       "target": ".group.cursor-pointer.block:nth-child(3) > .opacity-60.hover\\:opacity-100.grayscale > .bg-surface-900\\/80.border-surface-800\\/60.border-b > div > .text-rose-300.hover\\:text-rose-200[href$=\"property24.com/\"]",
+       "html": "<a href=\"https://www.property24.com/\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transiti"
+      }
+     ]
+    }
+   ],
+   "forbiddenHits": 7,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
+  },
+  "desktop": {
+   "landed": "http://localhost:4181/sources",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 7,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 7,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".dark\\:border-surface-700",
+       "html": "<button class=\"inline-flex items-ce...\">"
+      },
+      {
+       "target": ".opacity-60.hover\\:opacity-100.grayscale > .bg-surface-900\\/80.border-surface-800\\/60.border-b > div > h3 > .bg-emerald-500\\/15.border-emerald-500\\/30[title=\"Authoritative Public Source\"]",
+       "html": "<span class=\"inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-emerald-500/15 text-emerald-400 border-emerald-500/30 shado"
+      },
+      {
+       "target": "a[href$=\"deeds.gov.za/\"]",
+       "html": "<a href=\"https://deeds.gov.za/\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transition-col"
+      },
+      {
+       "target": ".bg-cyan-500\\/15",
+       "html": "<span class=\"inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-cyan-500/15 text-cyan-400 border-cyan-500/30\" title=\"Contex"
+      },
+      {
+       "target": ".group.cursor-pointer.block:nth-child(2) > .opacity-60.hover\\:opacity-100.grayscale > .bg-surface-900\\/80.border-surface-800\\/60.border-b > div > .text-rose-300.hover\\:text-rose-200[href$=\"property24.com/\"]",
+       "html": "<a href=\"https://www.property24.com/\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transiti"
+      },
+      {
+       "target": ".bg-amber-500\\/15",
+       "html": "<span class=\"inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-amber-500/15 text-amber-400 border-amber-500/30\" title=\"Pen"
+      },
+      {
+       "target": ".group.cursor-pointer.block:nth-child(3) > .opacity-60.hover\\:opacity-100.grayscale > .bg-surface-900\\/80.border-surface-800\\/60.border-b > div > .text-rose-300.hover\\:text-rose-200[href$=\"property24.com/\"]",
+       "html": "<a href=\"https://www.property24.com/\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transiti"
+      }
+     ]
+    }
+   ],
+   "forbiddenHits": 7,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
+  }
+ }
+}

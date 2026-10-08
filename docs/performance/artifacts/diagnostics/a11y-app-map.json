@@ -1,0 +1,33 @@
+{
+ "url": "http://localhost:4179/app/map",
+ "at": "2026-10-07T12:44:09.369Z",
+ "settleMs": 4000,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4179/app/map",
+   "axeVersion": "4.13.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  },
+  "desktop": {
+   "landed": "http://localhost:4179/app/map",
+   "axeVersion": "4.13.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  }
+ }
+}

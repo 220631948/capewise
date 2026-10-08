@@ -3,14 +3,14 @@
  * FILE: src/pages/app/TenantUsersPage.tsx
  * PURPOSE:
  *   Tenant team directory with search and role filtering. Lists users within
- *   the current tenant (or globally for super admin), supports impersonation,
- *   member removal, and tenant data seeding.
+ *   the current tenant (or globally for super admin), supports impersonation
+ *   and member removal.
  *
  * RESPONSIBILITIES:
  *   - Load and display tenant (or super-admin global) user list
  *   - Search/filter users by name, email, uid, and role
  *   - Trigger impersonation sessions into the map workspace
- *   - Remove members (owner/admin gated) and seed tenant data
+ *   - Remove members (owner/admin gated)
  *
  * ARCHITECTURE ROLE:
  *   Route-level tenant workspace page; uses the tenancy library and RBACGuard.
@@ -18,12 +18,11 @@
  * KEY ELEMENTS:
  *   - TenantUsersPage component (named export)
  *   - loadData user/tenant loader
- *   - handleImpersonateClick / handleRemoveUser / handleSeed
+ *   - handleImpersonateClick / handleRemoveUser
  *   - filteredUsers search derivation
  *
  * DEPENDENCIES:
  *   - @/lib/tenancy (getTenantUsers, getTenant, removeMemberFromTenant)
- *   - @/utils/seedTenancy (seedTenantData)
  *   - @/contexts/useProfile, ImpersonationContext
  *   - @/components/auth/RBACGuard
  *   - @/components/ui/Button
@@ -33,12 +32,16 @@
  *   Input:
  *     profile role/tenantId; Firestore users via tenancy lib
  *   Output:
- *     Team directory UI; impersonation; member removal; seeding
+ *     Team directory UI; impersonation; member removal
  *
  * CHANGE NOTES:
- *   - Removal/seeding feedback via ConfirmDialog + useToast (no native confirm()/alert()).
+ *   - Removal feedback via ConfirmDialog + useToast (no native confirm()/alert()).
  *   - 2026-09-04 UI/UX: users table gains caption/scope/tabular-nums; invalid
  *     text-2xs thead fixed to 11px.
+ *   - 2026-09-27: removed the 'Seed Sample Org' button, handleSeed, and the
+ *     seedTenantData helper - backend POST /api/seed was deleted for security
+ *     (unauthenticated password minting) and no compatible replacement route
+ *     exists (the ALLOW_DEV_SEED bootstrap only seeds an empty database).
  *
  * AI AGENT NOTES:
  *   - Super admin path calls getTenantUsers(null) for global view
@@ -52,7 +55,6 @@ import { getTenantUsers, getTenant, removeMemberFromTenant } from '@/lib/tenancy
 import { 
   Shield, 
   CheckCircle2, 
-  Database, 
   Edit2, 
   Trash2, 
   Key, 
@@ -62,7 +64,6 @@ import {
   UserPlus,
   Compass
 } from 'lucide-react';
-import { seedTenantData } from '@/utils/seedTenancy';
 import { Button } from '@/components/ui/Button';
 import { RBACGuard } from '@/components/auth/RBACGuard';
 import { cn } from '@/lib/utils';
@@ -76,7 +77,6 @@ export const TenantUsersPage: React.FC = () => {
   const [users, setUsers] = useState<any[]>([]);
   const [tenant, setTenant] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [seeding, setSeeding] = useState(false);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
   const { toast } = useToast();
   const [userToRemove, setUserToRemove] = useState<any | null>(null);
@@ -128,29 +128,6 @@ export const TenantUsersPage: React.FC = () => {
       });
     } finally {
       setUserToRemove(null);
-    }
-  };
-
-  const handleSeed = async () => {
-    setSeeding(true);
-    try {
-      await seedTenantData();
-      toast({
-        title: "Seeding Completed",
-        description: "Tenant seeding completed. Refreshing workspace data...",
-        variant: "success",
-      });
-      setTimeout(() => {
-        window.location.reload();
-      }, 1500);
-    } catch (err: any) {
-      toast({
-        title: "Seeding Failed",
-        description: err.message,
-        variant: "destructive",
-      });
-    } finally {
-      setSeeding(false);
     }
   };
 
@@ -225,17 +202,6 @@ export const TenantUsersPage: React.FC = () => {
             >
               <UserPlus className="w-4 h-4" /> 
               Invite Member
-            </Button>
-          )}
-          {isSuperAdmin && (
-            <Button 
-              variant="outline" 
-              size="lg" 
-              className="text-xs font-bold border-primary-200 text-primary-600 hover:bg-primary-50 min-h-[44px]"
-              onClick={handleSeed}
-              disabled={seeding}
-            >
-              <Database className="w-4 h-4 mr-2" /> {seeding ? 'Seeding...' : 'Seed Sample Org'}
             </Button>
           )}
         </div>

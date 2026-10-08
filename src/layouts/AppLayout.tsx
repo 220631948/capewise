@@ -27,7 +27,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Outlet, useNavigate, useLocation)
  *   - @/contexts (Auth, Impersonation, Theme, ConnectionHealth, useProfile)
- *   - @/hooks (useNetworkStatus, useNotifications)
+ *   - @/hooks (useNetworkStatus, useNotifications, useRouteFocusReset)
  *   - @/components (compare, layout, admin, search)
  *
  * DATA FLOW:
@@ -37,6 +37,9 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-10-04 (app-map QA): moved sidebarCollapsed useState above the
+ *     !isAuthReady early return — hooks after a conditional return caused
+ *     React #310 (more hooks than previous render) on every guest load.
  *   - 'use client' directive preserved at line 1 (header inserted after it)
  *   - 2026-09-13 (Panel Layout Refactor): Delegated sidebar rendering to WorkspacePanelLayout
  *     on isMapRoute so the 4 panels (sidebar, layer-panel, map-viewport, detail-drawer)
@@ -53,6 +56,9 @@
  *     to the top navigation action bar.
  *   - 2026-09-14: Explicit role="main" attached to #main-content landmark for
  *     Lighthouse WCAG 2.1 compliance and screen-reader tree standardization.
+ *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on
+ *     navigation. The hook no-ops while a dialog is mounted, so the Cmd/Ctrl+K palette keeps
+ *     focus when it opens (it does not change pathname) and onboarding modals are unbroken.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -85,12 +91,19 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
+import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 
 export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
+  useRouteFocusReset();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Collapsed Sidebar state (Jakob's Law) — declared before any early
+  // return: hooks after a conditional return change the hook count between
+  // renders (React #310). App-map QA 2026-10-04.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const { isImpersonating, stopImpersonation } = useImpersonation();
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
@@ -129,9 +142,7 @@ export const AppLayout = () => {
     statusColorDot = 'bg-sky-400 animate-pulse';
   }
 
-  // Collapsed Sidebar state (Jakob's Law)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  
+  // (sidebarCollapsed state is declared with the other hooks above.)
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 

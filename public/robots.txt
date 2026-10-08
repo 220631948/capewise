@@ -1,8 +1,13 @@
 # Robots.txt for CapeWise WebGIS
 User-agent: *
 Allow: /
-Allow: /app
-Allow: /app/*
 Allow: /sources
 Allow: /sources/*
+Allow: /sign-in
+Allow: /sign-up
+Allow: /register-tenant
+Allow: /app/map
+Disallow: /app/
 Disallow: /api/
+
+Sitemap: https://capewise.co.za/sitemap.xml

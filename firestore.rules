@@ -32,6 +32,16 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - P0 TRUST (2026-09-27): `create` on /users and /user_profiles was
+ *     `isOwner(uid) && isRequestUidMatch()` only, so any user could create their
+ *     own document with `role: 'super_admin'` / `isSuperAdmin: true` and be
+ *     trusted by resolveRequesterIdentity (server.ts) when claims were
+ *     unresolved. Both create rules now add `(isSuperAdmin() ||
+ *     !isSelfEscalatingCreate())`, blocking privileged `role`, any privileged
+ *     entry in the `roles` array, `isSuperAdmin: true`, and a non-null
+ *     `tenantId` on self-create. `tenantId: null` and absent fields remain legal
+ *     so fresh self-signup (defaultProfileFor / defaultUserMirrorFor) still
+ *     writes `standard_user` with no tenant.
  *   - P1 TRUST (2026-09-03): deals tightening posted as comment-only
  *     suggestion; enforcement unchanged pending emulator verification.
  *   - 2026-09-04 BACKEND/SECURITY: deals create/update now require tenant
@@ -42,8 +52,19 @@ rules_version = '2';
  *
  * AI AGENT NOTES:
  *   - Never allow self role/tenant escalation; verify role == resource.role
- *     unless super_admin per AGENTS.md §3.
+ *     unless super_admin per AGENTS.md §3. On `create` there is no prior
+ *     resource, so use the least-privilege allowlist in isSelfEscalatingCreate()
+ *     rather than dropping the guard.
+ *   - If you add a new privileged role alias, add it to BOTH
+ *     isPrivilegedRoleValue() and the literal list in isSelfEscalatingCreate().
  *   - Verify rule changes in emulator before enforcing tighter deals guards.
+ *   - isSuperAdmin() authorizes from verified claims ONLY. A hardcoded
+ *     `email == 'fdavids0214@gmail.com'` clause was removed 2026-09-27: it
+ *     granted platform-wide super-admin (46 rule sites) to anyone able to
+ *     authenticate as that address, since the reserved `email` claim is
+ *     forgeable via unverified self-registration. Do NOT reintroduce an
+ *     email-based grant here.
+ *   - No rule in this file reads `request.auth.token.email`; keep it that way.
  * ============================================================
  */
 service cloud.firestore {
@@ -59,10 +80,13 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
+      // Authorization derives ONLY from verified custom claims. An email
+      // address is never an authorization signal: the reserved `email` claim
+      // is forgeable by anyone able to register an unverified address, and
+      // this helper gates every tenant, profile delete, and audit log.
       return isAuth() && (
         request.auth.token.get('superadmin', false) == true ||
-        request.auth.token.get('role', '') == 'super_admin' ||
-        request.auth.token.get('email', '') == 'fdavids0214@gmail.com'
+        request.auth.token.get('role', '') == 'super_admin'
       );
     }
 
@@ -135,6 +159,30 @@ service cloud.firestore {
       return isAuth() && request.resource.data.get('uid', '') == request.auth.uid;
     }
 
+    function isPrivilegedRoleValue(role) {
+      return role in ['super_admin', 'superadmin', 'tenant_admin', 'owner'];
+    }
+
+    // A client that can write its own /users or /user_profiles document also
+    // controls the profile that resolveRequesterIdentity (server.ts) consults
+    // when custom claims are unresolved, so an unguarded `create` is a direct
+    // self-escalation path to super_admin. The update rules below already pin
+    // role/isSuperAdmin/tenantId to their stored values; `create` has no stored
+    // document to compare against, so it uses an allowlist of least-privilege
+    // state instead of an equality check.
+    //
+    // Authorized super-admins are identified by verified claims only (see
+    // isSuperAdmin), so a genuine super-admin creating a document is unaffected.
+    function isSelfEscalatingCreate() {
+      let tenant = request.resource.data.get('tenantId', null);
+      return isAuth() && (
+        request.resource.data.get('isSuperAdmin', false) == true ||
+        isPrivilegedRoleValue(request.resource.data.get('role', 'standard_user')) ||
+        request.resource.data.get('roles', []).hasAny(['super_admin', 'superadmin', 'tenant_admin', 'owner']) ||
+        (tenant != null && tenant != '')
+      );
+    }
+
     // ─── System Collections (public read) ────────────────────────────
     match /system/{docId} {
       allow read: if true;
@@ -153,7 +201,7 @@ service cloud.firestore {
     // ─── Users Collection (mirror with anti-role-escalation guard) ────
     match /users/{uid} {
       allow read: if isOwner(uid) || isDocTenantMember() || isSuperAdmin();
-      allow create: if isOwner(uid) && isRequestUidMatch();
+      allow create: if isOwner(uid) && isRequestUidMatch() && (isSuperAdmin() || !isSelfEscalatingCreate());
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
         request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
@@ -166,7 +214,7 @@ service cloud.firestore {
     // ─── User Profiles (with anti-role-escalation guard) ──────────────
     match /user_profiles/{uid} {
       allow read: if isOwner(uid) || isDocTenantMember() || isSuperAdmin();
-      allow create: if isOwner(uid) && isRequestUidMatch();
+      allow create: if isOwner(uid) && isRequestUidMatch() && (isSuperAdmin() || !isSelfEscalatingCreate());
       allow update: if isSuperAdmin() || (
         isOwner(uid) &&
         request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user') &&
@@ -379,6 +427,52 @@ service cloud.firestore {
       allow create: if isRequestTenantMatch();
       allow update: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
       allow delete: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
+    // ─── Property Notes (tenant-scoped) ───────────────────────────────
+    match /property_notes/{noteId} {
+      allow read: if isDocTenantMember() || isDocOwner();
+      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
+      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Field Observations (tenant-scoped) ──────────────────────────
+    match /field_observations/{obsId} {
+      allow read: if isDocTenantMember() || isDocOwner();
+      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
+      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Leads (tenant-scoped) ──────────────────────────────
+    match /property_leads/{leadId} {
+      allow read: if isDocTenantMember() || isDocOwner();
+      allow create: if isRequestTenantMatch() || isRequestOwnerMatch();
+      allow update: if (isDocTenantMember() || isDocOwner()) && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocOwner() || isSuperAdmin();
+    }
+
+    // ─── Property Enrichment (tenant-scoped) ──────────────────────────
+    match /propertyEnrichment/{docId} {
+      allow read: if isDocTenantMember();
+      allow create, update: if isRequestTenantMatch() || isRequestOwnerMatch() || isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── GIS Reports (tenant & owner scoped) ─────────────────────────
+    match /gis_reports/{reportId} {
+      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestOwnerMatch() || isRequestTenantMatch() || isSuperAdmin();
+      allow update: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ─── Place Cache (tenant-scoped) ──────────────────────────────────
+    match /placeCache/{docId} {
+      allow read: if isDocTenantMember() || isSuperAdmin();
+      allow create, update: if isRequestTenantMatch() || isSuperAdmin();
+      allow delete: if isSuperAdmin();
     }
 
     // ─── Diagnostics ─────────────────────────────────────────────────

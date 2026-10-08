@@ -1,0 +1,364 @@
+{
+  "docStatus": 200,
+  "finalUrl": "https://capewise-fd-dev.web.app/app/map",
+  "base": "https://capewise-fd-dev.web.app",
+  "webgl": {
+    "ok": true,
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftSh"
+  },
+  "render": {
+    "mapLibreNodeFound": true,
+    "canvasCount": 1,
+    "canvases": [
+      {
+        "cls": "maplibregl-canvas",
+        "w": 1121,
+        "h": 804,
+        "visible": true
+      }
+    ],
+    "controls": [
+      {
+        "tag": "DIV",
+        "label": "Notifications (F8)"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Open portal navigation"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Search address, erf, AI spatial query, layers..."
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Direct geo-sync live"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Switch to dark theme (currently light)"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Watchlist alerts"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Open profile settings"
+      },
+      {
+        "tag": "DIV",
+        "label": "Interactive Spatial Intelligence Map"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Collapse Discovery Panel"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Close pane"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Collapse Panel"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Open Data — Open Data Portal Explorer"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Table View — Open Cadastre Spreadsheet"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Search addresses, erven, layers... (⌘K)"
+      },
+      {
+        "tag": "INPUT",
+        "label": "Search layers"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Planning Intelligence Overlays"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Cadastre & Parcels"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Zoning Schemes"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Land Use Tiers (Spec §3F)"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Infrastructure & Amenities"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Environment & Topography"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Risk & Compliance"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Enable All layers in Transport & Mobility"
+      },
+      {
+        "tag": "DIV",
+        "label": "Resize left discovery rail"
+      },
+      {
+        "tag": "NAV",
+        "label": "GIS Workstation Primary Tools"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Select and inspect parcels"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Selection modes menu"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Parametric Catchment Buffer"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Measure distance and area"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Draw and annotate boundary"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Drawing modes menu"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Toggle 3D perspective and massing"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "AI Spatial Query Assistant"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Toggle map legend"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "GIS Tools — Draw and Measure"
+      },
+      {
+        "tag": "CANVAS",
+        "label": "Map"
+      },
+      {
+        "tag": "SUMMARY",
+        "label": "Toggle attribution"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Find my location"
+      },
+      {
+        "tag": "BUTTON",
+        "label": "Show parametric buffer tools"
+      },
+      {
+        "tag": "DIV",
+        "label": "Spatial orientation telemetry"
+      }
+    ],
+    "attribution": "",
+    "bodyTextLength": 1600,
+    "skeletonsPresent": 1,
+    "skeletonsLarge": 0
+  },
+  "overlays": [],
+  "hitTests": [
+    {
+      "sel": "button[aria-label*=\"zoom\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 44,
+        "h": 44,
+        "x": 1375,
+        "y": 613
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": true,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    },
+    {
+      "sel": "button[aria-label*=\"zoom\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 44,
+        "h": 44,
+        "x": 1375,
+        "y": 657
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": true,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    },
+    {
+      "sel": "button[aria-label*=\"layer\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 386,
+        "h": 16,
+        "x": 37,
+        "y": 24
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": false,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    },
+    {
+      "sel": "button[aria-label*=\"layer\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 166,
+        "h": 32,
+        "x": 77,
+        "y": 246
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": true,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    },
+    {
+      "sel": "button[aria-label*=\"layer\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 24,
+        "h": 24,
+        "x": 263,
+        "y": 589
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": true,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    },
+    {
+      "sel": "button[aria-label*=\"layer\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 24,
+        "h": 24,
+        "x": 263,
+        "y": 752
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": true,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    },
+    {
+      "sel": "button[aria-label*=\"search\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 386,
+        "h": 16,
+        "x": 37,
+        "y": 24
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": false,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    },
+    {
+      "sel": "button[aria-label*=\"search\" i]",
+      "present": true,
+      "visible": true,
+      "box": {
+        "w": 166,
+        "h": 32,
+        "x": 77,
+        "y": 246
+      },
+      "zIndex": "auto",
+      "position": "static",
+      "tapTargetOk": true,
+      "hasAccessibleName": true,
+      "intercepted": false,
+      "hitBy": null,
+      "stackingAncestors": []
+    }
+  ],
+  "console": {
+    "errors": [],
+    "warns": [],
+    "allowedNoise": [],
+    "pageErrors": []
+  },
+  "network": {
+    "total": 71,
+    "byHost": {
+      "capewise-fd-dev.web.app": 58,
+      "fonts.googleapis.com": 1,
+      "fonts.gstatic.com": 3,
+      "firestore.googleapis.com": 4,
+      "services6.arcgis.com": 2,
+      "capewise-fd-dev-api.azurewebsites.net": 1,
+      "demotiles.maplibre.org": 2
+    },
+    "failures": [],
+    "duplicates": [],
+    "tileRequests": 3,
+    "tileFailures": [],
+    "bytesByType": {
+      "document": 2434,
+      "script": 924936,
+      "stylesheet": 35503,
+      "other": 604,
+      "font": 101976,
+      "fetch": 25246
+    }
+  }
+}

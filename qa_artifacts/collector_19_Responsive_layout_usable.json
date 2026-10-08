@@ -27,7 +27,7 @@
     },
     {
       "type": "log",
-      "text": "ServiceWorker registration successful with scope:  http://localhost:3100/"
+      "text": "ServiceWorker registration successful with scope:  http://localhost:3000/"
     },
     {
       "type": "log",
@@ -44,10 +44,6 @@
     {
       "type": "log",
       "text": "MapPage location.state updated: null"
-    },
-    {
-      "type": "debug",
-      "text": "[vite] hot updated: /src/index.css"
     }
   ]
 }

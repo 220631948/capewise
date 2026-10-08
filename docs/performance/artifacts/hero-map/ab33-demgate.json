@@ -1,0 +1,324 @@
+{
+  "at": "2026-10-08T15:10:17.877Z",
+  "arms": [
+    {
+      "ok": true,
+      "arm": 0,
+      "loadFiredAt": 279,
+      "loaded": true,
+      "styleLoaded": true,
+      "extraMs": 0,
+      "errs": 1,
+      "decodeErrs": 0,
+      "otherErrs": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "perSource": [],
+      "tiles": "",
+      "id": "C0-control-flat",
+      "note": "positive control",
+      "hosts": {
+        "localhost": 4
+      }
+    },
+    {
+      "ok": true,
+      "arm": 2,
+      "loadFiredAt": 6350,
+      "loaded": true,
+      "styleLoaded": true,
+      "extraMs": 0,
+      "errs": 1,
+      "decodeErrs": 0,
+      "otherErrs": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": true
+        }
+      ],
+      "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1",
+      "id": "B2-base+labels-NO-DEM-flat",
+      "note": "both ESRI rasters, no DEM: is labels alone enough?",
+      "hosts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 174
+      }
+    },
+    {
+      "ok": true,
+      "arm": 3,
+      "loadFiredAt": null,
+      "loaded": true,
+      "styleLoaded": true,
+      "extraMs": 0,
+      "errs": 88,
+      "decodeErrs": 19,
+      "otherErrs": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": true
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": true
+        }
+      ],
+      "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1",
+      "secondRead": {
+        "ok": true,
+        "arm": 3,
+        "loadFiredAt": null,
+        "loaded": true,
+        "styleLoaded": true,
+        "extraMs": 16000,
+        "errs": 88,
+        "decodeErrs": 19,
+        "otherErrs": [
+          "Worker failed to load. Check that the worker URL is correct."
+        ],
+        "perSource": [
+          {
+            "id": "esri-dark-gray",
+            "loaded": true
+          },
+          {
+            "id": "esri-dark-gray-labels",
+            "loaded": true
+          },
+          {
+            "id": "demotiles-terrain",
+            "loaded": true
+          }
+        ],
+        "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1"
+      },
+      "id": "B3-base+labels+DEM-as-shipped-flat",
+      "note": "ab32 showed loaded()=true with no load fire",
+      "hosts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 174,
+        "demotiles.maplibre.org": 87
+      }
+    },
+    {
+      "ok": true,
+      "arm": 7,
+      "loadFiredAt": null,
+      "loaded": true,
+      "styleLoaded": true,
+      "extraMs": 0,
+      "errs": 3,
+      "decodeErrs": 0,
+      "otherErrs": [
+        "Worker failed to load. Check that the worker URL is correct.",
+        "AJAXError: Failed to fetch (0): https://demotiles.maplibre.org/terrain-tiles/11/1129/1229.png",
+        "AJAXError: Failed to fetch (0): https://demotiles.maplibre.org/terrain-tiles/11/1127/1228.png"
+      ],
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": true
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": true
+        }
+      ],
+      "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1",
+      "secondRead": {
+        "ok": true,
+        "arm": 7,
+        "loadFiredAt": null,
+        "loaded": true,
+        "styleLoaded": true,
+        "extraMs": 16000,
+        "errs": 3,
+        "decodeErrs": 0,
+        "otherErrs": [
+          "Worker failed to load. Check that the worker URL is correct.",
+          "AJAXError: Failed to fetch (0): https://demotiles.maplibre.org/terrain-tiles/11/1129/1229.png",
+          "AJAXError: Failed to fetch (0): https://demotiles.maplibre.org/terrain-tiles/11/1127/1228.png"
+        ],
+        "perSource": [
+          {
+            "id": "esri-dark-gray",
+            "loaded": true
+          },
+          {
+            "id": "esri-dark-gray-labels",
+            "loaded": true
+          },
+          {
+            "id": "demotiles-terrain",
+            "loaded": true
+          }
+        ],
+        "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1"
+      },
+      "id": "D7-base+labels+DEM-FIXED-flat",
+      "note": "DECISIVE: only the DEM declaration differs from B3",
+      "hosts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 174,
+        "demotiles.maplibre.org": 135
+      }
+    },
+    {
+      "ok": true,
+      "arm": 7,
+      "loadFiredAt": null,
+      "loaded": false,
+      "styleLoaded": false,
+      "extraMs": 0,
+      "errs": 1,
+      "decodeErrs": 0,
+      "otherErrs": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": false
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": false
+        }
+      ],
+      "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1",
+      "secondRead": {
+        "ok": true,
+        "arm": 7,
+        "loadFiredAt": null,
+        "loaded": false,
+        "styleLoaded": false,
+        "extraMs": 16000,
+        "errs": 2,
+        "decodeErrs": 0,
+        "otherErrs": [
+          "Worker failed to load. Check that the worker URL is correct.",
+          "AJAXError: Failed to fetch (0): https://demotiles.maplibre.org/terrain-tiles/12/2256/2439.png"
+        ],
+        "perSource": [
+          {
+            "id": "esri-dark-gray",
+            "loaded": true
+          },
+          {
+            "id": "esri-dark-gray-labels",
+            "loaded": true
+          },
+          {
+            "id": "demotiles-terrain",
+            "loaded": false
+          }
+        ],
+        "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1"
+      },
+      "id": "D7b-DEM-FIXED-camera62",
+      "note": "DEM fixed at the shipped camera (clamps to 60)",
+      "hosts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 686,
+        "demotiles.maplibre.org": 237
+      }
+    },
+    {
+      "ok": true,
+      "arm": 3,
+      "loadFiredAt": null,
+      "loaded": false,
+      "styleLoaded": false,
+      "extraMs": 0,
+      "errs": 1,
+      "decodeErrs": 0,
+      "otherErrs": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": false
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": false
+        }
+      ],
+      "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1",
+      "secondRead": {
+        "ok": true,
+        "arm": 3,
+        "loadFiredAt": null,
+        "loaded": true,
+        "styleLoaded": true,
+        "extraMs": 16000,
+        "errs": 348,
+        "decodeErrs": 19,
+        "otherErrs": [
+          "Worker failed to load. Check that the worker URL is correct."
+        ],
+        "perSource": [
+          {
+            "id": "esri-dark-gray",
+            "loaded": true
+          },
+          {
+            "id": "esri-dark-gray-labels",
+            "loaded": true
+          },
+          {
+            "id": "demotiles-terrain",
+            "loaded": true
+          }
+        ],
+        "tiles": "esri-dark-gray=1 esri-dark-gray-labels=1 demotiles-terrain=1"
+      },
+      "id": "B3b-DEM-as-shipped-camera62",
+      "note": "as-shipped DEM at the shipped camera",
+      "hosts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 686,
+        "demotiles.maplibre.org": 347
+      }
+    }
+  ],
+  "verdict": {
+    "control": 279,
+    "noDemFired": true,
+    "asShippedFired": false,
+    "demFixedFired": false,
+    "reading": "mixed — see per-arm rows",
+    "loadedWithoutLoad": [
+      "B3-base+labels+DEM-as-shipped-flat",
+      "D7-base+labels+DEM-FIXED-flat"
+    ]
+  },
+  "build": "\u001b[32m✓ built in 563ms\u001b[39m | "
+}

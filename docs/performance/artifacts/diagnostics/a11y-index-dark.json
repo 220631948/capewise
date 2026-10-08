@@ -1,0 +1,160 @@
+{
+ "url": "http://localhost:4191/",
+ "at": "2026-10-07T15:58:39.128Z",
+ "settleMs": 2500,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "theme": "dark",
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4191/",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 30,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 30,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".sm\\:px-6.px-4.py-2:nth-child(2) > .py-2.gap-4.relative > .border-surface-700\\/50.bg-surface-900\\/70.py-1 > .tracking-widest.text-surface-400.text-\\[10px\\]",
+       "html": "<span class=\"font-mono text-[10px] font-bold uppercase tracking-widest text-surface-400\">Industry Solutions · CoCT Cadastre · EPSG:4326</span>"
+      },
+      {
+       "target": ".flex-wrap.mb-4.gap-2 > .border-primary-500\\/35.text-primary-200.py-1\\.5",
+       "html": "<span class=\"inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm border-primary-500/35 bg-primary-500/1"
+      },
+      {
+       "target": ".flex-wrap.mb-4.gap-2 > .bg-primary-500\\/15.border-primary-500\\/60.text-primary-300",
+       "html": "<span class=\"inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors border-primary-500/60 bg-primar"
+      },
+      {
+       "target": ".sm\\:text-2xl.text-xl.mb-3",
+       "html": "<h3 class=\"mb-3 font-display text-xl font-bold text-white sm:text-2xl\">De-risk multi-parcel site acquisitions with instant zoning compliance</h3>"
+      },
+      {
+       "target": ".py-2.px-3.justify-between > span",
+       "html": "<span>Erf 1029 · SR1 · 500m buffer</span>"
+      },
+      {
+       "target": "a[href=\"/app/map?erf=Erf%201029\"]",
+       "html": "<a class=\"min-h-[44px] inline-flex items-center text-primary-400 transition-colors hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outli"
+      },
+      {
+       "target": ".mb-2.text-surface-400.text-\\[10px\\]",
+       "html": "<div class=\"mb-2 font-mono text-[10px] font-bold uppercase tracking-wider text-surface-400\">Spatial Compute Pipeline</div>"
+      },
+      {
+       "target": ".border-surface-700\\/60.rounded.bg-surface-800:nth-child(1)",
+       "html": "<span class=\"rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300\">1. Parametric Buffer</span>"
+      },
+      {
+       "target": ".border-surface-700\\/60.rounded.bg-surface-800:nth-child(2)",
+       "html": "<span class=\"rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300\">2. Cadastral Intersect</span>"
+      },
+      {
+       "target": ".border-surface-700\\/60.rounded.bg-surface-800:nth-child(3)",
+       "html": "<span class=\"rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300\">3. Bulk Envelope (SR1)</span>"
+      },
+      {
+       "target": ".text-state-success.gap-1.font-semibold",
+       "html": "<span class=\"flex items-center gap-1 font-mono font-semibold text-state-success\">"
+      },
+      {
+       "target": ".sm\\:px-6.px-4.py-2:nth-child(4) > .py-2.gap-4.relative > .border-surface-700\\/50.bg-surface-900\\/70.py-1 > .tracking-widest.text-surface-400.text-\\[10px\\]",
+       "html": "<span class=\"font-mono text-[10px] font-bold uppercase tracking-widest text-surface-400\">Platform Architecture · ArcGIS REST · Turf.js</span>"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "dark",
+   "forbiddenHits": 30,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
+  },
+  "desktop": {
+   "landed": "http://localhost:4191/",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 25,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 25,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".align-middle",
+       "html": "<span class=\"ml-2 inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-w"
+      },
+      {
+       "target": ".sm\\:px-6.px-4.py-2:nth-child(2) > .gap-4.py-2.relative > .border-surface-700\\/50.bg-surface-900\\/70.py-1 > .tracking-widest.text-surface-400.text-\\[10px\\]",
+       "html": "<span class=\"font-mono text-[10px] font-bold uppercase tracking-widest text-surface-400\">Industry Solutions · CoCT Cadastre · EPSG:4326</span>"
+      },
+      {
+       "target": ".flex-wrap.mb-4.gap-2 > .border-primary-500\\/35.text-primary-200.py-1\\.5",
+       "html": "<span class=\"inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm border-primary-500/35 bg-primary-500/1"
+      },
+      {
+       "target": ".flex-wrap.mb-4.gap-2 > .bg-primary-500\\/15.border-primary-500\\/60.text-primary-300",
+       "html": "<span class=\"inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors border-primary-500/60 bg-primar"
+      },
+      {
+       "target": ".sm\\:text-2xl.text-xl.mb-3",
+       "html": "<h3 class=\"mb-3 font-display text-xl font-bold text-white sm:text-2xl\">De-risk multi-parcel site acquisitions with instant zoning compliance</h3>"
+      },
+      {
+       "target": ".py-2.px-3.justify-between > span",
+       "html": "<span>Erf 1029 · SR1 · 500m buffer</span>"
+      },
+      {
+       "target": "a[href=\"/app/map?erf=Erf%201029\"]",
+       "html": "<a class=\"min-h-[44px] inline-flex items-center text-primary-400 transition-colors hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outli"
+      },
+      {
+       "target": ".mb-2.text-surface-400.text-\\[10px\\]",
+       "html": "<div class=\"mb-2 font-mono text-[10px] font-bold uppercase tracking-wider text-surface-400\">Spatial Compute Pipeline</div>"
+      },
+      {
+       "target": ".border-surface-700\\/60.rounded.bg-surface-800:nth-child(1)",
+       "html": "<span class=\"rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300\">1. Parametric Buffer</span>"
+      },
+      {
+       "target": ".border-surface-700\\/60.rounded.bg-surface-800:nth-child(2)",
+       "html": "<span class=\"rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300\">2. Cadastral Intersect</span>"
+      },
+      {
+       "target": ".border-surface-700\\/60.rounded.bg-surface-800:nth-child(3)",
+       "html": "<span class=\"rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300\">3. Bulk Envelope (SR1)</span>"
+      },
+      {
+       "target": ".text-state-success.gap-1.font-semibold",
+       "html": "<span class=\"flex items-center gap-1 font-mono font-semibold text-state-success\">"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "dark",
+   "forbiddenHits": 25,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
+  }
+ }
+}

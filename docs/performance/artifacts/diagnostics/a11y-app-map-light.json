@@ -1,0 +1,54 @@
+{
+ "url": "http://localhost:4191/app/map",
+ "at": "2026-10-07T16:01:39.164Z",
+ "settleMs": 2500,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "theme": "light",
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4191/app/map",
+   "axeVersion": "4.13.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "appliedTheme": "light",
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  },
+  "desktop": {
+   "landed": "http://localhost:4191/app/map",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 1,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 1,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".bg-rose-50 > .sm\\:inline.hidden",
+       "html": "<span class=\"hidden sm:inline\">Cached Geospatial Mode (Offline)</span>"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "light",
+   "forbiddenHits": 1,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
+  }
+ }
+}

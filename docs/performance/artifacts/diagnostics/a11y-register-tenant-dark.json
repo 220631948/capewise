@@ -1,0 +1,66 @@
+{
+ "url": "http://localhost:4191/register-tenant",
+ "at": "2026-10-08T08:12:39.934Z",
+ "settleMs": 8000,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "theme": "dark",
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4191/register-tenant",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 1,
+   "byRule": [
+    {
+     "id": "page-has-heading-one",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html lang=\"en\" class=\"dark\">"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "dark",
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  },
+  "desktop": {
+   "landed": "http://localhost:4191/register-tenant",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 1,
+   "byRule": [
+    {
+     "id": "page-has-heading-one",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html lang=\"en\" class=\"dark\">"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "dark",
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  }
+ }
+}

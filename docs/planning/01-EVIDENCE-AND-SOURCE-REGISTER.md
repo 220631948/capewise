@@ -1,0 +1,218 @@
+<!--
+FILE: docs/planning/01-EVIDENCE-AND-SOURCE-REGISTER.md
+PURPOSE: Authoritative inventory of all technical, statutory, commercial, and forensic evidence sources supporting CapeWise planning.
+LAST-VERIFIED: 2026-10-08
+AUTHORITY: High (Forensic Audit & Evidence Verification)
+CHANGE NOTES:
+  - 2026-10-08 (Task #27, commercial-import reconciliation): §2.D rewritten so all three commercial PDF
+    mirrors name their repository mirror path, their mirror-owned ID families with measured counts
+    (`CFB-001…111` + `CFB-P##`, `CFR-001…116` + 31 `CFR-P` rows, `RM-001…020`), their authority class
+    (business-proposal input, NOT engineering fact), their import date, and the verbatim `HYPOTHESIS`
+    caveat. Three register facts were proven wrong against the mirrors and corrected: `SRC-027`'s
+    "R490–R2,450/mo" tiers, its "2026-09" origin date, and `SRC-026`'s "Wave 0–3 / validates
+    willingness-to-pay" description. `CONFLICT-008` narrowed — `RET-01…06` are now promoted into
+    `PBI-` IDs and `MS-08` is no longer a placeholder; `GROW-`/`ENT-`/`MOAT-` held with per-row reasons.
+    Added `CONFLICT-010` (eight recorded attribution/collision/dangling-ID defects, none adopted as fact)
+    and `CONFLICT-011` (`DEC-006` marks a PSP decision APPROVED while `RES-005` is open — `RES-005`
+    deliberately NOT resolved here).
+  - 2026-10-08: added `CONFLICT-007` (two unvalidated revenue assertion sets on overlapping horizons)
+    and `CONFLICT-008` (commercial-import IDs with no backlog representation, plus the `WAVE-3` →
+    `ENAB-012` enabler-mapping discrepancy). Neither conflict was resolved by editing the asserted
+    figures — both are recorded so neither side is silently rewritten.
+-->
+
+# Document 01 — Evidence & Source Register
+
+> **Status:** ACTIVE & VERIFIED  
+> **Master Index:** [00-PLANNING-INDEX.md](00-PLANNING-INDEX.md)  
+> **Traceability Anchor:** All planning artifacts must cite sources registered in this document.
+
+---
+
+## 1. Evidence Hierarchy & Authority Classification
+
+Sources are classified into four authoritative tiers:
+- **Statutory Authority (Tier 1):** Official South African national statutes, municipal bylaws, gazetted valuation rolls, and privacy frameworks. Infallible legal boundary.
+- **Forensic Repository Evidence (Tier 2):** Probed code, schemas, and live test results in `src/`, `server.ts`, and `docs/specifications/evidence/`. Absolute technical truth.
+- **Specification Spine (Tier 3):** Canonical product requirements, architectural standards, and implementation plans in `docs/specifications/01`–`06`.
+- **Commercial & Market Intelligence (Tier 4):** Strategic blueprints, roadmaps, customer persona interviews, and pricing hypotheses. Authority for market opportunity and prioritization; **not authority for implementation state**.
+
+---
+
+## 2. Master Source Registry
+
+### A. Statutory & Municipal Regulatory Authorities
+
+| Source ID | Title & Legal Instrument | Type | Date | Authority | Scope & Jurisdiction | Key Statutory Invariants |
+|---|---|---|---|---|---|---|
+| `SRC-001` | **CoCT Municipal Planning By-Law (MPBL) / Development Management Scheme (DMS 2015)** | Municipal By-Law | 2015 (Amended 2019/2024) | Tier 1 (Statutory) | City of Cape Town Metropolitan | Base zoning rights (SR1, GR1-6, GB1-7, MU1-2), floor space factors, setback rules, height restrictions, primary and consent uses. |
+| `SRC-002` | **Local Government: Municipal Property Rates Act (MPRA Act 6 of 2004)** | National Statute | 2004 (Amended 2014) | Tier 1 (Statutory) | National / CoCT GV2025 Roll | Section 49 inspection notices, Section 50 objection rights, Section 78 supplementary valuation triggers, 45–60 day objection window. |
+| `SRC-003` | **Protection of Personal Information Act (POPIA Act 4 of 2013)** | National Statute | In effect 2021 | Tier 1 (Statutory) | South Africa | Restrictions on processing personal identifiable information (PII). Natural person title deed owner names, identity numbers, and contact details must be scrubbed (`scrubParcelData`). |
+| `SRC-004` | **Deeds Registries Act (Act 47 of 1937)** | National Statute | 1937 | Tier 1 (Statutory) | South Africa (Cape Town Deeds Office) | Land registration legal standard, title deed conveyancing, registered endorsements, servitudes, transfer history. |
+| `SRC-005` | **Sectional Titles Schemes Management Act (STSMA Act 8 of 2011)** | National Statute | 2011 | Tier 1 (Statutory) | South Africa | Body corporate governance, Sectional Title Schemes, Participation Quotas (PQ), unit exclusive use areas, undivided share in common property. |
+
+---
+
+### B. Core Specification Spine (docs/specifications/)
+
+| Source ID | Document Path & Title | Type | Date | Authority | Scope | Key Claims & Architectural Grounding |
+|---|---|---|---|---|---|---|
+| `SRC-006` | `docs/specifications/01-PRODUCT-REQUIREMENTS.md` | Formal PRD | 2026-10-07 | Tier 3 (Spec Spine) | Product Core | Defines 12 product goals (`PRD-GOAL-001`..`012`), 45 functional requirements (`PRD-FR-001`..`045`), 30 user stories, and strict non-goals. |
+| `SRC-007` | `docs/specifications/02-TECHNICAL-REQUIREMENTS.md` | Formal TRD | 2026-10-07 | Tier 3 (Spec Spine) | Architecture & Tech | Defines Express + Vite SPA topology, auth model, GIS projection standard (EPSG:4326 interchange, EPSG:3857 render), performance budgets. |
+| `SRC-008` | `docs/specifications/03-APP-FLOW.md` | Application Flows | 2026-10-07 | Tier 3 (Spec Spine) | User Workflows | Specifies 20 end-to-end user flows (`FLOW-001`..`FLOW-020`) from guest exploration to planning dossiers and team admin. |
+| `SRC-009` | `docs/specifications/04-DESIGN-BRIEF.md` | UI/UX Design Brief | 2026-10-07 | Tier 3 (Spec Spine) | Design System | Defines CapeWise visual tokens, responsive layout grid, MapPage overlay state machine (S0–S12), and accessibility baselines. |
+| `SRC-010` | `docs/specifications/05-BACKEND-SCHEMA.md` | Database Schema | 2026-10-07 | Tier 3 (Spec Spine) | Data Architecture | Firestore collection schemas, Drizzle PostgreSQL tables, dual-store boundaries, and entity identifiers (`DB-ENT-001`..`025`). |
+| `SRC-011` | `docs/specifications/06-IMPLEMENTATION-PLAN.md` | Engineering Plan | 2026-10-07 | Tier 3 (Spec Spine) | Implementation | 24 core implementation tasks (`IMP-001`..`IMP-024`) focusing on foundational safety, auth parity, and testing. |
+
+---
+
+### C. Forensic Evidence Packs (docs/specifications/evidence/)
+
+| Source ID | File Path | Probe Domain | Evidence Date | What it Formally Establishes |
+|---|---|---|---|---|
+| `SRC-012` | `evidence/01-auth-roles.md` | Identity, Auth & RBAC | 2026-10-07 | Discovered three-role system (`super_admin`, `tenant_admin`, `standard_user`); identified critical `/api/onboard` privilege escalation vector and hardcoded dev tokens. |
+| `SRC-013` | `evidence/02-api-server.md` | Express API Surface | 2026-10-07 | Audited 99 Express endpoints; verified that 23 endpoints use inline `requireAuth` while 76 endpoints lack inline route guards; cataloged proxy paths. |
+| `SRC-014` | `evidence/03-data-model.md` | Persistence & Storage | 2026-10-07 | Evaluated dual-store state: Firestore active for user preferences, bookmarks, and auth profiles; PostgreSQL/Drizzle present as relational planning store. |
+| `SRC-015` | `evidence/04-routes-ui.md` | Routing & Client Views | 2026-10-07 | Audited client-side routes in `src/App.tsx`; verified public guest access to `/app/map` and identified protected vs unprotected client views. |
+| `SRC-016` | `evidence/05-gis-map.md` | GIS Engine & Projections | 2026-10-07 | Verified MapLibre GL JS engine, PMTiles layer integration, Turf.js client-side geoprocessing, and South African Lo19 / EPSG:4326 transform behavior. |
+| `SRC-017` | `evidence/06-agent-ai.md` | AI Engine & MCP Surface | 2026-10-07 | Probed Gemini SSE streaming endpoints (`/api/agent/stream`), `capewise-mcp` tools, spatial analysis prompts, and PII scrubbing filters. |
+| `SRC-018` | `evidence/07-sources-data.md` | External Integrations | 2026-10-07 | Verified live connections to CoCT ArcGIS REST endpoints, OpenStreetMap Overpass, Copernicus Sentinel-2 STAC, and Algolia geocoding index. |
+| `SRC-019` | `evidence/08-quality-ops.md` | Quality, Tests & CI | 2026-10-07 | Probed testing infrastructure; established that regression tests run under `npm run test:quality` while unit testing lacks standard Vitest runner. |
+| `SRC-020` | `evidence/09-design-system.md` | Design Tokens & A11y | 2026-10-07 | Measured WCAG contrast pairs; audited Tailwind color system in `src/index.css`; cataloged z-index stacking layers across map controls. |
+| `SRC-021` | `evidence/10-docs-history.md` | Governance & Drift | 2026-10-07 | Documented divergence between historical governance claims and actual codebase implementation; established root source of truth. |
+| `SRC-022` | `evidence/CONTRACT.md` | Coordination Contract | 2026-10-07 | Establishes locked ID registries and canonical terminology across the engineering suite. |
+| `SRC-023` | `evidence/verified-core.md` | Verified Core Facts | 2026-10-07 | High-density distillation of probed repository realities used across all specifications. |
+| `SRC-024` | `evidence/endpoints.tsv` | Machine-Readable Endpoints | 2026-10-07 | Tab-separated catalog of all 99 Express API endpoints with HTTP method, route, guard status, and source line numbers. |
+
+---
+
+### D. Commercial Strategy Documents & Market Reports
+
+> **Mirror rule (added 2026-10-08, Task #27):** each Tier 4/5 commercial PDF is imported into the
+> repository as a verbatim markdown mirror under `docs/specifications/`. The mirror file — not the
+> original PDF, which is not in the repository — is the citable artifact. Every mirror assigns its own
+> **mirror-owned identifier family** (`CFB-###`/`CFB-P##`, `CFR-###`/`CFR-P##`, `RM-###`). Mirror-owned
+> IDs are **never** planning IDs and must never be reused or extended by `docs/planning/` (see `CONFLICT-008`).
+> **Every price, tier, revenue, TAM, conversion, fee and ARR figure printed in mirrors 07/08/09 is
+> `HYPOTHESIS (unvalidated)` as printed**, and any row that propagates one into planning must carry the
+> label verbatim. Mirror 08 carries 30 `HYPOTHESIS` marker lines (measured by `grep -c` at reconciliation,
+> 2026-10-08); mirror 09's own authority cell reads "Presence in this roadmap implies **no commitment**".
+
+| Source ID | Document Title & Path | Origin Date | Authority | Scope & Key Commercial Theses |
+|---|---|---|---|---|
+| `SRC-025` | **Commercial Feature Blueprint 2026** (`Capewise_Commercial_Feature_Blueprint_2026.pdf`), mirrored at `docs/specifications/07-COMMERCIAL-FEATURE-BLUEPRINT.md` | Cover date line "7 October 2026" (`07:28`); mirror **import date 2026-10-08** (`07:31`) | Tier 4 (Strategy) — business-proposal input, **NOT engineering fact** | 20-page blueprint. Mirror-owned IDs `CFB-001`…`CFB-111` (111, contiguous, `07:943`) plus pricing rows `CFB-P##` (`07:736`). Source-printed families: `COM-01`…`COM-08`, `REV-01`…`REV-10`, `GROW-01`…`GROW-08`, `RET-01`…`RET-06`, `ENT-01`…`ENT-06`, `RISK-01`…`RISK-10`, `MOAT-01` (49 source IDs). Defines the 100-point prioritisation matrix (`07:416-420`) and Phase 0–4 sequencing (`07:496-502`). Reconciles the statutory objection window, shifts the year-round anchor to the Evidence-Sealed Due Diligence Dossier, and lists the billing-infrastructure gaps. Its own pricing cells read "working hypothesis" (`07:754`) and its pricing preamble states "**No customer or pilot evidence is stated anywhere in this document for any price**" (`07:738-741`). |
+| `SRC-026` | **Commercial Feature Report 2026-10-07** ("Missing & recommended app features"), `Capewise_Commercial_Feature_Report_2026-10-07.pdf`, mirrored at `docs/specifications/08-COMMERCIAL-FEATURE-REPORT-2026-10-07.md` | Printed title-page date "07 October 2026" (`08:31`); mirror **import date 2026-10-08** (`08:37`) | Tier 4 (Strategy) — business-proposal input, **NOT engineering fact** | 29-page decision report. Mirror-owned IDs `CFR-001`…`CFR-116` (**116, no gaps**, `08:945-966`) plus `CFR-P01`…`CFR-P30` with one suffixed row `CFR-P22a` = 31 pricing rows (`08:967-973`). Source-printed `CF-01`…`CF-20`, foundations `F1`–`F5` (plus one unnumbered data-contracts row, `08:525`), phases **0–4** (`08:557`, `08:573-577`). Explicitly **does not** validate willingness to pay: "No customer interviews or willingness-to-pay study was available." (`08:909`). Carries 30 `HYPOTHESIS` markers (measured by `grep -c`, 2026-10-08) and its own 23-item internal-inconsistency register (`08:690-809`). |
+| `SRC-027` | **Prior Commercial Feature Roadmap** (`CapeWise_Commercial_Feature_Roadmap.pdf`), mirrored at `docs/specifications/09-COMMERCIAL-FEATURE-ROADMAP.md` | PDF `CreationDate` 2026-10-07 and mirror **import date 2026-10-07** (`09:23-24`); **the register previously recorded this as "2026-09", which the mirror does not support** (corrected 2026-10-08, see `CONFLICT-010`) | Tier 5 (Ideation) — business-proposal input, **NOT engineering fact** | 3-page roadmap. Mirror-owned IDs `RM-001`…`RM-020` (20, `09:160-162`); source-printed `REV-01`…`REV-06` defined, `REV-08` cited-but-undefined, `IMP-001` cited with a meaning that collides with the spec spine (`09:146-150`). Tiers as printed: R0 / R999 / R2,999 / R15,000+ (`09:46-51`) — **not** the R490–R2,450 this register previously attributed to it (corrected, `CONFLICT-010`). 12-week Phase 1–3 plan with "Target Milestone ARR" figures; its own authority cell: "Presence in this roadmap implies **no commitment** (financial, temporal, or contractual)." (`09:25`). |
+
+---
+
+### E. Historical Project Archives & Conversation Dossiers
+
+| Source ID | Archive Document | Date | Authority | Context & Value |
+|---|---|---|---|---|
+| `SRC-028` | `CapeWise_Comprehensive_Project_Conversation_Dossier_2026-09-14.pdf` | 2026-09-14 | Tier 5 (Archive) | 35-page project overview and architectural discussions prior to the October specification refactor. |
+| `SRC-029` | `CapeWise_Conversation_History_Export_2026-09-14.pdf` | 2026-09-14 | Tier 5 (Archive) | 249-page raw conversation history capturing design decisions, bug discoveries, and iterative UI drafts. |
+| `SRC-030` | `CapeWise_Conversation_Project_Export_2026-09-14.pdf` | 2026-09-14 | Tier 5 (Archive) | 7-page project summary export covering foundational goals. |
+
+---
+
+## 3. Discovered Source Conflicts & Resolution Register
+
+When reconciling the commercial roadmap, blueprint, and repository code, several significant discrepancies emerge. These are resolved definitively below:
+
+### `CONFLICT-001`: Year-Round Commercial Anchor vs. Statutory Valuation Appeal Window
+- **Source A (`SRC-027` Prior Roadmap):** Positions `REV-01` (Municipal Rates Objection Dossier) as the primary year-round recurring revenue anchor driving R490/mo to R2,450/mo SaaS subscriptions.
+- **Source B (`SRC-025` Commercial Blueprint & `SRC-002` MPRA Statute):** Demonstrates that municipal property rates revaluation objections under MPRA Section 49 have a legally fixed, 45–60 day statutory objection window that occurs only once every 4 years (supplementary rolls occur intermittently). A business built strictly on rates objections experiences severe revenue cliffs for 10 months of the year.
+- **Resolution:** **Adopt Source B.** The permanent, year-round commercial anchor is re-architected as the **Evidence-Sealed Property Due Diligence Dossier** (for property buyers, developers, conveyancers, and commercial brokers), with the **GV2025 Rates Objection Pack** functioning as a high-velocity seasonal add-on during active municipal inspection windows.
+
+---
+
+### `CONFLICT-002`: Commercial Readiness vs. Billing Infrastructure Reality
+- **Source A (`SRC-027` Prior Roadmap):** Assumes immediate monetization across 4 subscription tiers (Free, Pro, Business, Enterprise) with instant credit-card checkout in Phase 1 (Weeks 1–4).
+- **Source B (`SRC-013` & `SRC-014` Forensic Codebase Audit):** Verifies that the codebase contains **zero payment processing code, zero subscription schemas, zero Stripe/PayFast webhooks, and zero entitlement enforcement middleware**.
+- **Resolution:** **Adopt Source B.** No commercial revenue feature can launch without `ENAB-004` (Billing & Subscription Engine) and `ENAB-005` (Server-Side Entitlement & Quota Guard). Launching commercial paywalls before building this infrastructure is technically impossible.
+
+---
+
+### `CONFLICT-003`: 3D Massing Extrusion Implementation Maturity
+- **Source A (`SRC-027` Prior Roadmap):** Treats 3D Massing Extrusion (`REV-02`) as an unstarted, greenfield feature scheduled for Phase 2.
+- **Source B (`SRC-023` & `src/services/ZoningEnvelopeMassingService.ts`):** Proves that an extensive 1,272-line 3D massing service, building envelope generator, and Three.js/MapLibre extrusion viewer (`MassingSimulator.tsx`, `Parcel3DMassingCard.tsx`) already exist in `src/`!
+- **Resolution:** **Adopt Source B.** Reclassify 3D Massing from `PLANNED` to `PARTIAL`. The remaining work is not engine creation, but UI hardening, performance optimization on low-end devices, and export integration.
+
+---
+
+### `CONFLICT-004`: Outbound MCP Server Implementation State
+- **Source A (`SRC-027` Prior Roadmap):** Schedules Model Context Protocol (`REV-06`) for Phase 3 (Weeks 9–12).
+- **Source B (`SRC-023` & `src/mcp/capewiseMcpServer.ts`):** Demonstrates that a 583-line native MCP server with parcel search, zoning lookup, and valuation tools is already implemented in `src/mcp/`!
+- **Resolution:** **Adopt Source B.** Reclassify Outbound MCP Server to `CURRENT` (Core Engine) / `PARTIAL` (Auth & Transport). The focus shifts to exposing it via secure SSE transport with token authentication.
+
+---
+
+### `CONFLICT-005`: Sectional Title Schemes Data Availability
+- **Source A (`SRC-027` Prior Roadmap):** Assumes direct automated mapping of individual apartment numbers and participation quotas from open municipal cadastre data.
+- **Source B (`SRC-018` Data Audit & `SRC-005` STSMA Statute):** Clarifies that the City of Cape Town Open Data cadastre only maps the parent erf parcel, not individual section door numbers or indoor scheme floorplans. Sectional title unit records require deeds office data feeds (LexisNexis / DeedsWeb / WinDeed) or Surveyor-General Sectional Title files.
+- **Resolution:** **Adopt Source B.** Classify automated Sectional Title Unit Disambiguation as `RESEARCH_REQUIRED` / `DATA_BLOCKED` until a licensed deeds/sectional scheme data provider agreement (`DATA-004`) is established. Provide a manual unit number/PQ entry fallback in the interim.
+
+---
+
+### `CONFLICT-006`: Municipal Rates Computation Authoritative Formula
+- **Source A (Legacy Drafts & Ad-hoc Pulls):** Hardcoded arbitrary rate-in-the-rand constants (e.g. `0.0063` or `0.0126`) scattered across multiple UI components.
+- **Source B (`AGENTS.md` §5 & `src/services/SpatialComputationService.ts`):** Enforces a single canonical statutory entry point: `SpatialComputationService.coctFY2025()`, which accurately models the R300,000 residential rebate, differential category tariffs, and municipal service estimates.
+- **Resolution:** **Adopt Source B.** Strict zero-tolerance policy against hardcoded rates. Any component calculating rates must delegate to `coctFY2025()`.
+
+### `CONFLICT-007`: Two Unvalidated Revenue Assertion Sets On Overlapping Horizons
+- **Source A (`10-DELIVERY-WAVES.md` §2, pre-existing):** Wave entries assert commercial outcomes on a multi-year horizon — `WAVE-2` "R50,000–R150,000 in gross revenue", `WAVE-3` "ARR to R500,000+", `WAVE-4` "ARPA from R850/mo to R2,450/mo".
+- **Source B (`10-DELIVERY-WAVES.md` §4, added 2026-10-08):** The operator-supplied 13-week program (`MS-01`…`MS-13`) asserts a different figure set on a compressed horizon — ≥R30,000/≥R50,000 MRR, ≥R20,000/≥R30,000 one-off, ≥R150,000/≥R300,000 pipeline, ≥10 %/≥15 % preview→purchase, ≥8 %/≥12 % trial→paid, ≥80 %/≥90 % 30-day retention, Team modelled at R6,000/month.
+- **Why this is a conflict, not a detail:** both sets are unvalidated (zero payment transactions and zero product analytics exist in-repo, see `CONFLICT-002`), they describe overlapping work (`WAVE-2` ↔ `MS-05`/`MS-06`/`MS-10`/`MS-11`), and their horizons differ by roughly an order of magnitude. A reader who cites either as "the plan" silently invents precision.
+- **Resolution:** **Neither set is adopted as fact.** §4 is labelled `PROPOSED` in its own preamble, every figure is marked operator intent with no baseline, and the gap register (G-1/G-3) states plainly that conversion and retention targets are currently *unmeasurable* because the instrumentation does not exist. §2's older assertions were deliberately left unedited so both remain auditable rather than one being quietly rewritten. Reconciling the two into a single validated commercial model requires post-launch actuals and is therefore out of scope for planning.
+
+---
+
+### `CONFLICT-008`: Commercial Import IDs With No Backlog Representation — **NARROWED 2026-10-08 (Task #27)**
+- **Source A (`SRC-025` Commercial Blueprint, mirrored at `docs/specifications/07-COMMERCIAL-FEATURE-BLUEPRINT.md`):** Defines `RET-01`…`RET-06` (retention/workflow), `GROW-01`…`GROW-08` (acquisition), `ENT-01`…`ENT-06` (enterprise) and a 100-point prioritisation matrix, all presented as work items.
+- **Source B (`05-PRODUCT-BACKLOG.md`, `04-COMMERCIAL-FEATURE-PORTFOLIO.md`):** No `PBI-` item corresponded to the `RET-`/`GROW-`/`ENT-` set; they existed only inside the PDF mirror. The 13-week program nevertheless scheduled a retention milestone (`MS-08`).
+- **Resolution AS ORIGINALLY RECORDED (2026-10-08, earlier pass):** "Recorded as a backlog gap; nothing promoted." Retained here for auditability.
+- **Resolution AFTER THIS RECONCILIATION (2026-10-08, Task #27):** **The `RET-` half of the conflict is closed; the `GROW-`/`ENT-` half is narrowed, not closed.**
+  - `RET-01`…`RET-06` are now represented in planning-owned IDs: `RET-01` → existing `PBI-014`; `RET-04` → existing `PBI-017`; `RET-02` → **`PBI-021`**; `RET-03` → **`PBI-022`**; `RET-05` → **`PBI-023`**; `RET-06` → **`PBI-024`** (all in `05-PRODUCT-BACKLOG.md` §2, profiled in `04-COMMERCIAL-FEATURE-PORTFOLIO.md` §4, traced in `13-TRACEABILITY-MATRIX.md` §4). `MS-08` therefore has executable work and is no longer a placeholder over nothing (`10-DELIVERY-WAVES.md` §4, gap G-4).
+  - The four new `PBI-` rows are `PROPOSED`, not `PLANNED-approved`: each carries the blueprint's own **`HYPOTHESIS` revenue effect** and none is dispatchable (`15-NEXT-WORK-QUEUE.md` §4). Promotion gave them a specification home, not an approval.
+  - `GROW-01`…`GROW-08` and `ENT-01`…`ENT-06` were **deliberately not promoted as new `PBI-` rows**. Per-row reasons are in `13-TRACEABILITY-MATRIX.md` §4. The two standing reasons are: (a) several map onto surfaces the planning tree has **no ID for at all** (watchlists/monitoring has no `CAP-` or `FEAT-` row — see `CONFLICT-010` item 5), and (b) their stated revenue effects are unvalidated hypotheses gated by `RES-013`/`RES-017`, so minting a `PBI-` would imply an operator decision that has not been taken. They are held as research/gap rows, not dropped.
+  - `MOAT-01` is held at `RES-018` because the blueprint itself defines it only inside its matrix and states no dependencies or buyer (`07:457-475`).
+- **Standing rule (unchanged):** the mirrors' `CFB-###`, `CFR-###`, `CFR-P##`, `RM-###` identifiers and the source-printed `COM-`/`REV-`/`GROW-`/`RET-`/`ENT-`/`RISK-`/`MOAT-`/`CF-`/`F#` tags are **source-mirror identifiers**. They may be *cited* from planning rows for provenance but must never be *allocated* as planning IDs. The planning-owned families are those listed in `00-PLANNING-INDEX.md` §5.
+- **Related (same audit pass, different class — see `CONFLICT-010` item 1):** `10-DELIVERY-WAVES.md` `WAVE-3` lists `ENAB-012` among the enablers for 3D-massing / site-assembly / comps work, while `06-TECHNICAL-ENABLER-BACKLOG.md` defines `ENAB-012` as the *Scheduled Cadastre-to-Algolia Sync Pipeline*. Either the wave mapping or the enabler title is stale. **Still no edit made** — flagging for the enabler owner (`PLATFORM`) rather than guessing which side is wrong. (Now tracked as `G-5`, `10-DELIVERY-WAVES.md` §4.1.)
+
+---
+
+### `CONFLICT-010`: Register-and-Mirror Attribution Defects Found During Import Reconciliation (2026-10-08, Task #27)
+Eight defects were found by reading the mirrors against the rows that cite them. All are recorded with the file:line that proves them. **None of the underlying commercial figures was adopted as fact** — the corrections align the register with what the mirrors actually print; they do not endorse it.
+
+1. **`SRC-027` tier pricing was misattributed.** This register previously read "SaaS subscription tiers (R490–R2,450/mo)". The roadmap mirror prints R0 / R999 / R2,999 / R15,000+ (`09:46-51`). `R490` and `R2,450` do **not** occur anywhere in mirrors 07, 08 or 09 (`grep` run 2026-10-08, no hits); they are planning-tree figures (`04-COMMERCIAL-FEATURE-PORTFOLIO.md` §1/§3, `07-RESEARCH-VALIDATION-BACKLOG.md` `RES-003`) that were back-projected onto the source. `CONFLICT-001`'s "Source A" sentence carries the same inherited error and is left visible rather than rewritten, so the audit trail survives.
+2. **`SRC-027` origin date was wrong.** Registered as "2026-09"; the mirror records a PDF `CreationDate` of 2026-10-07 and an import date of 2026-10-07 (`09:23-24`). Mirror 08 additionally notes the two statements are compatible, not contradictory, at `08:793-797` (printed body carries no date; metadata does).
+3. **`SRC-026` was described as formulating "Wave 0–3 launch sequences" and as "validating willing-to-pay hypotheses".** Both are false against the mirror. It formulates **Phases 0–4** (`08:557`, `08:573-577`) — "Wave" is a `10-DELIVERY-WAVES.md` concept the report never uses — and it states the opposite about willingness to pay: "No customer interviews or willingness-to-pay study was available." (`08:909`). Corrected in §2.D.
+4. **Two incompatible `REV-##` families exist and the register did not say so.** Mirror 07 defines `REV-01`…`REV-10` (`07:223-313`, `07:626-635`) and mirror 09 defines a *different* `REV-01`…`REV-06` (`09:57-81`). They collide on the same labels with different meanings: mirror-07 `REV-01` = Due Diligence Dossier, mirror-09 `REV-01` = GV2025 Rates Objection Dossier; mirror-07 `REV-06` = 3D Massing, mirror-09 `REV-06` = Outbound MCP Server. Planning rows that say only "(`REV-0n`)" are therefore **ambiguous**. `03-FEATURE-PORTFOLIO.md` cites "`SRC-027` (REV-01)" / "(REV-02)" / "(REV-04)" / "(REV-05)" / "(REV-06)" (lines 84, 96, 124, 164, 192, 264) — those are the **mirror-09** senses. Rule adopted: a planning row citing a `REV-` tag must name the mirror (`SRC-025` or `SRC-027`) in the same breath. `14-SPECIFICATION-UPDATE-REGISTER.md` `SPEC-UPDATE-002`/`SPEC-UPDATE-006` cite `SRC-026` for an **R350** price that mirror 08 never prints as a CapeWise price (its nearest occurrences are a competitor range in mirror 09, `09:34`, and a per-pull cost line in `08:676`) — recorded, **not corrected**, because the amendment's status is `ACCEPTED` and rewriting an accepted change record is a decision for `PO/GTM`.
+5. **`COM-01`…`COM-06` is used inside the planning tree with a different meaning than mirror 07 gives it.** `04-COMMERCIAL-FEATURE-PORTFOLIO.md` labels its feature profiles "Commercial Code: `COM-01` … `COM-06`" (lines 51, 71, 91, 111, 131, 151), where `COM-01` = the Due Diligence Dossier. Mirror 07's `COM-01` = **Billing, subscription lifecycle and self-service checkout** and `COM-02` = entitlements/metering (`07:197-198`, `07:618-619`). The two sets are unrelated. Disambiguated by an added note in `04` §4 (the existing labels were not rewritten, since a rename would silently break the 04 document's own history); a fresh reader must treat `04`'s `COM-0n` as a **local role label**, not as a reference to the `SRC-025` family.
+6. **Three scoring models and three phase vocabularies now coexist, and none arbitrates.** `05-PRODUCT-BACKLOG.md` §1 uses 12 dimensions / 60 points; mirror 07 uses a 100-point model weighted Revenue 25 / Acquisition 20 / Retention 15 / Differentiation 15 / Time-to-revenue 15 / Certainty 10 (`07:420`); mirror 08 uses a different 100-point formula, `7V + 4A + 3R + 4C + 2E` (`08:200`). Mirror 07 sequences "Phase 0–4", mirror 08 also "Phase 0–4" with different contents, mirror 09 uses "Phase 1–3 (Weeks 1–12)", and the planning tree sequences `WAVE-0`…`WAVE-7`. **No side is adopted as correct**; scores from the mirrors were not merged into `05`'s column because the models are not arithmetically convertible. Recorded so future rows never imply a single agreed prioritisation model.
+7. **Pre-existing dangling planning IDs discovered while verifying citations** (not created by this task, not fixed here because they need an owner decision). Found by an automated cross-check of every `` `FAMILY-nnn` `` token in `docs/planning/` against its owning document (2026-10-08):
+   - `FEAT-PLAN-003` — cited by `RES-010` in `07-RESEARCH-VALIDATION-BACKLOG.md` §1, **no definition** in `03-FEATURE-PORTFOLIO.md` (Domain 4 defines only `FEAT-PLAN-001` `03` §5 and `FEAT-PLAN-002` `03` §5).
+   - `FEAT-RES-001` — cited by `PBI-020` (`05-PRODUCT-BACKLOG.md` §2), by `RES-009` (`07` §1) and by the `WAVE-7` scope list in `10-DELIVERY-WAVES.md` §2, **no definition** in `03`.
+   - `FEAT-ADM-002` — cited as the parent feature of `PBI-019` (`05` §2), by `MS-09` (`10` §4) and by `13-TRACEABILITY-MATRIX.md` §1, **no definition** in `03` (Domain 12 defines only `FEAT-ADM-001` §13 `FEAT-ADM-001`).
+   - `DEC-007` and `DEC-008` — cited in the §2 dependency matrix of `09-DEPENDENCY-MAP.md` (`FEAT-COLL-001` and `FEAT-ENT-001` rows), but `11-RISK-ASSUMPTION-DECISION-REGISTER.md` §3 defines only `DEC-001`…`DEC-006`.
+   **No promotion or invention in this pass:** minting a `FEAT-`/`DEC-` row to retro-fit a citation would fabricate a product commitment or a decision that no source records. `13-TRACEABILITY-MATRIX.md` §4 and `09-DEPENDENCY-MAP.md` §4 therefore avoid leaning on these IDs.
+8. **Capability coverage gap surfaced by mirror 08.** `CFR-032` claims watchlists/monitoring is "Saved sets EXISTING; dependable delivery unproven" (`08:130`). `02-CURRENT-CAPABILITY-MATRIX.md` has **no** capability row for watchlists or monitoring (rows run `CAP-001`…`CAP-025`, `02:30-54`; `grep -in watchlist docs/planning/02*.md docs/planning/03*.md` → no hits, 2026-10-08). Either the claim is unbacked or the capability matrix is incomplete; `GROW-05` (`07:333`) asserts the same existing surface. Because the mirror has zero authority on implementation state (`07:32`), this is recorded as a **matrix coverage gap for the `WEB/GIS` lane**, not as evidence that the surface exists.
+
+### `CONFLICT-011`: `DEC-006` Records a Payment-Provider Decision That `RES-005` Still Treats as Open
+- **Source A (`11-RISK-ASSUMPTION-DECISION-REGISTER.md` §3):** `DEC-006` "Primary South African Payment Gateway" → "Option 3: PayFast + Stripe Dual Adapter", status **`APPROVED`**. Reinforced by `ENAB-004` "Stripe & PayFast Payment Integration Engine" (`06-TECHNICAL-ENABLER-BACKLOG.md:23`), `PBI-004` "Stripe & PayFast Commercial Checkout Engine" (`05-PRODUCT-BACKLOG.md:51`), `14-SPECIFICATION-UPDATE-REGISTER.md:45` `SPEC-UPDATE-003` "**Formalize PayFast & Stripe Dual Gateway Contract**", status `ACCEPTED`, and `09-DEPENDENCY-MAP.md:34`.
+- **Source B (`07-RESEARCH-VALIDATION-BACKLOG.md` §1):** `RES-005` "**PayFast vs Stripe vs Peach Payments** SA Merchant Evaluation" is status **`PLANNED`** (i.e. open), and `10-DELIVERY-WAVES.md` §4 row `MS-03` (`MS-03`) states "**`RES-005` must close first** … Merchant choice is a `RESEARCH_REQUIRED` input, not an assumption."
+- **Source C (the mirrors, which do not arbitrate but corroborate that the choice is unmade):** `CFR-P09` — "Payfast is a candidate with documented recurring billing, **not an approved or integrated provider**" (`08:658`); `CFR-060` says the same (`08:459`); mirror 08's register grades R6 as establishing "available payment capability, not CapeWise integration, merchant eligibility, **fees** or suitability of every payment method" (`08:904`). Neither mirror 07 nor mirror 09 names any PSP, and neither prints a fee percentage. Peach Payments appears in no mirror at all.
+- **Why this matters:** `MS-03 → MS-04 → MS-05` is a hard dependency chain (`10-DELIVERY-WAVES.md` §4 dependency spine), so an "APPROVED/ACCEPTED" provider decision sitting upstream of an explicitly-open research spike lets implementers treat an undecided procurement question as settled. Any planning figure that presumes a PSP or a merchant-fee percentage is therefore **not decided**.
+- **Resolution:** **`RES-005` remains OPEN; this pass does not resolve it.** `DEC-006` and `SPEC-UPDATE-003` were **left unedited** — retiring an `APPROVED` decision record is an operator decision, not a documentation edit, and silently downgrading it would destroy the audit trail. Instead: (a) `06` now carries a note under its registry stating `ENAB-004`'s naming presumes a PSP selection owned by `RES-005`; (b) `15-NEXT-WORK-QUEUE.md` §3 now states that `PBI-004` sits in `NOW READY` for *planning* reasons only and `RES-005` gates the merchant choice; (c) every mirror item presuming a provider or a fee is landed on `RES-005` in `13-TRACEABILITY-MATRIX.md` §5. Mirror-08 fee/cost figures (`08:676`) stay labelled **HYPOTHESIS** and were not imported as planning numbers.
+
+### `CONFLICT-009`: Documented `/api/onboard` Escalation Vector Does Not Match Current Code
+- **Source A (governance & planning docs):** `11-RISK-ASSUMPTION-DECISION-REGISTER.md` `RISK-002` describes **"Privilege Escalation via `/api/onboard` (Unauthenticated super_admin minting)"**; `10-DELIVERY-WAVES.md` `IMP-002`, `15-NEXT-WORK-QUEUE.md` `PBI-002` ("Close `/api/onboard` Privilege Escalation Vector") and the `06 §9` spine plan all repeat the same mechanism.
+- **Source B (code, read 2026-10-08):** `server.ts:6984` registers `app.post('/api/onboard', requireAuth(), …)` and `server.ts:7085` registers `app.post('/api/invite/validate', requireAuth(), …)`. Onboard provisions **only the verified caller's own `uid`** (`server.ts:7004`), rejects roles outside `['standard_user','tenant_admin','super_admin']` (`:7000`), and refuses `super_admin` assignment unless the caller is already `super_admin` (`:7006-7010`).
+- **Verdict on the documented claim:** the specific words "unauthenticated" and "super_admin minting" are **stale**. Neither condition holds in current code.
+- **The defect is real but different — and still P0:** the invite handler contains an "auto-seeding helper for testing and offline development" (`server.ts:7107-7128`) holding **two hard-coded literal invite codes with their own role/tenant payloads**, and it writes them into `tenant_invites` **on a production code path** when a code is not already present. One seed payload grants `tenant_admin`. Any authenticated caller who knows that literal string self-provisions into `user_profiles`/`users` with `roles: [role]` (`server.ts:7150-7190`). That is a privilege-escalation vector created by a *dev convenience branch in a shipped path*, not by a missing auth guard.
+- **Secret-handling note:** the literal code strings are deliberately **not reproduced here or in any planning doc** — they are access-granting values. Reference them by `server.ts:7107-7128`.
+- **Resolution:** keep the work item, re-scope it. `PBI-002` / `IMP-002` must target (1) removing or environment-gating the seed block out of production, and (2) invite redemption attestation (single-use binding to a uid, expiry, and whether `usedCount` is actually incremented on redemption — **not verified in this pass**). `RISK-002`'s description requires the same correction. **No code was changed in this planning pass** — the campaign that produced this record forbids implementation edits, so the correction is documentation-only and the vector remains open.
+
+---
+*End of Document 01 — Evidence & Source Register*

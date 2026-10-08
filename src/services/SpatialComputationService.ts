@@ -633,7 +633,10 @@ export class SpatialComputationService {
   ): ComparablePropertySale[] {
     const anchorPoint = turf.point([anchor.lng, anchor.lat]);
     const cleanAnchorVal = anchor.valuationZar || 3500000; // sensible mean placeholder to calibrate the metric if anchor is empty
-    const anchorZoningPrefix = anchor.zoning.split(' ')[0].toUpperCase();
+    const anchorZoningCategory = anchor.zoning.split(' ')[0];
+    const anchorZoningPrefix = anchorZoningCategory.toUpperCase();
+    const anchorZoningLower = anchor.zoning.toLowerCase();
+    const anchorAreaSqm = anchor.areaSqm > 0 ? anchor.areaSqm : 1;
 
     return candidates.map(cand => {
       const candPoint = turf.point([cand.lng, cand.lat]);
@@ -646,19 +649,21 @@ export class SpatialComputationService {
 
       // 1. Zoning Similarity (30 max)
       let zoningScore = 5;
-      const isZoningExactMatch = cand.zoning.toLowerCase() === anchor.zoning.toLowerCase();
+      const candZoningLower = cand.zoning.toLowerCase();
+      const isZoningExactMatch = candZoningLower === anchorZoningLower;
+      const candZoningCategory = cand.zoning.split(' ')[0];
       
       if (isZoningExactMatch) {
         zoningScore = 30;
       } else {
-        const candZoningPrefix = cand.zoning.split(' ')[0].toUpperCase();
+        const candZoningPrefix = candZoningCategory.toUpperCase();
         if (candZoningPrefix === anchorZoningPrefix) {
           zoningScore = 18; // same zoning family (e.g. SR/Single residential or MU/Mixed Use)
         }
       }
 
       // 2. Area Similarity Delta (25 max)
-      const areaPctDelta = Math.abs(1 - cand.areaSqm / anchor.areaSqm) * 100;
+      const areaPctDelta = Math.abs(1 - cand.areaSqm / anchorAreaSqm) * 100;
       let areaScore = 2;
       if (areaPctDelta <= 10) areaScore = 25;
       else if (areaPctDelta <= 25) areaScore = 17;
@@ -694,7 +699,7 @@ export class SpatialComputationService {
         erfNumber: cand.erfNumber,
         address: cand.address,
         zoning: cand.zoning,
-        zoningCategory: cand.zoning.split(' ')[0],
+        zoningCategory: candZoningCategory,
         areaSqm: cand.areaSqm,
         valuationZar: cand.valuationZar,
         geomEPSG4326: candPoint,

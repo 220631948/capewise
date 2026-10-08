@@ -34,6 +34,9 @@
  *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 (A11Y-007/OPT-012): the registration error is now a live region
+ *     (role=alert + aria-live=assertive, id=register-tenant-error); #tenantName gets
+ *     aria-invalid/aria-describedby and receives focus when submission fails.
  *   - Upgraded button and badge contrast using primary-600 / primary-400 tokens
  *   - Follows Section 10 documentation headers and WCAG 2.2 AA standards
  *   - Fixed invalid bg-surface-850→800 per valid shade contract (src/index.css)
@@ -54,7 +57,13 @@ import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
+  useRouteMeta({
+    title: 'Register an organisation — CapeWise GIS',
+    description:
+      'Provision a CapeWise tenant workspace with role-based memberships for your property, planning or valuation team.',
+  });
   const [tenantName, setTenantName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,6 +110,7 @@ export const RegisterTenantPage: React.FC = () => {
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
+      document.getElementById('tenantName')?.focus();
     } finally {
       setIsSubmitting(false);
     }
@@ -165,6 +175,8 @@ export const RegisterTenantPage: React.FC = () => {
               </label>
               <input
                 id="tenantName"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'register-tenant-error' : undefined}
                 name="tenantName"
                 type="text"
                 required
@@ -185,8 +197,8 @@ export const RegisterTenantPage: React.FC = () => {
             </div>
 
             {error && (
-              <div className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono">
-                <ShieldCheck className="h-4 w-4 shrink-0" />
+              <div id="register-tenant-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono">
+                <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
                 {error}
               </div>
             )}
