@@ -163,6 +163,34 @@ async function main() {
     true
   );
 
+  assertEqual(
+    'contract/search-auth-and-tenant-verified',
+    serverCode.includes("app.get('/api/search'") &&
+    serverCode.includes("Forbidden: Tenant mismatch for search query"),
+    true
+  );
+
+  assertEqual(
+    'contract/agent-run-auth-and-claims-verified',
+    serverCode.includes("app.post('/api/agent/run'") &&
+    serverCode.includes("Unauthorized: Missing ID token for Agent Run"),
+    true
+  );
+
+  assertEqual(
+    'contract/bigquery-auth-and-rbac-verified',
+    serverCode.includes("app.post('/api/analytics/bigquery'") &&
+    serverCode.includes("Forbidden: BigQuery analytics query execution requires admin privileges"),
+    true
+  );
+
+  assertEqual(
+    'contract/property-enrichment-auth-verified',
+    serverCode.includes("app.post('/api/property/context/enrich'") &&
+    serverCode.includes("app.get('/api/property/enrichment/:propertyId'"),
+    true
+  );
+
   // Firestore Rules Contract Verification Tests
   const firestoreRules = fs.readFileSync('firestore.rules', 'utf8');
   assertEqual(
