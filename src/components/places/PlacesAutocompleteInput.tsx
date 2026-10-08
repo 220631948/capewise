@@ -191,12 +191,19 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                         {mainText}
                       </span>
                       {rawZoning && (
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-200 text-surface-800 border border-surface-300 shrink-0">
+                        <span
+                          aria-label={`Zoning: ${rawZoning}`}
+                          className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-200 text-surface-800 border border-surface-300 shrink-0"
+                        >
                           {rawZoning}
                         </span>
                       )}
                       {sg26Code && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[140px]" title={`Surveyor-General Key: ${sg26Code}`}>
+                        <span
+                          aria-label={`Surveyor-General Key: ${sg26Code}`}
+                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[140px]"
+                          title={`Surveyor-General Key: ${sg26Code}`}
+                        >
                           SG: {sg26Code.substring(0, 12)}…
                         </span>
                       )}
