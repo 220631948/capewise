@@ -30,15 +30,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
-    <!-- Map tile / glyph / sprite origins (hints only, no preloads). Origins listed here are
-         the ones actually contacted during /app/map boot: Esri raster basemaps, CoCT ArcGIS
-         FeatureServers, and the MapLibre sprite/glyph host used by the map style
-         (src/pages/app/MapPage.tsx:3504,3545). apis.google.com is loaded by
-         src/components/workspace/PropertyWorkspacePanel.tsx. -->
+    <!-- Map tile / glyph origins (hints only, no preloads): the landing GIS
+         sandbox fetches Esri raster tiles, CoCT vector features, and OpenMapTiles glyphs on mount -->
     <link rel="preconnect" href="https://services.arcgisonline.com" crossorigin />
     <link rel="preconnect" href="https://services6.arcgis.com" crossorigin />
-    <link rel="preconnect" href="https://demotiles.maplibre.org" crossorigin />
-    <link rel="preconnect" href="https://apis.google.com" crossorigin />
+    <link rel="preconnect" href="https://fonts.openmaptiles.org" crossorigin />
+    <link rel="dns-prefetch" href="https://basemaps.cartocdn.com" />
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" /></noscript>
