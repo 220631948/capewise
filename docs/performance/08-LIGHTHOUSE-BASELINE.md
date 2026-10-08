@@ -3,9 +3,15 @@ FILE: docs/performance/08-LIGHTHOUSE-BASELINE.md
 PURPOSE: The measurement record for this audit — exact test conditions, the master baseline table, and the
   ranked extremes that drive engineering priority. Everything here is lab data from synthetic runs.
 LAST-VERIFIED: 2026-10-07 for §1–§6 (re-derived from docs/performance/artifacts/lh-page-*.json, Lighthouse 13.5.0,
-  channel "node", reduced by scripts/qa/perf-extract.mjs to artifacts/diagnostics/metrics.tsv); §7 and §7.1 are
-  2026-10-08 entries describing the harness, not the scores.
+  channel "node", reduced by scripts/qa/perf-extract.mjs to artifacts/diagnostics/metrics.tsv); §7, §7.1–§7.4 are
+  2026-10-08 entries — §7.1–§7.3 describe the harness and §7.4 is the first completed 16-row deployed matrix.
 CHANGE NOTES:
+  - §7.4 (2026-10-08 13:50): the deployed matrix completed for the first time (exit 2, 15 detached rejections
+    survived). All 16 rows still fail the 25 % rule, so §2 is NOT replaced. What it settles: the soft-404 mounts the
+    full landing page (1,097 req / 1.55 MB desktop), §3's BP-96 console error is now named, four routes get their
+    first payload/category baseline, and the per-host split did **not** arrive (the running process predates the
+    harness edit). What it refuses to claim: any a11y improvement (PAGE-006 reports 1.00 alongside a failing axe
+    audit — mutually exclusive, UNRESOLVED) and any `/app/map` regression delta (cross-build subject).
   - §7.1 replaces the remedy §7 originally recorded. The runner already caught per-run failures and retried; the
     crash was a DETACHED Lighthouse rejection, which Node 24 treats as fatal. Three guards (rejection recorder,
     wall-clock run cap, per-row wanted/failed accounting) were added and each verified separately.
@@ -80,7 +86,7 @@ cell is reported as anomalous rather than reinterpreted to fit a story.
 | Worst TBT | PAGE-006 `/app/map` mobile | 43,114 ms |
 | Worst TTI | PAGE-006 `/app/map` mobile | 60,973 ms |
 | Worst CLS | PAGE-001 `/` desktop | **0.258** (mobile same route: 0.022) |
-| Lowest accessibility | PAGE-005, PAGE-006 (both form factors) | 96 |
+| Lowest accessibility | PAGE-005, PAGE-006 (both form factors) | 96 — **but read `03` §1 before using this number**: failing axe audits can carry zero weight in Lighthouse 13's a11y aggregation, so 96-vs-100 is not a reliable outcome measure (`08` §7.4 re-confirms it: `/app/map` scores 1.00 while still failing `label-content-name-mismatch`) |
 | Lowest SEO | none | 100 across all rows — and see 04 §2 for why that score is misleading |
 | Lowest best practices | PAGE-001 desktop | 96 (console errors) |
 | Largest transfer | PAGE-006 mobile | 1,346 kB |
@@ -352,7 +358,127 @@ prove the field exists, **not** to measure the site) reported `network: 44` and
 to **16**, which is the same 16 that `originSummary`'s Third-party kind gave in all three mobile repeats above — two
 independent derivations of the same quantity agreeing. The host cells also confirm PERF-002's root cause
 independently: **no `demotiles.maplibre.org` entry appears on mobile at all**, because that viewport never mounts
-the hero map. Per-host desktop numbers arrive with the next pass.
+the hero map. **Per-host desktop numbers did NOT arrive with the next pass after all** — the completed matrix in §7.4
+was launched before the field existed and carries none; see the correction recorded in `02` §4.
 
 **Not claimed:** no causal link from request count to the desktop TBT/LCP values in the same rows — those repeats were
 taken on a contended host and are timings, so they stay out of any table for the reason §4 gives.
+
+## 7.4 The first completed matrix (2026-10-08 12:41 → 13:50 SAST): timings still rejected, four other things settled
+
+`.qa/baseline-v2-deployed.sh` finished for the first time — 8 routes × 2 form factors, 3 repeats on PAGE-001 and
+PAGE-006 and 2 on the rest, cold cache, load gate 6.00 on 12 cores, 15 detached Lighthouse rejections survived,
+wall clock 1 h 09 m, **exit 2**. Subject: the deployed Firebase Hosting SPA (`capewise-fd-dev.web.app`), entry JS
+`index-OTJhu-kH.js`. Source: `docs/performance/artifacts/lighthouse-baseline-v2.json` (16 rows) and the 36 reduced
+per-run reports under `.qa/baseline-v2-evidence/full/baseline-v2/`.
+
+**Every one of the 16 rows fails the 25 % intra-rule on at least one metric, so §2's table is not replaced and no
+median is published in its place.** Spread is `(max − min) / min`; a row whose minimum is 0 (four TBT rows measured
+no blocking at all) is shown as `n/a` rather than as infinite, because a percentage of zero is not a measurement.
+
+| Row | Device | FCP spread | LCP spread | TBT spread | SI spread | Verdict |
+|---|---|---|---|---|---|---|
+| PAGE-001 `/` | mobile | **443 %** | **74 %** | n/a (min 0) | 20 % | reject |
+| PAGE-001 `/` | desktop | **72 %** | **72 %** | 7 % | 3 % | reject |
+| PAGE-002 `/sign-in` | mobile | 0 % | 1 % | n/a (min 0) | 0 % | reject on FCP floor only |
+| PAGE-002 `/sign-in` | desktop | **40 %** | 18 % | **109 %** | 12 % | reject |
+| PAGE-003 `/sign-up` | mobile | 2 % | 2 % | **119 %** | 3 % | reject on TBT only |
+| PAGE-003 `/sign-up` | desktop | 11 % | 14 % | **46 %** | 16 % | reject on TBT only |
+| PAGE-004 `/register-tenant` | mobile | **574 %** | **27 %** | **657 %** | **170 %** | reject — worst row in the matrix |
+| PAGE-004 `/register-tenant` | desktop | **25 %** | 1 % | **54 %** | **43 %** | reject |
+| PAGE-005 `/sources` | mobile | **350 %** | **49 %** | **370 %** | **31 %** | reject |
+| PAGE-005 `/sources` | desktop | **28 %** | 5 % | **76 %** | 6 % | reject |
+| PAGE-006 `/app/map` | mobile | **644 %** | 2 % | **1 %** | **25 %** | reject on FCP/SI only |
+| PAGE-006 `/app/map` | desktop | **65 %** | 8 % | **2 %** | 10 % | reject on FCP only |
+| PAGE-007 `/sources/:id` | mobile | **193 %** | **340 %** | **33 %** | **38 %** | reject |
+| PAGE-007 `/sources/:id` | desktop | 4 % | 1 % | **201 %** | 13 % | reject on TBT only |
+| PAGE-008 unmatched → `/` | mobile | 1 % | 11 % | **79 %** | **30 %** | reject (and see bounce below) |
+| PAGE-008 unmatched → `/` | desktop | **52 %** | 4 % | **1 %** | 1 % | reject on FCP only |
+
+### The row-level rule is the wrong unit of rejection, and this matrix proves it
+
+Look at what the rule throws away. PAGE-006 desktop TBT is **53,817 ms with a 2 % spread across three runs** and its
+LCP is 11,168 ms at 8 %; PAGE-006 mobile TBT is **103,360 ms at 1 % spread**; PAGE-007 mobile CLS is
+0.0964 with a range of 0.0005 (0.5 %). Those are stable numbers. They are currently unquotable only because
+**FCP** — the single most host-sensitive metric in the set — swung 644 % in the same row. Rejecting a 1 %-spread
+TBT median because an unstable FCP shares the row does not reduce error; it destroys evidence.
+
+**PROPOSED correction to OPT-004's own acceptance rule (not a relaxation):** apply the 25 % test **per metric**, mark
+each cell `stable` / `rejected`, and refuse the rejected cells exactly as now. The unstable metric stays out of the
+table; the stable one becomes quotable with its spread printed beside it. The rule exists to stop quoting unreliable
+numbers, and reliability is a property of a metric, not of a row. Recorded as a step inside OPT-004, not as a new
+task, because the harness already computes per-metric min/max.
+
+### Four things the completed matrix settles
+
+1. **The soft-404 (SEO-006) is not a stub page — it mounts the landing page and pays for it.** All four PAGE-008
+   runs bounced to `/` (`finalDisplayedUrl`), and `curl -o /dev/null -w '%{http_code}'` returns **200** for
+   `/definitely-not-a-route` and for `/sources/DOESNOTEXIST`. The bounced desktop row transferred **1,097 requests /
+   1,551,727 bytes**; the same route family that should be a nothing-response costs more than `/app/map` (135 /
+   1,351,237). SEO-006's evidence line gains a payload figure it never had. **Harness consequence:** the run exited 2
+   *only* because `--require-landed 1` was applied to a probe whose entire purpose is not to land. The guard is
+   correct for every other row and structurally unsatisfiable for PAGE-008; `routes-deployed.json` needs a per-route
+   `expectLanding: false` (OPT-004 step). This is why a complete matrix reported failure.
+2. **§3's "PAGE-001 desktop BP 96 (console errors)" now has a named error.** Both desktop rows that landed on `/`
+   fail `errors-in-console` with `InvalidStateError: The source image could not be decoded.`; the mobile rows of the
+   same document do not carry it (best-practices 1.00 there). It is a deployed-origin error, so it is **not** the
+   PERF-022 case (Maps-key referrer, `/app/map`, local origins only) and it is not dev-only. Filed as **PERF-025**.
+   A source-image decode failure at desktop viewport on the marketing landing page is a visible-content question
+   before it is a score question, which is why it is filed rather than noted.
+3. **`/app/map` and `/` desktop block for tens of seconds reproducibly.** `/app/map` TBT 103,360 ms mobile / 53,817 ms
+   desktop at 1–2 % spread; `/` desktop 77,581 ms (7 %) and the same document seen through the bounce row 75,342 ms
+   (1 %), while every non-map route on desktop stays under 700 ms in the same matrix. Two independent rows landing on
+   the same document agreeing to within 3 % is not host noise — the magnitude is a property of those two documents
+   under the desktop profile. **What is NOT claimed:** the mechanism. §4's contamination story explains the FCP
+   columns in this table; it does not explain a 1 %-spread 53-second TBT, and no causality is asserted here. The test
+   that would decide it is recorded in PERF-025/OPT-023 scope: one row, 3 runs, same build, hero map not mounted.
+   Also **not claimed:** that 53,817 ms is a regression against §2's 5,437 ms. §7.2 established that the deployed
+   build moved between those two collections, so the pair is a cross-subject comparison. It is logged as
+   **REGRESSION-CANDIDATE**, and only a same-build A/B may convert it into a delta.
+4. **Coverage quadruples on the load-independent columns.** `/sign-up`, `/register-tenant`, `/sources/:sourceId` and
+   the unmatched route have never had a baseline row at all. They now have request counts, transfer bytes and
+   category scores: `/sign-in` 38 / 670,934, `/sign-up` 37 / 667,932, `/register-tenant` 35 / 665,852,
+   `/sources` 43 / 697,402, `/sources/:id` 46 / 675,782 (mobile figures; desktop transfer agrees within 0.3 %).
+   Four of those routes were unmeasured in §2 and none of them exceeds 46 requests — the request-count problem is
+   confined to the two routes that mount a map, which is the same conclusion PERF-002/PERF-024 reach from the
+   opposite direction.
+
+### The accessibility column must NOT be read as an improvement
+
+All 16 rows report `accessibility = 1.00` with zero spread, against §2's 96 on `/sources` and `/app/map`. That looks
+like the a11y wave paying off and it is **not quotable as such**: PAGE-006's reduced reports list
+`label-content-name-mismatch` among their failing audits in all six runs while the category still scores 1.00.
+
+The mechanism is already documented, in this audit's own words — `03` §1 item 2: failures that fire "barely moved the
+score, which strongly suggests the failing audits carry low or zero weight in Lighthouse 13's a11y aggregation", with
+the test named (`categories.accessibility.auditRefs[].weight`). A zero-weight audit can fail forever without denting
+the category score. So this is **not a contradiction and not a harness bug** — it is the score-gaming trap `03` §1
+and `06` PERF-008 warn about, observed a second time. Two things follow, and both are corrections to what an earlier
+draft of this section claimed:
+
+1. **No accessibility improvement may be inferred from 96 → 100.** The scores differ, but a category score whose
+   failing audits can be weight-0 is not an outcome measure. §3's "lowest accessibility 96" stays as the record; the
+   claim that would need `03`-grade evidence (node counts per rule, from axe, not the category number) is not
+   available in these artifacts because the stored node count for that violation is `0` — which is a genuine
+   harness-extraction gap, just not the one this section first blamed.
+2. **`/app/map` still fails `label-content-name-mismatch`**, while `03` A11Y-001 is marked VALIDATED on the strength
+   of `/` re-measuring 1 → 0. Recorded against A11Y-001 where it belongs.
+
+**UNRESOLVED** stands on the a11y delta, with the same test `03` §1 already specifies: read `auditRefs[].weight` for
+`label-content-name-mismatch` and `target-size`, and gate CI on axe node counts rather than on the category score.
+This is precisely the class of claim the audit has been correcting all week, so it is caught here rather than
+published.
+
+### What did not arrive: the per-host split
+
+`02` §4 and `07`'s new per-host budget row both point at "the next `perf-matrix` run", which "now emits
+`requestsByHost`". **This run does not contain the field** — `grep -c requestsByHost` on the v2 artifact returns 0,
+and none of the 16 per-run reports carry it, while the single-run verification at 13:15 (`02` §4's cross-check,
+tag `hosttest`) does. INFERENCE, chain stated: the matrix process started 12:41 and runs one long-lived Node process
+for all 16 rows; `requestsByHost` was added to `perf-matrix.mjs` at ≈13:10 during the hosttest work; a running Node
+process does not pick up edits to its own module. So every row in this matrix was measured by pre-edit code even
+though later rows were timed after the edit. Consequence: **the `/` desktop third-party fan-out is still
+UNATTRIBUTED by host** — the 912 median here (consistent with §7.3's 743/877/962 range, and the bounce row's 1,097
+now the largest single observation on record) cannot be split between Esri tiles and `demotiles.maplibre.org`, so
+neither OPT-023 nor OPT-024 may convert it into a claimed reduction. The cheapest discharge is a targeted
+`--routes` re-run of PAGE-001 desktop × 3 with the current harness, not another full matrix. Corrected in `02` §4.

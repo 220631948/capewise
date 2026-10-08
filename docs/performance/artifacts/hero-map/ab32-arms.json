@@ -1,0 +1,413 @@
+{
+  "at": "2026-10-08T14:46:33.887Z",
+  "waitMs": 14000,
+  "arms": [
+    {
+      "ok": true,
+      "arm": 0,
+      "loadFiredAt": 211,
+      "loaded": true,
+      "styleLoaded": true,
+      "waitedMs": 14006,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "styleErrorCount": 1,
+      "canvas": "1440x2231",
+      "terrain": null,
+      "perSource": [],
+      "pitch": 60,
+      "zoom": 10.8,
+      "id": "A0-control-empty-style",
+      "note": "POSITIVE CONTROL: must fire load or nothing else here means anything",
+      "hostCounts": {
+        "localhost": 4
+      },
+      "errorStatuses": {}
+    },
+    {
+      "ok": true,
+      "arm": 6,
+      "loadFiredAt": null,
+      "loaded": false,
+      "styleLoaded": false,
+      "waitedMs": 14001,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "styleErrorCount": 1,
+      "canvas": "1440x2231",
+      "terrain": null,
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": false
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": false
+        },
+        {
+          "id": "openfreemap-buildings",
+          "loaded": true
+        },
+        {
+          "id": "hero-parcels",
+          "loaded": false
+        },
+        {
+          "id": "hero-flows",
+          "loaded": false
+        }
+      ],
+      "pitch": 60,
+      "zoom": 10.8,
+      "id": "A6-full-pitch62-canvas2231",
+      "note": "faithful replica of the shipped hero style + camera + canvas",
+      "hostCounts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 479,
+        "tiles.openfreemap.org": 1
+      },
+      "errorStatuses": {}
+    },
+    {
+      "ok": true,
+      "arm": 1,
+      "loadFiredAt": 9464,
+      "loaded": true,
+      "styleLoaded": true,
+      "waitedMs": 14002,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "styleErrorCount": 1,
+      "canvas": "1440x2231",
+      "terrain": null,
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        }
+      ],
+      "pitch": 60,
+      "zoom": 10.8,
+      "id": "A1-base-only-pitch62",
+      "note": "single ESRI raster source",
+      "hostCounts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 343
+      },
+      "errorStatuses": {}
+    },
+    {
+      "ok": true,
+      "arm": 1,
+      "loadFiredAt": 2478,
+      "loaded": true,
+      "styleLoaded": true,
+      "waitedMs": 14001,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct."
+      ],
+      "styleErrorCount": 1,
+      "canvas": "1440x2231",
+      "terrain": null,
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        }
+      ],
+      "pitch": 0,
+      "zoom": 10.8,
+      "id": "A1-base-only-pitch0",
+      "note": "same source, flat camera: separates source from camera",
+      "hostCounts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 87
+      },
+      "errorStatuses": {}
+    },
+    {
+      "ok": true,
+      "arm": 6,
+      "loadFiredAt": null,
+      "loaded": false,
+      "styleLoaded": false,
+      "waitedMs": 14001,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded."
+      ],
+      "styleErrorCount": 88,
+      "canvas": "1440x2231",
+      "terrain": null,
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": true
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": true
+        },
+        {
+          "id": "openfreemap-buildings",
+          "loaded": true
+        },
+        {
+          "id": "hero-parcels",
+          "loaded": false
+        },
+        {
+          "id": "hero-flows",
+          "loaded": false
+        }
+      ],
+      "pitch": 0,
+      "zoom": 10.8,
+      "id": "A6-full-pitch0",
+      "note": "full source set, flat camera",
+      "hostCounts": {
+        "localhost": 4,
+        "tiles.openfreemap.org": 1,
+        "server.arcgisonline.com": 174,
+        "demotiles.maplibre.org": 87
+      },
+      "errorStatuses": {}
+    },
+    {
+      "ok": true,
+      "arm": 3,
+      "loadFiredAt": null,
+      "loaded": true,
+      "styleLoaded": true,
+      "waitedMs": 14006,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded."
+      ],
+      "styleErrorCount": 90,
+      "canvas": "1440x2231",
+      "terrain": null,
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": true
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": true
+        }
+      ],
+      "pitch": 0,
+      "zoom": 10.8,
+      "id": "A3-base+labels+dem-pitch0",
+      "note": "the three raster-family sources only, flat camera",
+      "hostCounts": {
+        "localhost": 4,
+        "server.arcgisonline.com": 174,
+        "demotiles.maplibre.org": 89
+      },
+      "errorStatuses": {}
+    },
+    {
+      "ok": true,
+      "arm": 6,
+      "loadFiredAt": null,
+      "loaded": false,
+      "styleLoaded": false,
+      "waitedMs": 14005,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded."
+      ],
+      "styleErrorCount": 154,
+      "canvas": "1440x900",
+      "terrain": null,
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": true
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": true
+        },
+        {
+          "id": "openfreemap-buildings",
+          "loaded": true
+        },
+        {
+          "id": "hero-parcels",
+          "loaded": false
+        },
+        {
+          "id": "hero-flows",
+          "loaded": false
+        }
+      ],
+      "pitch": 60,
+      "zoom": 10.8,
+      "id": "A6-full-pitch62-h900",
+      "note": "full source set at viewport height: isolates the 2.5x canvas",
+      "hostCounts": {
+        "localhost": 4,
+        "tiles.openfreemap.org": 1,
+        "server.arcgisonline.com": 292,
+        "demotiles.maplibre.org": 153
+      },
+      "errorStatuses": {}
+    }
+  ],
+  "armB": "RAN",
+  "control": {
+    "loadFiredAt": 211,
+    "loaded": true,
+    "verdict": "CONTROL PASSES — the harness can reach load"
+  },
+  "notes_build": " | \u001b[32m✓ built in 509ms\u001b[39m | ",
+  "armsB": [
+    {
+      "ok": true,
+      "arm": 6,
+      "loadFiredAt": null,
+      "loaded": false,
+      "styleLoaded": false,
+      "waitedMs": 14003,
+      "errors": [
+        "Worker failed to load. Check that the worker URL is correct.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded.",
+        "The source image could not be decoded."
+      ],
+      "styleErrorCount": 340,
+      "canvas": "1425x2231",
+      "terrain": null,
+      "perSource": [
+        {
+          "id": "esri-dark-gray",
+          "loaded": true
+        },
+        {
+          "id": "esri-dark-gray-labels",
+          "loaded": true
+        },
+        {
+          "id": "demotiles-terrain",
+          "loaded": true
+        },
+        {
+          "id": "openfreemap-buildings",
+          "loaded": true
+        },
+        {
+          "id": "hero-parcels",
+          "loaded": false
+        },
+        {
+          "id": "hero-flows",
+          "loaded": false
+        }
+      ],
+      "pitch": 60,
+      "zoom": 10.8,
+      "id": "A6-full-pitch62-canvas2231 (HEADED)",
+      "note": "faithful replica of the shipped hero style + camera + canvas",
+      "hostCounts": {
+        "localhost": 4,
+        "tiles.openfreemap.org": 1,
+        "server.arcgisonline.com": 678,
+        "demotiles.maplibre.org": 339
+      },
+      "errorStatuses": {}
+    }
+  ]
+}

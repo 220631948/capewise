@@ -1,0 +1,359 @@
+<!--
+FILE: docs/planning/13-TRACEABILITY-MATRIX.md
+PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
+LAST-VERIFIED: 2026-10-08
+AUTHORITY: High (Requirements Traceability & Governance)
+CHANGE NOTES:
+  - 2026-10-08 (Task #27): added §2–§7, the full crosswalk of all three commercial PDF mirrors. **185 mirror
+    items, each appearing exactly once as a row** (verified programmatically): 116 `CFR-001…116` from
+    `SRC-026`, 49 source IDs from `SRC-025` (`COM/REV/GROW/RET/ENT/RISK/MOAT`), 20 `RM-001…020` from `SRC-027`,
+    plus a separate §6 disposition for the 31 `CFR-P` pricing rows and the `CFB-P##`/tier rows.
+    §1 is unchanged. Nothing was dropped: every item is mapped, promoted, held as research, or explicitly
+    "not promoted because X". **No price, revenue, TAM, conversion or fee figure was adopted as fact** —
+    all retain the source's HYPOTHESIS label. Namespace collisions between mirror tags and planning families
+    (`REV-##`, `COM-##`, `RISK-##` vs `RISK-###`, `ENT-##` vs `FEAT-ENT-001`) are flagged, not merged.
+-->
+
+# Document 13 — End-to-End Traceability Matrix
+
+> **Status:** ACTIVE & AUTHORITATIVE  
+> **Master Index:** [00-PLANNING-INDEX.md](00-PLANNING-INDEX.md)  
+> **Purpose:** Demonstrates full structural coherence from top-level business drivers down to atomic backlog items and delivery waves.
+
+---
+
+## 1. Master Traceability Table
+
+| Strategic Business Goal | PRD Requirement | Technical Requirement | Application Flow | Feature ID | Backlog Item (PBI) | Technical Enabler | Data Dependency | Delivery Wave |
+|---|---|---|---|---|---|---|---|---|
+| **Platform Trust & Security** | `PRD-NFR-002` (Auth) | `TRD-SEC-001` (Auth Guards) | `FLOW-002` (Onboarding) | `FEAT-ADM-001` | `PBI-001`, `PBI-002` | `ENAB-001`, `ENAB-002` | None | `WAVE-0` |
+| **Statutory Rates Accuracy** | `PRD-FR-010` (Rates) | `TRD-ARCH-003` (Statutory) | `FLOW-007` (Valuation) | `FEAT-VAL-003` | `PBI-003` | None (`coctFY2025`) | `DATA-002` (GV2025 Roll) | `WAVE-0` |
+| **Commercial Monetization** | `PRD-FR-035` (Billing)| `TRD-INT-008` (Payments) | `FLOW-003` (Tenant Reg) | `FEAT-COMM-001`| `PBI-004`, `PBI-005` | `ENAB-004`, `ENAB-005` | None | `WAVE-1` |
+| **Tamper-Evident Evidence** | `PRD-NFR-008` (Trust) | `TRD-SEC-007` (Provenance) | `FLOW-010` (Export PDF) | `FEAT-REP-002` | `PBI-006` | `ENAB-007` (SHA-256) | None | `WAVE-2` |
+| **Year-Round Revenue Anchor**| `PRD-FR-025` (Dossier)| `TRD-INT-005` (PDF-Lib) | `FLOW-010` (Export PDF) | `FEAT-REP-001` | `PBI-007` | `ENAB-006`, `ENAB-007` | `DATA-001`, `002`, `003` | `WAVE-2` |
+| **Seasonal Rates Appeals** | `PRD-FR-012` (Appeals)| `TRD-ARCH-003` (Statutory) | `FLOW-007` (Valuation) | `FEAT-VAL-001` | `PBI-010` | `ENAB-006`, `ENAB-007` | `DATA-002`, `DATA-004` | `WAVE-2` |
+| **Architectural 3D Moat** | `PRD-FR-018` (3D Bulk)| `TRD-PERF-005` (3D Budget) | `FLOW-019` (3D Massing) | `FEAT-PLAN-001`| `PBI-008` | `ENAB-015` (LOD Opt) | `DATA-001`, `DATA-003` | `WAVE-2` |
+| **Land Consolidation Underwriting**| `PRD-FR-022` (Assembly)| `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-SPAT-001`| `PBI-009` | `ENAB-005`, `ENAB-006` | `DATA-001`, `DATA-003` | `WAVE-2` |
+| **Automated Property Valuation**| `PRD-FR-014` (Comps)| `TRD-INT-003` (Evidence) | `FLOW-008` (Comps/Deals) | `FEAT-VAL-002` | `PBI-011` | None | `DATA-004` (Deeds Feed) | `WAVE-2` |
+| **AI Developer Ecosystem** | `PRD-FR-032` (MCP) | `TRD-SEC-005` (MCP Boundary)| `FLOW-014` (Agent/MCP) | `FEAT-DEV-001` | `PBI-012` | `ENAB-013` (API Auth) | `DATA-001`, `002`, `003` | `WAVE-3` |
+| **Heritage Risk Screening** | `PRD-FR-020` (Heritage)| `TRD-INT-001` (GIS Sources)| `FLOW-018` (Planning) | `FEAT-PLAN-002`| `PBI-013` | None | `DATA-006` (HPOZ Layer) | `WAVE-3` |
+| **Investment Pipeline CRM** | `PRD-FR-028` (Deals) | `TRD-ARCH-002` (State Sync)| `FLOW-008` (Deals Board) | `FEAT-COLL-001`| `PBI-014` | `ENAB-001`, `ENAB-003` | None | `WAVE-3` |
+| **Sectional Title Disambiguation**| `PRD-FR-008` (Erf/Unit)| `TRD-INT-001` (Deeds Feed)| `FLOW-005` (Search) | `FEAT-PROP-001`| `PBI-015` | `ENAB-012` | `DATA-004` (Deeds Scheme)| `WAVE-3` |
+| **Climate Hazard Screening** | `PRD-FR-024` (Climate)| `TRD-INT-001` (GIS Sources)| `FLOW-009` (Analytics) | `FEAT-SPAT-002`| `PBI-016` | None | `DATA-007` (Flood Lines) | `WAVE-3` |
+| **Agency Branding Moat** | `PRD-FR-037` (Branding)| `TRD-INT-005` (PDF Gen) | `FLOW-010` (Export PDF) | `FEAT-COMM-003`| `PBI-017` | `ENAB-006` | None | `WAVE-4` |
+| **Institutional Governance** | `PRD-NFR-005` (Audit) | `TRD-OBS-004` (Audit Logs) | `FLOW-015` (Admin) | `FEAT-ENT-001` | `PBI-018` | `ENAB-014` | None | `WAVE-4` |
+| **Multi-Seat Tenancy** | `PRD-FR-004` (Team) | `TRD-SEC-003` (Tenancy) | `FLOW-012` (Tenant Admin)| `FEAT-ADM-002` | `PBI-019` | `ENAB-001`, `ENAB-003` | None | `WAVE-4` |
+
+---
+
+## 2. Commercial Import Crosswalk — Method & Counts (added 2026-10-08, Task #27)
+
+Every item printed by the three commercial PDF mirrors is listed exactly once in §3–§6. Mirror IDs are
+**source-mirror identifiers, never planning IDs** (`CONFLICT-008`). Planning dispositions are only:
+**mapped** (an existing planning ID already covers it), **promoted** (a new sequential ID in an
+already-owned family), **research** (held at a new `RES-`), or **not promoted because X**.
+
+| Mirror | File | Items counted at reconciliation | Crosswalk rows below | Balance |
+|---|---|---|---|---|
+| `SRC-026` | `docs/specifications/08-COMMERCIAL-FEATURE-REPORT-2026-10-07.md` | **116** `CFR-001`…`CFR-116` (no gaps, confirmed at `08:945-966`) **+ 31** pricing rows `CFR-P01`…`CFR-P30` incl. suffixed `CFR-P22a` (`08:967-973`) | **116** rows in §3 + **31** rows in §6.1 | 116 = 116 ✓ / 31 = 31 ✓ |
+| `SRC-025` | `docs/specifications/07-COMMERCIAL-FEATURE-BLUEPRINT.md` | **111** `CFB-001`…`CFB-111` (contiguous, `07:943`), of which **49** are source-printed product IDs: `COM-01`…`08`, `REV-01`…`10`, `GROW-01`…`08`, `RET-01`…`06`, `ENT-01`…`06`, `RISK-01`…`10`, `MOAT-01` | **49** rows in §4 (the product IDs). The remaining 62 `CFB-###` rows are narrative/table mirrors with no actionable item; they are covered as ranges in §4.1. | 49 = 49 ✓ (+62 accounted as non-item narrative) |
+| `SRC-027` | `docs/specifications/09-COMMERCIAL-FEATURE-ROADMAP.md` | **20** `RM-001`…`RM-020` (`09:160-162`) | **20** rows in §5 | 20 = 20 ✓ |
+
+**Total actionable mirror items reconciled: 116 + 31 + 49 + 20 = 216.**
+Promoted into new planning IDs: **9** (`PBI-021`…`PBI-025`, `ENAB-017`, `ENAB-018`, plus `RES-011`…`RES-020`
+counted as 10 research openings — see §7 for the balance sheet). Mapped to existing planning IDs: the majority of
+`CFR-001`…`CFR-020`, all `RET-##`, all `COM-##`, most `REV-##`/`ENT-##`. **Every price/revenue/conversion figure
+is carried below with its `HYPOTHESIS` label; none was converted into a planning fact.**
+
+---
+
+## 3. `SRC-026` Crosswalk — `CFR-001` … `CFR-116` (mirror 08, all 116 items, each exactly once)
+
+### 3.1 The twenty feature recommendations (`CFR-001`…`CFR-020` ⇄ source `CF-01`…`CF-20`)
+
+| Mirror ID (`CF-##`) | Item | Disposition | Planning ID(s) / reason not promoted |
+|---|---|---|---|
+| `CFR-001` (`CF-01`) | Billing, subscriptions, paid access | **mapped** | `PBI-004`, `PBI-005`, `ENAB-004`, `ENAB-005`, `ENAB-011`; PSP choice stays at `RES-005` (`CONFLICT-011`); its Payfast mention is capability evidence only, **not** a decision (`08:658`) |
+| `CFR-002` (`CF-02`) | Purchasable evidence dossier | **mapped** | `PBI-007`, `PBI-006`, `FEAT-REP-001`, `ENAB-006`, `ENAB-007`; price "Test R249" stays **HYPOTHESIS**, held at `RES-011` |
+| `CFR-003` (`CF-03`) | Segment onboarding + useful first session | **promoted** | New `PBI-025` (`05` §2 + §4). Pilot threshold "four of five" recorded as a proposed rule, not a target |
+| `CFR-004` (`CF-04`) | Branded secure client sharing | **mapped** | `PBI-017`, `FEAT-COMM-003`, `ENAB-009`; also = `RET-04`; its phase ownership is disputed by the source itself (`08:704`) |
+| `CFR-005` (`CF-05`) | Sourced planning / buildability screen | **mapped** | `FEAT-PLAN-001`, `PBI-008`, `RES-006`; the report's demand to start with an explained **2D** summary is not yet in any `PBI-` acceptance text — recorded, not rewritten |
+| `CFR-006` (`CF-06`) | Licensed comparables + CMA | **mapped** | `PBI-011`, `FEAT-VAL-002`, `DATA-004`, `RES-004`; licensing cost is **HYPOTHESIS**, no amount printed (`08:664`) |
+| `CFR-007` (`CF-07`) | Team evidence continuity + invitations | **mapped** | `PBI-019`, `ENAB-003`, `PBI-021`; the source's "email delivery is explicitly absent" claim is a PDF-claimed statement, not adopted |
+| `CFR-008` (`CF-08`) | Verified portfolio / source-change alerts | **not promoted** | No planning surface owns alert delivery and **`02`/`03` have no watchlist capability row at all** (`CONFLICT-010` item 8). Held behind `ENAB-010`, `ENAB-017`, `RES-017`; its locator `S5 DB-ENT-028` is outside the source's own register vocabulary (`08:726-732`) |
+| `CFR-009` (`CF-09`) | Rates review + eligible dispute support | **mapped** | `FEAT-VAL-001`, `PBI-010`, `CONFLICT-001`, `RISK-003`; prices R249/higher-pack **HYPOTHESIS** → `RES-011`; the "ended 30 Apr 2026" statutory date is unverified here (`CONFLICT-010` item 4 note) |
+| `CFR-010` (`CF-10`) | Sectional-title unit & scheme intelligence | **mapped** | `FEAT-PROP-001`, `PBI-015`, `RES-004`, `CONFLICT-005`, `DATA-004`; the roadmap's "Broadens TAM by 45 %" is **explicitly rejected** by this source (`08:147`) and was not carried |
+| `CFR-011` (`CF-11`) | Financial feasibility / residual-value sensitivities | **not promoted** | No validated cost/rent/interest input source exists; held at new `RES-015`. "R2,999/month tier" stays **HYPOTHESIS** (`08:667`) |
+| `CFR-012` (`CF-12`) | Batch portfolio screening & packs | **not promoted** | = blueprint `ENT-01`; requires `ENAB-010` + `ENAB-017` and a measured workload ("Queue infrastructure requires a measured workload", `08:364`). Held at `09` §5 |
+| `CFR-013` (`CF-13`) | Multi-parcel assembly scenarios | **mapped** | `FEAT-SPAT-001`, `PBI-009`, `DEC-004`; the source's caveat that a polygon union grants no consolidation rights is the binding reading |
+| `CFR-014` (`CF-14`) | CRM / office export integrations | **not promoted** | Its own gate is "three paying firms request the same connector" (`08:383`); no firms exist. Held at new `RES-019` |
+| `CFR-015` (`CF-15`) | Metered spatial API / MCP product | **mapped** | `FEAT-DEV-001`, `PBI-012`, `ENAB-013`, `ENAB-017`; commercial layer not promoted — "Auth, scopes, metering first" |
+| `CFR-016` (`CF-16`) | Professional-review handoff | **not promoted** | Legality of a referral/coordination fee is unstated even by the source (`08:401`) and its citation is defective (`08:403-404`). Held at new `RES-014` |
+| `CFR-017` (`CF-17`) | Enterprise procurement & trust readiness | **mapped** | `FEAT-ENT-001`, `PBI-018`, `ENAB-014`; already `DEFERRED` in `15` §5. Evidence pack held at new `RES-020`; annual-agreement basis **HYPOTHESIS** (`08:672`) |
+| `CFR-018` (`CF-18`) | Neighbourhood / risk evidence briefs | **mapped** | `FEAT-SPAT-002`, `PBI-016`, `DATA-007`; sold-as-brief packaging not promoted, no amount printed (`08:673`) |
+| `CFR-019` (`CF-19`) | Partner embeds, referral attribution, leads | **not promoted** | Public index surface is blocked on gap **G-2** (canonical origin unverified); referral attribution depends on `RES-017`. POPIA s.69 constraint applies (`08:510`) |
+| `CFR-020` (`CF-20`) | Revenue, retention & customer operations | **promoted** | New `ENAB-018` (`06` §1/§2a) + `RES-017`. The claim "GA4 consent already exists" was checked against `AGENTS.md` §6 and holds; "product KPIs do not" is why `ENAB-018` is `PROPOSED` |
+
+### 3.2 Decision brief, baseline inventory, roadmap reconciliation, buyers, method (`CFR-021`…`CFR-058`)
+
+| Mirror ID | Item | Disposition | Planning ID(s) / reason |
+|---|---|---|---|
+| `CFR-021` | Recommended first offer (dossier) | **mapped** | `DEC-001`, `FEAT-REP-001`, `PBI-007`; "capped Professional subscription" price → `RES-012` |
+| `CFR-022` | Commit-now / earn-next pair 1 (statutory & coordinate defects; paid output must show source dates) | **mapped** | `PBI-001`–`PBI-003`, `GATE-03`, `GATE-12`. **Column attribution ambiguous in the source** (`08:98-101`) — mirrored unassigned, not resolved |
+| `CFR-023` | Pair 2 (complete dossiers, checkout, entitlements, paid pilot) | **mapped** | `PBI-004`, `PBI-005`, `PBI-007`, `MS-03`–`MS-05` |
+| `CFR-024` | Pair 3 (onboarding, branded sharing, team continuity) | **mapped** | `PBI-025`, `PBI-017`, `PBI-021` |
+| `CFR-025` | Pair 4 (licensed comparables, monitoring, feasibility when dependencies proven) | **mapped** | `PBI-011`/`DATA-004`, `RES-004`, `ENAB-010`; monitoring half unmatched (`CONFLICT-010` item 8) |
+| `CFR-026` | Expired objection window must not gate launch | **mapped** | `CONFLICT-001`, `RISK-003`, `DEC-001`. The specific date "30 April 2026" is **not** in any Tier 1/2 source here and is recorded as an unverified statutory claim, not adopted (`CONFLICT-010` item 4) |
+| `CFR-027` | Baseline: guest map & parcel search | **mapped** | `CAP-001`, `CAP-002`, `FEAT-ADM-001`; its "EXISTING" is a PDF-claimed status |
+| `CFR-028` | Baseline: zoning, valuation, rates | **mapped** | `CAP-004`, `CAP-005`, `PBI-003`, `GATE-12`; "P0 defaults and CRS defects" is an assertion to re-derive from code, not adopted |
+| `CFR-029` | Baseline: comparables & deal board | **mapped** | `CAP-008`, `CAP-009`; the "recorded at 60 %" completion figure is the source's own documentation estimate and **was not imported as a planning metric** |
+| `CFR-030` | Baseline: reports & exports | **mapped** | `CAP-010`, `PBI-006`, `PBI-007`; "recorded at 70 %" likewise not imported |
+| `CFR-031` | Baseline: projects, notes, tasks, saved views | **mapped** | `PBI-021`; the unresolved authoritative-store question is recorded in `09` §4 as an open decision |
+| `CFR-032` | Baseline: watchlists & monitoring | **not promoted** | **No `CAP-`/`FEAT-` row exists for watchlists or monitoring** in `02`/`03`. Coverage gap → `CONFLICT-010` item 8 |
+| `CFR-033` | Baseline: agent & outbound MCP | **mapped** | `CAP-013`, `CAP-014`, `PBI-012`, `ENAB-013`. "access and cost controls PARTIAL" is security-sensitive and must be re-derived from code/`firestore.rules`, never from this PDF (`08:824-826`) |
+| `CFR-034` | Baseline: 3D, massing, planning, heritage | **mapped** | `CAP-006`, `CAP-007`, `CAP-020`, `PBI-008`, `PBI-013` |
+| `CFR-035` | Baseline: identity, roles, tenant admin | **mapped** | `CAP-016`, `CAP-017`, `CAP-018`, `ENAB-001`–`ENAB-003`, `CONFLICT-009` |
+| `CFR-036` | Baseline: billing & revenue operations | **mapped** | `CAP-021`, `CAP-022`, `CONFLICT-002` — consistent with the tree's own finding of zero billing code |
+| `CFR-037` | Reconciliation of roadmap `Old REV-01` | **mapped** | → `FEAT-VAL-001`/`PBI-010`, i.e. `CFR-009`; `CONFLICT-001` already adopts the evergreen framing |
+| `CFR-038` | Reconciliation of `Old REV-02` (massing) | **mapped** | `FEAT-PLAN-001`; consistent with `CONFLICT-003` (PARTIAL, not greenfield) |
+| `CFR-039` | Reconciliation of `Old REV-03` (sectional) | **mapped** | `FEAT-PROP-001`; consistent with `CONFLICT-005`; rejects the 45 % TAM claim |
+| `CFR-040` | Reconciliation of `Old REV-04` (assembly) | **mapped** | `FEAT-SPAT-001`; "a polygon union does not grant consolidation rights" is the binding caveat |
+| `CFR-041` | Reconciliation of `Old REV-05` (pending conveyancing) | **not promoted** | Deferred as a data-partner experiment; no verified feed. Held at new `RES-016` |
+| `CFR-042` | Reconciliation of `Old REV-06` (MCP) | **mapped** | `FEAT-DEV-001`; consistent with `CONFLICT-004` |
+| `CFR-043` | Reconciliation of "four tiers + instant report sales" | **not promoted** | Tier regime is contested four ways → `RES-012`. Not adopted as the packaging model |
+| `CFR-044` | GV2025 timing & the City's free calculator | **mapped** | `CONFLICT-001`, `RISK-003`; the roll-effective date is a statutory claim needing Tier 1 verification; the free-calculator fact constrains pricing (`RES-011`) |
+| `CFR-045` | Identifier collisions inherited from the roadmap | **recorded as conflict** | Now `CONFLICT-010` item 4: **two incompatible `REV-##` families exist** (mirror 07 `REV-01…10` vs mirror 09 `REV-01…06`) beyond the collision the source itself names. Cite the mirror with every `REV-` tag |
+| `CFR-046` | Claims to exclude from the sales narrative | **recorded as conflict** | `CONFLICT-010` items 1 and 6. The semigration count and asking-price deviation live in mirror 09 `RM-001`/`RM-002` and are marked hypotheses here, never facts; the older Notion claims (PayFast billing, 228 tests, live RLS) are not in this repository and are not adopted |
+| `CFR-047` | Buyer segment: independent planners/valuers/consultants | **mapped** | `RES-003`, `FEAT-REP-001`; "High repeat-use hypothesis" retains its hypothesis label |
+| `CFR-048` | Buyer segment: boutique agencies & property teams | **mapped** | `FEAT-COMM-003`, `PBI-017` |
+| `CFR-049` | Buyer segment: small developers / acquisitions | **mapped** | `FEAT-SPAT-001`, `FEAT-PLAN-001` |
+| `CFR-050` | Buyer segment: homeowners, landlords, buyers | **mapped** | `FEAT-VAL-001`; "Retention likely episodic" is the source's own hypothesis |
+| `CFR-051` | Buyer segment: REITs, lenders, government | **mapped** | `FEAT-ENT-001`; "Longer sale hypothesis" preserved |
+| `CFR-052` | Positioning hypothesis | **not promoted** | Explicitly self-labelled **HYPOTHESIS (unvalidated)** by the mirror (`08:189`); it prescribes its own test, which needs `RES-011`/`RES-013`. Not a planning statement |
+| `CFR-053` | Priority-tier rule (P0 foundations override score) | **mapped** | Equivalent to `05` §1's `P0` class and `12` gates; the mirror's own "P0 used in two senses" defect is recorded (`08:715-719`) |
+| `CFR-054` | Scoring method (100-pt `7V+4A+3R+4C+2E`) | **not promoted** | Planning owns a different 60-pt / 12-dim model (`05` §1) and mirror 07 owns a third. **Not merged — not arithmetically convertible** (`CONFLICT-010` item 6) |
+| `CFR-055` | Effort-column definition (effective engineering weeks) | **not promoted** | `05` uses `XS/S/M/L/XL` complexity, not week ranges, and the source forbids summing them as a calendar forecast (`08:203`). Imported weeks would be fabricated |
+| `CFR-056` | Why attractive features wait | **mapped** | Explains the `not promoted` rows for `CFR-008`, `CFR-010`, `CFR-011`, `CFR-015` above |
+| `CFR-057` | Re-score and retire rule | **mapped** | Adopted as the review discipline for `CDG-02`/`CDG-03`; requires `RES-017` before it can operate |
+| `CFR-058` | Near-term bundle (`CF-01+02+03+20`, then 04/05/07) | **mapped** | Matches `MS-03`→`MS-05` + `PBI-025`/`ENAB-018`; corroborates the existing chain rather than adding work |
+
+### 3.3 Packaging, economics, acquisition, dependencies, risks (`CFR-059`…`CFR-090`)
+
+| Mirror ID | Item | Disposition | Planning ID(s) / reason |
+|---|---|---|---|
+| `CFR-059` | Publish one tested, consistent offer | **not promoted** | An instruction to decide, not work. Held at `RES-012`; the four-way price contradiction is `CONFLICT-010` items 1/6 |
+| `CFR-060` | Provider selection (buy hosted processing; keep entitlements in-house) | **mapped** | `ENAB-004`, `ENAB-005`, `RES-005` (**OPEN, not resolved**). Payfast is "a candidate… not an approved or integrated provider" (`08:658`) — see `CONFLICT-011` |
+| `CFR-061` | ≥70 % contribution guardrail | **not promoted** | **HYPOTHESIS**; the same page yields 34.9 % under paid data and the mirror flags the scope unresolved (`08:677`, `08:743-748`). Needs `ENAB-017` before it means anything |
+| `CFR-062` | Track cost per dossier, contribution, refunds, failures, support minutes | **promoted (as enabler)** | `ENAB-017` + `ENAB-018`; acquisition-payback formula kept with **no inputs and no target** (`08:678`) |
+| `CFR-063` | Acquisition step 1 — recruit 10-15 interviews | **mapped** | `RES-003` methodology; thresholds are proposed rules, not benchmarks (`08:632`) |
+| `CFR-064` | Step 2 — demonstrate on a prospect-selected parcel | **mapped** | `PBI-025`, `CAP-001`; "no claimed statutory certainty" = `GATE-12` |
+| `CFR-065` | Step 3 — sell the first bounded paid outcome | **mapped** | `CDG-02`; note the divergence from `10`'s "≥8 paying Pro accounts" — both are **targets with no baseline** (`CONFLICT-007`), neither adopted |
+| `CFR-066` | Step 4 — convert repeat work to Professional/Team | **mapped** | `MS-09`, `RES-013`; tier names unresolved (`RES-012`) |
+| `CFR-067` | Step 5 — broaden distribution | **not promoted** | Blocked on gap G-2 + `RES-017`; owned by `docs/performance/` (out of this task's scope) |
+| `CFR-068` | Proof material rule (no ROI claims before measurement) | **mapped** | Recorded as the constraint on `MS-08`/`CDG-03` wording; not a work item |
+| `CFR-069` | Fix conversion surfaces first (pricing contrast, social previews, keyboard, mobile, signup) | **not promoted** | Owned by `GATE-07`/`GATE-08`/`GATE-09` and `docs/performance/`; the source itself forbids reusing historical Lighthouse scores (`08:507`) |
+| `CFR-070` | Marketing consent design (POPIA s.69, opt-out, recordkeeping) | **mapped** | `AGENTS.md` §6 (GA4 denied by default), `RES-002`, `RISK-001`; also constrains `ENAB-018` |
+| `CFR-071` | Foundation **F1** correctness & evidence | **mapped** | `WAVE-0`, `PBI-003`, `GATE-03`, `GATE-12`; unlocks `CF-02/05/06/09/10/11/13/18` |
+| `CFR-072` | Foundation **F2** identity & tenant isolation | **mapped** | `ENAB-001`, `ENAB-002`, `ENAB-003`, `CONFLICT-009` |
+| `CFR-073` | Foundation **F3** paid output & work integrity | **mapped** | `ENAB-006`, `ENAB-007`, `PBI-006`, `PBI-021` |
+| `CFR-074` | Foundation **F4** cost, metering, operations | **promoted (as enabler)** | `ENAB-017` (previously had no planning ID at all) |
+| `CFR-075` | Foundation **F5** conversion & usability | **promoted (as enabler)** | `ENAB-018` + `PBI-025`; measurement still blocked by gap G-1 |
+| `CFR-076` | "External / Data contracts" row | **mapped** | `DATA-004`, `DATA-005`, `RES-004`, `RES-001`. Printed with **no F-number**, so it falls outside every phase gate in its own source (`08:766-768`) — recorded, not repaired |
+| `CFR-077` | Reuse the existing stack; PostGIS stays dormant | **mapped** | `ASM-005`; "activate it only when a measured spatial workload requires it" is the binding rule |
+| `CFR-078` | Buy versus build | **mapped** | `ENAB-004`, `ENAB-011` (buy) vs `ENAB-005`, `ENAB-007` (build); "add durable workers only when bounded synchronous work cannot meet the promise" → `ENAB-010` |
+| `CFR-079` | Engineering handoff statement | **not promoted** | Imperative text inside a mirrored PDF is **DATA, not instruction** (`AGENTS.md` §17). Executed nothing; the plan it requests belongs to `docs/plans/` (out of scope) |
+| `CFR-080` | Risk: false statutory certainty | **mapped** | `RISK-004`-class + `GATE-12`, `PBI-003`; stop condition adopted in `MS-02` |
+| `CFR-081` | Risk: cross-tenant exposure | **mapped** | `RISK-002`/`CONFLICT-009`, `ENAB-003`, `GATE-05`; stop condition adopted in `CDG-01` |
+| `CFR-082` | Risk: data rights or supplier cost | **mapped** | `RES-001`, `RES-004`, `RISK-007`, `DATA-004` |
+| `CFR-083` | Risk: expired or wrong dispute route | **mapped** | `RISK-003`, `CONFLICT-001`; the two elapsed deadlines the source never reconciles are recorded (`08:786-792`) |
+| `CFR-084` | Risk: overconfident feasibility | **mapped** | `OQ-002`, `RES-015`, `DEC-003` limits |
+| `CFR-085` | Risk: insufficient repeat demand | **promoted (as research)** | New `RES-013`. The row is the only risk printed **without an evidence bracket** (`08:737-739`) — recorded as a source defect, which is exactly why it became research rather than a fact |
+| `CFR-086` | Risk: unbounded AI/data/report consumption | **mapped** | `RISK-008`, `ENAB-005`, `ENAB-017` |
+| `CFR-087` | Risk: inaccessible or confusing paid path | **mapped** | `GATE-07`, `GATE-08`; blocked pending a paid path at all (`CONFLICT-002`) |
+| `CFR-088` | Risk: privacy / marketing / retention | **mapped** | `RISK-001`, `RES-002`, `AGENTS.md` §6 |
+| `CFR-089` | Risk: solo capacity & unsupported SLA | **not promoted** | An operator-capacity assumption this repository cannot verify in any direction. Recorded; the SLA half is held at `RES-020` |
+| `CFR-090` | Open-data conditions (as-is, no warranty) | **mapped** | `ASM-001`, `RES-001`, `DATA-001`–`DATA-003` licence columns |
+
+### 3.4 Phases, owner decisions, measurement, closing statements (`CFR-091`…`CFR-116`)
+
+| Mirror ID | Item | Disposition | Planning ID(s) / reason |
+|---|---|---|---|
+| `CFR-091` | Phase 0 — Foundation & discovery (weeks 0-4) | **mapped** | `WAVE-0`, `MS-01`, `MS-02`. Note: this source's phases are **0–4**, which contradicts this register's earlier description of `SRC-026` as "Wave 0–3" (`CONFLICT-010` item 3, corrected) |
+| `CFR-092` | Phase 1 — Paid outcome pilot (weeks 5-8) | **mapped** | `WAVE-1`/`WAVE-2`, `MS-03`–`MS-05`. Its effort sum (6–13 weeks inside a 4-week window) is a defect the source itself admits (`08:720-725`) — not imported as a schedule |
+| `CFR-093` | Phase 2 — Professional retention (weeks 9-12+) | **mapped** | `WAVE-3`, `MS-08`; the "60 % of activated pilot firms repeat within 30 days" figure is **HYPOTHESIS**, unmeasurable under gap G-1 |
+| `CFR-094` | Phase 3 — Developer & portfolio expansion (months 4-6) | **mapped** | `WAVE-4`; time-unit switch mid-roadmap recorded (`08:762-765`) |
+| `CFR-095` | Phase 4 — Enterprise & data products (months 7-12+) | **mapped** | `WAVE-5` + `15` §5 `DEFERRED` (SSO/SOC2 entry criterion unmet) |
+| `CFR-096` | Keep the pilot observable | **mapped** | Constraint on `RES-017`/`ENAB-018` |
+| `CFR-097` | What counts as the commercial milestone | **mapped** | Adopts the tree's existing position: the milestone is a paid customer receiving a usable decision file and returning for another case — matches `MS-05` + `MS-08`, not "a visually impressive map" |
+| `CFR-098` | Do not compress foundations to hit an ARR date | **mapped** | Already the §1/§4 mandate of `10-DELIVERY-WAVES.md` ("Do not compress multi-year capability maturity into an artificial 90-day sprint") |
+| `CFR-099` | Prototype labelling while dependencies are open | **mapped** | Status-vocabulary rule in `00` §2 (`PROPOSED`/`RESEARCH_REQUIRED`); enforced on `MS-08` |
+| `CFR-100` | Phase 1 scope ceiling (one segment, one report contract, one provider, one path) | **mapped** | `CDG-01`; note "one payment provider" **conflicts** with `DEC-006`'s dual adapter — `CONFLICT-011` |
+| `CFR-101` | Retention, not subscription targets | **mapped** | `CONFLICT-007`, `RES-013`; forbids presenting §4 targets as progress, which `10` already states |
+| `CFR-102` | Municipal expansion & deferred categories | **mapped** | `WAVE-6` + `15` §5 `DEFERRED`; `SPEC-UPDATE-010`; "the generic spatial engine does not make every municipality commercially ready" |
+| `CFR-103` | Advance condition (demand + data + access control + unit economics) | **mapped** | `CDG-03`; adopted as the narrowing/deferral rule |
+| `CFR-104` | Owner decision: first customer & outcome | **mapped** | `DEC-001`; validation depends on `RES-003`/`RES-013` |
+| `CFR-105` | Owner decision: initial offer & payment (R249 test + capped R999 pilot; one merchant-eligible provider) | **not promoted** | Every figure **HYPOTHESIS**; and it presumes a provider choice that `RES-005` leaves open. → `RES-011`, `RES-012`, `CONFLICT-011` |
+| `CFR-106` | Owner decision: data promise (public-data standard pack, licensed data only after rights) | **mapped** | `RES-001`, `DATA-004`, `DATA-002`; consistent with `CONFLICT-005` |
+| `CFR-107` | Owner decision: team & evidence ownership | **mapped** | `ENAB-003`, `PBI-019`, `PBI-021` |
+| `CFR-108` | Owner decision: delivery & support (assisted pilot, published response window, one support owner) | **not promoted** | No owner, staffing or support capacity is recorded anywhere in this repository — the source prints roles, never names (`08:846-847`). Held with `RES-020` |
+| `CFR-109` | Metric: activation & time to value | **not promoted as a value** | Definition adopted into `RES-017`; **no target, threshold or baseline exists** to import |
+| `CFR-110` | Metric: paid conversion / repeat use | **not promoted as a value** | → `RES-013`, `RES-017`; contradicts `10` §4's ≥10 %/≥15 % targets (`CONFLICT-007`) |
+| `CFR-111` | Metric: collected MRR & retention | **not promoted as a value** | → `RES-017`; gap G-3 states there is no denominator |
+| `CFR-112` | Metric: contribution & acquisition cost | **not promoted as a value** | → `ENAB-017`, `RES-012`; the payback formula has no inputs (`08:678`) |
+| `CFR-113` | Metric: trust & delivery | **mapped** | `GATE-01`, `GATE-05`, `GATE-12`, `ENAB-014`; the only one of the five measurable today against gates |
+| `CFR-114` | Review cadence & threshold honesty | **mapped** | Adopted into `CDG-02`/`CDG-03` review discipline; "pilot thresholds are proposed decision rules, not industry benchmarks" is now the governing reading rule for every threshold in `10` §4 |
+| `CFR-115` | Next concrete brief (`CF-01/02/03/20` vs IMP tasks) | **not promoted** | A planning-work request belonging to `docs/plans/` (explicitly out of this task's scope). Recorded as data, not executed (`AGENTS.md` §17) |
+| `CFR-116` | Closing statement (use the catalogue to choose what to validate) | **not promoted** | Narrative; no actionable item. Its "separate existing from proposed" discipline is what §3 of this document implements |
+
+---
+
+## 4. `SRC-025` Crosswalk — Blueprint Source IDs `COM/REV/GROW/RET/ENT/RISK/MOAT` (all 49)
+
+### 4.1 Coverage note for the remaining 62 `CFB-###` mirror IDs
+`CFB-001`…`CFB-111` (`07:943`) are **mirror rows**, not additional products: front matter and executive decision
+(`CFB-001`–`025`), section preambles, the conversion-design list (`CFB-056`), guardrails (`CFB-094`), the
+deferral table (`CFB-095`–`CFB-102`), the metric table (`CFB-103`), discovery questions (`CFB-104`), the
+catalogue (`CFB-105`–`CFB-107`), Appendices B/C (`CFB-108`–`CFB-110`) and the closing statement (`CFB-111`).
+The **actionable** items are the 49 source IDs below (their `CFB-` row is cited with each). The narrative rows
+were reconciled **by range, not by promotion**: `CFB-094` guardrails → already binding via `AGENTS.md` §5/§6 and
+`GATE-12`; `CFB-095`–`CFB-102` deferrals → `15` §5 `DEFERRED` + `SPEC-UPDATE-010`; `CFB-103` metrics → `RES-017`
+input only (no targets printed); `CFB-104` discovery → `RES-003`/`RES-011`/`RES-013` method; `CFB-108` Appendix B
+→ `CONFLICT-001`, `CONFLICT-003`, `CONFLICT-004`, `CONFLICT-005` (already the tree's adopted positions);
+`CFB-109`/`CFB-110` source registers → already covered by `SRC-006`–`SRC-011` and `SRC-028`–`SRC-030`;
+`CFB-111` → narrative.
+
+| Source ID | Blueprint Item (`CFB` row) | Disposition | Planning ID(s) / reason |
+|---|---|---|---|
+| `COM-01` | Billing, subscription lifecycle, checkout (`07:197`, `07:618`) | **mapped** | `PBI-004`, `ENAB-004`; P0 GATE reading matches `CDG-01`. **Not** the same `COM-01` as `04` §2's local role label — `CONFLICT-010` item 5 |
+| `COM-02` | Plan entitlements, quotas, usage metering (`07:198`, `07:619`) | **mapped** | `PBI-005`, `ENAB-005`, `CAP-022` |
+| `COM-03` | One-off report credits / wallet (`07:199`) | **mapped** | `FEAT-COMM-002`, `PBI-004`; wallet/credit model not specified anywhere — recorded as an unresolved packaging question inside `RES-012` |
+| `COM-04` | Trials, upgrades, in-product paywalls (`07:200`) | **mapped** | `ENAB-005`, `ENAB-009`, `SPEC-UPDATE-006`, `SPEC-UPDATE-007` |
+| `COM-05` | Revenue & funnel analytics (`07:201`) | **promoted (as enabler)** | `ENAB-018` + `RES-017` (gap G-1 says none exists) |
+| `COM-06` | Seat-based organisation billing (`07:202`) | **mapped** | `PBI-019`, `MS-09`; the R6,000/mo Team model in `10` §4 remains **modelled, not quoted**. (`PBI-019`'s own parent `FEAT-ADM-002` is a dangling ID — `CONFLICT-010` item 7) |
+| `COM-07` | Enterprise contract / admin surface (`07:203`) | **not promoted** | `WAVE-5` entry criterion unmet (`15` §5 `DEFERRED`); → `RES-020` |
+| `COM-08` | Data-cost ledger & cost controls (`07:204`) | **promoted (as enabler)** | `ENAB-017` — previously had no planning ID |
+| `REV-01` | Evidence-Sealed Due Diligence Dossier (**blueprint sense**) (`07:223`, `07:626`) | **mapped** | `FEAT-REP-001`, `PBI-007`, `DEC-001`. ⚠ **Label collision:** mirror 09's `REV-01` is the rates-objection pack — cite the mirror (`CONFLICT-010` item 4) |
+| `REV-02` | Zoning Rights & Development Capacity Report (`07:234`, `07:627`) | **mapped** | `FEAT-PLAN-001`, `PBI-008`, `MS-11`; price R499–R1,999 **HYPOTHESIS** (`07:238`) |
+| `REV-03` | Valuation Dispute & Revaluation Evidence Pack (`07:243`, `07:628`) | **mapped** | `FEAT-VAL-001`, `PBI-010`; R499 / R999–R1,499 labelled by the source itself "working hypothesis" (`07:754`) → `RES-011` |
+| `REV-04` | Comparable Sales / CMA Workbench + Client Pack (`07:252`, `07:629`) | **mapped** | `FEAT-VAL-002`, `PBI-011`, `CAP-008`; "CURRENT" is a PDF-claimed status, not adopted |
+| `REV-05` | Sectional Title Unit Resolution & Scheme Analytics (`07:261`, `07:630`) | **mapped** | `FEAT-PROP-001`, `PBI-015`, `RES-004`, `DATA-004`, `CONFLICT-005` |
+| `REV-06` | 3D Zoning Massing + Development Yield Economics (**blueprint sense**) (`07:270`, `07:631`) | **mapped** | `FEAT-PLAN-001`, `PBI-008`; the *yield economics* half is **not** promoted — `RES-015`. ⚠ mirror 09's `REV-06` = MCP server |
+| `REV-07` | Multi-Parcel Site Assembly Studio (`07:279`, `07:632`) | **mapped** | `FEAT-SPAT-001`, `PBI-009`, `DEC-004` |
+| `REV-08` | Planning Application / DAMS Pack Assistant (`07:288`, `07:633`) | **not promoted** | Closest surface is `CAP-020` (Rezoning Wizard, `PARTIAL`); no `PBI-` exists and `FEAT-PLAN-003` — the ID a reviewer would reach for — is **dangling** (`CONFLICT-010` item 7). Needs a portfolio decision first |
+| `REV-09` | Site Risk & Infrastructure Constraint Pack (`07:297`, `07:634`) | **mapped** | `FEAT-SPAT-002`, `PBI-016`, `DATA-007`; the blueprint itself defers a standalone version (`07:554`) |
+| `REV-10` | Field Evidence Capture & Site Visit Report (`07:306`, `07:635`) | **not promoted** | Requires offline capture + mobile UX + a retention policy; `CAP-015`/`CAP-019` are partial and no mobile wave exists. Held for operator decision; matrix scores it P2/69 |
+| `GROW-01` | Public parcel teaser page (`07:329`) | **not promoted** | Blocked on gap **G-2** (canonical origin) and owned by `docs/performance/` SEO scope. → `MS-06` |
+| `GROW-02` | Rates / valuation impact calculator (`07:330`) | **not promoted** | The City already offers a free rates-only calculator (`08:662`) — paid value unproven → `RES-011`; also G-2 |
+| `GROW-03` | Zoning rights teaser (`07:331`) | **not promoted** | G-2; depends on `FEAT-PLAN-001` output being safe to publish publicly (`GATE-12`) |
+| `GROW-04` | Shareable report preview (`07:332`) | **mapped** | `ENAB-009` (watermark/preview) + `PBI-017`; referral attribution half → `RES-017` |
+| `GROW-05` | Watchlists + change alerts (`07:333`) | **not promoted** | **No `CAP-`/`FEAT-` row for watchlists exists** (`CONFLICT-010` item 8) while the blueprint calls the surface "CURRENT/PARTIAL -> MONETISE". Coverage gap must be closed before any `PBI-` |
+| `GROW-06` | Saved portfolio / recurring digest (`07:334`) | **not promoted** | Same coverage gap + `ENAB-010` scheduling + `RES-017`. P2 in its own matrix |
+| `GROW-07` | Agency referral / team invite loop (`07:335`) | **mapped (partial)** | Invite half = `PBI-019`; referral half blocked by POPIA s.69 (`08:510`) and `RES-017` |
+| `GROW-08` | Use-case landing pages / SEO (`07:336`) | **not promoted** | Owned by `docs/performance/` (SEO-001…012) + gap G-2; out of this task's edit scope |
+| `RET-01` | Deals pipeline / acquisitions CRM (`07:355`) | **mapped** | **`PBI-014`** (existing) — no duplicate created |
+| `RET-02` | Project workspaces + evidence timeline (`07:356`) | **promoted** | **`PBI-021`** |
+| `RET-03` | Reusable analysis templates (`07:357`) | **promoted** | **`PBI-022`** |
+| `RET-04` | Branded / white-label client outputs (`07:358`) | **mapped** | **`PBI-017`** (existing) — no duplicate created |
+| `RET-05` | AI evidence copilot & report drafting (`07:359`) | **promoted** | **`PBI-023`** (governance framing, not a new AI surface) |
+| `RET-06` | Change log & report versioning (`07:360`) | **promoted** | **`PBI-024`** |
+| `ENT-01` | Bulk portfolio screening (`07:371`) | **not promoted** | Needs `ENAB-010` + `ENAB-017` + a measured workload (`08:364`) |
+| `ENT-02` | Commercial REST API (`07:372`) | **not promoted** | Commercial layer beyond `ENAB-013`; gated by `RES-005`, `ENAB-017` ("Auth, scopes, metering first", `07:442`) |
+| `ENT-03` | Commercial MCP access (`07:373`) | **mapped (partial)** | Token guard = `PBI-012`/`ENAB-013`; the *metering* layer = `ENAB-017`; commercial packaging not promoted |
+| `ENT-04` | Scheduled monitoring + webhooks (`07:374`) | **not promoted** | Same watchlist coverage gap as `GROW-05` + `ENAB-010` |
+| `ENT-05` | SSO, audit, SLA & recovery pack (`07:375`) | **not promoted** | Already `DEFERRED` (`15` §5, `WAVE-5` criterion unmet) → `RES-020` |
+| `ENT-06` | Private data overlays & governed imports (`07:376`) | **not promoted** | Touches tenant isolation + Azure Blob upload path; needs `ENAB-003` complete and a governance decision not taken |
+| `RISK-01` | Data licensing & redistribution (`07:519`) | **mapped** | `RES-001`, `ASM-001`, `RISK-007` |
+| `RISK-02` | Advisory vs official output (`07:520`) | **mapped** | `OQ-002`, `GATE-12`, `AGENTS.md` §14 advisory-only guardrail |
+| `RISK-03` | Expired valuation campaigns (`07:521`) | **mapped** | `RISK-003`, `CONFLICT-001` |
+| `RISK-04` | Trust defects in current code (`07:522`) | **mapped** | `WAVE-0`, `PBI-001`–`PBI-003`, `CDG-01`; its Impact value "Severe" belongs to a vocabulary with no printed scale (`07:530-531`) — not imported |
+| `RISK-05` | Cost leakage (`07:523`) | **promoted (as enabler)** | `ENAB-017`; also `RISK-008` |
+| `RISK-06` | Commodity feature trap (`07:524`) | **mapped** | Recorded as the differentiation constraint on `04` §2; strategic, not a work item |
+| `RISK-07` | Overbuilding before demand (`07:525`) | **mapped** | The §1 mandate of `10-DELIVERY-WAVES.md`; validated by `RES-013` |
+| `RISK-08` | Enterprise readiness gap (`07:526`) | **mapped** | `15` §5 `DEFERRED`, `RES-020` |
+| `RISK-09` | POPIA / personal data (`07:527`) | **mapped** | `RISK-001`, `RES-002`, `AGENTS.md` §6 |
+| `RISK-10` | Outdated zoning terminology (SR1/SR2 → R1/R2) (`07:528`) | **mapped** | `FEAT-PLAN-001` scope; **new signal for engineering:** rule-set versioning + effective dates are required (`DATA-003` freshness column already anticipates this). Not minted as a `PBI-` — needs a planning decision on who owns the amendment ledger |
+| `MOAT-01` | Planning amendment / change monitor (`07:457-475`) | **promoted (as research)** | **`RES-018`** — the only source ID that exists exclusively inside its own matrix, with no spec, no dependencies, no buyer, and absent from its own master catalogue (`07:664`) |
+
+> ⚠ **Namespace warning preserved from `CONFLICT-010` item 4:** the blueprint's `RISK-01`…`RISK-10` are **not** the
+> planning tree's `RISK-001`…`RISK-008` (`11-…` §1, owned family, 3-digit), and its `ENT-01`…`ENT-06` are **not**
+> `FEAT-ENT-001`. Two-digit mirror tags and three-digit planning tags must never be conflated.
+
+---
+
+## 5. `SRC-027` Crosswalk — Roadmap Mirror IDs `RM-001`…`RM-020` (all 20)
+
+| Mirror ID | Item | Disposition | Planning ID(s) / reason |
+|---|---|---|---|
+| `RM-001` | Executive summary & market whitespace (Lightstone R95–R350/pull; Property24 asks deviate 15–30 %) | **not promoted** | Both figures are **unvalidated market claims**; the report mirror explicitly instructs excluding "asking-price deviation ranges, incumbent spend claims" from the narrative (`08:163`). Kept as **HYPOTHESIS** (`CONFLICT-010` item 6) |
+| `RM-002` | Market drivers (semigration "25,000 families"; GV2025 rate shock; "R10,000+ for town planning advice") | **not promoted** | The semigration count is a documented-exclusion item (`08:163`); the R10,000 figure is a **HYPOTHESIS** cost anchor, never a planning number |
+| `RM-003` | Tier: Free Explorer, R0 | **mapped** | `04` §3 Public Guest row; entitlement set unresolved → `RES-012` |
+| `RM-004` | Tier: Professional Analyst, "R999 / mo (R9,990 / yr)" | **not promoted** | **HYPOTHESIS**, and it contradicts `04` §3's R850 — `CONFLICT-010` item 1; → `RES-012` |
+| `RM-005` | Tier: Developer & Syndicate, "R2,999 / mo (R29,990 / yr)" | **not promoted** | **HYPOTHESIS**; contradicts `04` §3's R2,450 and `MS-09`'s R6,000 model; → `RES-012` |
+| `RM-006` | Tier: Enterprise & API, "R15,000+ / mo Custom SLA" | **not promoted** | **HYPOTHESIS**; `08:654` attributes it to this roadmap, not to customer evidence; SLA promise additionally blocked by `RES-020` |
+| `RM-007` (`REV-01`) | GV2025 Rates Objection Dossier; "R499 (Residential) / R1,499 (Commercial)" | **mapped** | `FEAT-VAL-001`, `PBI-010`; re-scoped by `CONFLICT-001` to evergreen dispute support; price **HYPOTHESIS** → `RES-011` |
+| `RM-008` (`REV-02`) | DMS 2015 3D Massing + Residual Land Value | **mapped / split** | Massing = `FEAT-PLAN-001`, `PBI-008` (`CONFLICT-003` already corrected "unstarted" → `PARTIAL`). **Residual land value not promoted** → `RES-015` |
+| `RM-009` (`REV-03`) | Sectional Title Unit Disambiguation | **mapped** | `FEAT-PROP-001`, `PBI-015`; `CONFLICT-005` holds: data-blocked. Its "Broadens TAM by 45 %" (`09:89`) is **rejected**, not imported |
+| `RM-010` (`REV-04`) | Multi-Parcel Site Assembly | **mapped** | `FEAT-SPAT-001`, `PBI-009` |
+| `RM-011` (`REV-05`) | Pending Conveyancing & Broker Deals, "R999/mo premium broker add-on" | **not promoted** | Deferred by **both** Tier 4 sources (`08:149`, `07:555`) → `RES-016`; fee **HYPOTHESIS** |
+| `RM-012` (`REV-06`) | Enterprise Outbound MCP Server | **mapped** | `FEAT-DEV-001`, `PBI-012`, `ENAB-013`; `CONFLICT-004` corrected "Phase 3 greenfield" → already built |
+| `RM-013` | Quantitative prioritisation matrix (Weighted CPS 88.0–141.0) | **not promoted** | Third scoring model; sprint counts "not reconcilable with the 4-week phase windows as printed" (`09:144-145`) → `CONFLICT-010` item 6 |
+| `RM-014` | GTM wedge 1 — free rates calculator → R499 pack | **not promoted** | City already offers a free calculator (`08:662`); blocked by G-2 + `RES-011` |
+| `RM-015` | GTM wedge 2 — free SR1 secondary-dwelling check | **not promoted** | G-2; also depends on the zoning-terminology correction the blueprint raises (`RISK-10`: SR1/SR2 → R1/R2) |
+| `RM-016` | GTM wedge 3 — displace agencies spending "R15,000+/mo on Lightstone tokens" at 50 % lower cost | **not promoted** | Incumbent-spend claim is on the report's exclusion list (`08:163`); **HYPOTHESIS** |
+| `RM-017` | Phase 1 (Weeks 1–4): `REV-01` + `REV-06` + `IMP-001`; "R250k ARR + R50k transactional" | **not promoted** | Contradicted by `CONFLICT-002` (zero billing code) and by `CONFLICT-007`; ARR figures **HYPOTHESIS**. Its `IMP-001` label collides with the spine's `IMP-001` = authorization parity (`09:146`) |
+| `RM-018` | Phase 2 (Weeks 5–8); "R750k ARR + 150 Pro subscribers" | **not promoted** | Same as above; its DAMS assistant is mis-tagged `REV-06` (`09:149-150`) |
+| `RM-019` | Phase 3 (Weeks 9–12); "R2.2M+ ARR Institutional Scale" | **not promoted** | Cites `REV-08` ("C3 Infrastructure Risk Overlay"), which is **undefined in the source** (`09:147`) — unreconcilable, so nothing was imported |
+| `RM-020` | Immediate next step: ship `REV-01` + autocomplete badges | **not promoted** | Superseded inside this tree by `DEC-001` (year-round dossier anchor) and `CONFLICT-001`; retained as provenance of the earlier position |
+
+---
+
+## 6. Pricing & Economics Rows — Held as HYPOTHESIS (31 `CFR-P` + blueprint `CFB-P` + roadmap tiers)
+
+### 6.1 `SRC-026` pricing rows — all 31, each exactly once
+`CFR-P01`, `CFR-P02`, `CFR-P03`, `CFR-P04`, `CFR-P05`, `CFR-P06`, `CFR-P07`, `CFR-P08`, `CFR-P09`, `CFR-P10`,
+`CFR-P11`, `CFR-P12`, `CFR-P13`, `CFR-P14`, `CFR-P15`, `CFR-P16`, `CFR-P17`, `CFR-P18`, `CFR-P19`, `CFR-P20`,
+`CFR-P21`, `CFR-P22`, `CFR-P22a`, `CFR-P23`, `CFR-P24`, `CFR-P25`, `CFR-P26`, `CFR-P27`, `CFR-P28`, `CFR-P29`,
+`CFR-P30`.
+
+| Group | Rows | Disposition (uniform) | Held At |
+|---|---|---|---|
+| Tier price points | `CFR-P01`–`CFR-P05` | **HYPOTHESIS (unvalidated), not promoted.** None adopted into `04` §3, which prints a different regime | `RES-012` |
+| Packaging rules (VAT/expiry of "unlimited" promises, annual discount, upgrade trigger) | `CFR-P06`–`CFR-P08` | **HYPOTHESIS**; the *discipline* (no unlimited reports/AI/licensed data) adopted as a constraint on `ENAB-005`/`ENAB-017` | `RES-012` |
+| Provider capability (Payfast recurring billing) | `CFR-P09` | **Provider capability cited; CapeWise integration explicitly not established.** Not a decision | `RES-005` (OPEN), `CONFLICT-011` |
+| Source-acknowledged conflicting prices (R299 / R1,190 / R3,950 / R999 / R2,999) | `CFR-P10` | **Conflict recorded, not reconciled.** C1/C2 are Notion pages the report itself marks unverified; neither is in this repository | `RES-012`, `CONFLICT-010` item 1 |
+| Third-party competitor prices (Lightstone R138/R175; CMA Info R680+R85; City free calculator) | `CFR-P11`–`CFR-P13`, `CFR-P30` | **Market evidence cited by the source — not CapeWise prices and not customer demand.** May constrain a price; may never be restated as one | `RES-011` |
+| Per-item price mechanisms with no amount (comps, alerts, batches, assembly, API, handoff, briefs, partners) | `CFR-P15`, `CFR-P16`, `CFR-P19`, `CFR-P20`, `CFR-P21`, `CFR-P23`, `CFR-P24` | **HYPOTHESIS with no figure to import** — the source prints mechanism only; `08:848-849` confirms amounts are TBD | `RES-011`, `RES-012` |
+| Dossier & rates-review test prices | `CFR-P14`, `CFR-P17` | **HYPOTHESIS** ("Test R249…") — the word *test* is load-bearing and preserved | `RES-011` |
+| Feasibility tier-earning & referral/annual-agreement bases | `CFR-P18`, `CFR-P22`, `CFR-P22a` | **HYPOTHESIS**; referral fee legality unresolved | `RES-015`, `RES-014`, `RES-020` |
+| MRR/ARR scenario table & unit-cost illustration & 70 % guardrail & payback formula & phase gate | `CFR-P25`–`CFR-P29` | **Arithmetic-verified by the mirror but assumption-invalid** — "not a sales forecast", "Every cost below is hypothetical". **No figure imported into any planning row**; all four conflict with `10` §4's operator targets | `CONFLICT-007`, `RES-012`, `RES-013`, `RES-017` |
+
+### 6.2 `SRC-025` and `SRC-027` pricing rows
+`CFB-P01` (Lightstone R770 / R1,995, source-cited external observation), `CFB-P02` (R149–R499 dossier),
+`CFB-P03` (R499 / R999–R1,499 "working hypothesis"), `CFB-P04` (R2,999 Developer "working hypothesis"),
+`CFB-P13` (R499–R1,999 feasibility report), plus the roadmap tier table `RM-003`–`RM-006` (§5 above) and the
+roadmap's ARR milestones (`RM-017`–`RM-019`, §5 above).
+**Disposition: all held as HYPOTHESIS; none promoted.** Every CapeWise figure above is contradicted by every
+other source in the set, which is precisely why `RES-011`/`RES-012` exist and why `04` §3 now carries a
+warning rather than a number of record. The blueprint's own preamble is the governing quote: "Those numbers
+remain useful as pricing hypotheses, not facts." (`07:382`).
+
+---
+
+## 7. Balance Sheet — Nothing Silently Dropped
+
+| Disposition | Count | Items |
+|---|---|---|
+| **Promoted into new planning IDs** | 5 `PBI-` (`PBI-021`–`PBI-025`) + 2 `ENAB-` (`ENAB-017`, `ENAB-018`) | from `RET-02/03/05/06`, `CFR-003`, `CFR-074`/`COM-08`, `CFR-020`/`COM-05` |
+| **Promoted into new research IDs** | 10 `RES-` (`RES-011`–`RES-020`) | from `CFR-011`, `CFR-014`, `CFR-016`, `CFR-017`, `CFR-041`, `CFR-085`, `CFR-089`(part), `MOAT-01`, `CFR-P01`–`P30`/`COM` packaging, `CFR-069`/`CFR-109`–`113` measurement |
+| **Mapped to existing planning IDs** | majority of `CFR-001`–`CFR-020`, all `RET-##`, all `COM-##`, 9 of 10 blueprint `REV-##`, 5 of 6 roadmap `REV-##`, all 10 blueprint `RISK-##`, most `CFR-02x`–`CFR-09x` | see §3–§5 |
+| **Explicitly NOT promoted, with reason** | every remaining row | see §3, §4, §5, §6 and `09` §5 |
+| **Held as conflict** | 8 defects in `CONFLICT-010` + `CONFLICT-011` + narrowed `CONFLICT-008` | register-vs-mirror attribution, `REV-`/`COM-`/`RISK-`/`ENT-` namespace collisions, three scoring models, two dangling `FEAT-` IDs, watchlist coverage gap, PSP decision |
+| **Pricing/economics rows** | 31 `CFR-P` + `CFB-P##` + `RM-003`–`RM-006` + `RM-017`–`RM-019` | **100 % retained as HYPOTHESIS; zero adopted as planning figures** |
+
+**Honest limit of this table:** the disposition column records what the *documents* support. It was not verified
+against application code (this task is docs-only by mandate), so every "mapped" row asserts only that a planning
+ID exists for the concept — **not** that the capability is implemented. `CURRENT` was never inferred from a
+mirror's "PDF-claimed status" anywhere in §3–§6.
+
+---
+*End of Document 13 — End-to-End Traceability Matrix*

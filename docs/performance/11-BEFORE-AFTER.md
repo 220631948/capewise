@@ -1,8 +1,16 @@
 <!--
 FILE: docs/performance/11-BEFORE-AFTER.md
 PURPOSE: Comprehensive before-and-after comparison of the CapeWise web application across Performance, Accessibility, Best Practices, SEO, and Core Web Vitals.
-LAST-VERIFIED: 2026-10-08. Data sources: docs/performance/artifacts/site-wide-baseline-summary.json vs docs/performance/artifacts/site-wide-after-summary.json (the §2 table itself is the 2026-10-07 snapshot).
+LAST-VERIFIED: 2026-10-08 for §1b, §3's corrections and §4; §1 and §2 are the 2026-10-07 snapshot kept as a
+  record and are superseded by §1b wherever they conflict. Source of record: the 22 baseline reports under
+  `docs/performance/artifacts-baseline/` paired with the 22 after reports under `docs/performance/artifacts/`.
 CHANGE NOTES:
+  - 2026-10-08 (§1b): §2's row labels and §3's scorecard are corrected against their own source reports.
+    All 22 §2 cells are faithful copies — the defect is upstream. 28 of the 44 reports requested an `/app/*`
+    route and landed on `/sign-in` IN BOTH PASSES, so seven "route" rows never measured a route; §3's SEO row
+    ("0 — Maintained") is contradicted by a measured pooled 100 → 66, and its Accessibility row is reversed on
+    mobile (100 → 96). No number in §2 was altered; nothing was re-run to produce §1b, it is a re-reading of
+    artifacts already on disk.
   - 2026-10-08: structural fix — the §1a dated-correction block had been inserted *between* the §2 heading
     and its own table, orphaning the caption; §1a now sits under §1 and §2 is contiguous. Added an explicit
     snapshot marker to §2 so the superseded CLS values cannot be read as final state, and pointed §1a item 3
@@ -72,6 +80,81 @@ regression, so it is corrected here rather than rewritten silently:
 
 Nothing in §2 is re-stated here; treat §2 as the pre-correction record and this section as the
 authoritative diff.
+
+## 1b. Dated correction to §2 and §3 (2026-10-08) — seven of eleven rows do not measure the route they name
+
+This supersedes §2's row labels and every §3 median. It is the most consequential correction in this
+file, so it was rebuilt from the raw reports on both sides rather than from the summaries.
+
+**Method.** The two summary artifacts were re-derived against their source reports
+(`docs/performance/artifacts-baseline/lh-page-*.json`, n=22 and `docs/performance/artifacts/lh-page-*.json`,
+n=22, Lighthouse 13.5.0). Comparison of all 22 profile cells: **every §2 value is a faithful copy of its
+artifact pair** — no transcription error. The defects are inside the artifacts and in what §3 does with them.
+
+**1. FACT — the authenticated half of the matrix never reached an authenticated route, in either pass.**
+Each report's `requestedUrl` versus `finalDisplayedUrl`:
+
+| Requested | Landed (baseline) | Landed (after) | Reports affected |
+|---|---|---|---|
+| `/` | `/` | `/` | 4 — genuine |
+| `/sign-in` | `/sign-in` | `/sign-in` | 4 — genuine |
+| `/sources` | `/sources` | `/sources` | 4 — genuine |
+| `/app/map` | `/app/map` | `/app/map` | 4 — genuine |
+| `/app/dashboard`, `/app/planning`, `/app/deals`, `/app/analytics`, `/app/library`, `/app/settings`, `/app/admin-dashboard` | **`/sign-in`** | **`/sign-in`** | 14 × 2 passes = **28 of 44 reports** |
+
+`PAGE-009 / -010 / -021 / -025 / -029 / -037 / -038` are therefore **not** Tenant Dashboard, Planning DMS
+2015, Deals Pipeline, Analytics Studio, Planning Library, Tenant Settings or SuperAdmin Dashboard
+measurements. They are seven more measurements of the sign-in page. In neither pass was any application
+route other than `/app/map` ever rendered. This is the direct consequence of **OPT-003 staying blocked**
+(no authenticated fixture) — it is a coverage gap, not a wording problem, and no re-labelling can close it.
+
+The four rows `08` §2 excludes as "alias rows 009, 010, 021, 025, 029, 037, 038" are these same rows. `10`
+and `11` kept them and gave them route names; `08` dropped them. `08` was right.
+
+**2. What survives of the headline claims.**
+
+- **Defensible (subject corrected):** desktop TBT on `/sign-in` went 11,140 ms → **0 ms**, and 0 ms is not a
+  one-report fluke — all **8** reports that landed on `/sign-in` in the after pass record 0 ms, against a
+  baseline range of 10,380–12,070 ms across the same 8. The crawl-block plus lighter bounce path is a real
+  improvement **of the sign-in surface**. §1's "Total Blocking Time across application routes collapsed"
+  is **not supported**: application routes were not measured.
+- **Not defensible:** "7 of 11 Desktop routes jumped into the elite 89–97 tier". Eleven rows cover **four
+  distinct URLs**. The seven "routes" in the 89–97 band are one URL, and the band is not tight: pooled over
+  the 8 reports that landed on `/sign-in`, the after desktop performance score ranges **65–97** (baseline
+  53–62). That spread is run-to-run variance on a single page, and it is larger than most per-row deltas
+  this table presents as an optimisation result.
+- `PAGE-008 "Map GIS Canvas"` is real — `/app/map` did land — but the ID collides with the canonical
+  registry: `01` §8 assigns `/app/map` to **PAGE-006** and **PAGE-008** to the unmatched route. This table's
+  ID namespace forks from every other document in the campaign. Match evidence by **route**, never by these
+  numbers.
+
+**3. REGRESSION — §3 buried two measured category-score drops and mis-stated a third.** Recomputed from the
+artifact medians (pooled n=22 unless noted):
+
+| §3 claims | Actual (from the same artifacts) | Verdict |
+|---|---|---|
+| Performance 55 → 73 (**+18**) | 55 → **71** (+16); desktop 55→89, mobile 55→70 | wrong delta, wrong after-value |
+| Accessibility 96 → 100 (**+4**) | pooled **100 → 98**; desktop 100→100, **mobile 100 → 96** | **direction reversed on mobile** |
+| Best Practices 100 → 100 (0) | 100 → 100 | correct |
+| SEO (Public) 100 → 100 (**0, "Maintained"**) | pooled **100 → 66**; `is-crawlable` score 0 = "Page is blocked from indexing" on 14 reports | **false as written** |
+| "18 of 22 profiles maintained near-zero CLS (0.000–0.001)" | **14 of 22**; 8 profiles exceed 0.001: `/` 0.254 desk, `/sources` 0.91 desk / 0.823 mob, and four `/sign-in`-alias rows at 0.1 mobile | count wrong |
+
+The SEO drop is **intended and correct** — private tenant surfaces must not be indexable, `10` line 49 and
+`04` SEO-013 already state why, and robots precedence (`Allow: /app/map` above `Disallow: /app/`) is exactly
+what splits the score 100 vs 66 across the rows. What was wrong is claiming "0 (Maintained)" instead of
+reporting the measured −34, and dropping the SEO column from §2 entirely so the reader could not see it.
+Per the audit's own rule — *do not bury inconvenient measurements* — the number goes on the record.
+
+The mobile a11y 100 → 96 is a **score** statement only, and per `03` §1 a Lighthouse accessibility score is
+not an outcome measure: 10 of 11 after rows report mobile < 100 while the baseline had 2. No axe node count
+backed either figure, so this is reported as an unattributed score movement, **not** as a conformance
+regression — that question belongs to `03` §11.1 and A11Y-006.
+
+**4. Standing consequence.** §2 keeps its numbers as the 2026-10-07 record. Its row labels and §3's
+scorecard are both superseded by this section. Any future before/after work must come from `perf-matrix.mjs`,
+which now records `requested`/`landed`/`bounced` per row and fails the run under `--require-landed` when a row
+that expects to land does not — this exact defect cannot be produced silently again, but it **can** recur in
+any tool that does not check the landed URL, which is why OPT-003 remains the highest-priority blocker in `09`.
 
 ## 2. Side-by-Side Benchmark Comparison Table
 

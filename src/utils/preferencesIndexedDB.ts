@@ -31,6 +31,9 @@
  * CHANGE NOTES:
  *   - DB_VERSION 1; keyPath 'uid' for preferences, 'id' for the sync queue.
  *   - All operations log warnings and degrade gracefully on failure.
+ *   - 2026-10-08 (OPT-034/PERF-017): openDB() is memoised in a module-level
+ *     `dbPromise`; a rejected open clears the cache so the next call retries.
+ *     Six former call sites each opened a fresh connection and never closed it.
  *
  * AI AGENT NOTES:
  *   - Preferences are stored as { uid, ...preferences } via a single put.
@@ -48,8 +51,16 @@ const DB_VERSION = 1;
 const PREFS_STORE_NAME = 'layer_preferences';
 const SYNC_QUEUE_STORE_NAME = 'sync_queue';
 
+// OPT-034 / PERF-017: one connection per page, not one per call. Every public
+// function in this file awaited a fresh `indexedDB.open()`, and none of them ever
+// closed the handle (`grep '\.close()'` in this file → 0 matches).
+// A rejected open is deliberately NOT cached, so a transient failure can be retried.
+let dbPromise: Promise<IDBDatabase> | null = null;
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onupgradeneeded = (event: any) => {
@@ -70,6 +81,13 @@ function openDB(): Promise<IDBDatabase> {
       reject(event.target.error || new Error('Database error'));
     };
   });
+
+  // A rejected open must not stay cached, otherwise every later call would just
+  // replay the same failure. The cached promise itself is still returned to the
+  // callers that are already awaiting it, so their own try/catch still fires.
+  dbPromise.catch(() => { dbPromise = null; });
+
+  return dbPromise;
 }
 
 export async function getLocalPreferences(uid: string): Promise<any> {

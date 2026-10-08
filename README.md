@@ -535,6 +535,16 @@ Every source file **MUST** include a FILE: documentation header as the first com
 | **Official CoCT Building Footprints** | 🔧 Planned |
 | **Enterprise Monitoring & Alerting** | 🔧 Planned |
 
+## Strategic Planning & Feature Specifications
+
+CapeWise features and engineering delivery are governed by an evidence-driven product architecture:
+
+- **Master Planning System**: [`docs/planning/00-PLANNING-INDEX.md`](file:///home/mr/Desktop/firebase-project/docs/planning/00-PLANNING-INDEX.md) (16-document strategic roadmap, commercial matrices, work queues, and risk ledgers).
+- **Authoritative Feature Specifications**: [`docs/features/`](file:///home/mr/Desktop/firebase-project/docs/features/)
+  - Level A Specs (37 sections): e.g. Due Diligence Dossiers ([`FEAT-REP-001`](file:///home/mr/Desktop/firebase-project/docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md)), Subscription Entitlement Gateway ([`FEAT-COMM-001`](file:///home/mr/Desktop/firebase-project/docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md)), DMS 2015 3D Massing Extrusion ([`FEAT-PLAN-001`](file:///home/mr/Desktop/firebase-project/docs/features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md)), Statutory Objection Packs ([`FEAT-VAL-001`](file:///home/mr/Desktop/firebase-project/docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md)), Outbound MCP Server ([`FEAT-DEV-001`](file:///home/mr/Desktop/firebase-project/docs/features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md)).
+  - Level B Briefs & Level C Research Cards across spatial intelligence, valuation, and enterprise platform domains.
+- **Executable Implementation Plans**: [`docs/plans/`](file:///home/mr/Desktop/firebase-project/docs/plans/) for granular TDD execution.
+
 ## Competitive Intelligence & Strategic Backlog
 
 CapeWise maintains an evidence-backed competitive intelligence engine benchmarking against Tier-1 (Lightstone, Property24, Propple), Tier-2 (DEEDSOnline, Prop Data), and Tier-3 (DeedsWeb, CCT CityMap) platforms:

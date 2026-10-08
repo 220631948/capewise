@@ -3,12 +3,18 @@ FILE: docs/performance/02-BUNDLE-ANALYSIS.md
 PURPOSE: Rank what the production build actually ships, what each route is forced to download, and which
   dependencies are paying for pages that do not use them. Evidence for PERF-001…PERF-004 in
   06-PERFORMANCE-FINDINGS.md.
-LAST-VERIFIED: 2026-10-08 for §4 (per-host tables recomputed from all 22 `artifacts/lh-page-*.json` full reports,
-each row sum-asserted against its own total); 2026-10-07 for bundle sizes, against a fresh
+LAST-VERIFIED: 2026-10-08 for §4 and §4.1 (§4 recomputed from all 22 `artifacts/lh-page-*.json` full reports and
+§4.1 from the targeted `artifacts/lighthouse-p001-host.json`, every row sum-asserted against its own total);
+2026-10-07 for bundle sizes, against a fresh
 `vite build --outDir dist-perf` (Vite ^8.3.1, rolldown runtime), byte sizes measured with node:zlib on
 dist-perf/assets, and per-route request/unused-JS data extracted from artifacts/lh-page-00{1,2,5,8}-*.json via
 scripts/qa/perf-extract.mjs.
 CHANGE NOTES:
+  - 2026-10-08 (§4.1 added): the open item at the end of §4 — "the wider desktop fan-out is UNATTRIBUTED" — is
+    **closed** by the targeted PAGE-001 × 3 re-run. `/` desktop = 1,104 requests (spread 5.1 %, stable) against
+    `/` mobile = 44 (spread 0 %), same route and build. `server.arcgisonline.com` 652 req / 80 kB and
+    `demotiles.maplibre.org` 400 req / 1 kB together are 95.3 % of the desktop requests for 6.7 % of the bytes.
+    Filed as **PERF-027 / OPT-057**; cause left as HYPOTHESIS. No bundle, chunk or byte figure in §1–§3 changed.
   - 2026-10-08 (§4 rewritten twice in one day; the second rewrite corrected the first): §4 is now a per-host
     table across **four** distinct routes (`/`, `/sign-in`, `/sources`, `/app/map`), every row sum-asserted.
     Three new facts came out of it. (1) **PERF-023** — `services6.arcgis.com` issues exactly 2 requests on
@@ -159,6 +165,54 @@ programmatic column-sum assertion (`sum == total`, shown as ✓); the "Google fa
 `fonts.googleapis.com` + `fonts.gstatic.com` + `firestore.googleapis.com` + `apis.google.com` +
 `www.googleapis.com`, and "CapeWise origins" is `*.web.app` + `*.firebaseapp.com` +
 `*.azurewebsites.net`. ᶠ = `www.transparenttextures.com` 1 + `(non-host)` 1.
+
+**Correction (2026-10-08, after the completed matrix):** the first full deployed re-collection (`08` §7.4) landed
+`/` desktop at a median **912 requests** (bounce row 1,097), but it **did not add a per-host split** — `requestsByHost`
+is absent from every row of `lighthouse-baseline-v2.json`, because the matrix process started before that field
+existed and Node does not hot-reload its own module. So the 22-report census below remained the only per-host
+attribution on record for these routes.
+
+**§4.1 CLOSED 2026-10-08 14:30 SAST — the targeted discharge ran, and it attributes the desktop fan-out.**
+`PAGE-001` `/` on the deployed origin, current harness, 3 runs per viewport, cold, load-gated, `bounced=false`,
+`landed=/`. Column sums are asserted against each row's own total (`lighthouse-p001-host.json`):
+
+| Viewport | Requests (median, n=3) | Spread | `server.arcgisonline.com` | `demotiles.maplibre.org` | Both tile hosts | First-party (`*.web.app`) |
+|---|---|---|---|---|---|---|
+| Desktop | **1,104** (1,050–1,106) | 5.1 % — **stable** | **652 req / 80 kB** | **400 req / 1 kB** | **1,052 = 95.3 % of requests** | 34 req / **877 kB** |
+| Mobile | **44** (44–44) | **0 %** | 0 | 0 | 0 | 27 req / 506 kB |
+
+Three things follow, and only these:
+
+1. **The request-count problem is a tile problem, and it is desktop-only.** Mobile `/` issues 44 requests; desktop
+   issues 1,104 — a **25×** difference for the same route in the same build. The entire delta is the two raster
+   hosts above. `OPT-023`/`OPT-024` therefore target the hero map's tile fan-out, not the document.
+2. **The two hosts move almost no bytes.** 1,052 requests for **81 kB**, i.e. ~79 B per request, while the 34
+   first-party requests carry **877 kB**. So the payload budget is first-party and the *request* budget is tiles —
+   two different problems that must not be optimized against each other.
+3. **The 400 `demotiles.maplibre.org` requests are NOT explained by the wrong-key defect I claimed here — that
+   explanation is withdrawn (2026-10-08, same-build A/B).** What is FACT: `TerrainHeroMap.tsx:326-330` declares the
+   DEM source with `tiles: ['…/terrain-tiles/tiles.json']`, and `tiles` must be a `{z}/{x}/{y}` template
+   (`storyMapStyle.ts:71-77` uses `url:` for the same source). What the A/B measured (`.qa/ab27/worker.json`, three
+   builds from one tree): the shipped `tiles:` form issues **0** requests to that host; `url:` issues **1** (the
+   tileJSON, `content-length` **318 B** — not the 641 B stated in the first draft here) and then **0 tiles**; only a
+   real `{z}/{x}/{y}.png` template fetches terrain, and it fetches **27** of them, all at **z12** (the document's
+   `maxzoom`, clamped from the camera's zoom 14). So the wrong key is a *dead-source* defect, not a duplicate-request
+   flood, and repairing it **raises** this host's request count from 0 to 27. The 400 figure stands in the baseline
+   as what Lighthouse recorded, flagged UNRESOLVED against four Playwright passes that recorded 0 — see `06`
+   PERF-027 for the conflict and for the worker/main-thread check that failed to explain it. Coverage is not the
+   issue (bounds are global). Owner **OPT-057**, now closed REJECTED with **OPT-058** opened for the layer-visibility
+   defect the same screenshots exposed; deliberately kept out of PERF-024, which is `services.arcgisonline.com` on
+   the workstation — the one-character-apart pair PERF-024 itself warns about.
+
+**Timing note on this same row, stated without interpretation:** desktop TBT median **75,181 ms**
+(74,229–75,412, spread **1.6 %** → *stable* under the `08` §7.4 per-metric rule) while host load during the run
+peaked at 13.76 on 12 cores with the harness waiting between runs. Reproducible ≠ explained: this remains the
+`08` §7.4 REGRESSION-CANDIDATE (5,437 → 53,817 → 75,181 ms across three build states) and still requires a
+same-build A/B before any cause or trend is claimed.
+
+A targeted PAGE-001 desktop × 3 run with the current harness was the cheapest way to close this, and it has now
+been done; the earlier sentence "the wider desktop fan-out measured on 2026-10-08 is still UNATTRIBUTED" is
+superseded by §4.1.
 
 **The previous version of this table was wrong in four ways, all now fixed:**
 

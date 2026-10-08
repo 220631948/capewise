@@ -1,0 +1,223 @@
+<!--
+FILE: docs/planning/05-PRODUCT-BACKLOG.md
+PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
+LAST-VERIFIED: 2026-10-08
+AUTHORITY: High (Actionable Work Queue)
+CHANGE NOTES:
+  - 2026-10-08 (Task #27): added `PBI-021`…`PBI-025` — the promotion of the commercial-import retention
+    items `RET-02`/`RET-03`/`RET-05`/`RET-06` (`SRC-025`) and `CFR-003`/`CF-03` (`SRC-026`) out of the PDF
+    mirrors and into this owned `PBI-` family. `RET-01` mapped to existing `PBI-014` and `RET-04` to
+    existing `PBI-017` rather than duplicated. New rows are `PROPOSED`, left deliberately **unscored**
+    (§1's 12-dimension model cannot be populated from a Tier 4 source, and the mirrors use two different
+    100-point models), and every revenue effect is quoted with the source's `HYPOTHESIS` label. §4 carries
+    their acceptance criteria. Closes the backlog half of `CONFLICT-008`.
+-->
+
+# Document 05 — Product Backlog
+
+> **Status:** ACTIVE & AUTHORITATIVE  
+> **Master Index:** [00-PLANNING-INDEX.md](00-PLANNING-INDEX.md)  
+> **Rule:** Backlog items must link to parent features, define testable acceptance criteria, and cite explicit evidence. No fabricated hour estimates or fake sprint dates.
+
+---
+
+## 1. Prioritization Scoring Model
+
+To evaluate backlog candidates objectively without relying on subjective hype, each item is scored across 12 dimensions on a 1–5 scale (Max Total: 60 points):
+
+- **Value & Strategic Drivers (Max 40 pts):**
+  - `CP`: Customer Pain (1 = minor annoyance, 5 = critical blocker)
+  - `REV`: Commercial / Revenue Potential (1 = zero direct revenue, 5 = direct revenue driver)
+  - `ACQ`: Customer Acquisition Potential (1 = niche, 5 = mass market viral lead magnet)
+  - `RET`: Customer Retention Potential (1 = one-off, 5 = daily workflow lock-in)
+  - `DIFF`: Strategic Differentiation / Moat (1 = commodity, 5 = unrivaled monopoly)
+  - `TRU`: Trust / Mathematical Correctness (1 = cosmetic, 5 = statutory/legal risk)
+  - `UNL`: Dependency Unlocking Value (1 = leaf node, 5 = unlocks entire waves)
+  - `CONF`: Evidence Confidence (1 = speculative guess, 5 = proven code/data truth)
+- **Feasibility & Execution Simplicity (Max 20 pts, inverted scoring where 5 is easiest/lowest risk):**
+  - `EFF`: Implementation Simplicity (1 = XXL complex rewrite, 5 = XS minor patch)
+  - `TRSK`: Technical Safety (1 = severe architecture risk, 5 = zero technical risk)
+  - `DRSK`: Data / Licensing Safety (1 = high licensing risk, 5 = open licensed data in hand)
+  - `OPS`: Low Operational Burden (1 = high manual support, 5 = fully autonomous cloud service)
+
+### Priority Classes:
+- **`P0` (Foundation & Trust Blocker):** Security vulnerabilities, auth parity, statutory calculation accuracy. Mandatory before paid launch regardless of score.
+- **`P1` (Core Revenue & Product Value):** Score 42–60. Unlocks primary commercial offerings and direct ARR.
+- **`P2` (Strong Expansion & Retention):** Score 32–41. Deepens user retention, team collaboration, and daily workflows.
+- **`P3` (Valuable Later Enhancements):** Score 22–31. Nice-to-have capabilities for later waves.
+- **`P4` (Frontier Research & Spikes):** Score < 22 or unverified feasibility.
+
+---
+
+## 2. Actionable Product Backlog Table
+
+| PBI ID | Title | Type | Parent Feature | P | Cmplx | Score (Breakdown) | Target Wave | Status | Dependencies |
+|---|---|---|---|---|---|---|---|---|---|
+| `PBI-001` | **Express Route Auth Parity & Guard Coverage** | `SECURITY` | `FEAT-ADM-001` | `P0` | `M` | **54** (5/1/1/1/4/5/5/5/4/4/5/4) | `WAVE-0` | `PLANNED` | None (`IMP-001`) |
+| `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | `SECURITY` | `FEAT-ADM-001` | `P0` | `S` | **56** (5/1/1/1/4/5/5/5/5/5/5/4) | `WAVE-0` | `PLANNED` | None (`IMP-002`) |
+| `PBI-003` | **Statutory Rates Calculation Verification (`coctFY2025`)** | `COMPLIANCE` | `FEAT-VAL-003` | `P0` | `XS` | **58** (5/3/3/3/5/5/5/5/5/5/5/4) | `WAVE-0` | `CURRENT` | `CAP-004` |
+| `PBI-004` | **Stripe & PayFast Commercial Checkout Engine** | `ENABLER` | `FEAT-COMM-001` | `P1` | `L` | **52** (4/5/5/4/4/4/5/4/3/3/4/3) | `WAVE-1` | `PLANNED` | `PBI-001`, `PBI-002` |
+| `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | `ENABLER` | `FEAT-COMM-001` | `P1` | `M` | **51** (4/5/4/4/4/4/5/4/4/4/4/3) | `WAVE-1` | `PLANNED` | `PBI-004` |
+| `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | `FEATURE` | `FEAT-REP-002` | `P1` | `M` | **48** (4/4/4/4/5/5/4/4/4/4/4/2) | `WAVE-2` | `PLANNED` | `PBI-005` |
+| `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | `FEATURE` | `FEAT-REP-001` | `P1` | `L` | **50** (5/5/5/4/4/4/4/4/3/3/4/2) | `WAVE-2` | `PARTIAL` | `PBI-005`, `PBI-006` |
+| `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | `FEATURE` | `FEAT-PLAN-001` | `P1` | `L` | **47** (4/4/5/4/5/3/3/4/3/3/5/4) | `WAVE-2` | `PARTIAL` | `CAP-006` |
+| `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | `FEATURE` | `FEAT-SPAT-001` | `P1` | `M` | **45** (4/4/3/4/4/3/3/4/4/3/5/4) | `WAVE-2` | `PARTIAL` | `CAP-007` |
+| `PBI-010` | **Valuation Objection Evidence Pack Generator** | `FEATURE` | `FEAT-VAL-001` | `P1` | `M` | **46** (5/4/5/2/4/5/3/4/4/4/3/3) | `WAVE-2` | `PLANNED` | `PBI-007`, `CAP-004` |
+| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | `FEATURE` | `FEAT-VAL-002` | `P2` | `M` | **43** (4/4/3/4/3/3/3/3/3/3/4/3) | `WAVE-2` | `PARTIAL` | `CAP-008` |
+| `PBI-012` | **Production Outbound MCP Server API Key Guard** | `ENABLER` | `FEAT-DEV-001` | `P2` | `S` | **44** (3/4/3/4/5/4/3/4/4/4/4/2) | `WAVE-3` | `PARTIAL` | `CAP-014`, `PBI-001` |
+| `PBI-013` | **Heritage Protection Overlay (HPOZ) Spatial Layer** | `DATA` | `FEAT-PLAN-002` | `P2` | `S` | **38** (3/3/3/3/4/3/2/4/4/4/4/3) | `WAVE-3` | `PLANNED` | `DATA-006` |
+| `PBI-014` | **Deals Pipeline Stage Validation & Team Activity** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **39** (3/3/2/5/3/3/2/4/4/4/4/2) | `WAVE-3` | `PARTIAL` | `CAP-009` |
+| `PBI-015` | **Sectional Title Schemes Data Ingestion Spike** | `RESEARCH` | `FEAT-PROP-001` | `P2` | `M` | **36** (4/4/3/4/4/2/4/2/3/2/1/3) | `WAVE-3` | `RESEARCH` | `RES-004` (`DATA-004`) |
+| `PBI-016` | **Environmental Flood & Coastal Setback Screener** | `FEATURE` | `FEAT-SPAT-002` | `P2` | `M` | **37** (3/3/3/3/4/3/2/3/3/4/4/2) | `WAVE-3` | `PLANNED` | `DATA-007` |
+| `PBI-017` | **White-Label Corporate Branding for PDF Dossiers** | `FEATURE` | `FEAT-COMM-003` | `P3` | `S` | **34** (2/3/2/4/3/2/2/4/4/4/4/2) | `WAVE-4` | `PROPOSED` | `PBI-007` |
+| `PBI-018` | **Enterprise Immutable Audit Logging Stream** | `COMPLIANCE` | `FEAT-ENT-001` | `P2` | `M` | **41** (3/4/2/4/3/5/3/4/4/3/4/2) | `WAVE-4` | `PARTIAL` | `CAP-018`, `PBI-001` |
+| `PBI-019` | **Multi-Seat Tenant Organization Invitations** | `ENABLER` | `FEAT-ADM-002` | `P2` | `S` | **40** (3/3/3/4/2/3/3/4/4/4/4/3) | `WAVE-4` | `PARTIAL` | `PBI-001` |
+| `PBI-020` | **Sub-Meter Satellite Change Detection Spike** | `RESEARCH` | `FEAT-RES-001` | `P4` | `XL` | **21** (2/2/3/2/4/2/1/1/1/2/2/1) | `WAVE-7` | `RESEARCH` | `RES-009` |
+| `PBI-021` | **Project Workspace Evidence Timeline Consolidation** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-019`, `ENAB-003` |
+| `PBI-022` | **Reusable Analysis Templates (Layer Sets, Buffers, Report Sections)** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-021` |
+| `PBI-023` | **Evidence-Copilot Output Governance (Claim-Level Citation & Dating)** | `FEATURE` | `FEAT-AI-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-003`, `ENAB-005`, `GATE-12` |
+| `PBI-024` | **Dossier Version History & Change Log** | `FEATURE` | `FEAT-REP-002` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-4` | `PROPOSED` | `PBI-006`, `PBI-021` |
+| `PBI-025` | **Segment-Aware Onboarding & Verified Sample Dossier** | `FEATURE` | `FEAT-ADM-001` | `P1` | `S` | **unscored** (see scoring note below) | `WAVE-1` | `PROPOSED` | `PBI-007` |
+
+> **Scoring note for `PBI-021`…`PBI-025` (added 2026-10-08, Task #27):** these five rows are the promotion of
+> commercial-import items that previously existed only inside PDF mirrors — `PBI-021`←`RET-02`, `PBI-022`←`RET-03`,
+> `PBI-023`←`RET-05`, `PBI-024`←`RET-06` (all `SRC-025`, `docs/specifications/07-COMMERCIAL-FEATURE-BLUEPRINT.md:355-360`),
+> and `PBI-025`←`CFR-003`/`CF-03` (`SRC-026`, `docs/specifications/08-COMMERCIAL-FEATURE-REPORT-2026-10-07.md:272-279`).
+> Their 12-dimension scores are deliberately left **unscored**: §1's model cannot be honestly populated from a
+> Tier 4 commercial source, and the mirrors' own scores are computed on two *different* 100-point models
+> (`07:420` and `08:200`) that are not arithmetically convertible with §1 — see `CONFLICT-010` item 6. Scoring
+> them would fabricate evidence. `RET-01` maps to existing `PBI-014` and `RET-04` to existing `PBI-017`; no
+> duplicate rows were created. Full import crosswalk: `13-TRACEABILITY-MATRIX.md` §3–§6.
+> **Status is `PROPOSED`, never `PLANNED`** — promotion grants a specification home, not approval, and none of
+> these is dispatchable (`15-NEXT-WORK-QUEUE.md` §4).
+
+---
+
+## 3. Granular PBI Specifications & Acceptance Criteria
+
+### `PBI-001`: Express Route Authorization Parity & Guard Coverage
+- **Type:** `SECURITY` | **Priority:** `P0` | **Complexity:** `M` | **Wave:** `WAVE-0`
+- **Parent Feature:** `FEAT-ADM-001` | **Owner Specification:** `06-IMPLEMENTATION-PLAN.md` (`IMP-001`)
+- **Problem Statement:** 76 of 99 Express API endpoints lack inline `requireAuth` guards, allowing unauthenticated requests to reach backend handlers.
+- **Scope:** Audit all endpoints in `server.ts` against `endpoints.tsv`; implement global route middleware or explicit inline guards for every non-public route.
+- **Acceptance Criteria:**
+  - `GIVEN` an unauthenticated HTTP request to any private API route (e.g. `/api/projects`, `/api/deals`, `/api/drawings`)
+  - `WHEN` the request is executed without a valid Firebase ID token in the `Authorization: Bearer` header
+  - `THEN` the server returns `401 Unauthorized` with a standardized JSON error response.
+  - `AND` public routes (`/api/health`, `/api/search`, `/app/map` vector tiles) remain reachable without credentials.
+
+---
+
+### `PBI-002`: Close `/api/onboard` Privilege Escalation Vector
+- **Type:** `SECURITY` | **Priority:** `P0` | **Complexity:** `S` | **Wave:** `WAVE-0`
+- **Parent Feature:** `FEAT-ADM-001` | **Owner Specification:** `06-IMPLEMENTATION-PLAN.md` (`IMP-002`)
+- **Problem Statement:** `/api/onboard` accepts an arbitrary client-supplied `inviteCode` and sets privileged custom claims (`super_admin` / `tenant_admin`) without validating the code against a cryptographically hashed, one-time invite record.
+- **Scope:** Remove hardcoded backdoor invite strings from `server.ts` and `src/lib/adminEmails.ts`; enforce single-use Firestore invite tokens.
+- **Acceptance Criteria:**
+  - `GIVEN` a malicious request to `/api/onboard` with legacy dev codes
+  - `WHEN` the endpoint is called
+  - `THEN` the server rejects the request with `403 Forbidden` and logs a security alert.
+  - `AND` custom claims can only be minted via verified database invite records created by an existing `super_admin`.
+
+---
+
+### `PBI-004`: Stripe & PayFast Commercial Checkout Engine
+- **Type:** `ENABLER` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** `WAVE-1`
+- **Parent Feature:** `FEAT-COMM-001` | **Owner Specification:** `02-TECHNICAL-REQUIREMENTS.md`
+- **Problem Statement:** CapeWise cannot accept payments for subscriptions or per-report exports.
+- **Scope:** Create Express payment endpoints (`/api/billing/create-checkout-session`, `/api/billing/webhook`); support ZAR transactions via PayFast / Stripe; persist subscription state in Firestore `/subscriptions`.
+- **Acceptance Criteria:**
+  - `GIVEN` an authenticated user on the pricing modal selecting the Professional tier (R850/mo)
+  - `WHEN` the user clicks "Subscribe"
+  - `THEN` the user is redirected to a secure PayFast/Stripe checkout session.
+  - `AND` upon successful payment webhook receipt, the user's custom claim `plan: 'professional'` is active within 5 seconds.
+
+---
+
+### `PBI-005`: Server-Side Entitlement & Quota Guard Middleware
+- **Type:** `ENABLER` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-1`
+- **Parent Feature:** `FEAT-COMM-001` | **Owner Specification:** `02-TECHNICAL-REQUIREMENTS.md`
+- **Problem Statement:** Protected features (such as 3D Massing and PDF Dossier generation) are accessible on the client without verifying whether the user holds an active paid entitlement.
+- **Scope:** Implement `requireEntitlement(featureKey)` middleware in Express; enforce monthly dossier export quotas (Free: 0, Pay-per-export: 1, Pro: 25, Team: Unlimited).
+- **Acceptance Criteria:**
+  - `GIVEN` a free user attempting to generate an unwatermarked Due Diligence Dossier
+  - `WHEN` the export API is requested
+  - `THEN` the request returns `402 Payment Required` with a direct link to checkout.
+  - `AND` active subscribers have their export counter decremented accurately with concurrency locking.
+
+---
+
+### `PBI-007`: Evidence-Sealed Due Diligence Dossier PDF Export
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** `WAVE-2`
+- **Parent Feature:** `FEAT-REP-001` | **Owner Specification:** `01-PRODUCT-REQUIREMENTS.md` (`PRD-FR-025`)
+- **Problem Statement:** Current report generation produces basic PDFs without comprehensive statutory evidence, building envelopes, or cryptographic verification seals.
+- **Scope:** Upgrade `dossierPdfService.ts` using `pdf-lib`; render parcel map snapshot, zoning rights, canonical `coctFY2025()` rates breakdown, environmental flags, and append a verifiable SHA-256 seal barcode.
+- **Acceptance Criteria:**
+  - `GIVEN` an authorized user generating a Due Diligence Dossier for Erf 1234 Constantia
+  - `WHEN` the PDF is compiled
+  - `THEN` the output is a publication-grade multi-page PDF under 4MB.
+  - `AND` the document contains statutory rates, zoning parameters, and a public verification URL that resolves to `capewise.co.za/verify/<sealId>`.
+
+---
+
+## 4. Promoted Import Items — Specifications & Acceptance Criteria (Task #27, 2026-10-08)
+
+These five PBIs were reconciled out of the commercial PDF mirrors. Each restates the source's own
+acceptance idea as an engineering-observable criterion. **Every revenue effect quoted below is the
+source's `HYPOTHESIS`, reproduced with its label — it is not a CapeWise forecast and must never be
+rendered as one.** No item is dispatchable; see `15-NEXT-WORK-QUEUE.md` §4.
+
+### `PBI-021`: Project Workspace Evidence Timeline Consolidation (`← RET-02`, `SRC-025`)
+- **Source text (`07:356`):** "A project should collect parcels, drawings, tasks, files, decisions, sources and report versions." PDF-claimed status: "CURRENT -> DEEPEN" — **not adopted as a statement of implementation state** (`07:32`).
+- **Problem Statement:** Project/notes/tasks records are not consistently tenant-visible, so shared case history cannot be relied on. Corroborated by the in-repo tenant-isolation findings behind `ENAB-003` and by `CFR-031` ("some records owner-only", `08:129`).
+- **Acceptance Criteria:**
+  - `GIVEN` a `tenant_admin` member and a second member of the same tenant
+  - `WHEN` either opens a project containing parcels, drawings, tasks, uploaded files, a decision note and a report version
+  - `THEN` both see the identical, chronologically ordered evidence set, and a removed member loses access immediately (`PBI-019` path).
+  - `AND` a caller from another tenant receives `403`/empty for every one of those record types — proven by a Firestore rule test, not by UI absence (`GATE-05`).
+- **Blocked on:** `ENAB-003`, `PBI-019`. **Open question the source does not answer:** which store is authoritative for work objects (the mirrors flag this as unresolved: `08:129` "settle the authoritative store and sharing model"). Recorded, not decided.
+- **Hypothesised revenue effect (`HYPOTHESIS`, verbatim `07:356`):** "Makes switching cost about workflow history, not lock-in".
+
+### `PBI-022`: Reusable Analysis Templates (`← RET-03`, `SRC-025`)
+- **Source text (`07:357`):** "Save layer sets, buffer distances, report sections and analysis parameters by use case." PDF-claimed status: "NEW on saved maps/presets".
+- **Acceptance Criteria:**
+  - `GIVEN` a saved template capturing a layer set, a buffer distance, report sections and analysis parameters
+  - `WHEN` a second parcel is opened and the template applied
+  - `THEN` the analysis re-runs with the recorded parameters and the resulting report carries the same provenance and unknowns as a manual run (`GATE-12`).
+  - `AND` templates are tenant-scoped and never silently override statutory inputs — buffer distances must still validate against `AGENTS.md` §3 (EPSG:4326, Null-Island rejection).
+- **Dependency note:** reuses existing saved-map/preset surfaces; it must not fork a second preferences model — `AGENTS.md` §4 owns viewport/opacity persistence at `userPreferences/{uid}`.
+- **Hypothesised revenue effect (`HYPOTHESIS`, verbatim `07:357`):** "Speed + consistency; valuable for teams".
+
+### `PBI-023`: Evidence-Copilot Output Governance (`← RET-05`, `SRC-025`)
+- **Source text (`07:359`):** "Ask questions over current parcel/project evidence, draft report narrative, cite source and date for each numeric claim." PDF-claimed status: "CURRENT/PARTIAL -> GOVERN".
+- **Acceptance Criteria:**
+  - `GIVEN` a copilot answer over parcel/project evidence
+  - `WHEN` the answer contains a numeric valuation, zoning code, area or coordinate
+  - `THEN` that value carries a source and retrieval date, or is labelled `[general knowledge]` — the existing agent-core evidence-tier and D9 rule (`AGENTS.md` §13, `docs/architecture/provenance-model.md`), extended to report-draft output.
+  - `AND` PII is scrubbed before the payload reaches the model (`scrubParcelData`, `AGENTS.md` §6) and output remains advisory-only (never "Approved/Compliant/Guaranteed").
+- **Scope guard:** the blueprint itself states this is "not a standalone moat" (`07:359`); it is a governance task, not a new AI feature, and must not widen model surface area.
+- **Hypothesised revenue effect (`HYPOTHESIS`, verbatim `07:359`):** "Retention and productivity".
+
+### `PBI-024`: Dossier Version History & Change Log (`← RET-06`, `SRC-025`)
+- **Source text (`07:360`):** "Show what changed between dossier versions, data refreshes and user edits." PDF-claimed status: NEW.
+- **Acceptance Criteria:**
+  - `GIVEN` two report versions of the same parcel generated around a data refresh
+  - `WHEN` a reviewer opens the change log
+  - `THEN` the diff distinguishes (a) source/roll value change, (b) user edit, and (c) model/derivation change, each with its effective date.
+  - `AND` a hash change is presented as "the payload differs from the recorded seal", **never** as certification of the underlying facts — mirror 08's own limit: "Hashing proves that a file matches a recorded payload; it does not certify the underlying facts or confer court admissibility." (`08:267`).
+- **Related existing work:** extends `PBI-006` / `ENAB-007` seal registry; consumes `ENAB-014` audit stream for the regulated-user case.
+- **Hypothesised revenue effect (`HYPOTHESIS`, verbatim `07:360`):** "Auditability supports enterprise renewal".
+
+### `PBI-025`: Segment-Aware Onboarding & Verified Sample Dossier (`← CFR-003` / `CF-03`, `SRC-026`)
+- **Source text (`08:276`):** "Offer one verified sample dossier, an optional role/use-case choice, a recent search that survives signup, and a clear next action: save, compare or preview a report." PDF-claimed status: "NEW COMMERCIAL EXTENSION".
+- **Problem Statement:** guest intent is lost across signup and saves fail silently. The mirror asserts guest-save failures (`08:125`) — this is a **PDF-claimed** condition that must be re-derived from code before it is treated as a defect.
+- **Acceptance Criteria:**
+  - `GIVEN` a guest who searched a real parcel
+  - `WHEN` they create an account
+  - `THEN` the search and any saved evidence survive the transition and one honest sample dossier opens without payment, with its source dates and unknowns visible.
+  - `AND` no pricing is shown before `RES-011`/`RES-012` produce a tested offer; unreadable-theme pricing is a known conversion defect (`08:507`) and is owned by the accessibility/UX gates `GATE-07`/`GATE-08`, not by this PBI.
+- **Explicit non-goal:** the source's activation gate ("four of five complete a genuine parcel-to-preview task unaided", `08:278`) is a **pilot threshold proposed by the report, not an industry benchmark** — the report says so itself (`08:632`). It is recorded here as a measurement design, and it depends on funnel instrumentation that does not exist (`RES-017`, gap G-1).
+- **Hypothesised revenue effect (`HYPOTHESIS`, verbatim `08:275`):** "Improve conversion from public parcel search to a paid report or subscription."
+
+---
+*End of Document 05 — Product Backlog*

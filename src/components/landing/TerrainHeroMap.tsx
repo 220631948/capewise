@@ -34,7 +34,8 @@
  *
  * DATA FLOW:
  *   Input: visibleLayers prop, HeroCanvasBridge imperative calls
- *   Output: map canvas renders, onReady callback fires when map loaded
+ *   Output: map canvas renders; onReady fires once the hero's own geojson content is on the map
+ *           (NOT once the whole style has finished loading — see PERF-029 in CHANGE NOTES)
  *
  * CHANGE NOTES:
  *   - Replaces prior dual-canvas WebGL hero architecture
@@ -46,12 +47,27 @@
  *   - 2026-10-07 PERF-021: the map container class is `absolute!` (important) because MapLibre
  *     adds `.maplibregl-map{position:relative}` from the lazy vendor-gis CSS chunk, which landed
  *     ~0.8s after first paint, put the canvas back into flow and cost the landing page 0.2696 CLS.
+ *   - 2026-10-08 OPT-059/PERF-029: terrain, the analysis ring, the click handler, `onReady` and the
+ *     camera settle moved off `map.on('load')` onto `load` + `styledata` + `sourcedata`, gated by
+ *     `heroContentReady()`. Reason, measured: `load` is never delivered for this style (deployed origin,
+ *     headed Chromium and a 120-line no-app page all agree — docs/performance/06 PERF-029), and whole-style
+ *     readiness is unreachable too — `isStyleLoaded()` was still false at 30 s because the Esri labels
+ *     raster and the mis-declared `demotiles-terrain` DEM never finish at the shipped camera on a
+ *     1440x2231 canvas. The two geojson sources the side effects actually consume are loaded by ~4 s
+ *     (ab30) / 14 s (ab35), so that is the gate, plus `getLayer('hero-labels')` so the ring's `beforeId`
+ *     target exists. `isReadyRef` + the three `map.off` calls make the body run exactly once and detach.
+ *     Measured after: terrain applied, ring layers created, camera at SETTLE_CAMERA z14 — before: all three
+ *     absent at 30 s. Still NOT fixed here and deliberately out of scope: the DEM `tiles:[…tiles.json]`
+ *     key (owns PERF-025's decode errors), `INITIAL_CAMERA.pitch: 62` which MapLibre clamps to 60, and
+ *     `map.loaded()` which remains false — this change removes the dependency on it, it does not fix it.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 invariant: reject [0,0] via isValidLngLat
  *   - setTerrain not in MapLibre v6 types; use @ts-expect-error
  *   - motion imported from motion/react, not framer-motion
  *   - Do not drop the `!` from `absolute!` on the map container — see PERF-021 in CHANGE NOTES.
+ *   - Do not re-gate hero behaviour on `map.on('load')` or `isStyleLoaded()`: for this style neither is
+ *     reliably reached. Gate on the sources the feature consumes. See PERF-029 above.
  *   - No code comments outside this header block
  * ============================================================
  */
@@ -431,7 +447,17 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
       if (cv) cv.setAttribute('tabindex', '-1');
       container.querySelectorAll('a, button').forEach((el) => el.setAttribute('tabindex', '-1'));
 
-      map.on('load', () => {
+      const HERO_GEOJSON_SOURCES = ['hero-parcels', 'hero-flows'];
+      const heroContentReady = () =>
+        !!map.getLayer('hero-labels') && HERO_GEOJSON_SOURCES.every((id) => map.isSourceLoaded(id));
+
+      const runReadySideEffects = () => {
+        if (isReadyRef.current || !heroContentReady()) return;
+
+        map.off('load', runReadySideEffects);
+        map.off('styledata', runReadySideEffects);
+        map.off('sourcedata', runReadySideEffects);
+
         try {
           map.setTerrain({
             source: 'demotiles-terrain',
@@ -478,7 +504,11 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
             });
           }, CAMERA_START_DELAY_MS);
         }
-      });
+      };
+
+      map.on('load', runReadySideEffects);
+      map.on('styledata', runReadySideEffects);
+      map.on('sourcedata', runReadySideEffects);
 
       mapRef.current = map;
 

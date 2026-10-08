@@ -17,7 +17,10 @@ CHANGE NOTES: Created during the memory/docs/root IA migration. Keep this under 
 | Domain checklists, governance, per-domain baselines | `docs/engineering/` (`domains/`, `ENGINEERING-CHECKLIST.md`, `AI-AGENT-GOVERNANCE.md`, `AI-INSTRUCTIONS-ARCHITECTURE.md`) |
 | Coding-agent instruction files (thin adapters) | repo root `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`; `.github/copilot-instructions.md`; `.github/instructions/`; `.claude/rules/` |
 | Architecture Decision Records — **two sequences, IDs collide, never renumber** | Legacy/GeoVerity: `docs/decisions/ADR/` indexed by `docs/decisions/decision-log.md`. Current/product: `docs/product/decisions/` indexed by its `README.md` (new ADRs go here, next free number `ADR-0017`). `ADR-0001` and `ADR-0004` name *different* decisions in the two trees — always cite an ADR with its path. |
-| Product feature definitions, roadmaps, backlogs | `docs/product/` |
+| Product feature definitions, roadmaps, backlogs (legacy/briefs) | `docs/product/` |
+| Authoritative Feature Specifications (Level A 37-sec, Level B, Level C) | `docs/features/` (`commercial/`, `reports-evidence/`, `valuation/`, `planning-zoning/`, `spatial-analysis/`, `property-intelligence/`, `collaboration/`, `developer-platform/`, `data-platform/`, `administration/`, `research/`) |
+| Strategic Planning System (16-doc master index, delivery roadmap, backlog, matrix) | `docs/planning/` (`00-PLANNING-INDEX.md` through `15-NEXT-WORK-QUEUE.md`) |
+| Executable Implementation Plans (TDD, bite-sized tasks) | `docs/plans/` |
 | GIS / spatial / projection reference | `docs/gis/` |
 | Datasets & data-layer (incl. provider registry, tenant migration) | `docs/data/` |
 | Deployment & cloud runbooks (Firebase, Azure, API host) | `docs/deployment/`, `docs/operations/`, `docs/azure-storage/` |
@@ -28,7 +31,7 @@ CHANGE NOTES: Created during the memory/docs/root IA migration. Keep this under 
 | Agent-core & expansion architecture | `docs/architecture/` + `docs/agent/` |
 | UI/UX specs & design-system docs | `docs/ui-ux/` |
 | Research & competitive analysis | `docs/research/`, `docs/competitive/` |
-| Approved specs / implementation plans / resumable state | `docs/superpowers/` (`specs/`, `plans/`, `state/` — `state/` is active-only) |
+| Approved specs / implementation plans / resumable state (superpowers) | `docs/superpowers/` (`specs/`, `plans/`, `state/` — `state/` is active-only) |
 | Superseded / historical material | `docs/archive/` |
 
 ## Notes

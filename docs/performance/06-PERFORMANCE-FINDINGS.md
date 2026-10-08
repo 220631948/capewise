@@ -8,6 +8,30 @@ LAST-VERIFIED: 2026-10-08. Measurement evidence: artifacts/diagnostics/{metrics.
   src/main.tsx, src/App.tsx, src/contexts/*, src/hooks/*, src/components/landing/*, src/registry/*,
   src/pages/app/MapPage.tsx, vite.config.ts, index.html, dist/index.html, public/sw.js.
 CHANGE NOTES:
+  - 2026-10-08 (PERF-027 root cause UPGRADED HYPOTHESIS → FACT, and two of my own claims corrected): the `demotiles`
+    half is a wrong-key defect in our own source — `TerrainHeroMap.tsx:326-330` passes a tileJSON **document** as a
+    `tiles:` template, so no `{z}/{x}/{y}` substitution happens and the page requests one 641-byte JSON 400 times;
+    `storyMapStyle.ts:71-77` declares the identical source correctly with `url:`, which proves it is a per-file
+    error, not a platform limit. Withdrawn: my "requests issued then aborted" mechanism (they are duplicate
+    requests, not aborted) and my checked-and-false suspicion that the DEM might not cover Cape Town (`bounds` are
+    global). Left as INFERENCE: whether the hero paints real elevation at all — no pixel evidence yet, so severity
+    stays P2 with an explicit "→ P1 if the A/B shows nothing painted". The Esri over-fetch half remains open, and
+    Lighthouse 13 exposes no `network-records` items here (probed 0), so it needs a CDP capture.
+  - 2026-10-08 (PERF-027): **PERF-027** filed and immediately *attributed*, because the targeted PAGE-001 × 3
+    re-run that `02` §4 asked for completed. `/` desktop = 1,104 requests vs `/` mobile = 44, same route and
+    build; 1,052 of the desktop requests (95.3 %) are `server.arcgisonline.com` (652 / 80 kB) plus
+    `demotiles.maplibre.org` (400 / **1 kB**) while first-party carries 877 of the ~1,207 kB. Kept deliberately
+    separate from PERF-024 (`services.arcgisonline.com`, workstation) — that one-character host-pair collision is
+    PERF-024's own lesson. Cause stays HYPOTHESIS with two named deciding tests; no fix proposed, and `preconnect`
+    is pre-rejected as a non-fix.
+  - 2026-10-08 (PERF-025, PERF-026): two findings from the first completed 16-row deployed matrix (`08` §7.4).
+    **PERF-025** names the console error that `08` §3 carried anonymously for a day — `InvalidStateError: The source
+    image could not be decoded.` on the two desktop rows that render `/`, Best Practices 0.96, absent on mobile, and
+    explicitly *not* the retired PERF-022 case. **PERF-026** is `/sources/:sourceId` CLS 0.0964 mobile with a 0.5 %
+    run-to-range — the only stable timing-class number in the whole matrix — on a route that had never been
+    baselined, cause UNATTRIBUTED because the harness records `shiftElements: []` for it. Both are filed as
+    diagnose-first: neither has a proposed fix yet, and PERF-026 states plainly that the obvious remedy
+    (reserve layout) was withheld because the shifting node is unknown. Owned by **OPT-055** / **OPT-056**.
   - 2026-10-08 (PERF-024): added **PERF-024** — `/app/map`'s largest third-party payload (48 requests / 536 kB
     desktop, 16 / 201 kB mobile) comes from `services.arcgisonline.com`, a host that appeared in no finding, no
     table and no budget until today. The root cause is a reporting one: `02` §4's "Esri ArcGIS" column was a
@@ -89,6 +113,11 @@ have never been measured, and this file does not pretend otherwise.
 | PERF-022 | Google Maps key rejects non-allowlisted referrers → console error + Best Practices penalty | errors/best-practices | 006 (local origins only) | P3 (was P2; demoted by origin census) | **RESOLVED-AS-DEV-ONLY** — 0/22 published reports affected |
 | PERF-023 | Workstation connection-health probe fires on public routes that render no consumer of it | network/waste | 001, 002, 003, 004 (+ `/app/*` every 5 min) | P3 | PROVEN (scope corrected same day — see section) |
 | PERF-024 | Workstation basemap pulls a **fourth** Esri host — the audit's largest unregistered third-party payload | network/payload | 006 (+007 3D, story-map style) | P2 | PROVEN (host never registered before 2026-10-08) |
+| PERF-025 | Landing page at desktop viewport throws `InvalidStateError: The source image could not be decoded` on the deployed host | errors/best-practices | 001 desktop (and 008, which lands on the same document) | P2 | **ROOT CAUSE NAMED 2026-10-08**: the hero's `demotiles-terrain` `raster-dem` source declares `tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json']`, so every "tile" MapLibre fetches is a tileJSON **document**, not an image, and image decode fails on each one. Reproduced with **zero app code**: `.qa/ab31` arm 3 (two ESRI rasters + that DEM + `hillshade`) logged **19** `The source image could not be decoded` errors over 87 `demotiles.maplibre.org` requests, while the identical arm with a real `{z}/{x}/{y}.png` template logged **0** decode errors (`docs/performance/artifacts/hero-map/ab33-demgate.json`). PROVEN on deployed origin; visible-content impact still unchecked |
+| PERF-026 | `/sources/:sourceId` sits 0.004 below the CLS "poor" boundary on mobile, reproducibly, and was never baselined | rendering stability | 007 | P2 | MEASURED (2/2 runs agree) — **cause UNATTRIBUTED** |
+| PERF-027 | The landing hero's desktop request count is dominated by Esri tiles because its map canvas is **2.5× the viewport**; the `demotiles` half of that count **did not reproduce** and the DEM source is inert | network/asset efficiency | 001 desktop (map scene only — `decideScene` gives mobile the fallback) | P2 | **A/B DONE 2026-10-08: `demotiles` mechanism WITHDRAWN, 400-vs-0 conflict UNRESOLVED; canvas 1440×2231 is the measured driver. Neither DEM variant shipped — see section** |
+| PERF-028 | The hero's layer-visibility effect compares toggle ids against MapLibre layer ids, so the sets never intersect: **measured** — all six layers are visible at rest, and the **first** toggle click sets **all six** to `visibility: none` while `aria-pressed` still reports the unclicked toggles as on | rendering correctness **+ a11y state (measured)** | 001 desktop (map scene) | **P1** | **MEASURED 2026-10-08** (`docs/performance/artifacts/hero-map/ab29-interact.json`, live `getLayoutProperty` read at each click) + code read (`TerrainHeroMap.tsx:498-511`, `heroCanvasTypes.ts:61`). The earlier "pinned to `visibility: none`" wording in this row was **wrong at rest and is retracted** — see section |
+| PERF-029 | The landing hero's `map.on('load')` never fires: the tile-based sources stay not-loaded, terrain is null, the analysis-ring layers do not exist, the camera never settles and `onReady` is never called — so the hero's shipped interactions are dead | rendering correctness / **dead shipped feature** | 001 desktop (map scene) | **P1** | **STEP 1 DONE 2026-10-08 (Arms A + B RAN)** — bisect on a 120-line no-app MapLibre page (`ab32-arms.json`, `ab33-demgate.json`): control `load` 279 ms; **ESRI rasters alone fire `load` at 6.35 s**; **any arm containing the `raster-dem` never fires `load`, even with `loaded()`/`isStyleLoaded()` both `true` at 14 s and 30 s**; the DEM key (`tiles.json` vs `{z}/{x}/{y}`) makes **no** difference to `load` (3rd confirmation of OPT-057's rejection); at the shipped camera the tile set explodes (686 ESRI + 237–347 demotiles requests, labels+DEM still unloaded @14 s) where the flat camera needs 174. Also reproduced on the deployed origin (`ab31-arms-run1-deployed.json`) and headed (`armB: RAN`), so it is neither a headless nor a preview artifact. **Bound: my built page cannot load the MapLibre worker (`Worker failed to load`, every arm; the app logs zero errors), which is why the harness conclusion is stated as mechanism-candidate, not as the app's proven root cause** |
 
 ---
 
@@ -534,3 +563,424 @@ is not claimed either way. It belongs to the same task, as a check before any ch
 **Owner**: **OPT-054** in [09-PERFORMANCE-IMPLEMENTATION-PLAN](./09-PERFORMANCE-IMPLEMENTATION-PLAN.md).
 **Complexity** XS (one link element + one attribution check) · **Regression risk** XS — a preconnect to a host
 already contacted cannot break rendering; the only failure mode is a wasted connection, which is measurable.
+
+---
+
+### PERF-025 · The deployed landing page throws an image-decode error at desktop viewport — this is §3's unnamed BP penalty
+
+**Category** errors / best-practices · **Affected** PAGE-001 `/` desktop, and PAGE-008 (which lands on the same
+document) · **Severity** P2 · **Status** PROVEN on the deployed origin; visible-content impact **unchecked**.
+
+**Evidence (2026-10-08, `08` §7.4, deployed entry JS `index-OTJhu-kH.js`).** In the completed 16-row matrix, the two
+desktop rows whose `finalDisplayedUrl` was `/` are the only two rows that fail `errors-in-console`, and both report
+the same message:
+
+```
+InvalidStateError: The source image could not be decoded. @ undefined:0
+```
+
+Best-practices for those rows is **0.96**; the mobile rows of the same document report **1.00** and their only console
+entry is the CSP notice. `08` §3 has listed "Lowest best practices — PAGE-001 desktop — 96 (console errors)" since
+the baseline was published, without ever naming the error. This finding names it.
+
+**Why this is not PERF-022.** PERF-022 is the Google Maps key rejecting an unlisted referrer, it fires on `/app/map`
+at **local** origins, and its 2026-10-08 origin census retired it to P3 with 0 of 22 published reports affected.
+This is a different message, on a different route, on the **production** host, reproducible in 2 of 2 desktop rows
+that reached that document. Reusing PERF-022's demotion for it would be the exact "plausible-sounding diagnosis"
+error `08` §7.1 warns about.
+
+**Root cause — HYPOTHESIS, test defined.** The deployed `/` document contains **no `<img>` element and no
+`<picture>` source** at all (only `/icon.svg`), and `src/components/landing/HeroSection.tsx` has no image markup;
+`grep -rln "createImageBitmap" src/` returns **no application call site**. So the failing decode happens inside a
+dependency that draws bitmaps — and the desktop row is precisely the one that pulls the tile storm (`912` requests,
+`1,380,802` bytes; `02` §4 and `08` §7.3 establish the desktop viewport mounts the hero map and mobile does not).
+**HYPOTHESIS:** a raster tile or sprite handed to the map canvas at desktop viewport fails to decode.
+**The test that decides it:** one desktop run capturing the stack plus every image-typed network response with its
+status and MIME; if the failing source is a tile URL, this is a tile-delivery defect; if it is an `<img>` inside a
+lazily-mounted card, this is missing visible content for desktop users — and the severity rises to P1, because the
+marketing page would be showing a broken or absent image to the majority of its desktop visitors.
+
+**Expected benefit** cannot be stated until the test runs. What is already known is the *shape* of the cost: one
+failing audit, 4 percentage points of Best Practices on the most-visited indexable page, and an exception on a path
+that renders content above the fold.
+
+**Not claimed:** that fixing it improves LCP, TBT or any score. It is filed because a thrown exception in the paint
+path of the landing page is a correctness signal, not because 96 → 100 would look better — see the prohibited-fix
+note below.
+
+**Prohibited fix:** silencing the error (try/catch around the decode, or dropping the image source) to recover the
+Best Practices points. If the source genuinely cannot decode, the content is broken for users and hiding the
+exception converts a visible defect into an invisible one.
+
+**Owner**: **OPT-055**. **Complexity** S (the diagnosis is one instrumented run; the fix depends on which branch the
+test lands in). **Regression risk** S→M — a change to a hero image path touches LCP and CLS on the page with the
+audit's only published CLS regression history (PERF-021), so it must be re-measured on both viewports, not only on
+the one where the error appears.
+
+---
+
+### PERF-026 · `/sources/:sourceId` shifts at 0.096 on mobile — four thousandths below the failing line, and nobody has ever measured it before
+
+**Category** rendering stability (CLS) · **Affected** PAGE-007 `/sources/C0160000000000` (indexable, in sitemap)
+· **Severity** P2 · **Status** MEASURED and reproducible; **cause UNATTRIBUTED**.
+
+**Evidence (2026-10-08, `08` §7.4).** Median CLS **0.0964 mobile** with a run-to-run range of **0.0964 – 0.0969**
+(0.5 %) and **0.0471 desktop**. Unlike almost every other number in that matrix, this one is *stable* — the two runs
+agree to three significant figures, and the route is mounted the same way in both. The reference "poor" boundary is
+0.1000, so this page fails for four thousandths of a shift unit on mobile and passes on desktop with half the
+movement.
+
+Two things make it worth a register row rather than a footnote:
+
+1. **It was never baselined.** `08` §2 covers four routes; `/sources/:sourceId` is not one of them. Its sibling list
+   route `/sources` *was* measured and had a CLS regression (CLS-REG-001, mobile 0.100) that took a dedicated task to
+   close. The detail route inherited the same layout and was simply never looked at. A detail page is the more likely
+   place to shift: it renders a skeleton, then the catalogue record arrives and the card content reflows.
+2. **The attribution is missing, and that is a harness gap.** Every PAGE-007 report in the matrix records
+   `shiftElements: []` — an empty list on a page with a 0.096 CLS score. The audit already has purpose-built
+   attribution tooling (`.qa/cls-attrib.mjs`, `.qa/cls-cause.mjs`, both used to close PERF-021), so the empty field
+   means `perf-matrix.mjs` is not capturing `layout-shift-elements` for this row, not that nothing shifted. Until the
+   shifting node is identified, any fix here would be guesswork, and guessing is what the measurement gate exists to
+   prevent.
+
+**Root cause: UNKNOWN — deliberately recorded as unknown rather than inferred.** The nearest tested analogue is
+PERF-021, where lazily-injected third-party CSS flipped an absolutely-positioned decorative container into the
+document flow and produced 0.27. A catalogue detail card that grows when `/api/source-catalog/:id` resolves is the
+same *class* of cause (asynchronous content inserted above already-painted content), but the class is not the cause,
+and `06` has already carried one finding (PERF-022) whose plausible diagnosis did not survive contact with the data.
+
+**Proposed fix — none yet, by design.** OPT-056's first step is the harness fix (capture shift attribution per row)
+plus one instrumented PAGE-007 mobile run; the second step reserves layout for whatever the shift turns out to be
+(`min-height` on the card shell, or rendering the record into a container whose height is known before the response
+arrives). Reserving space is the standard remedy and it is *usually* right, which is exactly why it is not written
+here as the answer.
+
+**Regression risk of the eventual fix** — M, and specifically an SEO risk: `/sources/:sourceId` is an indexable public
+page. A reserved-height container that clips content, or a skeleton that never swaps, breaks the server-independent
+content the crawler reads. Re-audit this route's rendered content after any change, per the SEO regression rule.
+
+**Owner**: **OPT-056**. **Complexity** S (attribution) then XS–S (the layout reservation). **Priority** P2 — low
+user-visible harm today, high information value, and the cheapest route to a CLS budget row that actually covers the
+detail pages instead of only the list pages.
+
+## PERF-027 — the landing hero's desktop request count is tile traffic, and the DEM explanation I wrote for it failed
+
+**Category**: network / asset efficiency. **Affected**: PAGE-001 `/` desktop **only when `decideScene()` returns
+`map`** — `HeroSection.tsx:130` sends anything at `max-width: 767px` to the static fallback, so the mobile landing
+never mounts a map at all. That fact is new to this section and it explains the desktop/mobile asymmetry that this
+finding was originally written to explain.
+
+**Evidence (MEASURED & ATTRIBUTED, 2026-10-08 14:30 SAST)** — deployed origin, current
+`scripts/qa/perf-matrix.mjs`, 3 runs per viewport, cold, load-gated, `bounced=false`, `landed=/`, artifact
+`docs/performance/artifacts/lighthouse-p001-host.json`. This is the discharge for `02` §4's open per-host census.
+
+| Viewport | Requests, median (min–max) | Spread | `server.arcgisonline.com` | `demotiles.maplibre.org` | First-party `*.web.app` | Total transferred |
+|---|---|---|---|---|---|---|
+| Desktop | **1,104** (1,050–1,106) | 5.1 % — *stable* | **652 req / 80 kB** | **400 req / 1 kB** | 34 req / **877 kB** | ~1,207 kB |
+| Mobile | **44** (44–44) | **0 %** | 0 | 0 | 27 req / 506 kB | ~753 kB |
+
+Host counts sum exactly to each row's total, checked programmatically.
+
+**Measured impact.** 1,052 of 1,104 desktop requests (**95.3 %**) go to two raster-tile hosts that together move
+**81 kB** — about 79 bytes per request. The *same route in the same build* issues 44 requests on mobile. The
+request-count budget line in `07` is what breaks, not the transfer-size line.
+
+**The `demotiles` explanation I filed here on 2026-10-08 is WITHDRAWN. It was wrong, and the A/B that `09` OPT-057
+specified is what killed it.** The claim was that the hero's `tiles:`-instead-of-`url:` key error makes the page
+request one tileJSON document 400 times. Three same-tree builds, served and measured on this machine, say otherwise:
+
+| Variant | DEM declaration in `dist` | `demotiles` requests (main thread) | Distinct URLs | Terrain tiles fetched |
+|---|---|---|---|---|
+| `current` | `tiles: ['…/tiles.json']` | **0** | 0 | **0** |
+| `url-key` | `url: '…/tiles.json'` | 1 | 1 (the tileJSON, `200`, `content-length: 318`) | **0** |
+| `tiles-template` | `tiles: ['…/{z}/{x}/{y}.png']` | **27** | 27 (e.g. `terrain-tiles/12/2257/2457.png`) | **27, all at z12** |
+
+Method: `.qa/ab27-build.sh` + `.qa/ab27-build2.sh` build all three from one working tree (the source is patched by
+`.qa/ab27-patch.mjs` and restored in a `trap`; `cmp` confirms it byte-identical afterwards, and each variant's
+`dist` is grepped to prove which declaration shipped). `.qa/ab27-probe.mjs` and `.qa/ab27-worker.mjs` then serve
+each with `vite preview` and load `/` at 1440×900 with a 9 s settle. Artifacts: `.qa/ab27/probe.json`,
+`.qa/ab27/worker.json`, 8 PNGs.
+
+What the table establishes, in order of how much it changes the record:
+
+1. **`current` issues no DEM requests at all** — four independent Playwright passes agree (two in `probe.json`, one
+   in the reconcile run, one in `worker.json`). The 400-request figure is **not reproducible by this instrument**.
+2. **The DEM source is inert in every variant that matches the shipped code.** `url:` alone does not revive it: the
+   tileJSON is fetched once and then *no* tiles are requested. Only a real `{z}/{x}/{y}` template produces terrain
+   tiles — 27 of them, clamped to the document's `maxzoom: 12` even though the camera settles at zoom 14
+   (`TerrainHeroMap.tsx:114-120`). So the `maxzoom`/zoom mismatch I noted as secondary is the *operative* one.
+3. **Therefore the "performance fix" would ADD requests, not cut them** (0 → 27), and it would do so to restore
+   elevation the hero currently does not render. That is a product/visual decision, not a budget win, and shipping
+   it under a performance heading would be exactly the kind of change the objective prohibits reasoning about
+   through request counts alone.
+4. **The 318-byte figure replaces the 641-byte figure** I recorded earlier in this section for the same document.
+
+**UNRESOLVED, stated as a conflict rather than resolved by preference:** one Lighthouse artifact
+(`docs/performance/artifacts/lighthouse-p001-host.json`, generated 2026-10-08T12:30Z, 3 repeats, `landed=/`) records
+`demotiles.maplibre.org: 400 req / 1 kB` on this same route, against four Playwright passes that record 0. Both are
+real measurements of the same build. The candidate explanation I tested and **could not support** is that Playwright
+misses worker-issued requests: `worker.json` shows the MapLibre worker
+(`maplibre-gl-worker.mjs`) is created in all three variants and issues **0 `fetch` calls**, while the 27 terrain
+tiles in `tiles-template` appear on the **main thread** — so DEM tile traffic here is main-thread traffic and was
+never hidden from the page-level capture. What remains is an unexplained difference between the two harnesses
+(Lighthouse's simulated session, its 1366×768 emulation, or its request accounting) and it needs one Lighthouse run
+against `.qa/ab27/current` to close. **Until then the 400 figure keeps its place as the published baseline number
+and must not be restated as caused by the `tiles:` key.**
+
+**Correction to a harness claim in this section:** I wrote that "Lighthouse 13 does not expose
+`audits['network-records'].details.items`". The audit is named **`network-requests`**, and
+`scripts/qa/perf-matrix.mjs:353` already reads it — that is how `requestsByHost` exists at all. The 0-items probe
+result was my wrong key, not a Lighthouse limitation. Distinct-URL counting is available from the report itself.
+
+**The Esri half is now attributed, and it is a layout fact, not a tile-maths guess.** The hero canvas measures
+**1440 × 2231** at a 1440 × 900 viewport — identical in all four desktop runs — because `TerrainHeroMap` renders
+`absolute inset-0` inside `HeroSection`'s `relative min-h-screen` section, and that section is ~2.5 viewports tall
+(the sandbox panel lives inside it). MapLibre sizes its backing store and its tile coverage to the canvas, so the
+hero fetches tiles for 3.2 Mpx of off-screen surface: 276–319 distinct `server.arcgisonline.com` tiles per run
+(declared `content-length` summed to 818–958 kB — note this is *declared* size, not the 80 kB *transfer* size the
+Lighthouse row reports; the two are not comparable and must not be quoted against each other). The deciding test
+`09` asked for — requested z/x/y set vs tiles in the painted frame — is answered by the canvas box: the painted
+frame is 900 px of a 2231 px canvas.
+
+**Do not confuse this with PERF-024.** PERF-024 is `services.arcgisonline.com` on the workstation route. This is
+`server.arcgisonline.com` on the landing page — the one-character-apart hostname pair that PERF-024 explicitly
+warns were previously merged into a single fake "Esri ArcGIS" column. Keeping them separate is the point.
+
+**Regression risk of any change here.** The hero map is a visual product feature. The `tiles-template` variant
+*adds* 27 requests and changes what is painted, so it cannot be judged by request count in either direction: it
+must be judged on whether elevation is meant to be visible at all. Deleting the DEM source would cut nothing (it
+issues 0 requests today) while silently removing a declared capability, which is the score-gaming pattern the
+objective prohibits.
+
+**Prohibited non-fix:** adding `preconnect`/`dns-prefetch` for these hosts and calling the problem solved — that
+changes when the requests start, not how many there are.
+
+**Pixel noise floor, recorded because it bounds what the screenshots can prove.** Two runs of the *same* `current`
+build differ by `meanChannelAbsDiff 0.252` / `0.57 %` of pixels (the camera choreography is time-based). Against
+that baseline: `url-key` = 0.563 / 1.10 %, `tiles-template` = 1.591 / 2.96 %. Both variants move more pixels than
+the noise floor, but neither is large enough to read as "elevation appeared", and `url-key` fetches no terrain at
+all — so the honest reading is that the DEM key change is **visually near-inert at this settle time**, not that it
+is proven inert.
+
+**Owner**: **OPT-057** (closed as REJECTED — no code change shipped; `09` records the decision and the follow-ups).
+**Complexity** S for the key change, M for the canvas-size question that actually drives the count. **Priority** P2:
+the measured inefficiency is real (a canvas 2.5× the viewport, fetching tiles for the part nobody sees) but no user-
+facing slowness is attributable to it yet, and the fix is a layout decision, not a config edit.
+
+---
+
+## PERF-028 — the hero's layer toggles compare two id vocabularies that never intersect
+
+**Category**: rendering correctness, with an accessibility-state consequence. **Affected**: PAGE-001 `/` desktop
+(map scene only).
+
+**Evidence — FACT by code read, three files:**
+
+```ts
+// src/components/landing/heroCanvasTypes.ts:61
+export type LayerToggleId = "buildings" | "parcels" | "analysis" | "flows";
+
+// src/components/landing/TerrainHeroMap.tsx:498-511
+const allLayerIds = ['hillshade','hero-buildings-fill','hero-parcels-fill',
+                     'hero-parcels-stroke','hero-flow-lines','hero-labels'] as const;
+allLayerIds.forEach(id => {
+  const visible = visibleLayersState.includes(id as LayerToggleId);   // ← never true
+  if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+});
+```
+
+`visibleLayersState` holds `LayerToggleId`s; `allLayerIds` holds **MapLibre layer ids**. The two sets have no member
+in common, so `visible` is `false` for all six layers on every run of this effect. The `as LayerToggleId` assertion
+is what keeps the compiler quiet: I checked the pattern in isolation with the repo's own TypeScript
+(`--strict --target es2020`) and it compiles with **exit 0**, so no gate will ever catch this.
+
+**Two further consequences of the same two lines.** (a) `hillshade` and `hero-labels` are not toggle ids at all, so
+even a correct comparison could never turn them back on. (b) `HeroSection.tsx:187-192` initialises
+`layers = {buildings:true, parcels:true, analysis:true, flows:true}` and renders the toggle bar with
+`aria-pressed={layers[id]}` (`:499`), but mounts `TerrainHeroMap` at `:268-275` **without** the `visibleLayers`
+prop — so the child's state starts `[]` and the parent's four "on" flags are never conveyed. The control surface
+reports four active layers.
+
+**Measured, not inferred (2026-10-08).** The read-only React-fiber probe (`docs/performance/artifacts/hero-map/ab28-fiber.json`) and the click probe
+(`docs/performance/artifacts/hero-map/ab29-interact.json`, Playwright chromium headless, 1440×900, `.qa/ab27/current` served by `vite preview`) read
+`getLayoutProperty(id,'visibility')` off the live Map instance beside the live `aria-pressed` of each toggle. Retesting
+falsified what this section first claimed, so the claim is stated in the order the measurements came in:
+
+| Step (one page load, clicks in this order) | `hillshade` | `hero-buildings-fill` | `hero-parcels-fill` | `hero-parcels-stroke` | `hero-flow-lines` | `hero-labels` | `aria-pressed` B/P/A/F |
+|---|---|---|---|---|---|---|---|
+| at rest (10.5 s) | `(unset)` | `(unset)` | `(unset)` | `(unset)` | `(unset)` | `(unset)` | true/true/true/true |
+| after clicking **Buildings 3D** | `none` | `none` | `none` | `none` | `none` | `none` | **false**/true/true/true |
+| after clicking **Parcels** | `none` | `none` | `none` | `none` | `none` | `none` | false/**false**/true/true |
+| after clicking **Analysis**, **Data Flows** | `none` ×6, unchanged | | | | | | false/false/**false**/**false** |
+
+`(unset)` is MapLibre's default, i.e. **visible**. So:
+
+- **Retracted:** "all six hero overlay layers are pinned to `visibility: none`". At rest they are *not* pinned — the
+  effect at `:498-511` has not run yet, and the layers sit at their default. The screenshots that looked like "hidden"
+  are explained by PERF-029 (`load` never fires, so the layers are never *styled/painted* either), not by this effect.
+- **Confirmed, and worse than "inert":** the **first** interaction hides **all six** layers, including `hillshade` and
+  `hero-labels` which belong to no toggle, and they never come back — no later click restores any of them, because
+  `visible` is `false` for every id on every run.
+- **The a11y consequence is now measured, not "candidate":** after clicking Buildings 3D, three toggles report
+  `aria-pressed="true"` while the layers they claim to control are `visibility: none`. That is `aria-pressed`
+  (4.1.2 Name, Role, Value) asserting a state the product does not have, on top of the correctness bug.
+
+The two further consequences of the same lines still stand: `hillshade`/`hero-labels` are not toggle ids at all, so a
+correct comparison could never address them (`:498-511`), and `HeroSection.tsx:268-275` mounts `TerrainHeroMap`
+**without** the `visibleLayers` prop while `:499` renders `aria-pressed={layers[id]}` from an all-true `layers`
+(`:187-192`) — the parent's four "on" flags are never conveyed to the child, whose state starts `[]`.
+The `as LayerToggleId` assertion keeps the compiler quiet: I checked the pattern in isolation with the repo's own
+TypeScript (`--strict --target es2020`) and it compiles with **exit 0**, so no gate will ever catch this.
+
+**Environment caveat, stated because it bounds the claim:** the click sequence was measured in headless Chromium
+against a local preview build. The mechanism itself (two disjoint id vocabularies compared with `includes`) is a code
+fact and does not depend on the browser; the *observed* hiding does, and has not been re-checked in a headed browser
+or on the deployed origin.
+
+**Why this is P1 while PERF-027 is P2.** It is not a budget item; it is a shipped feature that does not work and a
+control whose reported state does not match the product. Under the objective's severity model that is correctness
+and a11y-state, not polish — and the accessibility rule means a performance change may not be used to paper over it.
+
+**Prohibited non-fix:** hiding the toggle bar, or defaulting `layers` to `false` so the buttons match the map. That
+makes the lie consistent instead of fixing it.
+
+**Owner**: **OPT-058** (filed in `09`). **Complexity** S once the vocabularies are reconciled. **Priority** P1.
+
+---
+
+## PERF-029 — the hero's `map.on('load')` never fires, so every side effect inside it is dead
+
+**Category**: rendering correctness / shipped feature that does not run. **Affected**: PAGE-001 `/` desktop, map scene
+only (mobile and reduced-motion get the fallback per `HeroSection.tsx:127-138 decideScene()`).
+
+**Evidence — MEASURED 2026-10-08 14:17 SAST**, artifact `docs/performance/artifacts/hero-map/ab30-attrib.json`
+(README in that directory explains how to read it and how to reproduce it). Playwright chromium (headless), 1440×900,
+three **same-build** variants from `.qa/ab27/` served by `vite preview`. The probe walks the React fiber tree read-only
+to reach the live `map`, then installs `map.once('load')` and `map.on('error')` at **≈1 s** — before the style could
+settle — so a late fire would be timestamped rather than missed. Nothing in `src/` was modified.
+
+| Variant | main-thread requests | `loaded()` at 4 s / 11 s / 21 s | `loadFiredAt` | `getTerrain()` | `hero-analysis-ring-fill` | zoom | `map.on('error')` fires |
+|---|---|---|---|---|---|---|---|
+| `current` (as shipped) | 286 | false / false / false | **null** | **null** | **MISSING** | 10.8 | **0** |
+| `url-key` (DEM `url:`) | 316 | false / false / false | **null** | null | MISSING | 10.8 | 0 |
+| `tiles-template` (DEM `{z}/{x}/{y}`) | 295 | false / false / false | **null** | null | MISSING | 10.8 | 0 |
+
+Per-source `map.isSourceLoaded(id)` — identical in all three variants at all three timestamps:
+
+```
+esri-dark-gray        (raster,      server.arcgisonline.com/…/World_Dark_Gray_Base/…/{z}/{y}/{x})  → false
+esri-dark-gray-labels (raster,      server.arcgisonline.com/…/World_Dark_Gray_Reference/…/{z}/{y}/{x}) → false
+demotiles-terrain     (raster-dem)  → false
+openfreemap-buildings (vector,      tiles.openfreemap.org/planet)                                  → true
+hero-parcels          (geojson)     → true
+hero-flows            (geojson)     → true
+```
+
+**What is dead as a result.** `map.on('load')` is the only place `TerrainHeroMap.tsx` runs `setTerrain`,
+`setAnalysisRing`, `isReadyRef.current = true; onReady?.()`, the canvas click handler, and the delayed `easeTo` to
+`SETTLE_CAMERA` (zoom 14). Measured directly: `getTerrain()` is `null`, the analysis-ring and inspected-point layers
+do not exist, the camera is still at `INITIAL_CAMERA` (`zoom 10.8`, `[18.4241, -33.82]`, pitch 60, bearing −18) after
+21 s, and `onReady` therefore never fires. Three independent symptoms, one cause — which is why the earlier
+"the layers are hidden" reading of the same screenshots was wrong: they were never *configured*, not never *created*.
+
+**Attribution, and the limit of it.** The sources that never complete are exactly the two `raster` sources and the
+one `raster-dem`; the `vector` source (also a third-party HTTP tile host) and both `geojson` sources do complete. So
+the discriminator in this measurement is **raster-family tile sources**, not "third party" and not "network failure" —
+there were **no** failed requests, **no** `error` events from MapLibre, and the only HTTP ≥ 400 in the whole page was
+first-party (`GET /api/health` → 404 on the preview origin, which has no API; that 404 is OPT-053's subject and is not
+related to the map).
+
+**Correcting my own earlier sentence about the DEM key.** OPT-057's close-out said the `tiles:`/`url:` defect was
+"inert". Measured against `load`, it *is* inert in the specific sense that matters: **all three variants behave
+identically**, including the one that successfully fetched 27 real terrain PNGs. Fixing the DEM key does not make the
+hero work. That is a stronger rejection of OPT-057-as-a-perf-fix than the request-count A/B alone, and it also means
+nobody should "fix" the DEM key and then claim the hero is repaired.
+
+**It reproduces on the deployed origin — this is not my harness (2026-10-08 14:33 SAST).** The same read-only fiber
+probe run **anonymously against `https://capewise-fd-dev.web.app/`** in Playwright Chromium returned
+(`docs/performance/artifacts/hero-map/ab31-arms-run1-deployed.json`):
+
+| Probe | `loaded()` | `isSourceLoaded` (esri / esri-labels / DEM / ofm-buildings / parcels / flows) | `terrain` | ring layer | zoom | canvas |
+|---|---|---|---|---|---|---|
+| @12 s | **false** | false / false / false / true / true / **false** | **null** | **MISSING** | 10.8 | 1440×2231 |
+| @22 s | **false** | false / false / false / true / true / true | null | MISSING | 10.8 | 1440×2231 |
+
+Two things make this conclusive rather than suggestive. First, `map.loaded()` is a live state query, so `false` at 22 s
+means the load had not happened by then regardless of when the probe attached — the hook timestamp alone could not
+distinguish "missed" from "never", the state query does. Second, every symptom that made this a *product* problem is
+present on the live site: `getTerrain()` null, `hero-analysis-ring-fill` missing, camera still at `INITIAL_CAMERA` z10.8
+after 22 s, and the same 1440×2231 canvas PERF-027 measured. The `hero-flows` geojson source flipping to loaded between
+the two probes also proves sources *can* complete here — so this is not a global "MapLibre is stuck" state.
+
+**Therefore: real desktop users get a hero with no terrain, no analysis ring, no click-to-inspect and no camera
+choreography, and `onReady` never fires.** That is a P1 correctness defect on the landing page, not a measurement
+artifact, and it outranks every request-count question on this route.
+
+**OPT-059 Step 1 is now RUN, and it splits this finding in two** (2026-10-08 15:14 SAST;
+`docs/performance/artifacts/hero-map/ab32-arms.json` — 7 arms × 14 s, headless **and** headed — and
+`ab33-demgate.json` — 6 arms read at 14 s **and** 30 s). The page under test is `.qa/ab31/`, a 120-line MapLibre
+style with no React, no Tailwind and no app bundle, whose sources, layer order and camera are copied from
+`TerrainHeroMap.tsx:303-425`.
+
+| Arm (flat camera, canvas 1440×2231) | Sources | `load` fired? | `map.loaded()` | `isSourceLoaded` per source | ESRI reqs | demotiles reqs | decode-failure errors |
+|---|---|---|---|---|---|---|---|
+| **control** — empty style | none | **yes, 279 ms** | true | (no sources) | 0 | 0 | 0 |
+| **B2** — `esri-dark-gray` + `esri-dark-gray-labels` only | 2 raster | **yes, 6 350 ms** | true | both **true** | 174 | 0 | **0** |
+| **B3** — B2 + `demotiles-terrain` (`tiles:[…tiles.json]`, as shipped) + `hillshade` | 2 raster + raster-dem | **no, 14 s and 30 s** | **true** | all three **true** | 174 | 87 | **19** |
+| **D7** — B3 with the DEM key swapped to `{z}/{x}/{y}.png` | 2 raster + raster-dem | **no, 14 s and 30 s** | **true** | all three **true** | 174 | 135 | **0** |
+| **B3b/D7b** — same two, shipped camera (pitch clamps 62→60) | 2 raster + raster-dem | no, 14 s and 30 s | false @14 s (B3b reaches true by 30 s) | labels + DEM **not** loaded @14 s | **686** | 237–347 | 0 |
+
+Four conclusions, and the third one is the reason this finding changed shape:
+
+1. **The two ESRI `raster` sources are exonerated.** With the DEM absent they both complete and `load` fires
+   (B2). So `openfreemap-buildings`'s early success in the app was not a vector-vs-raster distinction — the
+   ESri rasters are simply slower (6.35 s for two of them).
+2. **The `demotiles-terrain` key is not the `load` gate.** B3 and D7 differ only in that one declaration and behave
+   identically: no `load` at 30 s in either. That is the *third* independent confirmation of OPT-057's rejection, and
+   it means the DEM key must never be offered as the hero fix.
+3. **`load` is not delivered even when every public completion flag says the map is ready.** In B3 and D7
+   `map.loaded()` and `map.isStyleLoaded()` are both `true` and all three sources report loaded, at 14 s *and* 30 s,
+   while the `once('load')` handler attached synchronously after `new Map()` never ran. That is a
+   ready-state/event divergence, and it is the single most actionable fact in this section: **a hero that gates its
+   side effects on `load` alone can never become ready on a style containing a `raster-dem` source, no matter how
+   fast the network is.**
+4. **The shipped camera is a second, independent blocker.** At pitch 62 (clamped to 60 by MapLibre) the same arms need
+   686 ESRI and 237–347 demotiles requests and the labels + DEM sources are still unloaded at 14 s, where the flat
+   camera needed 174 and reached completion. This connects PERF-029 to PERF-027's measured 1440×2231 canvas: the canvas
+   and pitch multiply the tile set a raster source must finish before it is complete.
+
+**Bounds on what the harness proves — stated, not hidden.**
+
+- Every arm of my built page logs `Worker failed to load. Check that the worker URL is correct.` The **app does not**
+  (ab30 recorded zero MapLibre `error` events). Terrain/DEM quantization normally happens in that worker, so a
+  harness-only DEM failure mode cannot be excluded from conclusion 3. The control firing at 279 ms and B2 at 6 350 ms
+  show the harness *can* deliver `load`; what it cannot prove alone is that the app's missing `load` has the same
+  mechanism as my arms' missing `load`.
+- In the app the two ESRI rasters and the DEM all report **not** loaded, while in B2 the ESRI rasters report loaded.
+  So the app's non-completion is *not* reproduced here, and the app's `load` failure is most likely conclusion 4
+  (camera × canvas × raster completion) rather than conclusion 3. Both point at the same remediation, which is why the
+  plan can proceed without resolving this last distinction by more probing.
+- The `?h=` canvas was fixed by the driver, not by the hero's own flex/grid CSS, so it reproduces the 2231 px height
+  without reproducing how the app arrives at it.
+- `arms 5/6` in `ab32-arms.json` used an **empty** `FeatureCollection` for `hero-parcels`/`hero-flows` for simplicity.
+  Those two rows therefore under-report geojson completion versus the app (which uses real `heroSceneData`) and must not
+  be read as evidence about the geojson sources. `ab30`/`ab31` remain the geojson evidence.
+
+**Therefore: real desktop users get a hero with no terrain, no analysis ring, no click-to-inspect and no camera
+choreography, and `onReady` never fires.** That is a P1 correctness defect on the landing page, not a measurement
+artifact, and it outranks every request-count question on this route. The remediation is now named in `09` OPT-059
+Step 2: gate the hero's ready path on `isStyleLoaded()`/`loaded()` with `styledata` as the trigger instead of `load`
+alone, and stop making a shipped feature depend on an event that this evidence shows is not reliably delivered.
+
+
+**Why this is P1 and sits above OPT-058 in the dependency order.** OPT-058's toggle mapping cannot be *verified* while
+`load` never fires: the layers a corrected toggle would address are the same layers whose styling never gets applied,
+and `hero-analysis-ring-fill` does not exist at all — the Analysis toggle has nothing to toggle. Fixing the vocabulary
+without resolving this produces a control that is correctly wired to a dead feature.
+
+**Prohibited non-fix:** swapping `map.on('load')` for `map.once('render')`/`setTimeout`, or calling `setTerrain`
+before the source is loaded. That silences the symptom and can produce a blank or frozen hero, which is the visual
+regression this finding is currently *protecting against*.
+
+**Owner**: **OPT-059** (filed in `09`). **Complexity** unknown until Step 1 attributes it — S if it is app code, none
+if it is the harness. **Priority** P1.

@@ -1,7 +1,13 @@
 <!--
 FILE: docs/performance/10-LIGHTHOUSE-AFTER.md
 PURPOSE: Post-optimization measurement record across all 11 archetype routes (22 profiles) on live Firebase Hosting (https://capewise-fd-dev.web.app).
-LAST-VERIFIED: 2026-10-07. Automated evidence: docs/performance/artifacts/site-wide-after-summary.json and raw artifacts docs/performance/artifacts/lh-*.json.
+LAST-VERIFIED: 2026-10-08 for the §2a landing-URL correction and §1's authentication row; the numbers in §2 are the 2026-10-07 snapshot. Automated evidence: docs/performance/artifacts/site-wide-after-summary.json and raw artifacts docs/performance/artifacts/lh-*.json (the 22 matching baseline reports are under docs/performance/artifacts-baseline/).
+CHANGE NOTES:
+  - 2026-10-08: §1's "Pre-seeded persistent credentials for /app/*" row and §3.1's "desktop application
+    surfaces" claim were FALSE and are corrected in §2a. Comparing `requestedUrl` to `finalDisplayedUrl` in
+    all 22 reports on each side shows 14 of 22 requested an `/app/*` route and landed on `/sign-in` — in the
+    baseline pass as well as the after pass. No authenticated route except `/app/map` was ever rendered.
+    No credential was used, seeded, or needed; no score in §2 was altered.
 -->
 
 # 10 · Lighthouse After-Optimization Audit
@@ -14,7 +20,7 @@ LAST-VERIFIED: 2026-10-07. Automated evidence: docs/performance/artifacts/site-w
 | Lighthouse Engine | 13.5.0 (`node` runner via Chrome DevTools Protocol) | Reproducible CDP harness |
 | Browser | Google Chrome (Headless) | `/usr/bin/google-chrome` |
 | Form Factors | Desktop (1440×900, 1× DPR) & Mobile 4G (360×800, 2× DPR) | Standard simulated throttling |
-| Authenticated Profiles | Pre-seeded persistent credentials for `/app/*` routes | Direct authorized workspace rendering |
+| Authenticated Profiles | **NONE — FALSE AS WRITTEN (corrected 2026-10-08, see §2a).** No credential was seeded or used; every `/app/*` request except `/app/map` was redirected to `/sign-in` by the auth guard | `requestedUrl` ≠ `finalDisplayedUrl` in 14 of 22 reports |
 | Chunks & Assets | `vendor-pdf` isolated (433 kB raw); hardware CSS animations | Fresh cold cache per profile run |
 
 ---
@@ -48,13 +54,53 @@ LAST-VERIFIED: 2026-10-07. Automated evidence: docs/performance/artifacts/site-w
 
 *\*Note on private route SEO:* SEO score of 66 on `/app/*` routes is intentional and compliant with security requirements: authenticated tenant workspace routes are disallowed from public crawler indexing via `public/robots.txt` (`Disallow: /app/`). Public entry surfaces (`/`, `/sign-in`, `/sources`) score **100/100** on SEO.
 
+## 2a. Landing-URL audit (2026-10-08) — which rows in §2 are real
+
+This section exists because §1 previously claimed an authenticated test profile that was never used. The
+check is mechanical: read `requestedUrl` and `finalDisplayedUrl` out of every report on both sides
+(`docs/performance/artifacts/lh-page-*.json`, n=22, and `docs/performance/artifacts-baseline/lh-page-*.json`,
+n=22).
+
+| Rows | Requested | Landed | Verdict |
+|---|---|---|---|
+| PAGE-001 ×2 devices | `/` | `/` | **real** |
+| PAGE-002 ×2 | `/sign-in` | `/sign-in` | **real** |
+| PAGE-005 ×2 | `/sources` | `/sources` | **real** |
+| PAGE-008 ×2 | `/app/map` | `/app/map` | **real** — the only authenticated surface ever rendered |
+| PAGE-009/-010/-021/-025/-029/-037/-038 ×2 each = **14** | `/app/dashboard`, `/app/planning`, `/app/deals`, `/app/analytics`, `/app/library`, `/app/settings`, `/app/admin-dashboard` | **`/sign-in`** | **not the route named** |
+
+Consequences, stated as the artifacts support them:
+
+1. **This is not an "after" measurement of seven application routes.** It is seven more measurements of the
+   sign-in page, in both passes. §2's route labels for those rows are wrong; the numbers themselves are what
+   Lighthouse returned for the page that actually rendered.
+2. **The SEO-66 footnote above is nonetheless correct about the requested URL.** `is-crawlable` is evaluated
+   against the URL under test, not the one the guard redirects to, which is exactly why `/app/map` (covered by
+   `Allow: /app/map`) reports SEO 100 while the six disallowed `/app/*` rows report 66. The crawl-block on
+   private routes is doing its job. `04` SEO-013 covers the `/app/map` carve-out as an open product decision.
+3. **§3.1's "complete elimination of desktop main-thread TBT contention on application surfaces" is withdrawn.**
+   The supported statement is narrower: of the 8 reports that landed on `/sign-in` on desktop, all 8 record
+   TBT 0 ms after, against 10,380–12,070 ms before — a real improvement **of the sign-in/bounce surface**,
+   with `/app/map` unchanged (5,440 → 5,550 ms, within the noise band `08` §7 documents).
+4. **Authenticated coverage remains UNRESOLVED, not measured.** The blocker is OPT-003 (`09`): no fixture
+   credential exists, and none is written into any report here. Until that lands, no document in
+   `docs/performance/` may present an `/app/*` number other than `/app/map`'s.
+5. `08` §2 already excluded these rows as "alias rows … bounced to `/sign-in`". `10` and `11` had kept them.
+   They are now marked; `11` §1b holds the recomputed §3 scorecard, which also corrects two buried category
+   regressions (SEO pooled 100 → 66, mobile Accessibility 100 → 96).
+
 ---
 
 ## 3. Key Technical Milestones
 
-1. **Complete Elimination of Desktop Main-Thread TBT Contention:**
-   - On almost all desktop application surfaces (Sign In, Dashboard, Planning, Deals, Analytics, Library, Settings, Admin), **Total Blocking Time dropped to 0 ms**.
-   - This directly reflects the removal of unconstrained JavaScript animation loops in `WebGLBackground.tsx` and replacement with static/hardware-accelerated CSS rendering.
+1. **Complete Elimination of Desktop Main-Thread TBT Contention:** — **WITHDRAWN 2026-10-08, see §2a.**
+   - ~~On almost all desktop application surfaces (Sign In, Dashboard, Planning, Deals, Analytics, Library, Settings, Admin), **Total Blocking Time dropped to 0 ms**.~~
+   - What the reports support: all 8 desktop reports that **landed on `/sign-in`** record TBT 0 ms after, against
+     10,380–12,070 ms before. Seven of those eight requested an `/app/*` route and were redirected; the
+     application routes they name were never rendered. `/app/map` — the one authenticated surface actually
+     measured — went 5,440 → 5,550 ms, i.e. unchanged inside the noise band `08` §7 documents.
+   - The `WebGLBackground.tsx` animation-loop removal is a real change and remains credited for the landing
+     route; it is **not** evidenced by these `/sign-in` rows.
 
 2. **Decoupling of PDF Engine via Code-Splitting (`vendor-pdf`):**
    - 433 kB of `pdf-lib` was isolated into `vendor-pdf--cgxOOTK.js`.
