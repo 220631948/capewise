@@ -5,6 +5,12 @@ PURPOSE: The dependency-ordered implementation plan derived from the measured au
 LAST-VERIFIED: 2026-10-08. Every task cites a finding ID from 03/04/06 and a file:line pointer captured at
   audit time. Plan produced with the superpowers:writing-plans skill.
 CHANGE NOTES:
+  - 2026-10-08 (OPT-059 **Step 2 DONE — VALIDATED**, and Step 2's own first proposal falsified by measurement): the
+    readiness gate shipped as a content-specific per-source predicate, not as the whole-style `isStyleLoaded()` +
+    `styledata` gate this file proposed; the first attempt measured `terrain=null`, ring MISSING, z10.8 at 30 s.
+    Same-tree before/after pair `artifacts/hero-map/ab36-pair.json` records the change. OPT-058 is genuinely unblocked.
+    Two DoD items are **not** met and are named rather than glossed: the added request count is uncaptured
+    (`requests.total` 0 on both sides of the pair) and the deployed origin has not been re-probed with the fixed build.
   - 2026-10-08 (OPT-057 Step 1 executed): the read-only attribution test is **done**, and it turned the task's
     hypothesis (a) into FACT — `TerrainHeroMap.tsx:326-330` uses `tiles:` where the sibling
     `storyMapStyle.ts:71-77` correctly uses `url:`, so 400 requests hit one 641-byte tileJSON document. The task
@@ -1718,6 +1724,15 @@ first, because until the ready body runs, the layers a corrected toggle would ad
 `hero-analysis-ring-fill` does not exist at all — the Analysis toggle has literally nothing to toggle. Then run this
 task's Step 2 and re-run the click probe between the two so each change is attributed separately.
 
+**NOW GENUINELY UNBLOCKED (2026-10-08 16:20 SAST) — OPT-059 Step 2 is implemented and measured, not just planned.** The
+prerequisite named above is satisfied by measurement: `hero-analysis-ring-fill` and `hero-analysis-ring-stroke` read
+`(unset=visible)` on the live map where they were MISSING in the same-tree before arm, terrain is applied and the
+camera reaches `SETTLE_CAMERA` (`09` OPT-059 Step 2 outcome; `docs/performance/artifacts/hero-map/ab36-pair.json`). The
+Analysis toggle therefore has a real layer to toggle from here on. Two cautions carried into this task: re-running the
+`ab29-interact` click probe is still deliberately **not** done for OPT-059 (it is this task's instrument, and blending
+the two changes would misattribute the result), and OPT-059's own added-request-count measurement is still outstanding,
+so `requestsByHost` for PAGE-001 desktop ×3 should be captured once, on the build that carries **both** fixes.
+
 **Evidence.** `TerrainHeroMap.tsx:498-511` compares `visibleLayersState` (`LayerToggleId`: `buildings|parcels|
 analysis|flows`, `heroCanvasTypes.ts:61`) against MapLibre layer ids (`hillshade`, `hero-buildings-fill`,
 `hero-parcels-fill`, `hero-parcels-stroke`, `hero-flow-lines`, `hero-labels`). Disjoint sets, so `visible` is always
@@ -1847,12 +1862,16 @@ So Step 1 produced three separate, usable conclusions:
 code to change in Step 2: `src/components/landing/TerrainHeroMap.tsx` only.
 
 **Proposed change — Step 2 (unblocked, and now safe to implement).**
-1. Replace the `map.on('load', …)` gate at `TerrainHeroMap.tsx:434` with a **ready handler that is idempotent and
+1. ~~Replace the `map.on('load', …)` gate at `TerrainHeroMap.tsx:434` with a **ready handler that is idempotent and
    driven by state, not by one event**: attach both `load` and `styledata`, and inside the callback run the body only
    once, guarded by `if (map.isStyleLoaded() && !readyRef.current)`. `styledata` fires repeatedly and
    `isStyleLoaded()` is the public predicate, so the hero becomes ready as soon as the map *is* ready even when `load`
    is never delivered. The guard keeps `setTerrain`/`setAnalysisRing`/`onReady`/the click handler from running twice —
-   idempotence by state, not by a timer.
+   idempotence by state, not by a timer.~~ **FALSIFIED BY MEASUREMENT, and this is on the record deliberately.** This
+   attempt was implemented first and probed: at 30 s it returned `terrain=null`,
+   `hero-analysis-ring-fill` MISSING and zoom 10.8 — unchanged from the dead state — because **this app's style never
+   completes at the shipped camera**, so `isStyleLoaded()` is never `true` and a gate that waits on it never opens.
+   Whole-style readiness is not an available signal here (see Step 2 outcome below); the shipped gate is per-source.
 2. Keep `prefersReducedMotion` handling as-is; the camera choreography stays inside the ready body (that is the
    feature, per risk (c) below).
 3. Fix `INITIAL_CAMERA.pitch` 62 → 60 (or set `maxPitch`) so the declared intent and the rendered camera agree — a
@@ -1865,6 +1884,74 @@ code to change in Step 2: `src/components/landing/TerrainHeroMap.tsx` only.
 the hero work may *add* requests (the ring/labels/parcels layers, plus terrain PNGs) and that this is the honest
 price of the feature working, exactly as recorded for OPT-058.
 
+**Step 2 outcome — IMPLEMENTED AND MEASURED 2026-10-08 16:20 SAST. Status VALIDATED for the readiness effect.**
+One file changed, `src/components/landing/TerrainHeroMap.tsx`, **+22/−2** (the component is committed on `main` as of
+this entry; no other production file was touched). Proposed-change items 3 (`INITIAL_CAMERA.pitch` 62 → 60) and 4 (the
+DEM tile template) were **not** taken up — both are deliberately out of scope of this change, so the pitch stays a dead
+declared value and PERF-025/OPT-055 stays open.
+
+What shipped is the same idempotent-by-state idea as item 1, but gated on **content** instead of on whole-style
+readiness, because item 1's gate measured dead (strikethrough above):
+
+```
+const HERO_GEOJSON_SOURCES = ['hero-parcels', 'hero-flows'];
+const heroContentReady = () =>
+  !!map.getLayer('hero-labels') && HERO_GEOJSON_SOURCES.every((id) => map.isSourceLoaded(id));
+```
+
+`runReadySideEffects()` is registered on `load`, `styledata` **and** `sourcedata`; it returns early unless
+`heroContentReady()` and `!isReadyRef.current`, then `map.off`s all three listeners before running the unchanged body
+(`setTerrain` → `setAnalysisRing` → `isReadyRef.current = true; onReady?.()` → click handler → the
+`prefersReducedMotion`-gated `easeTo`). No timer was introduced as a gate, so the named prohibited non-fix is respected,
+and `getLayer('hero-labels')` is in the predicate because the ring layers need it as their `beforeId` target.
+
+Measurement (`docs/performance/artifacts/hero-map/ab36-pair.json` — a **same-tree** pair: two production builds of one
+working tree, `trunk 6f4e940253`, differing in exactly this file; read-only fiber probe, chromium headless,
+1440×900, dSF 1, `vite preview`, read at 14 s and 30 s with identical results; corroborated by an independent later read
+of the final code in `ab35-verify.json`):
+
+| Read on the live `map` | BEFORE | AFTER |
+|---|---|---|
+| `getTerrain()` | `null` | `{"source":"demotiles-terrain","ex":0.8}` |
+| `hero-analysis-ring-fill` / `-stroke` | MISSING / MISSING | `(unset=visible)` / `(unset=visible)` |
+| camera | z10.8, pitch 60, `[18.4241,-33.82]` (`INITIAL_CAMERA`) | z14, pitch 55, `[18.4241,-33.9249]` (`SETTLE_CAMERA`) |
+| `loaded()` / `isStyleLoaded()` | false / false | **false / false** |
+| six overlay layers, nine `aria-pressed`, canvas | visible / unchanged / 1440×2231 | **identical** — no regression |
+| decode-failure console lines | 0 | 0 |
+
+**Definition of done — Step 2, scored against the measurements rather than asserted.**
+
+- `getTerrain()` non-null — **MET**, measured both sides of the pair.
+- the ring layer present — **MET** for `hero-analysis-ring-fill` and `-stroke`. `hero-inspected-point` is still MISSING
+  in both arms because it is created only by a click and the probe never clicks: that is not a pass and not a fail, it
+  is unexercised.
+- camera settled — **MET**, the readout equals `SETTLE_CAMERA`'s zoom/pitch/center (bearing was never read by the
+  probe, so it is not claimed).
+- `onReady` called — **INFERENCE, not measurement.** Nothing counts the callback; it is concluded from the ready body
+  reaching its last statement (the scheduled `easeTo`) plus its position immediately before that statement in the same
+  synchronous block. Stated as inference per §10 discipline.
+- each shown in a screenshot pair at 1440×900 **and** in the probe readout — **MET for the probe; the screenshot pair
+  exists** (`.qa/ab36-before.png` / `.qa/ab36-after.png`) but stays in the gitignored `.qa/` tree by the campaign's
+  rule against committing enormous artifacts without reason; the pointer is recorded in `hero-map/README.md`.
+- the added request count measured and reported — **NOT MET.** `ab36-pair.json` records `requests.total: 0` on **both**
+  sides, i.e. that capture collected no request data, so the traffic the restored layers add is still unmeasured and
+  regression risk (b) below is still open. `scripts/qa/perf-matrix.mjs` `requestsByHost` for PAGE-001 desktop ×3 is the
+  deciding test and has not been run.
+- OPT-058 unblocked — **MET**, and now genuinely: the layers a corrected toggle addresses exist on the live map.
+
+**Bounds on this outcome (the ones that make it easy to over-claim).** `map.loaded()` and `map.isStyleLoaded()` are
+still `false` at 30 s, so this change is *not* "the style now finishes loading" and must never be reported that way —
+it removes the hero's dependency on those two flags. The deployed origin has **not** been re-probed with the fixed
+build (ab31 proved the defect live; the live bundle is still the unfixed one), and no Lighthouse run was repeated, so
+there is no CWV or category delta for this change anywhere in this campaign. The Step-1 harness bound also stands
+carried forward: every arm of the bisect page logs `Worker failed to load` while the app logs zero MapLibre errors, so
+that conclusion is a **mechanism candidate, not the app's proven root cause** — and the per-source gate is correct under
+either explanation, which is why it was chosen.
+
+**Gates run on the final code:** `npx tsc --noEmit` exit 0 · `npx eslint src/components/landing/TerrainHeroMap.tsx
+--quiet` exit 0 · `npm run test:quality` `SUMMARY passed=40 failed=0` · `npm run security:scan` no leaks found ·
+`git diff --check` clean. `npm run build` was exercised by the A/B builds themselves (both tails recorded above).
+
 **Regression risks.** (a) A ready handler that runs on `styledata` can fire while a style swap is in progress — the
 `readyRef` guard plus `isStyleLoaded()` is what bounds this; verify by screenshot, never by the probe alone.
 (b) Restoring terrain + ring + labels raises Esri/demotiles traffic and can regress the `07` request budget — measure
@@ -1876,15 +1963,24 @@ the same release — land OPT-059 Step 2 first, then OPT-058 Step 2, and re-run 
 **Validation.** The `.qa/ab29-interact.mjs` click probe re-run against the built app must now show `loaded=true`,
 `terrain='demotiles-terrain'`, `hero-analysis-ring-fill` present and zoom moving off 10.8; then OPT-058's probe; then
 `npx tsc --noEmit`, `npx eslint "src/" --quiet`, `npm run test:quality`, `npm run security:scan`, `npm run build`.
+**Correction after Step 2 (2026-10-08): the `loaded=true` half of this criterion was derived from the discredited
+whole-style-readiness approach and is withdrawn** — the measured state is `loaded()===false` **with** terrain applied,
+the ring present and the camera settled. The remaining three criteria are the ones that mattered, and all three are
+met. The `.qa/ab29-interact.mjs` **click** probe has deliberately not been re-run yet: it is OPT-058's instrument and
+re-running it now would blend two changes into one measurement, per risk (d) below.
 
 **Rollback.** One component, one event-name change plus a guard: revert the commit.
 
 **Definition of done.** Step 1: **MET** (three arms recorded, harness defect found and corrected, attribution
-published with its bounds in `06`). Step 2: hero readiness demonstrably reached — `getTerrain()` non-null, the ring
-layer present, `onReady` called, camera settled, each shown in a screenshot pair at 1440×900 *and* in the probe
-readout; the added request count measured and reported; OPT-058 unblocked.
+published with its bounds in `06`). Step 2 (as written before the fix existed — scored item by item against the
+measurements in the Step 2 outcome block above, which supersedes this paragraph): hero readiness demonstrably reached —
+`getTerrain()` non-null **MET**, the ring layer present **MET**, `onReady` called **INFERENCE only, not measured**,
+camera settled **MET**, each shown in a screenshot pair at 1440×900 *and* in the probe readout — **probe MET, screenshot
+pair captured in gitignored `.qa/`**, the added request count measured and reported — **NOT MET, uncaptured**, OPT-058
+unblocked — **MET**.
 
-**Priority** P1. **Complexity** S for Step 1 (done), S for Step 2. **Blocks** OPT-058 Step 2.
+**Priority** P1. **Complexity** S for Step 1 (done), S for Step 2 (**done and confirmed S**: one file, +22/−2).
+**Blocks** OPT-058 Step 2 — **block lifted 2026-10-08 16:20 SAST.**
 
 **Named prohibited non-fix.** Adding `map.setStyle()`/`map.triggerRepaint()` calls, or replacing `load` with an
 unguarded `setTimeout`, to make the side effects run. That is a brittle hack aimed at the probe's output, not at the
