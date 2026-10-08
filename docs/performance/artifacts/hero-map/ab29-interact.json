@@ -1,0 +1,405 @@
+{
+  "at": "2026-10-08T13:53:37.769Z",
+  "base": "http://localhost:5351/",
+  "steps": [
+    {
+      "step": "after 10.5 s",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "sources": [],
+      "camera": {
+        "zoom": 10.8,
+        "center": [
+          18.4241,
+          -33.82
+        ],
+        "pitch": 60,
+        "bearing": -18
+      },
+      "terrain": null,
+      "visibility": {
+        "hillshade": "(unset)",
+        "hero-buildings-fill": "(unset)",
+        "hero-parcels-fill": "(unset)",
+        "hero-parcels-stroke": "(unset)",
+        "hero-flow-lines": "(unset)",
+        "hero-labels": "(unset)",
+        "hero-analysis-ring-fill": "MISSING",
+        "hero-analysis-ring-stroke": "MISSING",
+        "hero-inspected-point": "MISSING"
+      },
+      "ariaPressed": [
+        {
+          "label": "Valuation CoreFY2025",
+          "pressed": "false"
+        },
+        {
+          "label": "Growth CorridorC3",
+          "pressed": "false"
+        },
+        {
+          "label": "Zoning CoverageSR1",
+          "pressed": "false"
+        },
+        {
+          "label": "Macro Orbit",
+          "pressed": "false"
+        },
+        {
+          "label": "District Massing",
+          "pressed": "true"
+        },
+        {
+          "label": "Buildings 3D",
+          "pressed": "true"
+        },
+        {
+          "label": "Parcels",
+          "pressed": "true"
+        },
+        {
+          "label": "Analysis",
+          "pressed": "true"
+        },
+        {
+          "label": "Data Flows",
+          "pressed": "true"
+        }
+      ]
+    },
+    {
+      "step": "after 18.5 s (is load merely late?)",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "sources": [],
+      "camera": {
+        "zoom": 10.8,
+        "center": [
+          18.4241,
+          -33.82
+        ],
+        "pitch": 60,
+        "bearing": -18
+      },
+      "terrain": null,
+      "visibility": {
+        "hillshade": "(unset)",
+        "hero-buildings-fill": "(unset)",
+        "hero-parcels-fill": "(unset)",
+        "hero-parcels-stroke": "(unset)",
+        "hero-flow-lines": "(unset)",
+        "hero-labels": "(unset)",
+        "hero-analysis-ring-fill": "MISSING",
+        "hero-analysis-ring-stroke": "MISSING",
+        "hero-inspected-point": "MISSING"
+      },
+      "ariaPressed": [
+        {
+          "label": "Valuation CoreFY2025",
+          "pressed": "false"
+        },
+        {
+          "label": "Growth CorridorC3",
+          "pressed": "false"
+        },
+        {
+          "label": "Zoning CoverageSR1",
+          "pressed": "false"
+        },
+        {
+          "label": "Macro Orbit",
+          "pressed": "false"
+        },
+        {
+          "label": "District Massing",
+          "pressed": "true"
+        },
+        {
+          "label": "Buildings 3D",
+          "pressed": "true"
+        },
+        {
+          "label": "Parcels",
+          "pressed": "true"
+        },
+        {
+          "label": "Analysis",
+          "pressed": "true"
+        },
+        {
+          "label": "Data Flows",
+          "pressed": "true"
+        }
+      ]
+    },
+    {
+      "step": "after clicking \"Buildings 3D\"",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "sources": [],
+      "camera": {
+        "zoom": 10.8,
+        "center": [
+          18.4241,
+          -33.82
+        ],
+        "pitch": 60,
+        "bearing": -18
+      },
+      "terrain": null,
+      "visibility": {
+        "hillshade": "none",
+        "hero-buildings-fill": "none",
+        "hero-parcels-fill": "none",
+        "hero-parcels-stroke": "none",
+        "hero-flow-lines": "none",
+        "hero-labels": "none",
+        "hero-analysis-ring-fill": "MISSING",
+        "hero-analysis-ring-stroke": "MISSING",
+        "hero-inspected-point": "MISSING"
+      },
+      "ariaPressed": [
+        {
+          "label": "Valuation CoreFY2025",
+          "pressed": "false"
+        },
+        {
+          "label": "Growth CorridorC3",
+          "pressed": "false"
+        },
+        {
+          "label": "Zoning CoverageSR1",
+          "pressed": "false"
+        },
+        {
+          "label": "Macro Orbit",
+          "pressed": "false"
+        },
+        {
+          "label": "District Massing",
+          "pressed": "true"
+        },
+        {
+          "label": "Buildings 3D",
+          "pressed": "false"
+        },
+        {
+          "label": "Parcels",
+          "pressed": "true"
+        },
+        {
+          "label": "Analysis",
+          "pressed": "true"
+        },
+        {
+          "label": "Data Flows",
+          "pressed": "true"
+        }
+      ]
+    },
+    {
+      "step": "after clicking \"Parcels\"",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "sources": [],
+      "camera": {
+        "zoom": 10.8,
+        "center": [
+          18.4241,
+          -33.82
+        ],
+        "pitch": 60,
+        "bearing": -18
+      },
+      "terrain": null,
+      "visibility": {
+        "hillshade": "none",
+        "hero-buildings-fill": "none",
+        "hero-parcels-fill": "none",
+        "hero-parcels-stroke": "none",
+        "hero-flow-lines": "none",
+        "hero-labels": "none",
+        "hero-analysis-ring-fill": "MISSING",
+        "hero-analysis-ring-stroke": "MISSING",
+        "hero-inspected-point": "MISSING"
+      },
+      "ariaPressed": [
+        {
+          "label": "Valuation CoreFY2025",
+          "pressed": "false"
+        },
+        {
+          "label": "Growth CorridorC3",
+          "pressed": "false"
+        },
+        {
+          "label": "Zoning CoverageSR1",
+          "pressed": "false"
+        },
+        {
+          "label": "Macro Orbit",
+          "pressed": "false"
+        },
+        {
+          "label": "District Massing",
+          "pressed": "true"
+        },
+        {
+          "label": "Buildings 3D",
+          "pressed": "false"
+        },
+        {
+          "label": "Parcels",
+          "pressed": "false"
+        },
+        {
+          "label": "Analysis",
+          "pressed": "true"
+        },
+        {
+          "label": "Data Flows",
+          "pressed": "true"
+        }
+      ]
+    },
+    {
+      "step": "after clicking \"Analysis\"",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "sources": [],
+      "camera": {
+        "zoom": 10.8,
+        "center": [
+          18.4241,
+          -33.82
+        ],
+        "pitch": 60,
+        "bearing": -18
+      },
+      "terrain": null,
+      "visibility": {
+        "hillshade": "none",
+        "hero-buildings-fill": "none",
+        "hero-parcels-fill": "none",
+        "hero-parcels-stroke": "none",
+        "hero-flow-lines": "none",
+        "hero-labels": "none",
+        "hero-analysis-ring-fill": "MISSING",
+        "hero-analysis-ring-stroke": "MISSING",
+        "hero-inspected-point": "MISSING"
+      },
+      "ariaPressed": [
+        {
+          "label": "Valuation CoreFY2025",
+          "pressed": "false"
+        },
+        {
+          "label": "Growth CorridorC3",
+          "pressed": "false"
+        },
+        {
+          "label": "Zoning CoverageSR1",
+          "pressed": "false"
+        },
+        {
+          "label": "Macro Orbit",
+          "pressed": "false"
+        },
+        {
+          "label": "District Massing",
+          "pressed": "true"
+        },
+        {
+          "label": "Buildings 3D",
+          "pressed": "false"
+        },
+        {
+          "label": "Parcels",
+          "pressed": "false"
+        },
+        {
+          "label": "Analysis",
+          "pressed": "false"
+        },
+        {
+          "label": "Data Flows",
+          "pressed": "true"
+        }
+      ]
+    },
+    {
+      "step": "after clicking \"Data Flows\"",
+      "found": true,
+      "loaded": false,
+      "styleLoaded": false,
+      "sources": [],
+      "camera": {
+        "zoom": 10.8,
+        "center": [
+          18.4241,
+          -33.82
+        ],
+        "pitch": 60,
+        "bearing": -18
+      },
+      "terrain": null,
+      "visibility": {
+        "hillshade": "none",
+        "hero-buildings-fill": "none",
+        "hero-parcels-fill": "none",
+        "hero-parcels-stroke": "none",
+        "hero-flow-lines": "none",
+        "hero-labels": "none",
+        "hero-analysis-ring-fill": "MISSING",
+        "hero-analysis-ring-stroke": "MISSING",
+        "hero-inspected-point": "MISSING"
+      },
+      "ariaPressed": [
+        {
+          "label": "Valuation CoreFY2025",
+          "pressed": "false"
+        },
+        {
+          "label": "Growth CorridorC3",
+          "pressed": "false"
+        },
+        {
+          "label": "Zoning CoverageSR1",
+          "pressed": "false"
+        },
+        {
+          "label": "Macro Orbit",
+          "pressed": "false"
+        },
+        {
+          "label": "District Massing",
+          "pressed": "true"
+        },
+        {
+          "label": "Buildings 3D",
+          "pressed": "false"
+        },
+        {
+          "label": "Parcels",
+          "pressed": "false"
+        },
+        {
+          "label": "Analysis",
+          "pressed": "false"
+        },
+        {
+          "label": "Data Flows",
+          "pressed": "false"
+        }
+      ]
+    }
+  ],
+  "events": [
+    "console: Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+}

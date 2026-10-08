@@ -32,6 +32,13 @@
  *     filtered catalog grid; navigation to /sources/:sourceId
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 (OPT-016): ProvenanceCard grid wrapper `opacity-60` -> `opacity-80`. axe composites
+ *     ancestor opacity, so the 6 catalog cards' badges/links failed WCAG AA at 3.36–4.17:1 (raw 8.18–10.23
+ *     over `#020617`); at 0.80 they composite to 5.08–6.49:1 (grayscale-inclusive) and pass.
+ *   - 2026-10-07 (CLS-REG-001): the ambient WebGLBackground no longer receives
+ *     `absolute inset-0`. Its own root is `fixed inset-0 … z-[-1]`; tailwind-merge let the
+ *     caller win, re-anchoring a 5,837px decorative layer to the scrolling shell, which moved
+ *     0→142px once the header laid out and scored 0.845 of this page's CLS (desktop 0.910→0.0015).
  *   - No leading directive; header inserted at top of file
  *
  * AI AGENT NOTES:
@@ -65,7 +72,13 @@ const EmptyState = () => (
   </motion.div>
 );
 
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SourcesPage = () => {
+  useRouteMeta({
+    title: 'Spatial data sources — CapeWise GIS',
+    description:
+      'Browse the CapeWise spatial data catalogue: municipal valuation, zoning and cadastre datasets with provenance, category and live status for each source.',
+  });
   const { sources, isLoading, fetchSources } = useSourceCatalog();
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -126,7 +139,11 @@ export const SourcesPage = () => {
 
   return (
     <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-rose-500/30">
-      <WebGLBackground className="absolute inset-0 pointer-events-none opacity-25 mix-blend-overlay" />
+      {/* Viewport-anchored by design: WebGLBackground's root is `fixed inset-0 … z-[-1]`.
+          Passing `absolute inset-0` here made tailwind-merge re-anchor this full-page decorative
+          layer to the scrolling shell below, so it moved 0→142px once the header laid out and
+          scored 0.845 of the page's CLS. Only the paint properties are overridden. */}
+      <WebGLBackground className="pointer-events-none opacity-25 mix-blend-overlay" />
       
       {/* Premium Spatial Control Center Header */}
       <div className="relative bg-surface-900/60 border-b border-surface-800/80 py-24 px-8 overflow-hidden backdrop-blur-xl">
@@ -415,7 +432,7 @@ export const SourcesPage = () => {
                       <ProvenanceCard
                         source={source}
                         isLive={false}
-                        className="h-full opacity-60 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30"
+                        className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30"
                       />
                     </motion.div>
                   ))

@@ -1,0 +1,206 @@
+/**
+ * ============================================================
+ * FILE: scripts/search-authorization.test.ts
+ * PURPOSE:
+ *   Phase C (Task 1) behavior matrix for search/notes authorization:
+ *   enforceSearchAccess gate semantics, searchApi verified-identity
+ *   checks, and RequesterScope ownership filtering on getters.
+ *
+ * RESPONSIBILITIES:
+ *   - Gate: anonymous tenant-scoped -> 401, bad token -> 401,
+ *     tenant mismatch -> 403, match/super-admin/public -> allowed
+ *   - searchApi: 401 without req.auth identity, 403 on mismatch,
+ *     503 when Algolia unconfigured, 200 [] on short autocomplete
+ *   - operations: applyRequesterScope + getPropertyNotes Firestore path
+ *
+ * ARCHITECTURE ROLE:
+ *   Local behavior gate for Task 1; complements the static
+ *   scripts/security-guardrails.test.ts with runtime allow/deny proof
+ *   using injected identity deps (never production Admin credentials).
+ *
+ * KEY ELEMENTS:
+ *   - enforceSearchAccess (from src/server/authGuard)
+ *   - searchProperties, autocompleteProperties (from src/backend/searchApi)
+ *   - applyRequesterScope, getPropertyNotes (from src/db/operations)
+ *
+ * DEPENDENCIES:
+ *   - node:test + node:assert/strict only; no Firebase, no network.
+ *   - Env is scrubbed of SQL_HOST/ALGOLIA_* so SQL + Algolia paths
+ *     stay on their unconfigured fallbacks deterministically.
+ *
+ * DATA FLOW:
+ *   Input: mock req/res objects with injected verifyToken/resolveIdentity.
+ *   Output: pass/fail per behavior case via the Node test runner.
+ *
+ * CHANGE NOTES:
+ *   - Run: npx tsx --test scripts/search-authorization.test.ts
+ *   - Local gate only; CI has no security-tests step (see the headers
+ *     of scripts/auth-guard.test.ts).
+ *
+ * AI AGENT NOTES:
+ *   - Never weaken a gate to make a case pass; fix the implementation.
+ * ============================================================
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { enforceSearchAccess, type AuthGuardDeps, type RequesterIdentity } from '../src/server/authGuard.ts';
+import { searchProperties, autocompleteProperties } from '../src/backend/searchApi.ts';
+import { applyRequesterScope, getPropertyNotes, type RequesterScope } from '../src/db/operations.ts';
+
+// Deterministic fallbacks: no SQL, no Algolia client in this process.
+for (const k of ['SQL_HOST', 'ALGOLIA_APP_ID', 'VITE_ALGOLIA_APP_ID', 'ALGOLIA_ADMIN_KEY', 'ALGOLIA_API_KEY']) {
+  delete (process.env as Record<string, string | undefined>)[k];
+}
+
+const tenantA: RequesterIdentity = { role: 'standard_user', tenantId: 'tenant_a', isSuperAdmin: false };
+const superAdmin: RequesterIdentity = { role: 'super_admin', tenantId: null, isSuperAdmin: true };
+
+function depsFor(identity: RequesterIdentity): AuthGuardDeps {
+  return {
+    verifyToken: async () => ({ uid: 'uid-1' }) as never,
+    resolveIdentity: async () => identity,
+  };
+}
+
+const blowingDeps: AuthGuardDeps = {
+  verifyToken: async () => { throw new Error('verifyToken must not be called'); },
+  resolveIdentity: async () => { throw new Error('resolveIdentity must not be called'); },
+};
+
+function mockReq(query: Record<string, unknown> = {}, auth?: unknown) {
+  return { query, headers: {}, ...(auth !== undefined ? { auth } : {}) } as never;
+}
+
+function mockRes(): any {
+  const res: Record<string, any> = {};
+  res.statusCode = 200;
+  res.body = undefined;
+  res.status = (code: number) => { res.statusCode = code; return res; };
+  res.json = (obj: unknown) => { res.body = obj; return res; };
+  res.set = () => res;
+  return res;
+}
+
+describe('enforceSearchAccess gate', () => {
+  it('anonymous + tenantId -> 401 without calling verify deps', async () => {
+    const d = await enforceSearchAccess(mockReq({ tenantId: 'tenant_a' }), 'tenant_a', blowingDeps);
+    assert.equal(d.allowed, false);
+    assert.equal((d as { status: number }).status, 401);
+    assert.match((d as { error: string }).error, /authentication required for tenant-scoped search/);
+  });
+
+  it('invalid token -> 401', async () => {
+    const deps: AuthGuardDeps = {
+      verifyToken: async () => { throw new Error('bad'); },
+      resolveIdentity: async () => tenantA,
+    };
+    const d = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer bogus' } } as never, 'tenant_a', deps,
+    );
+    assert.equal(d.allowed, false);
+    assert.equal((d as { status: number }).status, 401);
+  });
+
+  it('tenant mismatch (non-super) -> 403', async () => {
+    const d = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_b', depsFor(tenantA),
+    );
+    assert.equal(d.allowed, false);
+    assert.equal((d as { status: number }).status, 403);
+  });
+
+  it('matching tenant -> allowed with identity', async () => {
+    const d = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_a', depsFor(tenantA),
+    );
+    assert.equal(d.allowed, true);
+    assert.deepEqual((d as { identity: RequesterIdentity }).identity, tenantA);
+  });
+
+  it('super_admin cross-tenant -> allowed', async () => {
+    const d = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer t' } } as never, 'tenant_b', depsFor(superAdmin),
+    );
+    assert.equal(d.allowed, true);
+  });
+
+  it('anonymous without tenantId -> allowed public path, identity null', async () => {
+    const d = await enforceSearchAccess(mockReq({ q: 'retreat' }), undefined, blowingDeps);
+    assert.equal(d.allowed, true);
+    assert.equal((d as { identity: null }).identity, null);
+  });
+
+  it('token without tenantId -> allowed with identity', async () => {
+    const d = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer t' } } as never, undefined, depsFor(tenantA),
+    );
+    assert.equal(d.allowed, true);
+  });
+});
+
+describe('searchApi identity checks', () => {
+  it('searchProperties without req.auth identity -> 401', async () => {
+    const res = mockRes();
+    await searchProperties(mockReq({ tenantId: 'tenant_a', q: 'x' }), res);
+    assert.equal(res.statusCode, 401);
+  });
+
+  it('searchProperties tenant mismatch -> 403', async () => {
+    const res = mockRes();
+    await searchProperties(mockReq({ tenantId: 'tenant_b', q: 'x' }, { identity: tenantA }), res);
+    assert.equal(res.statusCode, 403);
+  });
+
+  it('searchProperties matching identity, no Algolia -> 503', async () => {
+    const res = mockRes();
+    await searchProperties(mockReq({ tenantId: 'tenant_a', q: 'x' }, { identity: tenantA }), res);
+    assert.equal(res.statusCode, 503);
+    assert.match(res.body.error, /not configured/);
+  });
+
+  it('autocompleteProperties matching identity, short query -> 200 []', async () => {
+    const res = mockRes();
+    await autocompleteProperties(mockReq({ tenantId: 'tenant_a', q: 'a' }, { identity: tenantA }), res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { hits: [] });
+  });
+
+  it('autocompleteProperties without req.auth identity -> 401', async () => {
+    const res = mockRes();
+    await autocompleteProperties(mockReq({ tenantId: 'tenant_a', q: 'ab' }), res);
+    assert.equal(res.statusCode, 401);
+  });
+});
+
+describe('RequesterScope ownership', () => {
+  const rows = [
+    { id: '1', userUid: 'uid-1' },
+    { id: '2', userUid: 'uid-2' },
+    { id: '3', userUid: '' },
+  ];
+
+  it('super_admin sees all rows', () => {
+    const scope: RequesterScope = { uid: 'uid-9', isSuperAdmin: true };
+    assert.deepEqual(applyRequesterScope(rows, scope), rows);
+  });
+
+  it('standard user sees only own rows; empty userUid never matches', () => {
+    const scope: RequesterScope = { uid: 'uid-1', isSuperAdmin: false };
+    assert.deepEqual(applyRequesterScope(rows, scope), [{ id: '1', userUid: 'uid-1' }]);
+  });
+
+  it('getPropertyNotes Firestore path enforces scope', async () => {
+    const docs = [
+      { id: 'n1', data: () => ({ propertyId: 'P1', title: 'mine', content: 'c', userUid: 'uid-1', userEmail: 'a@x' }) },
+      { id: 'n2', data: () => ({ propertyId: 'P1', title: 'theirs', content: 'c', userUid: 'uid-2', userEmail: 'b@x' }) },
+    ];
+    const stubDb = {
+      collection: () => ({ where: () => ({ get: async () => ({ forEach: (cb: (d: unknown) => void) => docs.forEach(cb) }) }) }),
+    };
+    const mine = await getPropertyNotes('P1', stubDb, { uid: 'uid-1', isSuperAdmin: false });
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].id, 'n1');
+    const all = await getPropertyNotes('P1', stubDb, { uid: 'uid-9', isSuperAdmin: true });
+    assert.equal(all.length, 2);
+  });
+});

@@ -31,6 +31,11 @@
  *     Rendered diagnostics card with per-service status badges
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 WCAG: Retry button got `dark:text-surface-700`; inside the
+ *     PublicLayout non-root `.dark` scope surface tokens resolve to light
+ *     values, so the inherited `dark:text-surface-200` landed ~1.17:1 on the
+ *     `bg-surface-50` card header. Hover stays readable via existing
+ *     `dark:hover:bg-surface-800` + `dark:hover:text-white`.
  *   - Display-only; state is owned by the connection health context
  *
  * AI AGENT NOTES:
@@ -53,7 +58,7 @@ export const ConnectionDashboard: React.FC = () => {
                <Activity className="h-4 w-4 text-surface-500" />
                Live System Diagnostics
             </h2>
-            <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs">
+            <Button variant="outline" size="sm" onClick={checkAllServices} className="h-8 text-xs dark:text-surface-700">
                <RefreshCw className="h-3 w-3 mr-1.5" /> Retry Connections
             </Button>
          </div>

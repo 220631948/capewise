@@ -37,7 +37,7 @@
  *   - Suggestions fetched only when debounced query length >= 3
  *   - Uses app proxy endpoints, not direct Google APIs
  *   - Added aria-label on input for WCAG form field labeling compliance.
- *   - 2026-09-21 (P0-2): formatSyntheticSg26(erf) without address-as-allotment misuse.
+ *   - 2026-09-21 (P0-2): formatSg26Code(erf) without address-as-allotment misuse.
  * ============================================================
  */
 import React, { useState, useEffect, useRef } from 'react';
@@ -45,7 +45,7 @@ import { MapPin, Search, Loader2, X, Building } from 'lucide-react';
 import { useDebounce } from 'use-debounce';
 import { cn } from '@/lib/utils';
 import { GooglePlaceResult } from '@/hooks/useGooglePlaces';
-import { formatSyntheticSg26 } from '@/types/domain';
+import { formatSg26Code } from '@/types/domain';
 
 interface PlacesAutocompleteInputProps {
   onSelect: (place: GooglePlaceResult) => void;
@@ -172,7 +172,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
               const secondaryText = suggestion.placePrediction?.structuredFormat?.secondaryText?.text || '';
               const erfMatch = mainText.match(/(?:erf|parcel)\s*#?\s*(\d+)/i) || mainText.match(/^(\d{4,8})$/);
               const erfNum = erfMatch ? erfMatch[1] : null;
-              const sg26Code = erfNum ? formatSyntheticSg26(erfNum) : null;
+              const sg26Code = erfNum ? formatSg26Code(erfNum) : null;
               const rawZoning = suggestion.zoning || suggestion.zoningCode;
 
               return (
@@ -191,12 +191,19 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                         {mainText}
                       </span>
                       {rawZoning && (
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-200 text-surface-800 border border-surface-300 shrink-0">
+                        <span
+                          aria-label={`Zoning: ${rawZoning}`}
+                          className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-surface-200 text-surface-800 border border-surface-300 shrink-0"
+                        >
                           {rawZoning}
                         </span>
                       )}
                       {sg26Code && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[140px]" title={`Surveyor-General Key: ${sg26Code}`}>
+                        <span
+                          aria-label={`Surveyor-General Key: ${sg26Code}`}
+                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[140px]"
+                          title={`Surveyor-General Key: ${sg26Code}`}
+                        >
                           SG: {sg26Code.substring(0, 12)}…
                         </span>
                       )}

@@ -65,6 +65,13 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-10-08 (OPT-034/PERF-005): the saved-map-session seed is now a
+ *     `useState(getSavedMapSessionState)` lazy initialiser. It used to be
+ *     `useRef(getSavedMapSessionState())`, whose argument re-ran on EVERY render
+ *     (localStorage read + JSON.parse + legacy layer-key remap) even though only
+ *     the first value was ever honoured. Measured A/B (two local production builds):
+ *     35–54 key reads at load → 1, and +7–13 per 10 forced re-renders → +0.
+ *     See docs/performance/09 §OPT-034 Result.
  *   - 2026-10-04 (app-map QA Gate 1 P2): isPanelExpanded initializes from
  *     matchMedia('(min-width: 1024px)') — slide-over sheet starts closed on
  *     tablet/mobile so map + toolbar controls are usable on load.
@@ -229,10 +236,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
 import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
+import { DockedHUDToolbar } from "@/components/map/DockedHUDToolbar";
 import { LayerPanel } from "@/components/map/LayerPanel";
 import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
-import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
+const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
 import { ALL_SOURCES } from "@/sources";
@@ -246,7 +254,6 @@ import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
-import { scaleSequential, scaleLinear, interpolateYlOrRd } from "d3";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -390,8 +397,7 @@ import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
 import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
-import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
-import { OnboardingFlow } from "@/components/ui/OnboardingFlow";
+const OnboardingFlow = lazy(() => import("@/components/ui/OnboardingFlow").then(m => ({ default: m.OnboardingFlow })));
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -489,8 +495,10 @@ export const MapPage = () => {
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
 
-  const initialSavedSessionRef = useRef(getSavedMapSessionState());
-  const initialSession = initialSavedSessionRef.current;
+  // OPT-034 / PERF-005: lazy initialiser, not useRef(expr). `useRef(getSaved…())`
+  // re-evaluates the argument on EVERY render (only the value is discarded), so each
+  // re-render paid a localStorage read + JSON.parse + legacy layer-key remap.
+  const [initialSession] = useState(getSavedMapSessionState);
 
   // 1. View State & Base Configuration States
   const initialViewStateRef = useRef({
@@ -1297,14 +1305,33 @@ export const MapPage = () => {
       { name: "Constantia SR1 Density Hub", coords: [18.4230, -34.0220], intensity: 30 }
     ];
 
-    const colorScale = scaleSequential(interpolateYlOrRd).domain([0, 100]);
-    const radiusScale = scaleLinear().domain([0, 100]).range([150, 400]);
+    // Zero-dependency YlOrRd color interpolation (eliminates eager d3 chunk parsing)
+    const getColor = (intensity: number) => {
+      const t = Math.max(0, Math.min(1, intensity / 100));
+      if (t < 0.5) {
+        const k = t * 2;
+        const r = Math.round(255 + (253 - 255) * k);
+        const g = Math.round(255 + (141 - 255) * k);
+        const b = Math.round(178 + (60 - 178) * k);
+        return `rgb(${r}, ${g}, ${b})`;
+      } else {
+        const k = (t - 0.5) * 2;
+        const r = Math.round(253 + (189 - 253) * k);
+        const g = Math.round(141 + (0 - 141) * k);
+        const b = Math.round(60 + (38 - 60) * k);
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+    };
+    const getRadiusMeters = (intensity: number) => {
+      const clamped = Math.max(0, Math.min(100, intensity));
+      return 150 + (clamped / 100) * (400 - 150);
+    };
 
     return {
       type: "FeatureCollection" as const,
       features: points.map((p, idx) => {
-        const color = colorScale(p.intensity);
-        const radiusMeters = radiusScale(p.intensity);
+        const color = getColor(p.intensity);
+        const radiusMeters = getRadiusMeters(p.intensity);
         const pt = turf.point(p.coords);
         const buffered = turf.buffer(pt, radiusMeters, { units: "meters" });
         
@@ -4249,6 +4276,26 @@ export const MapPage = () => {
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
             <div className="flex-1 relative w-full h-full">
+              {/* Top-Center Docked Primary GIS HUD Toolbar */}
+              <DockedHUDToolbar
+                className="hidden sm:flex absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md"
+                is3dActive={is3DMap}
+                onToggle3d={() => setIs3DMap(!is3DMap)}
+                selectionMode={spatialSelection.mode}
+                onSelectionModeChange={handleSelectionModeChange}
+                selectedCount={spatialSelection.selectedCount}
+                onClearSelection={() => {
+                  spatialSelection.clear();
+                  setIntersectionError(null);
+                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
+                }}
+                drawMode={drawMode}
+                onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
+                isBufferActive={showBuffer}
+                onToggleBuffer={() => setShowBuffer(prev => !prev)}
+                isMeasuring={isMeasuringMode}
+                onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
+              />
 
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
             {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
@@ -4485,6 +4532,23 @@ export const MapPage = () => {
                       });
                     }}
                     onIdle={() => setIsMapLoading(false)}
+                    onError={(err) => {
+                      const msg = err?.error?.message || String(err?.error || '');
+                      if (msg.includes('openaerialmap.org') || (typeof msg === 'string' && msg.includes('tiles.openaerialmap.org'))) {
+                        if (oamHealth !== 'offline') {
+                          console.warn('OAM tile failure caught. Disabling layer automatically.');
+                          setOamHealth('offline');
+                          setOamErrorMsg('Warning: OAM tile failure caught. Disabling layer automatically. Local Aerial imagery temporarily unavailable. Try NASA GIBS or ESRI Satellite.');
+                          setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
+                        }
+                        return;
+                      }
+                      if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
+                        console.warn('[MapLibre] Tile request warning (fallback active):', msg);
+                      } else {
+                        console.warn('[MapLibre] Handled map event:', msg || err);
+                      }
+                    }}
                     mapStyle={mapStyle}
                     interactiveLayerIds={memoizedInteractiveLayerIds}
               onMouseOut={() => {
@@ -4703,17 +4767,6 @@ export const MapPage = () => {
                   setIsFetchingFeature(false);
                 }
               }}
-        onError={(e) => {
-          if (e.error?.message?.includes('openaerialmap.org') || typeof e.error?.message === 'string' && e.error.message.includes('tiles.openaerialmap.org')) {
-             if (oamHealth !== 'offline') {
-               console.warn('OAM tile failure caught. Disabling layer automatically.');
-               setOamHealth('offline');
-               setOamErrorMsg('Warning: OAM tile failure caught. Disabling layer automatically. Local Aerial imagery temporarily unavailable. Try NASA GIBS or ESRI Satellite.');
-               // Remove OAM from active layers so it stops fetching and spamming errors
-               setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
-             }
-          }
-        }}
         style={{ width: "100%", height: "100%" }}
       >
         {isMapReady && (
@@ -6035,25 +6088,9 @@ export const MapPage = () => {
           )}
           <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
 
-            {/* === Spatial Action Pill (ArcGIS Pro / MapLibre modern command bar) === */}
-            {!showSpatialBuilder && (
-              <div className="absolute top-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
-                <SpatialActionPill
-                  selectionMode={spatialSelection.mode}
-                  onSelectionModeChange={handleSelectionModeChange}
-                  selectedCount={spatialSelection.selectedCount}
-                  onClearSelection={() => {
-                    spatialSelection.clear();
-                    setIntersectionError(null);
-                    toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
-                  }}
-                  drawMode={drawMode}
-                  onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
-                  isBufferActive={showBuffer}
-                  onToggleBuffer={() => setShowBuffer(prev => !prev)}
-                  isMeasuring={isMeasuringMode}
-                  onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
-                />
+            {/* === Top HUD Feedback Badges (Lasso & Buffer Picking) === */}
+            {(lassoFeedback || isBufferPicking) && (
+              <div className="absolute top-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
                 {lassoFeedback && (
                   <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
                     {lassoFeedback}
@@ -6633,40 +6670,42 @@ export const MapPage = () => {
             )}
 
             {/* Unified Map Control Stack — Slice 1: camera/nav/layers only (measure via Pill, hover always-on, time-series via status zone) */}
-            <UnifiedMapControlStack
-              style={{ right: '16px' }}
-              mapRef={mapRef}
-              onZoomIn={handleZoomIn}
-              onZoomOut={handleZoomOut}
-              is3D={is3DMap}
-              onToggle3D={handleToggle3D}
-              onResetNorth={handleResetNorth}
-              bearing={viewState.bearing || 0}
-              currentBaseMap={baseMap}
-              onSelectBaseMap={setBaseMap}
-              activeHeatmap={activeHeatmapMode}
-              onToggleHeatmap={setActiveHeatmapMode}
-              isMapFullscreen={isMapFullscreen}
-              onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
-              showCrosshair={showCrosshair}
-              onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
-              isTrafficActive={activeLayers.includes('google-traffic')}
-              onToggleTraffic={() => {
-                if (activeLayers.includes('google-traffic')) {
-                  setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
-                } else {
-                  setActiveLayers([...activeLayers, 'google-traffic']);
-                }
-              }}
-              onJumpToLocation={handleJumpToLocation}
-              activeLayers={activeLayers}
-              setActiveLayers={setActiveLayers}
-              currentViewport={{
-                latitude: viewState.latitude,
-                longitude: viewState.longitude,
-                zoom: viewState.zoom,
-              }}
-            />
+            <Suspense fallback={null}>
+              <UnifiedMapControlStack
+                style={{ right: '16px' }}
+                mapRef={mapRef}
+                onZoomIn={handleZoomIn}
+                onZoomOut={handleZoomOut}
+                is3D={is3DMap}
+                onToggle3D={handleToggle3D}
+                onResetNorth={handleResetNorth}
+                bearing={viewState.bearing || 0}
+                currentBaseMap={baseMap}
+                onSelectBaseMap={setBaseMap}
+                activeHeatmap={activeHeatmapMode}
+                onToggleHeatmap={setActiveHeatmapMode}
+                isMapFullscreen={isMapFullscreen}
+                onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
+                showCrosshair={showCrosshair}
+                onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
+                isTrafficActive={activeLayers.includes('google-traffic')}
+                onToggleTraffic={() => {
+                  if (activeLayers.includes('google-traffic')) {
+                    setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
+                  } else {
+                    setActiveLayers([...activeLayers, 'google-traffic']);
+                  }
+                }}
+                onJumpToLocation={handleJumpToLocation}
+                activeLayers={activeLayers}
+                setActiveLayers={setActiveLayers}
+                currentViewport={{
+                  latitude: viewState.latitude,
+                  longitude: viewState.longitude,
+                  zoom: viewState.zoom,
+                }}
+              />
+            </Suspense>
 
             {/* Time-Series utility trigger (Slice 1: canonical owner after Unified stack
                 lost its GIS toggles; same trigger mirrored in MapStatusZone for when
@@ -6693,17 +6732,21 @@ export const MapPage = () => {
             </div>
 
             {/* High-Level User Onboarding Wizard */}
-            <OnboardingFlow
-              isOpen={isOnboardingOpen}
-              onClose={() => {
-                setIsOnboardingOpen(false);
-                localStorage.setItem('capewise_onboarding_completed', 'true');
-              }}
-              onStartExploration={() => {
-                setIsOnboardingOpen(false);
-                localStorage.setItem('capewise_onboarding_completed', 'true');
-              }}
-            />
+            {isOnboardingOpen && (
+              <Suspense fallback={null}>
+                <OnboardingFlow
+                  isOpen={isOnboardingOpen}
+                  onClose={() => {
+                    setIsOnboardingOpen(false);
+                    localStorage.setItem('capewise_onboarding_completed', 'true');
+                  }}
+                  onStartExploration={() => {
+                    setIsOnboardingOpen(false);
+                    localStorage.setItem('capewise_onboarding_completed', 'true');
+                  }}
+                />
+              </Suspense>
+            )}
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 

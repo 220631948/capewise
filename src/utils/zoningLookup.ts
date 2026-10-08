@@ -310,47 +310,66 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
   }
 };
 
+// Pre-allocated zoning key array to prevent O(N) Object.keys allocations on every resolution
+const ZONING_KEYS = Object.keys(ZONING_DATABASE);
+
+// Bounded Map cache for O(1) zoning detail lookup during repeated spatial/property evaluations
+const CACHE_LIMIT = 500;
+const zoningLookupCache = new Map<string, ZoningRestrictionDetails>();
+
 /**
  * Resolves comprehensive City of Cape Town statutory zoning details from any zoning string or code.
+ * Optimized with module-level key list and bounded Map cache for O(1) resolution performance.
  */
 export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
   if (!zoningRaw) {
     return ZONING_DATABASE.SR1;
   }
 
+  const cached = zoningLookupCache.get(zoningRaw);
+  if (cached) {
+    return cached;
+  }
+
   const str = zoningRaw.toUpperCase().trim();
+  let result: ZoningRestrictionDetails | undefined;
 
   // Direct code match check
-  for (const key of Object.keys(ZONING_DATABASE)) {
+  for (const key of ZONING_KEYS) {
     if (str.includes(key) || str.startsWith(key)) {
-      return ZONING_DATABASE[key];
+      result = ZONING_DATABASE[key];
+      break;
     }
   }
 
-  // Name keyword fallback checks
-  if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
-    return ZONING_DATABASE.GB1;
-  }
-  if (str.includes('MIXED')) {
-    return ZONING_DATABASE.MU1;
-  }
-  if (str.includes('FLAT') || str.includes('APARTMENT') || str.includes('GENERAL RES')) {
-    return ZONING_DATABASE.GR2;
-  }
-  if (str.includes('INDUSTRIAL') || str.includes('FACTORY')) {
-    return ZONING_DATABASE.GI1;
-  }
-  if (str.includes('SCHOOL') || str.includes('COMMUNITY') || str.includes('CIVIC')) {
-    return ZONING_DATABASE.CO1;
-  }
-  if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
-    return ZONING_DATABASE.OS1;
+  if (!result) {
+    // Name keyword fallback checks
+    if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
+      result = ZONING_DATABASE.GB1;
+    } else if (str.includes('MIXED')) {
+      result = ZONING_DATABASE.MU1;
+    } else if (str.includes('FLAT') || str.includes('APARTMENT') || str.includes('GENERAL RES')) {
+      result = ZONING_DATABASE.GR2;
+    } else if (str.includes('INDUSTRIAL') || str.includes('FACTORY')) {
+      result = ZONING_DATABASE.GI1;
+    } else if (str.includes('SCHOOL') || str.includes('COMMUNITY') || str.includes('CIVIC')) {
+      result = ZONING_DATABASE.CO1;
+    } else if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
+      result = ZONING_DATABASE.OS1;
+    } else {
+      // Default fallback
+      result = {
+        ...ZONING_DATABASE.SR1,
+        name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
+        code: str.slice(0, 6) || 'SR1'
+      };
+    }
   }
 
-  // Default fallback
-  return {
-    ...ZONING_DATABASE.SR1,
-    name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
-    code: str.slice(0, 6) || 'SR1'
-  };
+  if (zoningLookupCache.size >= CACHE_LIMIT) {
+    zoningLookupCache.clear();
+  }
+  zoningLookupCache.set(zoningRaw, result);
+
+  return result;
 }

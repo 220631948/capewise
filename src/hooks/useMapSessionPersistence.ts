@@ -60,8 +60,10 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useDebounce } from 'use-debounce';
 import { resolveCanonicalId } from '@/registry/mapLayerRegistry';
+import { clearAllLocalPreferences } from '@/utils/preferencesIndexedDB';
 
 export interface MapSessionState {
+  schemaVersion?: number;
   center: { lat: number; lng: number };
   zoom: number;
   pitch?: number;
@@ -70,12 +72,16 @@ export interface MapSessionState {
   baseMap?: string;
 }
 
+/** Bumping this version invalidates all previously-stored sessions. */
+const SCHEMA_VERSION = 1;
+
 const STORAGE_KEY = 'capewise_map_session_state';
 
 // Canonical layer ids per mapLayerRegistry (P2). Firestore
 // userPreferences/{uid} remains the conflict winner over this snapshot:
 // MapPage seeds from here, then useLayerPreferences overwrites on load.
 const DEFAULT_SESSION_STATE: MapSessionState = {
+  schemaVersion: SCHEMA_VERSION,
   center: { lat: -33.9249, lng: 18.4241 },
   zoom: 14,
   pitch: 0,
@@ -97,8 +103,11 @@ export function getSavedMapSessionState(): MapSessionState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_SESSION_STATE;
     const parsed = JSON.parse(raw);
-    
-    // Validation
+
+    // Schema version guard: treat unknown or missing version as corrupt
+    if (parsed?.schemaVersion !== SCHEMA_VERSION) return DEFAULT_SESSION_STATE;
+
+    // Field validation
     if (
       parsed &&
       typeof parsed.center?.lat === 'number' &&
@@ -107,6 +116,7 @@ export function getSavedMapSessionState(): MapSessionState {
       Array.isArray(parsed.activeLayers)
     ) {
       return {
+        schemaVersion: SCHEMA_VERSION,
         center: { lat: parsed.center.lat, lng: parsed.center.lng },
         zoom: parsed.zoom,
         pitch: typeof parsed.pitch === 'number' ? parsed.pitch : 0,
@@ -122,9 +132,40 @@ export function getSavedMapSessionState(): MapSessionState {
 }
 
 /**
+ * Clears ALL local map state for the current device — called on logout
+ * to prevent cross-user state bleed on shared devices (Decision A, 2026-09-28).
+ * Clears: localStorage capewise_map_session_state, all capewise_layer_prefs_*
+ * keys, and both IndexedDB stores (layer_preferences + sync_queue).
+ */
+export function clearAllMapLocalState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    // Remove all UID-scoped layer preference caches
+    const keysToRemove = Object.keys(localStorage)
+      .filter(k => k.startsWith('capewise_layer_prefs_'));
+    keysToRemove.forEach(k => localStorage.removeItem(k));
+  } catch (err) {
+    console.warn('clearAllMapLocalState localStorage failed:', err);
+  }
+  // Clear IndexedDB stores (best-effort async — not awaited on logout)
+  clearAllLocalPreferences().catch(err =>
+    console.warn('clearAllMapLocalState IDB failed:', err)
+  );
+}
+
+export interface UseMapSessionPersistenceOptions {
+  writeEnabled?: boolean;
+}
+
+/**
  * Custom hook to automatically persist and restore map center, zoom level, and enabled layers to localStorage.
  */
-export function useMapSessionPersistence(currentState: MapSessionState) {
+export function useMapSessionPersistence(
+  currentState?: MapSessionState | null,
+  options?: UseMapSessionPersistenceOptions
+) {
+  const writeEnabled = options?.writeEnabled ?? true;
   const [debouncedState] = useDebounce(currentState, 1000);
   const isFirstRender = useRef(true);
 
@@ -135,10 +176,15 @@ export function useMapSessionPersistence(currentState: MapSessionState) {
       return;
     }
 
+    if (!writeEnabled) {
+      return;
+    }
+
     if (typeof window !== 'undefined' && debouncedState) {
       try {
-        const sanitizedState: MapSessionState = {
+        const sanitizedState = {
           ...debouncedState,
+          schemaVersion: SCHEMA_VERSION,
           activeLayers: Array.from(new Set((debouncedState.activeLayers || []).map(migrateLegacyLayerId)))
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizedState));
@@ -146,7 +192,7 @@ export function useMapSessionPersistence(currentState: MapSessionState) {
         console.error('Failed to save map session state to localStorage:', err);
       }
     }
-  }, [debouncedState]);
+  }, [debouncedState, writeEnabled]);
 
   // Clear or reset local storage session
   const clearSession = useCallback(() => {

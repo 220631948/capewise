@@ -21,6 +21,7 @@
  *   - searchClient (exported, singleton)
  *   - PROPERTIES_INDEX (canonical index name, env-overridable, defaults to properties_index)
  *   - buildAlgoliaFilters helper (tenantId isolation)
+ *   - buildAuthHeaders helper (Bearer token for verified-identity search)
  *   - mockClient (internal fallback, forwards tenantId when present)
  *
  * DEPENDENCIES:
@@ -40,6 +41,8 @@
  *   - buildAlgoliaFilters centralizes tenantId filter enforcement
  *   - isPlaceholderApp check prevents placeholder/dummy App IDs from firing broken 404 requests to Algolia
  *   - 2026-09-06: Suppressed noisy console error when mock search endpoint is unreachable.
+ *   - Phase C (Task 1): buildAuthHeaders attaches the Firebase ID token to
+ *     /api/search fallback fetches (fail-soft {} for anonymous public path).
  *
  * AI AGENT NOTES:
  *   - Do not hardcode credentials; they come from Vite env only
@@ -62,6 +65,21 @@ export function buildAlgoliaFilters(tenantId?: string | null, extra?: string): s
   return parts.join(' AND ');
 }
 
+/**
+ * Phase C (Task 1): attach the signed-in user's Firebase ID token as a
+ * Bearer header so /api/search can verify identity for tenant-scoped search.
+ * Fail-soft to {} (anonymous public municipal path keeps working).
+ */
+export async function buildAuthHeaders(): Promise<Record<string, string>> {
+  try {
+    const { getAuth } = await import('firebase/auth');
+    const token = await getAuth().currentUser?.getIdToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 // Mock client that gracefully falls back to empty search results 
 // when Algolia isn't configured, preventing crashes while letting the UI render.
 // Forwards tenantId via /api/search?tenantId= when caller supplies it in params.filters.
@@ -81,7 +99,7 @@ const mockClient = {
       const url = new URL('/api/search', window.location.origin);
       url.searchParams.set('q', query);
       if (tenantId) url.searchParams.set('tenantId', tenantId);
-      const res = await fetch(url.toString());
+      const res = await fetch(url.toString(), { headers: await buildAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         return {

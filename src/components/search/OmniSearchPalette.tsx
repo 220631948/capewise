@@ -31,7 +31,7 @@
  * DEPENDENCIES:
  *   - React, react-router, lucide-react
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineGeometry)
- *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters)
+ *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders)
  *   - @/hooks/useRecentSearches, @/hooks/useErfSearch, @/hooks/useVectorLayer
  *   - @/services/geminiService, @/services/geocodingService (via useErfSearch)
  *   - @/types/domain (isValidLngLat, assertValidLngLat, LngLatTuple)
@@ -47,6 +47,8 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 (OPT-016): "Low-Lying" chip dark mode tokenised from raw `dark:text-cyan-300`
+ *     to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-09-22 (Boost P0): Implemented multi-attribute relevance ranking (exact Erf, SG26, address, suburb, proximity),
  *     in-memory query caching for sub-16ms responsive typing, dual flood hazard & shallow water-table badges (<1.5m),
  *     and touch-first mobile responsiveness (min 44px touch targets, responsive badge wrapping, safe viewport).
@@ -69,11 +71,13 @@
  *   - 2026-09-04: Aligned button accessible name with visible text (⌘K) to satisfy WCAG 2.5.3.
  *   - 2026-09-05 a11y: header trigger pill carries an explicit aria-label
  *     containing the visible text (programmatic name for AT + e2e control hook).
- *   - 2026-09-21 (P0-2): Canonical SG26 via formatSyntheticSg26 + visible SG badge;
+ *   - 2026-09-21 (P0-2): Canonical SG26 via formatSg26Code + visible SG badge;
  *     dropped hardcoded 25-char template and suburb-as-allotment misuse.
  *   - 2026-10-03 (Workspace Composition Remediation): Attached data-overlay-modal-lock
  *     to backdrop scrim and data-overlay-id="omni-search" to dialog card for
  *     deterministic modal exclusivity and collision exemption.
+ *   - Phase C (Task 1): /api/search fallback fetch attaches buildAuthHeaders
+ *     (Bearer token) so tenant-scoped search verifies identity.
  *
  * AI AGENT NOTES:
  *   - Do not create second algoliasearch client; import from @/lib/algolia only
@@ -101,7 +105,7 @@ import {
   Compass,
   ArrowRight
 } from 'lucide-react';
-import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters } from '@/lib/algolia';
+import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders } from '@/lib/algolia';
 import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
@@ -111,7 +115,7 @@ import { useErfSearch } from '@/hooks/useErfSearch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
-import { isValidLngLat, assertValidLngLat, formatSyntheticSg26 } from '@/types/domain';
+import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { DataConfidenceTier } from '@/types/confidence';
@@ -296,7 +300,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         const guarded = normalizeAndGuard(h);
         if (!guarded) return null;
         const rawErf = h.erfNumber || '';
-        const syntheticSg26 = (h as any).sg26Code || (rawErf && !isNaN(Number(rawErf)) ? formatSyntheticSg26(rawErf) : undefined);
+        const syntheticSg26 = (h as any).sg26Code || (rawErf && !isNaN(Number(rawErf)) ? formatSg26Code(rawErf) : undefined);
         return {
           objectID: h.id,
           id: h.id,
@@ -381,7 +385,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             const url = new URL('/api/search', window.location.origin);
             url.searchParams.set('q', query);
             if (tenantId) url.searchParams.set('tenantId', tenantId);
-            const res = await fetch(url.toString());
+            const res = await fetch(url.toString(), { headers: await buildAuthHeaders() });
             if (res.ok) {
               const data = await res.json();
               hits = (data.hits || []).map(normalizeAndGuard).filter(Boolean);
@@ -548,7 +552,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       zoning: r.zoning,
       extentSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
       areaSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
-      sg26Code: r.sg26Code || (r.erfNumber && !isNaN(Number(r.erfNumber)) ? formatSyntheticSg26(String(r.erfNumber)) : undefined),
+      sg26Code: r.sg26Code || (r.erfNumber && !isNaN(Number(r.erfNumber)) ? formatSg26Code(String(r.erfNumber)) : undefined),
       _isErf: true,
     };
   }).filter(Boolean);
@@ -827,7 +831,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
     const erf = hit.erfNumber || hit.properties?.TAG_VALUE || hit.properties?.ERF_NO;
     if (erf && erf !== 'Unknown') {
-      return formatSyntheticSg26(erf);
+      return formatSg26Code(erf);
     }
     return null;
   };
@@ -1227,6 +1231,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               </span>
                               {sg26 && (
                                 <span
+                                  aria-label={`Surveyor-General Key: ${sg26}`}
                                   className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[180px]"
                                   title={`Surveyor-General Key: ${sg26}`}
                                 >
@@ -1263,7 +1268,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                               {isLowLying && (
-                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20 shrink-0" title="Low-lying stormwater retention basin">
+                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-700 dark:text-state-info border border-cyan-500/20 shrink-0" title="Low-lying stormwater retention basin">
                                   🌊 Low-Lying
                                 </span>
                               )}

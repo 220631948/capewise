@@ -67,6 +67,8 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-10-07 (OPT-016): Low-lying catchment icon dark mode tokenised from raw
+ *     `dark:text-cyan-300` to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-10-02 (CW-VAL-002-ENH): Integrated canonical ComparableSalesFinder into 'comparables' tab, replacing synthetic mock array generation with live offline cadastre querying and EPSG:4326 distance-weighted CMA scoring.
  *   - 2026-09-22 (Swarm P0): Wired evaluateFloodAndWaterTableRisk and passed floodRiskTier to ParcelStatutoryBadgeBar.
  *   - 2026-09-21 (Task 4): Added ParcelStatutoryBadgeBar above DrawerTabBar for
@@ -183,7 +185,6 @@ import { ReportGeneratorPanel } from './ReportGeneratorPanel';
 import { FileStack, ChevronRight, Mountain, BookOpen, Camera, Waves, Filter, SlidersHorizontal } from 'lucide-react';
 import { AddressValidationPanel } from './AddressValidationPanel';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
-import { generatePropertyPDFReport } from '@/utils/pdfGenerator';
 const SiteAssemblyStudio = React.lazy(() => import('./SiteAssemblyStudio').then(m => ({ default: m.SiteAssemblyStudio })));
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { calculateScenarioBulk } from '@/services/siteAssemblyService';
@@ -687,6 +688,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                  onClick={async () => {
                    if (feature) {
                      const featAny = feature as any;
+                     const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
                      await generatePropertyPDFReport({
                        erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
                        suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
@@ -929,6 +931,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   onGenerateReport={async () => {
                     if (feature) {
                       const featAny = feature as any;
+                      const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
                       await generatePropertyPDFReport({
                         erfNumber: String(feature.erfNumber || feature.id || "N/A"),
                         suburb: String(featAny.suburb || feature.allotmentArea || "Cape Town Metro"),
@@ -1207,7 +1210,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   {/* Low-Lying Stormwater Catchment & Flood Hazard Banner */}
                   {isLowLyingCatchment && (
                     <div className="bg-cyan-500/10 dark:bg-cyan-950/40 border border-cyan-500/30 dark:border-cyan-700/50 p-3.5 rounded-xl flex items-start gap-3">
-                      <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 shrink-0 mt-0.5">
+                      <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-700 dark:text-state-info shrink-0 mt-0.5">
                         <Waves className="w-4 h-4" />
                       </div>
                       <div className="min-w-0 flex-1">

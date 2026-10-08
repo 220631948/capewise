@@ -1,0 +1,180 @@
+<!--
+FILE: docs/planning/09-DEPENDENCY-MAP.md
+PURPOSE: System-wide dependency analysis, Mermaid structural graphs, critical path identification, and unblocking sequences.
+LAST-VERIFIED: 2026-10-08
+AUTHORITY: High (Dependency & Critical Path Mapping)
+CHANGE NOTES:
+  - 2026-10-08 (Task #27): added §4 (dependency map for the promoted retention set `PBI-014`/`PBI-017`/
+    `PBI-021`…`PBI-025`, with `RES-005` and `RES-017` called out as cross-cutting open gates) and §5
+    (import items deliberately NOT placed on any dependency path, each with its reason and its hold point).
+    Nothing existing in §1–§3 was edited; `ENAB-012`'s disputed `WAVE-3` mapping remains untouched (G-5).
+-->
+
+# Document 09 — System Dependency Map
+
+> **Status:** ACTIVE & AUTHORITATIVE  
+> **Master Index:** [00-PLANNING-INDEX.md](00-PLANNING-INDEX.md)  
+> **Purpose:** Prevents architectural bottlenecks, circular dependencies, and stranded engineering work by mapping prerequisites before implementation starts.
+
+---
+
+## 1. System Critical Path to First Commercial Revenue
+
+The critical path to launching CapeWise’s first paying customer involves seven tightly coupled dependencies across four domains:
+
+```mermaid
+graph TD
+    classDef foundation fill:#ef4444,stroke:#991b1b,color:#ffffff,font-weight:bold;
+    classDef billing fill:#f59e0b,stroke:#b45309,color:#ffffff,font-weight:bold;
+    classDef report fill:#10b981,stroke:#047857,color:#ffffff,font-weight:bold;
+    classDef revenue fill:#6366f1,stroke:#4338ca,color:#ffffff,font-weight:bold;
+
+    subgraph "Phase 0: Trust & Security Foundation (Wave 0)"
+        E001["ENAB-001 Express Route Auth Parity"]:::foundation
+        E002["ENAB-002 Privilege Escalation Fix"]:::foundation
+        E003["ENAB-003 Multi-Tenant Firestore Rules"]:::foundation
+    end
+
+    subgraph "Phase 1: Commercial Plumbing (Wave 1)"
+        E004["ENAB-004 Payment Gateway (PayFast/Stripe)"]:::billing
+        E005["ENAB-005 Entitlement Middleware & Quotas"]:::billing
+        FCOMM01["FEAT-COMM-001 Pro Subscription"]:::billing
+        FCOMM02["FEAT-COMM-002 Pay-Per-Export Checkout"]:::billing
+    end
+
+    subgraph "Phase 2: First High-Yield Products (Wave 2)"
+        E006["ENAB-006 PDF Generation Pipeline"]:::report
+        E007["ENAB-007 SHA-256 Report Seal & QR"]:::report
+        FREP01["FEAT-REP-001 Due Diligence Dossier"]:::revenue
+        FVAL01["FEAT-VAL-001 GV2025 Objection Pack"]:::revenue
+    end
+
+    E001 --> E005
+    E002 --> E003
+    E003 --> E005
+    E004 --> E005
+    E005 --> FCOMM01
+    E005 --> FCOMM02
+    E006 --> FREP01
+    E007 --> FREP01
+    FCOMM02 --> FREP01
+    FCOMM01 --> FREP01
+    FREP01 --> FVAL01
+```
+
+### Critical Path Analysis:
+1. **Bottleneck 1: `ENAB-001` & `ENAB-002` (Security Foundation):** If Express routes and invite tokens are not secured, deploying payment webhooks exposes financial transactions and privileged claims to injection attacks.
+2. **Bottleneck 2: `ENAB-004` & `ENAB-005` (Monetization Engine):** Without server-side entitlement guards, any PDF dossier or 3D feature released will be scraped or downloaded for free.
+3. **Delivery Milestone:** Resolving `ENAB-001` through `ENAB-007` unlocks the primary recurring revenue product (`FEAT-REP-001`).
+
+---
+
+## 2. Multi-Domain Dependency Matrix
+
+| Downstream Target Feature | Required Technical Enablers | Required External Datasets | Required Research Spikes | Precedent Architecture Decisions |
+|---|---|---|---|---|
+| `FEAT-REP-001` (Due Diligence Dossier) | `ENAB-004`, `ENAB-005`, `ENAB-006`, `ENAB-007` | `DATA-001`, `DATA-002`, `DATA-003` | `RES-001`, `RES-003` | `DEC-001` (Dossier as year-round anchor) |
+| `FEAT-VAL-001` (Rates Objection Pack) | `ENAB-005`, `ENAB-006`, `ENAB-007` | `DATA-002`, `DATA-004` | `RES-001`, `RES-002` | `DEC-002` (Canonical `coctFY2025()`) |
+| `FEAT-PLAN-001` (DMS 2015 3D Massing) | `ENAB-005`, `ENAB-015` | `DATA-001`, `DATA-003` | `RES-006`, `RES-008` | `DEC-003` (Client-side Three.js) |
+| `FEAT-SPAT-001` (Site Assembly Studio) | `ENAB-005`, `ENAB-006` | `DATA-001`, `DATA-003`, `DATA-005` | None | `DEC-004` (Turf.js spatial union) |
+| `FEAT-PROP-001` (Sectional Title Units)| `ENAB-005`, `ENAB-012` | `DATA-004`, `DATA-005` | `RES-004` (**HARD BLOCKER**) | `DEC-005` (Parent erf container) |
+| `FEAT-DEV-001` (Outbound MCP Server) | `ENAB-001`, `ENAB-013` | `DATA-001`, `DATA-002`, `DATA-003` | None | `DEC-006` (Token-metered stdio/SSE) |
+| `FEAT-COLL-001` (Deals CRM & Pipeline)| `ENAB-001`, `ENAB-003`, `ENAB-005` | None (User-generated) | None | `DEC-007` (Firestore tenant isolation) |
+| `FEAT-ENT-001` (Audit Logs & Governance)| `ENAB-001`, `ENAB-014` | None | None | `DEC-008` (Append-only audit stream) |
+
+---
+
+## 3. Fast-Track Independent Work Streams
+
+Features that do **NOT** lie on the critical revenue path and can proceed in parallel without blocking core monetization:
+
+```mermaid
+graph LR
+    subgraph "GIS & Spatial Tools Track"
+        CAP007["CAP-007 Site Assembly"] --> FSPAT01["FEAT-SPAT-001 Assembly Studio UI"]
+        CAP006["CAP-006 3D Massing Engine"] --> FPLAN01["FEAT-PLAN-001 3D Massing UI Polish"]
+    end
+
+    subgraph "Developer Track"
+        CAP014["CAP-014 MCP Core Engine"] --> E013["ENAB-013 API Key Guard"]
+        E013 --> FDEV01["FEAT-DEV-001 MCP Server Release"]
+    end
+
+    subgraph "Data & Analytics Track"
+        DATA007["DATA-007 Flood Vectors"] --> FSPAT02["FEAT-SPAT-002 Climate Screener"]
+        DATA006["DATA-006 HPOZ Vectors"] --> FPLAN02["FEAT-PLAN-002 Heritage Screener"]
+    end
+```
+
+- **3D Massing & Site Assembly UI Polish:** Core math and geometry computation already exist in `ZoningEnvelopeMassingService.ts` and `siteAssemblyService.ts`. UI polish can proceed without waiting for payment gateway integration.
+- **Outbound MCP Server Hardening:** `capewiseMcpServer.ts` is functional; adding API key auth and JSON-RPC tests can run independently of the frontend web application.
+- **Environmental Hazard Screening:** Ingesting provincial floodline vectors (`DATA-007`) and running spatial intersection with parcel bounds is a pure geospatial task decoupled from commercial billing.
+
+---
+
+## 4. Promoted Retention Set & Import Dependencies (added 2026-10-08, Task #27)
+
+Closes the dependency half of `CONFLICT-008` / gap **G-4**: `MS-08` previously had no upstream map because the
+retention items existed only inside `docs/specifications/07-COMMERCIAL-FEATURE-BLUEPRINT.md:353-360`.
+
+| Downstream Target | Source Item (mirror) | Required Technical Enablers | Required External Datasets | Required Research Spikes | Precedent / Gating Decision |
+|---|---|---|---|---|---|
+| `PBI-014` (Deals stage validation) | `RET-01` (`07:355`) | `ENAB-001`, `ENAB-003`, `ENAB-005` | None (user-generated) | `RES-013` | Firestore tenant-isolation pattern of `ENAB-003`; **§2's `DEC-007` label for it is dangling** (`CONFLICT-010` item 7) — cited here by enabler, not by decision ID |
+| `PBI-021` (Project evidence timeline) | `RET-02` (`07:356`) | `ENAB-003`, `ENAB-010` | None | `RES-013` | Authoritative work-object store is **unresolved** (`08:129`) — a decision, not an assumption |
+| `PBI-022` (Reusable analysis templates) | `RET-03` (`07:357`) | `ENAB-005`, `ENAB-017` | `DATA-001`, `DATA-003` | `RES-013` | Must reuse `userPreferences/{uid}` sync (`AGENTS.md` §4), never fork a second preferences model |
+| `PBI-017` (White-label outputs) | `RET-04` (`07:358`) | `ENAB-006`, `ENAB-009` | None | `RES-011` | Already `BLOCKED` behind `PBI-007` in `15-NEXT-WORK-QUEUE.md` §1D |
+| `PBI-023` (Evidence-copilot governance) | `RET-05` (`07:359`) | `ENAB-005`, `ENAB-017` | `DATA-002`, `DATA-003` | `RES-015` | Provenance model D9 + `GATE-12`; PII scrub before any LLM call (`AGENTS.md` §6) |
+| `PBI-024` (Dossier version & change log) | `RET-06` (`07:360`) | `ENAB-007`, `ENAB-014` | None | `RES-020` | Hash = payload match, **never** fact certification (`08:267`) |
+| `PBI-025` (Segment onboarding + sample) | `CFR-003` / `CF-03` (`08:272-279`) | `ENAB-009`, `ENAB-018` | None | `RES-017` | No pricing shown before `RES-011`/`RES-012`; a11y defects owned by `GATE-07`/`GATE-08` |
+
+**Two cross-cutting gates the mirrors make explicit and the map must not route around:**
+
+1. **`RES-005` (merchant evaluation) gates the entire billing spine, therefore every row above indirectly.**
+   `ENAB-004`'s title names two providers but `MS-03` states "`RES-005` must close first"
+   (`10-DELIVERY-WAVES.md` §4 row `MS-03`). `11-RISK-ASSUMPTION-DECISION-REGISTER.md` §3 `DEC-006` marks a dual adapter `APPROVED` — that contradiction is
+   `CONFLICT-011` and is **not resolved by this map**.
+2. **`RES-017` (funnel instrumentation) gates every measurable acceptance criterion above.** With no event
+   taxonomy and no baseline (gap G-1, `10-DELIVERY-WAVES.md` §4.1 gap **G-1**), a "retention" enabler cannot be accepted or
+   rejected on evidence. `MS-08` is therefore mapped, not scheduled.
+
+```mermaid
+graph LR
+    E003["ENAB-003 Tenant Rules"] --> P021["PBI-021 Evidence Timeline"]
+    P019["PBI-019 Multi-Seat Invites"] --> P021
+    P021 --> P022["PBI-022 Analysis Templates"]
+    E005["ENAB-005 Entitlements"] --> P022
+    E017["ENAB-017 Cost Ledger"] --> P022
+    E017 --> P023["PBI-023 Copilot Governance"]
+    P003["PBI-003 Statutory Rates"] --> P023
+    P006["PBI-006 SHA-256 Seal"] --> P024["PBI-024 Version / Change Log"]
+    E014["ENAB-014 Audit Stream"] --> P024
+    P007["PBI-007 Dossier Engine"] --> P025["PBI-025 Segment Onboarding"]
+    E018["ENAB-018 Funnel Ledger"] --> P025
+    R017["RES-017 Event Taxonomy (OPEN)"] -.-> E018
+    R005["RES-005 Merchant Choice (OPEN)"] -.-> E004g["ENAB-004 Payment Engine"]
+    E004g --> E017
+    R013["RES-013 Repeat-Demand Evidence (OPEN)"] -.-> P021
+```
+
+---
+
+## 5. Not Promoted From The Imports — Dependency Reasons (2026-10-08)
+
+Recorded so no future agent re-derives them as new work. Full per-item table: `13-TRACEABILITY-MATRIX.md` §3–§6.
+
+| Import Item | Why it is not on any dependency path yet | Held At |
+|---|---|---|
+| `GROW-01`/`02`/`03`/`04`/`08` (public teasers, calculators, SEO pages) | Public index surface is blocked on the canonical-origin gap (`10-DELIVERY-WAVES.md` §4.1 gap **G-2**) — `capewise.co.za` returned `000`; SEO/OPT IDs are owned by `docs/performance/`, which this task must not edit. | `MS-06`, gap G-2 |
+| `GROW-05`/`GROW-06`, `ENT-04` (watchlists, digests, scheduled monitoring) | **No `CAP-` or `FEAT-` row exists for watchlists/monitoring anywhere in `02` or `03`** — the mirrors call the surface "EXISTING"/"CURRENT/PARTIAL" (`08:130`, `07:333`) but the capability matrix has no record of it. Coverage gap, not a dependency. | `CONFLICT-010` item 8 |
+| `GROW-07` (referral / team invite loop) | Depends on `PBI-019` + `ENAB-003`, and POPIA s.69 marketing-consent design (`08:510`) is unresolved. | `RES-002`, `PBI-019` |
+| `ENT-01` (bulk portfolio screening) | Requires `ENAB-010` durable jobs + `ENAB-017` cost ceilings; "Queue infrastructure requires a measured workload" (`08:364`). No workload measured. | `RES-011`, `ENAB-010` |
+| `ENT-02`/`ENT-03` (commercial REST API + MCP) | `PBI-012`/`ENAB-013` cover the token guard; the *commercial* layer needs `RES-005` closed + `ENAB-017`. Blueprint itself defers: "Auth, scopes, metering first" (`07:442`). | `RES-005`, `ENAB-017` |
+| `ENT-05` (SSO / audit / SLA / recovery) | Already `DEFERRED` in `15-NEXT-WORK-QUEUE.md` §5 (Wave-5 entry criterion unmet); `CONFLICT-002` shows zero accounts exist. | `RES-020` |
+| `ENT-06` (private governed overlays) | Touches tenant isolation and Azure Blob upload paths; requires `ENAB-003` completion + a data-governance decision not taken. | `ENAB-003`, `CAP-019` |
+| `MOAT-01` (amendment/change monitor) | Undefined in its own source — matrix-only ID with no spec, dependencies or buyer (`07:457-475`). Not specifiable. | `RES-018` |
+| `CF-14` (CRM/office connectors) | Source's own gate is "three paying firms request the same connector" (`08:383`); no firms, no requests. | `RES-019` |
+| `CF-16` (professional-review handoff) | Legality of a referral/coordination fee is unstated even by the source (`08:401`) and its citation is defective (`08:403-404`). | `RES-014` |
+| `CF-13`/`Old REV-05` (pending conveyancing) | Both Tier 4 sources defer it for want of any verified feed (`08:149`, `07:555`). | `RES-016` |
+
+---
+*End of Document 09 — System Dependency Map*

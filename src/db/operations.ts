@@ -12,6 +12,9 @@
  *   - CRUD for property notes and field observations (SQL + Firestore)
  *   - CRM/property-lead record creation and queries
  *   - Graceful no-op fallback when SQL is not active
+ *   - Read-side ownership scoping via RequesterScope/applyRequesterScope
+ *     (Phase C): getters take a verified scope and filter rows by owner
+ *     uid unless the requester is super_admin
  *
  * ARCHITECTURE ROLE:
  *   Data-access layer binding Drizzle ORM to feature workflows.
@@ -19,6 +22,7 @@
  * KEY ELEMENTS:
  *   - isSqlActive(), syncUser, getPropertyNotes
  *   - Field observation + property-lead helpers (Firestore mirror)
+ *   - RequesterScope, applyRequesterScope (ownership filter)
  *
  * DEPENDENCIES:
  *   - ./index (sqlDb), ./schema (sqlSchema)
@@ -32,6 +36,9 @@
  *
  * CHANGE NOTES:
  *   - SQL gated by process.env.SQL_HOST.
+ *   - Phase C (Task 1): getPropertyNotes/getFieldObservations/getPropertyLeads
+ *     take a required RequesterScope third arg and filter SQL + Firestore
+ *     return paths by owner uid (super_admin bypass); catch->[] unchanged.
  *
  * AI AGENT NOTES:
  *   - Keep fallback paths in sync with SQL behavior.
@@ -45,6 +52,19 @@ import { eq, desc } from 'drizzle-orm';
 const isSqlActive = () => {
   return !!process.env.SQL_HOST;
 };
+
+// Phase C (Task 1): verified requester scope for read-side ownership.
+// super_admin sees all rows; everyone else sees only rows stamped with
+// their own uid. Deny-by-default: rows with an empty userUid never match.
+export interface RequesterScope {
+  uid: string;
+  isSuperAdmin: boolean;
+}
+
+export function applyRequesterScope<T extends { userUid?: string | null }>(rows: T[], scope: RequesterScope): T[] {
+  if (scope.isSuperAdmin) return rows;
+  return rows.filter((row) => (row.userUid || '') === scope.uid);
+}
 
 // 1. Sync Firebase UID and email user to SQL DB
 export async function syncUser(uid: string, email: string, firestoreDb: any) {
@@ -82,7 +102,7 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
 }
 
 // 2. Fetch Property Notes (Keep-like notes)
-export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
+export async function getPropertyNotes(propertyId: string, firestoreDb: any, scope: RequesterScope) {
   
   if (isSqlActive()) {
     try {
@@ -103,8 +123,8 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
       .innerJoin(sqlSchema.users, eq(sqlSchema.propertyNotes.userId, sqlSchema.users.id))
       .where(eq(sqlSchema.propertyNotes.propertyId, propertyId))
       .orderBy(desc(sqlSchema.propertyNotes.isPinned), desc(sqlSchema.propertyNotes.createdAt));
-      
-      return results;
+       
+      return applyRequesterScope(results, scope);
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to load notes from SQL, falling back to Firestore:', sqlErr);
     }
@@ -140,7 +160,7 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any) {
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
 
-    return notes;
+    return applyRequesterScope(notes, scope);
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Firestore fallback failed for loading notes:', fsErr);
     return [];
@@ -259,7 +279,7 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
 }
 
 // 5. Fetch Field Observations
-export async function getFieldObservations(propertyId: string, firestoreDb: any) {
+export async function getFieldObservations(propertyId: string, firestoreDb: any, scope: RequesterScope) {
 
   if (isSqlActive()) {
     try {
@@ -279,7 +299,7 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
       .where(eq(sqlSchema.fieldObservations.propertyId, propertyId))
       .orderBy(desc(sqlSchema.fieldObservations.createdAt));
 
-      return results;
+      return applyRequesterScope(results, scope);
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed loading observations from SQL, using Firestore fallback:', sqlErr);
     }
@@ -308,7 +328,7 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any)
     });
 
     results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    return results;
+    return applyRequesterScope(results, scope);
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Firestore fallback failed for observations:', fsErr);
     return [];
@@ -390,7 +410,7 @@ export async function saveFieldObservation(
 }
 
 // 7. Fetch Property CRM Leads
-export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
+export async function getPropertyLeads(propertyId: string, firestoreDb: any, scope: RequesterScope) {
 
   if (isSqlActive()) {
     try {
@@ -411,7 +431,7 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
       .where(eq(sqlSchema.propertyLeads.propertyId, propertyId))
       .orderBy(desc(sqlSchema.propertyLeads.createdAt));
 
-      return results;
+      return applyRequesterScope(results, scope);
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed fetching leads from SQL, using Firestore:', sqlErr);
     }
@@ -441,7 +461,7 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any) {
     });
 
     results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    return results;
+    return applyRequesterScope(results, scope);
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Firestore fallback failed for leads:', fsErr);
     return [];

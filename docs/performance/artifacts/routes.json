@@ -1,0 +1,10 @@
+[
+ {"id":"PAGE-001","route":"/","label":"Landing (public marketing + live GIS proof card)","auth":"public","role":"guest","dynamic":false,"dataSource":"none (client render) + /api/planning/* for proof card","interaction":"scroll / hero map paint","url":"http://127.0.0.1:4173/"},
+ {"id":"PAGE-002","route":"/sign-in","label":"Sign in","auth":"public","role":"guest","dynamic":false,"dataSource":"Firebase Auth","interaction":"form submit","url":"http://127.0.0.1:4173/sign-in"},
+ {"id":"PAGE-003","route":"/sign-up","label":"Sign up","auth":"public","role":"guest","dynamic":false,"dataSource":"Firebase Auth","interaction":"form submit","url":"http://127.0.0.1:4173/sign-up"},
+ {"id":"PAGE-004","route":"/register-tenant","label":"Public tenant registration","auth":"public","role":"guest","dynamic":false,"dataSource":"/api/register-tenant","interaction":"multi-step form","url":"http://127.0.0.1:4173/register-tenant"},
+ {"id":"PAGE-005","route":"/sources","label":"Public data catalogue","auth":"public","role":"guest","dynamic":false,"dataSource":"/api/source-catalog","interaction":"debounced search","url":"http://127.0.0.1:4173/sources"},
+ {"id":"PAGE-006","route":"/app/map","label":"Map workstation (guest-reachable)","auth":"public-by-D-01","role":"guest","dynamic":false,"dataSource":"tiles + CoCT ArcGIS + IndexedDB cache","interaction":"pan/zoom/vector pick","url":"http://127.0.0.1:4173/app/map"},
+ {"id":"PAGE-007","route":"/sources/C0160000000000","label":"Source detail (fixture id, may be empty state)","auth":"public","role":"guest","dynamic":true,"dataSource":"/api/source-catalog/:id","interaction":"read","url":"http://127.0.0.1:4173/sources/C0160000000000"},
+ {"id":"PAGE-008","route":"/definitely-not-a-route","label":"Unmatched route / fallback","auth":"public","role":"guest","dynamic":false,"dataSource":"none","interaction":"read","url":"http://127.0.0.1:4173/definitely-not-a-route"}
+]

@@ -177,7 +177,10 @@ const LAYER_META: Array<{
 
 // ── Main Component ───────────────────────────────────────────────────────────
 export const HeroSection: React.FC = () => {
-  const [scene, setScene] = React.useState<SceneKind>("undecided");
+  const [scene, setScene] = React.useState<SceneKind>(() => {
+    if (typeof window === "undefined") return "fallback";
+    return decideScene();
+  });
   const [activePointId, setActivePointId] = React.useState<string | null>(null);
   const [spatialMode, setSpatialMode] = React.useState<SpatialStageMode>("district");
   const [mapReady, setMapReady] = React.useState(false);
@@ -195,25 +198,11 @@ export const HeroSection: React.FC = () => {
   const [sandboxNear, setSandboxNear] = React.useState(false);
   const sandboxRef = React.useRef<HTMLDivElement | null>(null);
 
-  // Perf (2026-09-16): resolve the WebGL scene on the first idle frame — not
-  // synchronously after paint — so the ~400kB MapLibre chunk + tile fetches
-  // never contend with FCP/LCP. Timeout keeps it bounded on busy main threads.
   React.useEffect(() => {
-    if (typeof window === "undefined") {
-      setScene("fallback");
-      return;
+    if (typeof window !== "undefined") {
+      const resolved = decideScene();
+      if (resolved !== scene) setScene(resolved);
     }
-    const decide = () => setScene(decideScene());
-    if ("requestIdleCallback" in window) {
-      const handle = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(decide, { timeout: 1500 });
-      return () => {
-        if ("cancelIdleCallback" in window) {
-          (window as unknown as { cancelIdleCallback: (h: number) => void }).cancelIdleCallback(handle);
-        }
-      };
-    }
-    const timer = setTimeout(decide, 300);
-    return () => clearTimeout(timer);
   }, []);
 
   React.useEffect(() => {

@@ -41,7 +41,6 @@
  * ============================================================
  */
 import { ErfRecord } from '@/hooks/useErfSearch';
-import { formatSyntheticSg26 } from '@/types/domain';
 import * as turf from '@turf/turf';
 
 export interface MunicipalAreaCode {
@@ -226,8 +225,9 @@ export function searchMunicipalAreas(query: string): MunicipalAreaCode[] {
 }
 
 /**
- * Generates synthetic high-fidelity ErfRecord for direct navigation when a user searches
- * specific ERF numbers in Cape Town (e.g. Erf 1234 Sea Point).
+ * Generates a synthetic ErfRecord for direct ERF-number navigation when no live
+ * cadastral record exists. The record is a navigation affordance, not a real
+ * parcel lookup — synthetic status tags and provenance fields make that explicit.
  */
 export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): ErfRecord {
   // Find matching area code or default to City Bowl
@@ -266,7 +266,6 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): E
 
   const areaSizeSqm = 450 + (erfInt % 1200);
   const valuationZar = Math.round((targetArea.avgLandValueZar * (0.6 + (erfInt % 100) / 100)) / 100000) * 100000;
-  const syntheticSg26 = formatSyntheticSg26(erfNum, targetArea.suburb);
 
   return {
     id: `erf-direct-${erfNum}`,
@@ -276,18 +275,16 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): E
     address: `Erf ${erfNum}, ${targetArea.suburb}, Cape Town (${targetArea.code})`,
     center: { lat, lng },
     geometry: parcelGeometry,
-    sg26Code: syntheticSg26,
     parcelFeature: {
       type: "Feature",
       geometry: parcelGeometry,
       properties: {
         OBJECTID: erfInt,
         ERF_NMBR: erfNum,
-        Town_name: targetArea.suburb,
-        SG26_CODE: syntheticSg26
+        Town_name: targetArea.suburb
       }
     },
-    status: 'statutory_verified',
+    status: 'synthetic',
     zoning: targetArea.primaryZoning,
     lastValuation: valuationZar,
     landValue: Math.round(valuationZar * 0.45),
@@ -297,13 +294,13 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): E
     valuationSource: 'City of Cape Town General Valuation 2023',
     municipality: 'City of Cape Town',
     provenance: {
-      sourceId: 'cct-statutory-erf-registry',
-      sourceName: 'CoCT General Valuation & Cadastral Roll',
+      sourceId: 'synthetic-erf-registry',
+      sourceName: 'Synthetic navigation placeholder',
       recordId: `ERF-${erfNum}`,
       geometryType: 'Polygon',
       fetchedAt: new Date().toISOString(),
-      verifiedAt: new Date().toISOString(),
-      verificationStatus: 'CoCT Cadastral Verified',
+      verifiedAt: null,
+      verificationStatus: 'synthetic_estimated',
       displayMode: 'Vector Polygon'
     }
   };
