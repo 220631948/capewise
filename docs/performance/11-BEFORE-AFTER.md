@@ -1,10 +1,17 @@
 <!--
 FILE: docs/performance/11-BEFORE-AFTER.md
 PURPOSE: Comprehensive before-and-after comparison of the CapeWise web application across Performance, Accessibility, Best Practices, SEO, and Core Web Vitals.
-LAST-VERIFIED: 2026-10-08 for §1b, §3's corrections and §4; §1 and §2 are the 2026-10-07 snapshot kept as a
-  record and are superseded by §1b wherever they conflict. Source of record: the 22 baseline reports under
-  `docs/performance/artifacts-baseline/` paired with the 22 after reports under `docs/performance/artifacts/`.
+LAST-VERIFIED: 2026-10-08 for §1b, §3's corrections, §4 and the hero-readiness addition at the end; §1 and §2 are the
+  2026-10-07 snapshot kept as a record and are superseded by §1b wherever they conflict. Source of record: the 22
+  baseline reports under `docs/performance/artifacts-baseline/` paired with the 22 after reports under
+  `docs/performance/artifacts/`.
 CHANGE NOTES:
+  - 2026-10-08 (hero readiness): added a **behavioural** before/after section for OPT-059 / PERF-029 at the end of the
+    file. It is explicitly not a Core Web Vitals row: no Lighthouse run was repeated, so no category score or CWV delta
+    is claimed. The numbers are live MapLibre state from a same-tree two-build A/B
+    (`artifacts/hero-map/ab36-pair.json`, corroborated by `ab35-verify.json`), and they carry their own bounds —
+    `loaded()`/`isStyleLoaded()` still false, `onReady` inferred rather than measured, added requests uncaptured, the
+    deployed origin not re-probed with the fixed build. No §1–§4 number was altered.
   - 2026-10-08 (§1b): §2's row labels and §3's scorecard are corrected against their own source reports.
     All 22 §2 cells are faithful copies — the defect is upstream. 28 of the 44 reports requested an `/app/*`
     route and landed on `/sign-in` IN BOTH PASSES, so seven "route" rows never measured a route; §3's SEO row
@@ -311,3 +318,53 @@ for this change for the same reason: the measured effect is a count, not a score
 
 **Gates run:** `npx tsc --noEmit` 0 errors · `npx eslint "src/" --quiet` exit 0 · `npm run test:quality`
 `SUMMARY passed=40 failed=0` · `npm run security:scan` `no leaks found`.
+
+## Dated addition — landing hero readiness (2026-10-08, OPT-059 / PERF-029)
+
+**This row is a behavioural/correctness metric, not a Core Web Vitals one.** It is recorded here because §1–§3 of this
+file are metric-shaped and there is no honest place for a dead-shipped-feature result inside a score table. **No
+Lighthouse run was repeated for this change, so no Performance / Accessibility / Best Practices / SEO score delta and
+no LCP/CLS/INP delta is claimed for it** — the before/after below is live MapLibre state read from the running `map`
+object.
+
+A/B on two production builds of the **same working tree** (`trunk 6f4e940253`, worktree
+`/home/mr/Desktop/capewise-ab36-pair`), differing in exactly one file, `src/components/landing/TerrainHeroMap.tsx`
+(+22/−2), served by `vite preview`; chromium headless, viewport 1440×900, deviceScaleFactor 1; read-only React-fiber
+probe of the live `map` at 14 s and 30 s — **identical at both timestamps** — recorded in
+`docs/performance/artifacts/hero-map/ab36-pair.json` and corroborated by `ab35-verify.json` (an independent later read
+of the final code).
+
+| Behavioural measure (`/`, map scene, desktop) | Before | After | Result |
+|---|---|---|---|
+| `map.getTerrain()` | `null` | `{"source":"demotiles-terrain","ex":0.8}` | **VALIDATED** — terrain applied |
+| `hero-analysis-ring-fill` / `-stroke` | MISSING / MISSING | `(unset=visible)` / `(unset=visible)` | **VALIDATED** — ring layers created |
+| camera | z 10.8, pitch 60, `[18.4241,-33.82]` (`INITIAL_CAMERA`, never settled) | z 14, pitch 55, `[18.4241,-33.9249]` (`SETTLE_CAMERA`) | **VALIDATED** — choreography runs |
+| six overlay layers (`hillshade`, buildings, parcels ×2, flows, labels) | all `(unset=visible)` | all `(unset=visible)` | unchanged — nothing hidden, no visual regression to "win" |
+| nine `aria-pressed` values | `F,F,F,F,T,T,T,T,T` | the same nine values | **no a11y state regression** |
+| `The source image could not be decoded` console lines | 0 | 0 | unchanged (the deployed-desktop case is PERF-025/OPT-055, still open) |
+| canvas | 1440×2231 | 1440×2231 | unchanged |
+| `map.loaded()` / `map.isStyleLoaded()` | false / false | **false / false** | **NOT fixed — see bound below** |
+
+**The bound that must travel with these numbers.** The change does **not** make the style load. Whole-style readiness
+is unreachable for this style at this camera, so the fix removed the hero's *dependency* on `load` / `loaded()` /
+`isStyleLoaded()`: the gate is now `getLayer('hero-labels')` plus `isSourceLoaded()` for the two geojson sources the
+side effects actually consume, registered on `load` + `styledata` + `sourcedata` and made idempotent by a ref that
+detaches all three listeners before running. Any wording such as "`load` now fires" or "`loaded()` is now true" is
+false. `onReady` firing is an **inference** from the ready body demonstrably reaching its last statement, not a
+measurement — nothing counts the callback.
+
+**Not measured, and therefore not claimed:** the traffic the restored layers add (`ab36-pair.json` records
+`requests.total: 0` on both sides, so that capture collected no request data — `perf-matrix.mjs` `requestsByHost` for
+PAGE-001 desktop ×3 is outstanding, and PERF-027's Lighthouse-400-vs-Playwright-0 conflict stays UNRESOLVED), and any
+re-probe of the **deployed** origin with the fixed build (the live site still serves the unfixed bundle; ab31 proved
+the defect there, not this fix). The screenshot pair exists — `.qa/ab36-before.png` / `.qa/ab36-after.png`, 823 kB /
+816 kB — and stays in the gitignored `.qa/` tree rather than being committed. `hero-inspected-point` reads MISSING on
+both sides because it is created only by a click, which the probe never performs: unexercised, not a pass or a fail.
+
+**Cause** `map.on('load')` is never delivered for this style, so every side effect inside it was dead — a shipped
+feature that did not run for real desktop users. **Fix** content-specific readiness gate in
+`src/components/landing/TerrainHeroMap.tsx`. Full evidence and rejected remediation: `06` §PERF-029, `09` §OPT-059.
+
+**Gates run:** `npx tsc --noEmit` exit 0 · `npx eslint src/components/landing/TerrainHeroMap.tsx --quiet` exit 0 ·
+`npm run test:quality` `SUMMARY passed=40 failed=0` · `npm run security:scan` `no leaks found` · `git diff --check`
+clean.
