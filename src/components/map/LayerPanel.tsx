@@ -189,7 +189,11 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         </div>
       </div>
       <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
-      <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
+      <span
+        className="flex items-center min-h-[44px] min-w-[48px]"
+        role="presentation"
+        onClick={(e) => e.stopPropagation()}
+      >
       <input
         id={`layer-opacity-control-${id}`}
         name={`layer-opacity-control-${id}`}
@@ -720,7 +724,11 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 {isActive && (
                   <>
                     <label htmlFor={`layer-active-opacity-${layer.id}`} className="sr-only">{`Adjust opacity for ${layer.name || layer.id}`}</label>
-                    <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
+                    <span
+                      className="flex items-center min-h-[44px]"
+                      role="presentation"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                     <input
                       id={`layer-active-opacity-${layer.id}`}
                       name={`layer-active-opacity-${layer.id}`}

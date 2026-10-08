@@ -660,7 +660,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   return (
     <div className={cn("fixed inset-y-0 right-0 w-full md:relative md:w-full bg-surface-50 flex flex-col h-full z-20 outline-none shadow-xl md:shadow-none overflow-hidden", className)}>
       <div className="md:hidden w-full h-5 flex items-center justify-center shrink-0 pt-2">
-        <div className="w-10 h-1.5 bg-surface-200 rounded-full cursor-pointer hover:bg-surface-300" onClick={() => setIsOpen(false)} />
+        <button
+          type="button"
+          aria-label="Collapse drawer"
+          className="w-10 h-1.5 bg-surface-200 rounded-full cursor-pointer hover:bg-surface-300 border-0 p-0 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          onClick={() => setIsOpen(false)}
+        />
       </div>
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
         <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2">
