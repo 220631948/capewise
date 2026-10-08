@@ -8,6 +8,21 @@ LAST-VERIFIED: 2026-10-08. Measurement evidence: artifacts/diagnostics/{metrics.
   src/main.tsx, src/App.tsx, src/contexts/*, src/hooks/*, src/components/landing/*, src/registry/*,
   src/pages/app/MapPage.tsx, vite.config.ts, index.html, dist/index.html, public/sw.js.
 CHANGE NOTES:
+  - 2026-10-08 (PERF-029 **Step 2 IMPLEMENTED + VALIDATED**, and the first Step-2 attempt falsified): the hero's
+    `map.on('load')` gate in `TerrainHeroMap.tsx:450-511` is now an idempotent `runReadySideEffects()` on `load` +
+    `styledata` + `sourcedata`, opened only by a content-specific predicate (`getLayer('hero-labels')` plus
+    `isSourceLoaded` for `hero-parcels`/`hero-flows`). Measured on a **same-tree** before/after pair
+    (`artifacts/hero-map/ab36-pair.json`, two builds of one tree differing only in that file): `getTerrain()`
+    `null` → `{source:'demotiles-terrain',exaggeration:0.8}`, `hero-analysis-ring-fill`/`-stroke` MISSING → visible,
+    camera `INITIAL_CAMERA` z10.8 → `SETTLE_CAMERA` z14/pitch 55/`[18.4241,-33.9249]`, identical at 14 s and 30 s, with
+    the six overlay layers and all nine `aria-pressed` values unchanged. **Withdrawn as the remediation:** the
+    `isStyleLoaded()`+`styledata` gate this section and `09` first proposed *measured dead* (terrain null, ring MISSING,
+    z10.8 at 30 s) because the app's style never completes at the shipped camera. **Bounds kept loud:** `map.loaded()`
+    and `isStyleLoaded()` are still false at 30 s on both sides — the change removes the dependency, it does not fix
+    readiness; `onReady` is an INFERENCE from the ready body completing, not a measurement; the pair's
+    `requests.total` is 0 on both sides so the added traffic is unmeasured; and the deployed origin has not been
+    re-probed with the fixed build. OPT-058/PERF-028 is genuinely unblocked. Nothing here closes OPT-055/PERF-025,
+    PERF-027's 400-vs-0 conflict, or `INITIAL_CAMERA.pitch: 62` (still clamped to 60, still dead).
   - 2026-10-08 (PERF-027 root cause UPGRADED HYPOTHESIS → FACT, and two of my own claims corrected): the `demotiles`
     half is a wrong-key defect in our own source — `TerrainHeroMap.tsx:326-330` passes a tileJSON **document** as a
     `tiles:` template, so no `{z}/{x}/{y}` substitution happens and the page requests one 641-byte JSON 400 times;
@@ -117,7 +132,7 @@ have never been measured, and this file does not pretend otherwise.
 | PERF-026 | `/sources/:sourceId` sits 0.004 below the CLS "poor" boundary on mobile, reproducibly, and was never baselined | rendering stability | 007 | P2 | MEASURED (2/2 runs agree) — **cause UNATTRIBUTED** |
 | PERF-027 | The landing hero's desktop request count is dominated by Esri tiles because its map canvas is **2.5× the viewport**; the `demotiles` half of that count **did not reproduce** and the DEM source is inert | network/asset efficiency | 001 desktop (map scene only — `decideScene` gives mobile the fallback) | P2 | **A/B DONE 2026-10-08: `demotiles` mechanism WITHDRAWN, 400-vs-0 conflict UNRESOLVED; canvas 1440×2231 is the measured driver. Neither DEM variant shipped — see section** |
 | PERF-028 | The hero's layer-visibility effect compares toggle ids against MapLibre layer ids, so the sets never intersect: **measured** — all six layers are visible at rest, and the **first** toggle click sets **all six** to `visibility: none` while `aria-pressed` still reports the unclicked toggles as on | rendering correctness **+ a11y state (measured)** | 001 desktop (map scene) | **P1** | **MEASURED 2026-10-08** (`docs/performance/artifacts/hero-map/ab29-interact.json`, live `getLayoutProperty` read at each click) + code read (`TerrainHeroMap.tsx:498-511`, `heroCanvasTypes.ts:61`). The earlier "pinned to `visibility: none`" wording in this row was **wrong at rest and is retracted** — see section |
-| PERF-029 | The landing hero's `map.on('load')` never fires: the tile-based sources stay not-loaded, terrain is null, the analysis-ring layers do not exist, the camera never settles and `onReady` is never called — so the hero's shipped interactions are dead | rendering correctness / **dead shipped feature** | 001 desktop (map scene) | **P1** | **STEP 1 DONE 2026-10-08 (Arms A + B RAN)** — bisect on a 120-line no-app MapLibre page (`ab32-arms.json`, `ab33-demgate.json`): control `load` 279 ms; **ESRI rasters alone fire `load` at 6.35 s**; **any arm containing the `raster-dem` never fires `load`, even with `loaded()`/`isStyleLoaded()` both `true` at 14 s and 30 s**; the DEM key (`tiles.json` vs `{z}/{x}/{y}`) makes **no** difference to `load` (3rd confirmation of OPT-057's rejection); at the shipped camera the tile set explodes (686 ESRI + 237–347 demotiles requests, labels+DEM still unloaded @14 s) where the flat camera needs 174. Also reproduced on the deployed origin (`ab31-arms-run1-deployed.json`) and headed (`armB: RAN`), so it is neither a headless nor a preview artifact. **Bound: my built page cannot load the MapLibre worker (`Worker failed to load`, every arm; the app logs zero errors), which is why the harness conclusion is stated as mechanism-candidate, not as the app's proven root cause** |
+| PERF-029 | The landing hero's `map.on('load')` never fires: the tile-based sources stay not-loaded, terrain is null, the analysis-ring layers do not exist, the camera never settles and `onReady` is never called — so the hero's shipped interactions are dead | rendering correctness / **dead shipped feature** | 001 desktop (map scene) | **P1** | **STEP 2 VALIDATED 2026-10-08 16:20 SAST** — the fix is one file (`TerrainHeroMap.tsx`, +22/−2) and it was measured on a **same-tree before/after pair** (`ab36-pair.json`: two production builds of one tree differing only in that file, both probed at 14 s and 30 s). BEFORE: `terrain null`, `hero-analysis-ring-fill`/`-stroke` **MISSING**, camera `INITIAL_CAMERA` z10.8 / pitch 60 / `[18.4241,-33.82]`. AFTER: `terrain {"source":"demotiles-terrain","ex":0.8}`, both ring layers `(unset=visible)`, camera **z14 / pitch 55 / `[18.4241,-33.9249]`** (= `SETTLE_CAMERA`, so the settle ran), stable 14 s→30 s, six overlay layers and all nine `aria-pressed` values byte-identical, 0 decode-failure lines. **Honest bound: `map.loaded()` and `isStyleLoaded()` are still `false` at 30 s on both sides** — this change removes the hero's *dependency* on those two flags, it does not fix whole-style readiness, and no wording here may say "load now fires". Prior: **STEP 1 DONE 2026-10-08 (Arms A + B RAN)** — bisect on a 120-line no-app MapLibre page (`ab32-arms.json`, `ab33-demgate.json`): control `load` 279 ms; **ESRI rasters alone fire `load` at 6.35 s**; **any arm containing the `raster-dem` never fires `load`, even with `loaded()`/`isStyleLoaded()` both `true` at 14 s and 30 s**; the DEM key (`tiles.json` vs `{z}/{x}/{y}`) makes **no** difference to `load` (3rd confirmation of OPT-057's rejection); at the shipped camera the tile set explodes (686 ESRI + 237–347 demotiles requests, labels+DEM still unloaded @14 s) where the flat camera needs 174. Also reproduced on the deployed origin (`ab31-arms-run1-deployed.json`) and headed (`armB: RAN`), so it is neither a headless nor a preview artifact. **Bound: my built page cannot load the MapLibre worker (`Worker failed to load`, every arm; the app logs zero errors), which is why the harness conclusion is stated as mechanism-candidate, not as the app's proven root cause** |
 
 ---
 
@@ -971,16 +986,103 @@ choreography, and `onReady` never fires.** That is a P1 correctness defect on th
 artifact, and it outranks every request-count question on this route. The remediation is now named in `09` OPT-059
 Step 2: gate the hero's ready path on `isStyleLoaded()`/`loaded()` with `styledata` as the trigger instead of `load`
 alone, and stop making a shipped feature depend on an event that this evidence shows is not reliably delivered.
+**That named remediation was itself falsified by measurement on the same day and replaced — see the Step 2 block
+below. Read it as the superseded first attempt, not as the plan.**
 
 
 **Why this is P1 and sits above OPT-058 in the dependency order.** OPT-058's toggle mapping cannot be *verified* while
 `load` never fires: the layers a corrected toggle would address are the same layers whose styling never gets applied,
 and `hero-analysis-ring-fill` does not exist at all — the Analysis toggle has nothing to toggle. Fixing the vocabulary
-without resolving this produces a control that is correctly wired to a dead feature.
+without resolving this produces a control that is correctly wired to a dead feature. **Closed 2026-10-08 16:20 SAST:
+the ring layers now exist on the live map (Step 2 below), so OPT-058 is genuinely unblocked rather than
+provisionally unblocked as it was at 15:14.**
+
+**OPT-059 Step 2 — implemented and measured (2026-10-08 16:20 SAST). Status: VALIDATED for the readiness effect; the
+request-cost and deployed-origin halves of its DoD are NOT met (see bounds).** One file changed,
+`src/components/landing/TerrainHeroMap.tsx`, **+22/−2**. The single `map.on('load', …)` gate is replaced by an
+idempotent `runReadySideEffects()` registered on `load`, `styledata` **and** `sourcedata`, which runs only when a
+content-specific predicate passes (`TerrainHeroMap.tsx:450-452`, registration `:509-511`):
+
+```
+const HERO_GEOJSON_SOURCES = ['hero-parcels', 'hero-flows'];
+const heroContentReady = () =>
+  !!map.getLayer('hero-labels') && HERO_GEOJSON_SOURCES.every((id) => map.isSourceLoaded(id));
+```
+
+`runReadySideEffects()` returns early while the predicate is false or `isReadyRef.current` is set; when it does run it
+`map.off`s its own three listeners **before** executing, then performs exactly the body that was already inside
+`load` — `setTerrain`, `setAnalysisRing(heroSceneData.rings)`, `isReadyRef.current = true`, `onReady?.()`, the canvas
+click handler, the `prefersReducedMotion`-gated `easeTo` — so no new behaviour ships and nothing was moved outside the
+ready body. The predicate is content-specific on purpose: `getLayer('hero-labels')` because the ring layers are
+inserted with `beforeId: 'hero-labels'`, and the two geojson sources because they are the sources the side effects
+consume and ab30/ab31 measured them loaded (by 4 s and 14 s) while the raster family never completes.
+
+**The first Step-2 attempt was gated on whole-style readiness and it measured dead.** `isStyleLoaded()` + `styledata`
+gave `terrain=null`, ring MISSING, zoom 10.8 at 30 s: the app's style never completes at the shipped camera, so that
+gate — which `09` proposed and which this section recommended above — could not open. That is the falsification, and
+the per-source gate replaced it. Neither gate is a timer, so the prohibited non-fix below is still respected.
+
+| Live `map` read by the read-only fiber probe (chromium headless, viewport 1440×900, deviceScaleFactor 1, production builds served by `vite preview`; read at 14 s **and** 30 s, identical at both) | BEFORE (`ab36-pair.json` → `variants.before`) | AFTER (`ab36-pair.json` → `variants.after`, agreeing with `ab35-verify.json`) |
+|---|---|---|
+| `getTerrain()` | `null` | `{"source":"demotiles-terrain","ex":0.8}` |
+| `hero-analysis-ring-fill` / `hero-analysis-ring-stroke` | **MISSING / MISSING** | `(unset=visible)` / `(unset=visible)` |
+| camera | z **10.8**, pitch 60, `[18.4241,-33.82]` = `INITIAL_CAMERA` (never settled) | z **14**, pitch 55, `[18.4241,-33.9249]` = `SETTLE_CAMERA` (the settle ran) |
+| `map.loaded()` / `map.isStyleLoaded()` | false / false | **false / false — NOT fixed** |
+| six overlay layers (`hillshade`, `hero-buildings-fill`, `hero-parcels-fill`, `hero-parcels-stroke`, `hero-flow-lines`, `hero-labels`) | all `(unset=visible)` | all `(unset=visible)` — unchanged, nothing hidden |
+| `hero-inspected-point` | MISSING | MISSING — it is created only by a click and the probe does not click, so this row is evidence about nothing |
+| `aria-pressed`, nine buttons | `FY20=false, C3=false, SR1=false, Macro Orbit=false, District Massing=true, Buildings 3D=true, Parcels=true, Analysis=true, Data Flows=true` | the same nine values, unchanged |
+| canvas | 1440×2231 | 1440×2231 |
+| `The source image could not be decoded` console lines | 0 | **0** |
+| entry chunk | `assets/index-CirozJ6Q.js` | `assets/index-DgF8y6qE.js` (build tails `✓ built in 3.00s` / `2.88s`) |
+
+The before/after columns above are the **same-tree pair**: both builds come from one working tree (`trunk 6f4e940253`,
+worktree `/home/mr/Desktop/capewise-ab36-pair`) and differ in exactly this one file, which is what makes the pair
+attributable — the earlier `ab30`/`ab31` before-state was a different build and is superseded here as the "before"
+column for this comparison. `.qa/ab35-verify.json` is a separate later read of the final code on the main tree and
+agrees with the AFTER column on every row it records (its `outDir` is `.qa/ab34/after`, so it is not part of the
+`ab36` pair); `ab36` additionally carries the BEFORE column. The screenshot pair
+`.qa/ab36-before.png` / `.qa/ab36-after.png` (823 kB / 816 kB) stays in the gitignored `.qa/` tree by campaign rule —
+enormous binaries are not committed without a reason — and `hero-map/README.md` records where to find it.
+
+**Bounds on Step 2 — stated, not hidden.**
+
+- **`map.loaded()` and `map.isStyleLoaded()` remain `false` at 30 s on both sides.** The change does not make the
+  style complete and must never be worded as "load now fires" or "`loaded()` is now true": it removes the hero's
+  *dependency* on those two flags. Whether `load` itself ever fires in the app is still not measured.
+- `onReady` firing is an **INFERENCE, not a measurement.** No artifact counts the callback. The inference is: the
+  scheduled `easeTo` is the last statement of the ready body and the camera demonstrably reached `SETTLE_CAMERA`, and
+  `onReady?.()` precedes it in the same synchronous block. That is strong, but it is a code position plus a measured
+  runtime effect, not an observation of the callback. The probe also records zoom/pitch/center only — `bearing` (0 in
+  `SETTLE_CAMERA`) was never read.
+- **No request-count evidence comes from the pair.** `requests.total` is `0` on both sides, i.e. this capture recorded
+  no requests, so the restored layers' traffic cost is unmeasured and OPT-059's "added request count measured and
+  reported" DoD item is **not met**. `scripts/qa/perf-matrix.mjs` `requestsByHost` for PAGE-001 desktop ×3 remains
+  outstanding, and PERF-027's Lighthouse-400-vs-Playwright-0 conflict stays **UNRESOLVED**.
+- **The deployed origin has not been re-probed with the fixed build.** `ab31-arms-run1-deployed.json` proved the defect
+  live; the live site still serves the unfixed bundle as of this entry, so "users are fixed" is not a claim this file
+  can make yet.
+- The Step-1 harness bound is carried forward unchanged: every arm of the built bisect page logs
+  `Worker failed to load. Check that the worker URL is correct.` while the app logs zero MapLibre errors, so the Step-1
+  conclusion remains a **mechanism candidate, not the app's proven root cause**. Step 2 is correct under either
+  explanation, because a per-source content gate does not care which of the two mechanisms starved `load`.
+- **Still open, not closed by this change:** OPT-055/PERF-025 — the `demotiles-terrain` `tiles: […tiles.json]` key, now
+  *named* as the cause of the decode errors, is a separate unfixed defect (this probe ran on a preview origin and
+  logged 0 decode lines, which does not clear the deployed-desktop case); `INITIAL_CAMERA.pitch: 62` is still clamped
+  to 60 by MapLibre and remains a dead declared value, deliberately left out of scope here; OPT-058/PERF-028 is
+  unblocked and being worked separately.
+
+**Gates run on the final code:** `npx tsc --noEmit` exit 0 · `npx eslint src/components/landing/TerrainHeroMap.tsx
+--quiet` exit 0 · `npm run test:quality` `SUMMARY passed=40 failed=0` · `npm run security:scan` gitleaks, no leaks
+found · `git diff --check` clean. **No accessibility regression:** nothing hidden, no label/focus/state semantics
+changed — all six overlay layers remain visible and the nine `aria-pressed` values are identical before and after.
+**No SEO-relevant surface touched.** NOT RUN: any Lighthouse re-run (no CWV or category delta is claimed anywhere in
+this block), and the deployed-origin re-probe named above.
 
 **Prohibited non-fix:** swapping `map.on('load')` for `map.once('render')`/`setTimeout`, or calling `setTerrain`
 before the source is loaded. That silences the symptom and can produce a blank or frozen hero, which is the visual
 regression this finding is currently *protecting against*.
 
-**Owner**: **OPT-059** (filed in `09`). **Complexity** unknown until Step 1 attributes it — S if it is app code, none
-if it is the harness. **Priority** P1.
+**Owner**: **OPT-059** (filed in `09`). **Complexity** — Step 1 S (measurement only), Step 2 **S, confirmed**: one
+file, +22/−2, no new dependency and no new abstraction. **Priority** P1. **Status: Step 2 VALIDATED 2026-10-08 16:20
+SAST**, with the four named bounds above (whole-style readiness still false, `onReady` inferred not measured, request
+count not captured, deployed origin not re-probed) still open.

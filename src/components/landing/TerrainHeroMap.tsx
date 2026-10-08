@@ -33,7 +33,9 @@
  *   - heroCanvasTypes.ts, heroSceneData.ts, heroInspectPoints.ts
  *
  * DATA FLOW:
- *   Input: visibleLayers prop, HeroCanvasBridge imperative calls
+ *   Input: visibleLayers prop — seeds visibleLayersState at mount only; HeroSection passes the same
+ *          toggle set it publishes as the chips' aria-pressed. Later changes arrive as
+ *          HeroCanvasBridge.setLayerVisible calls, which are the only other writer of that state.
  *   Output: map canvas renders; onReady fires once the hero's own geojson content is on the map
  *           (NOT once the whole style has finished loading — see PERF-029 in CHANGE NOTES)
  *
@@ -60,6 +62,19 @@
  *     absent at 30 s. Still NOT fixed here and deliberately out of scope: the DEM `tiles:[…tiles.json]`
  *     key (owns PERF-025's decode errors), `INITIAL_CAMERA.pitch: 62` which MapLibre clamps to 60, and
  *     `map.loaded()` which remains false — this change removes the dependency on it, it does not fix it.
+ *   - 2026-10-08 OPT-058: layer visibility is now driven by the `TOGGLE_LAYERS` ownership map (toggle id ->
+ *     the MapLibre layer ids that toggle owns) iterated over `TOGGLE_IDS`, replacing the old loop that
+ *     tested `visibleLayersState.includes(layerId as LayerToggleId)`. Layer ids and toggle ids are disjoint
+ *     sets, so that comparison was always false and the first click forced every managed layer to `none`
+ *     permanently while the chips still reported them pressed (measured: ab29-interact.json).
+ *     `hillshade` and `hero-labels` are deliberately NOT in the map — they are basemap chrome with no
+ *     toggle among the four labels, so they stay permanently default-visible, exactly as at rest today.
+ *     `analysis` owns the ring layers because `setAnalysisRing` is the only writer of them; the
+ *     `hero-inspected-point` highlight stays unmanaged because its lifecycle belongs to
+ *     `setInspectedFeature` / the inspect-point chips, not to a layer filter.
+ *     The effect also re-runs on `heroReady`: the ring layers do not exist at mount, and `getLayer` returns
+ *     nothing for the style's own layers during the mount pass (ab29/ab35 both saw all six still `(unset)`
+ *     at rest), so one apply after the ready body is what makes a click that landed earlier stick.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 invariant: reject [0,0] via isValidLngLat
@@ -68,6 +83,9 @@
  *   - Do not drop the `!` from `absolute!` on the map container — see PERF-021 in CHANGE NOTES.
  *   - Do not re-gate hero behaviour on `map.on('load')` or `isStyleLoaded()`: for this style neither is
  *     reliably reached. Gate on the sources the feature consumes. See PERF-029 above.
+ *   - Layer visibility is keyed by toggle id through `TOGGLE_LAYERS` only. Never compare a MapLibre layer id
+ *     to a `LayerToggleId` and never cast one to the other to silence the type error (OPT-058). Adding a
+ *     layer means either adding it under its owning toggle id or leaving it out of the map on purpose.
  *   - No code comments outside this header block
  * ============================================================
  */
@@ -120,6 +138,15 @@ const ZONING_COLOR: Record<string, string> = {
 };
 const ZONING_DEFAULT_COLOR = '#94a3b8';
 
+const TOGGLE_IDS: readonly LayerToggleId[] = ['buildings', 'parcels', 'analysis', 'flows'];
+
+const TOGGLE_LAYERS: Record<LayerToggleId, readonly string[]> = {
+  buildings: ['hero-buildings-fill'],
+  parcels: ['hero-parcels-fill', 'hero-parcels-stroke'],
+  analysis: ['hero-analysis-ring-fill', 'hero-analysis-ring-stroke'],
+  flows: ['hero-flow-lines'],
+};
+
 const INITIAL_CAMERA = {
   lng: 18.4241,
   lat: -33.82,
@@ -161,6 +188,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
     const inspectedPointRef = useRef<HeroInspectPoint | null>(null);
     const [spatialMode, setSpatialModeState] = useState<SpatialStageMode>(initialMode);
     const [visibleLayersState, setVisibleLayersState] = useState<LayerToggleId[]>(visibleLayers);
+    const [heroReady, setHeroReady] = useState(false);
     const rafIdRef = useRef<number>(0);
 
     const setSpatialMode = useCallback((mode: SpatialStageMode) => {
@@ -472,6 +500,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         }
 
         isReadyRef.current = true;
+        setHeroReady(true);
         onReady?.();
 
         map.on('click', (e: maplibregl.MapMouseEvent) => {
@@ -525,26 +554,19 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
       const map = mapRef.current;
       if (!map) return;
 
-      const allLayerIds = [
-        'hillshade',
-        'hero-buildings-fill',
-        'hero-parcels-fill',
-        'hero-parcels-stroke',
-        'hero-flow-lines',
-        'hero-labels',
-      ] as const;
-
-      allLayerIds.forEach(id => {
-        const visible = visibleLayersState.includes(id as LayerToggleId);
-        try {
-          if (map.getLayer(id)) {
-            map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+      TOGGLE_IDS.forEach(toggleId => {
+        const visible = visibleLayersState.includes(toggleId);
+        TOGGLE_LAYERS[toggleId].forEach(id => {
+          try {
+            if (map.getLayer(id)) {
+              map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+            }
+          } catch (_e) {
+            // defensive: layoutProperty may fail on unloaded layers
           }
-        } catch (_e) {
-          // defensive: layoutProperty may fail on unloaded layers
-        }
+        });
       });
-    }, [visibleLayersState]);
+    }, [visibleLayersState, heroReady]);
 
     useEffect(() => {
       const map = mapRef.current;
