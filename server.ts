@@ -2872,8 +2872,15 @@ Your answers MUST adhere to the following rules:
       return res.status(503).json({ error: "Bootstrap secret not configured on server" });
     }
 
-    if (!bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
-       return res.status(403).json({ error: "Invalid bootstrap secret" });
+    if (!bootstrapSecret || typeof bootstrapSecret !== 'string') {
+      return res.status(403).json({ error: "Invalid bootstrap secret" });
+    }
+
+    // Constant-time timing-safe comparison to prevent timing side-channel attacks
+    const providedHash = crypto.createHash('sha256').update(bootstrapSecret).digest();
+    const expectedHash = crypto.createHash('sha256').update(SERVER_BOOTSTRAP_SECRET).digest();
+    if (!crypto.timingSafeEqual(providedHash, expectedHash)) {
+      return res.status(403).json({ error: "Invalid bootstrap secret" });
     }
 
     if (!email || typeof email !== 'string' || !tenantId || typeof tenantId !== 'string') {
