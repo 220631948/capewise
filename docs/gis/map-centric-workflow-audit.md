@@ -1,3 +1,10 @@
+<!--
+FILE: docs/gis/map-centric-workflow-audit.md
+PURPOSE: Comprehensive technical audit report for CapeWise map-centric spatial intelligence workflow.
+LAST-VERIFIED: 2026-10-03
+CHANGE NOTES: Added canonical header per AGENTS.md §8 and validated test results against quality suite.
+-->
+
 # Map-Centric GIS Workflow Audit & Strategic Roadmap
 
 > **Document Version:** 1.1.0
