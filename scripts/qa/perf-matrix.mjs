@@ -33,7 +33,16 @@
  *   - OPT-003: --profile points Chrome at a persistent user-data-dir. Firebase Auth
  *     keeps the session in IndexedDB, which a Playwright storageState does NOT capture,
  *     so profile reuse — not cookie replay — is the only working authenticated path.
- *   - OPT-004 (2026-10-08): a detached Lighthouse rejection used to kill the whole
+ *   - OPT-004 (2026-10-08, later the same day, after the first completed 16-row matrix):
+ *     (a) `reliability` per row — the 25 % stability test now runs PER METRIC (spread relative to the
+ *     median), because rejecting whole rows discarded a 1 %-spread 53-second TBT median merely for sharing
+ *     a row with a 644 %-spread FCP. A median of 0 is `na`, never `stable`. (b) `expectLanding: false` on a
+ *     route exempts it from `--require-landed`; the deliberate unmatched-route probe bounces to `/` BY
+ *     DESIGN (that is the soft-404 finding) and could never satisfy the guard, so a complete matrix exited 2.
+ *     (c) `requestsByHost` is now carried into the summary row (from the run whose request count is closest
+ *     to the median) instead of surviving only in the per-run files. (d) `shiftElements` reads Lighthouse
+ *     13.x's `layout-shifts` audit — the old `layout-shift-elements` id returns nothing, which is why a row
+ *     with CLS 0.096 reported an empty shift list.
  *     matrix. The awaited chain has always had a try/catch and a 2-try retry, but the
  *     `checkForQuiet` poll rejects a promise NOBODY awaits, so it reached Node's
  *     default handler and terminated the process mid-run (see 08 §7). Three guards now:
@@ -156,6 +165,25 @@ function median(xs) {
   if (!v.length) return null;
   const m = v[Math.floor((v.length - 1) / 2)];
   return { value: m, min: v[0], max: v[v.length - 1], spread: v[v.length - 1] - v[0], n: v.length };
+}
+
+/**
+ * OPT-004 amendment (2026-10-08): the 25 % stability test is a property of a METRIC, not of a row.
+ * Rejecting whole rows discarded stable 1 %-spread TBT medians because an unstable FCP shared the row.
+ * Spread is relative to the median; a metric whose median is 0 is reported `na`, never `stable`,
+ * because "0 ± 0" is an absence of the thing measured, not a reliable measurement of it.
+ */
+function reliabilityOf(row) {
+  const keys = ['perf', 'fcp', 'lcp', 'tbt', 'cls', 'si', 'tti', 'ttfb', 'mainThread', 'bootup', 'unusedJs', 'requests', 'transfer', 'domNodes'];
+  const out = {};
+  for (const k of keys) {
+    const m = row[k];
+    if (!m || !Number.isFinite(m.value)) { out[k] = { verdict: 'na', spreadPct: null }; continue; }
+    if (m.value === 0) { out[k] = { verdict: 'na', spreadPct: null }; continue; }
+    const pct = (m.max - m.min) / Math.abs(m.value);
+    out[k] = { verdict: pct <= 0.25 ? 'stable' : 'rejected', spreadPct: Math.round(pct * 1000) / 10 };
+  }
+  return out;
 }
 
 /**
@@ -292,8 +320,11 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}, hand
         .filter(([k]) => ['observedTimeToFirstByte','observedFirstContentfulPaint','observedLargestContentfulPaint',
           'observedLoad','observedDomContentLoaded','observedTraceEnd','mainThreadTask','scriptDuration']
           .includes(k)).map(([k, v]) => [k, v])),
-      shiftElements: (a['layout-shift-elements']?.details?.items || [])
-        .map((i) => ({ node: i.node?.nodeLabel ?? i.node?.selector, score: num(i.score) }))
+      // Lighthouse 13.x renamed this audit to `layout-shifts`; the old id returns nothing, which
+      // is why PAGE-007 reported an empty shift list despite CLS 0.096 (docs/performance/08 §7.4).
+      shiftElements: (a['layout-shifts']?.details?.items ?? a['layout-shift-elements']?.details?.items ?? [])
+        .map((i) => ({ node: i.node?.nodeLabel ?? i.node?.selector ?? i.selector, score: num(i.score ?? i.value) }))
+        .filter((i) => i.node != null)
         .slice(0, 10),
       a11yViolations: (a['accessibility']?.details?.items || []).length
         ? undefined
@@ -445,8 +476,18 @@ for (const route of routes) {
       lcpElement: runs[0].lcpElement,
       consoleErrors: [...new Set(runs.flatMap((r) => r.consoleErrors))].slice(0, 12),
       failingAudits: [...new Set(runs.flatMap((r) => (r.allFailedAudits || []).map((a) => a.id)))].slice(0, 30),
+      // A deliberate non-landing probe (the unmatched-route row) can never satisfy --require-landed;
+      // record the expectation in the row so the guard exempts it instead of failing the whole matrix.
+      expectLanding: route.expectLanding !== false,
     });
     const last = rows.at(-1);
+    last.reliability = reliabilityOf(last);
+    // Carry the per-host split into the summary, from the run whose request count is closest to the
+    // median. Without this the summary silently dropped the field and `02` §4's host census stayed open.
+    const repRun = runs.reduce((a, b) => (
+      Math.abs((a.network ?? 0) - (last.requests?.value ?? 0)) <= Math.abs((b.network ?? 0) - (last.requests?.value ?? 0)) ? a : b
+    ));
+    last.requestsByHost = repRun.requestsByHost ?? [];
     console.log(`${route.id} ${formFactor}: perf=${last.perf?.value ?? '-'} lcp=${Math.round(last.lcp?.value ?? 0)}ms `
       + `tbt=${Math.round(last.tbt?.value ?? 0)}ms cls=${last.cls?.value ?? '-'}`
       + `${last.bounced ? ` BOUNCED→${last.landed}` : ''} load1=${last.hostLoad1.toFixed(1)}`
@@ -489,9 +530,10 @@ if (bouncedRows.length) {
   console.warn(`WARN ${bouncedRows.length} row(s) landed elsewhere: ` +
     bouncedRows.map((r) => `${r.id}/${r.formFactor} ${r.requested} → ${r.landed}`).join(', '));
 }
-if (REQUIRE_LANDED && bouncedRows.length) {
-  console.error('EXIT 2: --require-landed 1 and some rows measured a different route. ' +
-    'These numbers cannot go in any table.');
+if (REQUIRE_LANDED && bouncedRows.filter((r) => r.expectLanding !== false).length) {
+  const offenders = bouncedRows.filter((r) => r.expectLanding !== false);
+  console.error(`EXIT 2: --require-landed 1 and ${offenders.length} row(s) measured a different route `
+    + `(${offenders.map((r) => `${r.id}/${r.formFactor}`).join(', ')}). These numbers cannot go in any table.`);
   process.exit(2);
 }
 if (errored.length) process.exitCode = 3;

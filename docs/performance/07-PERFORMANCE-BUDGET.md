@@ -6,6 +6,10 @@ LAST-VERIFIED: 2026-10-07. Baseline columns are copied from docs/performance/08-
   (artifacts/diagnostics/metrics.tsv); byte ceilings are derived from dist-perf chunk measurements in
   02-BUNDLE-ANALYSIS.md. No company requirement is invented: every threshold carries a reason.
 CHANGE NOTES:
+  - 2026-10-08 (CLS row): `/sources/:sourceId` measured 0.0964 mobile on two agreeing runs — **inside** the
+    ≤ 0.10 ceiling by 0.004, which is the clearest argument in this audit for a route-class ceiling below the
+    CWV line: a near-boundary pass has no headroom for the next async card, and `07` would report it green
+    forever. Filed as PERF-026 / OPT-056, not as a budget relaxation.
   - CURRENT and PROPOSED are separate columns on purpose. Nothing in the PROPOSED column has been
     met yet, and nothing here was agreed with anyone outside this audit.
   - CURRENT is the 2026-10-07 deployed BUILD, not "what the host serves today". Measured 2026-10-08:
@@ -44,7 +48,7 @@ legitimate.
 |---|---|---|---|---|---|---|
 | Lighthouse perf (lab) | 63 / 40 · worst 34 | ≥ 75 | ≥ 70 | 38 / 42 | ≥ 60 | A ≥75 is reachable at ≤2.5 s LCP; C gets a lower floor because tile + geometry work is inherent, not accidental |
 | LCP | 4,019 / 1,831 ms · `/sources` 12,788 ms | ≤ 2,500 ms | ≤ 3,000 ms | 12,804 / 3,363 ms | ≤ 4,000 ms | 2.5 s is the published CWV "good" line; C relaxes it to the value the drawer-free first paint can plausibly hit |
-| CLS | 0.022 / **0.258** | ≤ 0.10 | ≤ 0.10 | 0.000 / 0.000 | ≤ 0.05 | 0.1 is the CWV line; A/desktop currently fails it by 2.6× and is the single cheapest win |
+| CLS | 0.022 / **0.258** | ≤ 0.10 | ≤ 0.10 | 0.000 / 0.000 | ≤ 0.05 | 0.1 is the CWV line; A/desktop currently fails it by 2.6× and is the single cheapest win. **2026-10-08:** `/sources/:sourceId` measures 0.0964 mobile across two agreeing runs — *inside* the ≤ 0.10 line by 0.004 and therefore budget-green while functionally not: a passing-but-near-boundary detail page has no headroom for the shift the next async card will add (PERF-026 / OPT-056) |
 | TBT (lab) | 1,038 / 1,484 ms | ≤ 600 ms | ≤ 800 ms | **43,114** / 5,437 ms | ≤ 2,000 ms | 600 ms is the Lighthouse "good" lab band; C's 2 s is honest about a heavy boot, not a wish |
 | Speed Index | 3,888 / 4,578 · worst 23,363 ms | ≤ 3,400 ms | ≤ 4,500 ms | 7,343 / 5,079 ms | ≤ 5,000 ms | derived from A's own best current value, so the ceiling is achievable rather than aspirational |
 | FCP | 1,394 / 445 · worst 5,452 ms | ≤ 1,200 ms | ≤ 1,500 ms | 1,366 / 426 ms | ≤ 1,200 ms | A already achieves 445 ms on desktop; the mobile cost is payload ahead of first paint |

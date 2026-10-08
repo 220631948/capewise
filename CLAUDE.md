@@ -12,7 +12,7 @@ CHANGE NOTES:
 Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowhere else upstream.
 
 **Start at `AGENTS.md` §2 (precedence & file map).**
-- **Product & Features:** Check `docs/planning/` (`00-PLANNING-INDEX.md` to `15-NEXT-WORK-QUEUE.md`) for strategic roadmaps, work queues, and commercial matrices; check `docs/features/<domain>/` for authoritative Level A (37-section) feature specs and Level B/C briefs; check `docs/plans/` for implementation plans.
+- **Product & Features:** Check `docs/planning/` (`00-PLANNING-INDEX.md` to `15-NEXT-WORK-QUEUE.md`) for strategic roadmaps, work queues, and commercial matrices; check `docs/features/<domain>/` for authoritative Level A (37-section) feature specs and Level B/C briefs; check `docs/plans/` or `docs/superpowers/plans` for implementation plans.
 - **Docs Update Mandate:** Code and documentation must never drift. Whenever contracts, APIs, or features change, update the corresponding specs and plans in `docs/` alongside the code changes.
 - Architecture, spatial/EPSG invariants, roles/tenancy, CoCT valuation, design tokens, `FILE:` header contract, engineering baselines, proof discipline, git/gates/grilling, cloud facts, agent-core, AI integration — all governed in `AGENTS.md`, with deep detail in `docs/engineering/domains/` and checklists in `docs/engineering/ENGINEERING-CHECKLIST.md`.
 

@@ -65,6 +65,13 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-10-08 (OPT-034/PERF-005): the saved-map-session seed is now a
+ *     `useState(getSavedMapSessionState)` lazy initialiser. It used to be
+ *     `useRef(getSavedMapSessionState())`, whose argument re-ran on EVERY render
+ *     (localStorage read + JSON.parse + legacy layer-key remap) even though only
+ *     the first value was ever honoured. Measured A/B (two local production builds):
+ *     35–54 key reads at load → 1, and +7–13 per 10 forced re-renders → +0.
+ *     See docs/performance/09 §OPT-034 Result.
  *   - 2026-10-04 (app-map QA Gate 1 P2): isPanelExpanded initializes from
  *     matchMedia('(min-width: 1024px)') — slide-over sheet starts closed on
  *     tablet/mobile so map + toolbar controls are usable on load.
@@ -488,8 +495,10 @@ export const MapPage = () => {
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
 
-  const initialSavedSessionRef = useRef(getSavedMapSessionState());
-  const initialSession = initialSavedSessionRef.current;
+  // OPT-034 / PERF-005: lazy initialiser, not useRef(expr). `useRef(getSaved…())`
+  // re-evaluates the argument on EVERY render (only the value is discarded), so each
+  // re-render paid a localStorage read + JSON.parse + legacy layer-key remap.
+  const [initialSession] = useState(getSavedMapSessionState);
 
   // 1. View State & Base Configuration States
   const initialViewStateRef = useRef({
