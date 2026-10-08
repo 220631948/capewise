@@ -1,0 +1,207 @@
+{
+  "total": 0.2706552128486511,
+  "entries": [
+    {
+      "t": 1055,
+      "v": 0.2696,
+      "sources": [
+        {
+          "tag": "div",
+          "cls": "relative z-[2] flex min-h-screen flex-col",
+          "txt": "CoCT Statutory Valuation Roll — GV2025MPBL Plannin",
+          "prev": {
+            "x": 0,
+            "y": 81,
+            "w": 1350,
+            "hh": 819
+          },
+          "next": {
+            "x": 0,
+            "y": 481,
+            "w": 1350,
+            "hh": 419
+          },
+          "chain": [
+            "section.relative.min-h-screen.w-full[relative]",
+            "div.relative.z-10[relative]",
+            "div.relative.min-h-screen.overflow-x-hidden[relative]",
+            "main.flex-1.flex.flex-col[static]"
+          ]
+        }
+      ]
+    },
+    {
+      "t": 1482,
+      "v": 0.0003,
+      "sources": [
+        {
+          "tag": "div",
+          "cls": "flex items-center gap-4",
+          "txt": "Sign InGet Started",
+          "prev": {
+            "x": 1069,
+            "y": 8,
+            "w": 242,
+            "hh": 84
+          },
+          "next": {
+            "x": 1089,
+            "y": 8,
+            "w": 222,
+            "hh": 84
+          },
+          "chain": [
+            "div.max-w-7xl.mx-auto.px-6[static]",
+            "header.sticky.top-0.z-50[sticky]",
+            "div.dark.min-h-screen.flex[relative]",
+            "div.[static]"
+          ]
+        },
+        {
+          "tag": "nav",
+          "cls": "hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wi",
+          "txt": "Live MapCatalog",
+          "prev": {
+            "x": 639,
+            "y": 32,
+            "w": 149,
+            "hh": 16
+          },
+          "next": {
+            "x": 649,
+            "y": 32,
+            "w": 149,
+            "hh": 16
+          },
+          "chain": [
+            "div.max-w-7xl.mx-auto.px-6[static]",
+            "header.sticky.top-0.z-50[sticky]",
+            "div.dark.min-h-screen.flex[relative]",
+            "div.[static]"
+          ]
+        }
+      ]
+    },
+    {
+      "t": 1589,
+      "v": 0.0008,
+      "sources": [
+        {
+          "tag": "#text",
+          "cls": "",
+          "txt": "Evidence-Led Spatial Intelligence &",
+          "prev": {
+            "x": 80,
+            "y": 681,
+            "w": 576,
+            "hh": 219
+          },
+          "next": {
+            "x": 80,
+            "y": 675,
+            "w": 576,
+            "hh": 225
+          },
+          "chain": [
+            "h1.mb-5.font-display.text-4xl[static]",
+            "div.flex.flex-1.flex-col[static]",
+            "div.relative.z-[2].flex[relative]",
+            "section.relative.min-h-screen.w-full[relative]"
+          ]
+        },
+        {
+          "tag": "#text",
+          "cls": "",
+          "txt": "Beta",
+          "prev": {
+            "x": 115,
+            "y": 26,
+            "w": 244,
+            "hh": 13
+          },
+          "next": {
+            "x": 115,
+            "y": 25,
+            "w": 225,
+            "hh": 13
+          },
+          "chain": [
+            "span.ml-2.inline-flex.items-center[static]",
+            "div.font-bold.text-white.leading-none[static]",
+            "a.flex.items-center.gap-4[static]",
+            "div.max-w-7xl.mx-auto.px-6[static]"
+          ]
+        },
+        {
+          "tag": "nav",
+          "cls": "hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wi",
+          "txt": "Live MapCatalog",
+          "prev": {
+            "x": 649,
+            "y": 32,
+            "w": 149,
+            "hh": 16
+          },
+          "next": {
+            "x": 640,
+            "y": 32,
+            "w": 149,
+            "hh": 16
+          },
+          "chain": [
+            "div.max-w-7xl.mx-auto.px-6[static]",
+            "header.sticky.top-0.z-50[sticky]",
+            "div.dark.min-h-screen.flex[relative]",
+            "div.[static]"
+          ]
+        },
+        {
+          "tag": "#text",
+          "cls": "",
+          "txt": "Live Map",
+          "prev": {
+            "x": 649,
+            "y": 33,
+            "w": 63,
+            "hh": 16
+          },
+          "next": {
+            "x": 640,
+            "y": 32,
+            "w": 62,
+            "hh": 16
+          },
+          "chain": [
+            "a.rounded.focus-visible:outline-2.focus-visible:outline-offset-2[static]",
+            "nav.hidden.md:flex.items-center[static]",
+            "div.max-w-7xl.mx-auto.px-6[static]",
+            "header.sticky.top-0.z-50[sticky]"
+          ]
+        },
+        {
+          "tag": "#text",
+          "cls": "",
+          "txt": "Catalog",
+          "prev": {
+            "x": 744,
+            "y": 33,
+            "w": 55,
+            "hh": 16
+          },
+          "next": {
+            "x": 735,
+            "y": 32,
+            "w": 55,
+            "hh": 16
+          },
+          "chain": [
+            "a.rounded.focus-visible:outline-2.focus-visible:outline-offset-2[static]",
+            "nav.hidden.md:flex.items-center[static]",
+            "div.max-w-7xl.mx-auto.px-6[static]",
+            "header.sticky.top-0.z-50[sticky]"
+          ]
+        }
+      ]
+    }
+  ]
+}

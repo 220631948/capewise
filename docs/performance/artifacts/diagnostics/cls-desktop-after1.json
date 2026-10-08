@@ -1,0 +1,126 @@
+{
+  "total": 0.007735574559899406,
+  "entries": [
+    {
+      "t": 1801,
+      "v": 0.0077,
+      "sources": [
+        {
+          "tag": "#text",
+          "cls": "",
+          "txt": "Evidence-Led Spatial Intelligence &",
+          "prev": {
+            "x": 80,
+            "y": 281,
+            "w": 576,
+            "hh": 228
+          },
+          "next": {
+            "x": 80,
+            "y": 275,
+            "w": 576,
+            "hh": 228
+          },
+          "chain": [
+            "h1.mb-5.font-display.text-4xl[static]",
+            "div.flex.flex-1.flex-col[static]",
+            "div.relative.z-[2].flex[relative]",
+            "section.relative.min-h-screen.w-full[relative]"
+          ]
+        },
+        {
+          "tag": "#text",
+          "cls": "",
+          "txt": "Urban Property Due Diligence.",
+          "prev": {
+            "x": 80,
+            "y": 494,
+            "w": 576,
+            "hh": 158
+          },
+          "next": {
+            "x": 80,
+            "y": 488,
+            "w": 576,
+            "hh": 158
+          },
+          "chain": [
+            "span.text-transparent.bg-clip-text.bg-gradient-to-br[static]",
+            "h1.mb-5.font-display.text-4xl[static]",
+            "div.flex.flex-1.flex-col[static]",
+            "div.relative.z-[2].flex[relative]"
+          ]
+        },
+        {
+          "tag": "div",
+          "cls": "flex items-center gap-4",
+          "txt": "Sign InGet Started",
+          "prev": {
+            "x": 1069,
+            "y": 8,
+            "w": 242,
+            "hh": 84
+          },
+          "next": {
+            "x": 1089,
+            "y": 8,
+            "w": 222,
+            "hh": 84
+          },
+          "chain": [
+            "div.max-w-7xl.mx-auto.px-6[static]",
+            "header.sticky.top-0.z-50[sticky]",
+            "div.dark.min-h-screen.flex[relative]",
+            "div.[static]"
+          ]
+        },
+        {
+          "tag": "a",
+          "cls": "inline-flex items-center justify-center gap-2 disabled:pointer-events-none disabled:opacit",
+          "txt": "Planning Observatory",
+          "prev": {
+            "x": 334,
+            "y": 778,
+            "w": 284,
+            "hh": 54
+          },
+          "next": {
+            "x": 313,
+            "y": 778,
+            "w": 256,
+            "hh": 54
+          },
+          "chain": [
+            "div.flex.flex-col.gap-3[static]",
+            "div.flex.flex-1.flex-col[static]",
+            "div.relative.z-[2].flex[relative]",
+            "section.relative.min-h-screen.w-full[relative]"
+          ]
+        },
+        {
+          "tag": "#text",
+          "cls": "",
+          "txt": "Beta",
+          "prev": {
+            "x": 115,
+            "y": 26,
+            "w": 244,
+            "hh": 13
+          },
+          "next": {
+            "x": 115,
+            "y": 25,
+            "w": 225,
+            "hh": 13
+          },
+          "chain": [
+            "span.ml-2.inline-flex.items-center[static]",
+            "div.font-bold.text-white.leading-none[static]",
+            "a.flex.items-center.gap-4[static]",
+            "div.max-w-7xl.mx-auto.px-6[static]"
+          ]
+        }
+      ]
+    }
+  ]
+}

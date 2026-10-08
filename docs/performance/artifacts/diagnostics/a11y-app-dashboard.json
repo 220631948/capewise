@@ -1,0 +1,84 @@
+{
+ "url": "http://localhost:4179/app/dashboard",
+ "at": "2026-10-07T12:44:25.717Z",
+ "settleMs": 4000,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4179/sign-in",
+   "axeVersion": "4.13.0",
+   "violationRules": 2,
+   "violationNodes": 2,
+   "byRule": [
+    {
+     "id": "link-name",
+     "impact": "serious",
+     "nodeCount": 1,
+     "wcag": [
+      "wcag244",
+      "wcag2a",
+      "wcag412"
+     ],
+     "nodes": [
+      {
+       "target": ".hover\\:opacity-80",
+       "html": "<a class=\"flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]\" h"
+      }
+     ]
+    },
+    {
+     "id": "page-has-heading-one",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html lang=\"en\" class=\"light\">"
+      }
+     ]
+    }
+   ],
+   "forbiddenHits": 2,
+   "forbiddenRules": [
+    "link-name",
+    "page-has-heading-one"
+   ]
+  },
+  "desktop": {
+   "landed": "http://localhost:4179/sign-in",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 1,
+   "byRule": [
+    {
+     "id": "page-has-heading-one",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html lang=\"en\" class=\"light\">"
+      }
+     ]
+    }
+   ],
+   "forbiddenHits": 1,
+   "forbiddenRules": [
+    "page-has-heading-one"
+   ]
+  }
+ }
+}

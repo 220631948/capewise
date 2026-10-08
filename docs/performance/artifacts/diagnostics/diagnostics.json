@@ -1,0 +1,3531 @@
+{
+ "PAGE-001/desktop": {
+  "route": "/",
+  "landed": "/",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "section.relative > div.relative > div.flex > h1.mb-5",
+   "label": "Evidence-Led Spatial Intelligence & Urban Property Due Diligence."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 183,
+   "elementRenderDelay": 1346
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.2577262765389902,
+    "label": "COCT STATUTORY VALUATION ROLL — GV2025 MPBL PLANNING & C3 OB"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 108,
+    "atMs": 2787
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 106,
+    "atMs": 2596
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 90,
+    "atMs": 2983
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 90,
+    "atMs": 5374
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 87,
+    "atMs": 925
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 86,
+    "atMs": 9813
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 84,
+    "atMs": 5522
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 80,
+    "atMs": 9028
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 14140
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 4976
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 456
+   },
+   {
+    "g": "Rendering",
+    "ms": 144
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 97
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 17
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 8
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 334,
+    "kB": 1299
+   },
+   "script": {
+    "n": 31,
+    "kB": 972
+   },
+   "other": {
+    "n": 295,
+    "kB": 187
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 3,
+    "kB": 37
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 300,
+    "kB": 421
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "errors-in-console",
+    "title": "Browser errors were logged to the console",
+    "items": [
+     "console.error",
+     "console.error",
+     "console.error",
+     "console.error"
+    ]
+   },
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-gis-1JU3cOkT.js",
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": [
+   "InvalidStateError: The source image could not be decoded."
+  ]
+ },
+ "PAGE-001/mobile": {
+  "route": "/",
+  "landed": "/",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "section.relative > div.relative > div.flex > h1.mb-5",
+   "label": "Evidence-Led Spatial Intelligence & Urban Property Due Diligence."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 539,
+   "elementRenderDelay": 986
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.02122275390625,
+    "label": "Reconcile municipal property valuations, statutory zoning co"
+   },
+   {
+    "score": 0.0007296736653645833,
+    "label": "Get Started"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 338,
+    "atMs": 4474
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 302,
+    "atMs": 3794
+   },
+   {
+    "url": "Unattributable",
+    "ms": 274,
+    "atMs": 1136
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 189,
+    "atMs": 6900
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 147,
+    "atMs": 4812
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 124,
+    "atMs": 4350
+   },
+   {
+    "url": "Unattributable",
+    "ms": 120,
+    "atMs": 945
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 119,
+    "atMs": 4096
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 4656
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 3261
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 2375
+   },
+   {
+    "g": "Rendering",
+    "ms": 736
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 34
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 32
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 25
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 41,
+    "kB": 743
+   },
+   "script": {
+    "n": 23,
+    "kB": 600
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 11,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 16,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-002/desktop": {
+  "route": "/sign-in",
+  "landed": "/sign-in",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "header.sticky > div.max-w-7xl > a.flex > div.font-bold",
+   "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 212,
+   "elementRenderDelay": 1180
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.0008726041984819744,
+    "label": "Access Terminal Authenticate to secure spatial workspace"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 467,
+    "atMs": 13570
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 443,
+    "atMs": 14978
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 429,
+    "atMs": 5394
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 424,
+    "atMs": 14352
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 422,
+    "atMs": 13148
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 406,
+    "atMs": 6804
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 404,
+    "atMs": 15766
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 399,
+    "atMs": 3361
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 15012
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 403
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 227
+   },
+   {
+    "g": "Rendering",
+    "ms": 34
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 12
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 11
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 37,
+    "kB": 657
+   },
+   "script": {
+    "n": 19,
+    "kB": 513
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 11,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 16,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-002/mobile": {
+  "route": "/sign-in",
+  "landed": "/sign-in",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "div#debug-initial-load > div#loader-title",
+   "label": "CapeWise Spatial Environment"
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 277,
+   "elementRenderDelay": 264
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.0007296736653645833,
+    "label": "Get Started"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "Unattributable",
+    "ms": 226,
+    "atMs": 1015
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 205,
+    "atMs": 2736
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 137,
+    "atMs": 4986
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 129,
+    "atMs": 6756
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 128,
+    "atMs": 5140
+   },
+   {
+    "url": "Unattributable",
+    "ms": 53,
+    "atMs": 938
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 894
+   },
+   {
+    "g": "Other",
+    "ms": 668
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 343
+   },
+   {
+    "g": "Rendering",
+    "ms": 48
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 35
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 18
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 37,
+    "kB": 657
+   },
+   "script": {
+    "n": 19,
+    "kB": 513
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 11,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 16,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-005/desktop": {
+  "route": "/sources",
+  "landed": "/sources",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "div.relative > div.max-w-7xl > div.space-y-4 > p.text-surface-300",
+   "label": "We operate on a model of absolute data transparency. Every parcel boundary, zon…"
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 10182,
+   "elementRenderDelay": 4707
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.91,
+    "label": ""
+   },
+   {
+    "score": 0.1192345223551097,
+    "label": ""
+   },
+   {
+    "score": 0.001323014322916667,
+    "label": "Launch Open Data Explorer View Map"
+   },
+   {
+    "score": 0.00001626653056412895,
+    "label": "LIVE MAP CATALOG"
+   },
+   {
+    "score": 0.00001623853309327846,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 158,
+    "atMs": 2355
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 152,
+    "atMs": 2513
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 151,
+    "atMs": 2817
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 118,
+    "atMs": 2699
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 98,
+    "atMs": 2968
+   },
+   {
+    "url": "Unattributable",
+    "ms": 82,
+    "atMs": 1498
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 78,
+    "atMs": 3081
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 57,
+    "atMs": 1815
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 1132
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 342
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 212
+   },
+   {
+    "g": "Rendering",
+    "ms": 45
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 11
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 8
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 6
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 35,
+    "kB": 587
+   },
+   "script": {
+    "n": 22,
+    "kB": 446
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 5,
+    "kB": 8
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 1,
+    "kB": 1
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 12,
+    "kB": 152
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "color-contrast",
+    "title": "Background and foreground colors do not have a sufficient contrast ratio.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "Catalog Service Availability"
+     }
+    ]
+   },
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-005/mobile": {
+  "route": "/sources",
+  "landed": "/sources",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "div.relative > div.max-w-7xl > div.space-y-4 > p.text-surface-300",
+   "label": "We operate on a model of absolute data transparency. Every parcel boundary, zon…"
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 6924,
+   "elementRenderDelay": 7988
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.0007296736653645833,
+    "label": ""
+   },
+   {
+    "score": 0.00008203125,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 486,
+    "atMs": 11452
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 234,
+    "atMs": 7278
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 181,
+    "atMs": 14929
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 176,
+    "atMs": 7102
+   },
+   {
+    "url": "Unattributable",
+    "ms": 175,
+    "atMs": 5225
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 123,
+    "atMs": 8727
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 100,
+    "atMs": 10852
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 73,
+    "atMs": 8906
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 1703
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 1484
+   },
+   {
+    "g": "Other",
+    "ms": 1294
+   },
+   {
+    "g": "Rendering",
+    "ms": 171
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 32
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 31
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 35,
+    "kB": 587
+   },
+   "script": {
+    "n": 22,
+    "kB": 446
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 5,
+    "kB": 8
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 1,
+    "kB": 1
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 12,
+    "kB": 152
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "color-contrast",
+    "title": "Background and foreground colors do not have a sufficient contrast ratio.",
+    "n": 10,
+    "nodes": [
+     {
+      "label": "Catalog Service Availability"
+     },
+     {
+      "label": "PUBLIC AUTH"
+     },
+     {
+      "label": "Visit Source Website"
+     },
+     {
+      "label": "Verified sources are live. Application is performing normally. Data co"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-008/desktop": {
+  "route": "/app/map",
+  "landed": "/app/map",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "div.relative > div.p-6 > div.space-y-4 > p.text-base",
+   "label": "Enterprise spatial analytics, statutory valuation rolls, zoning scheme inspecti…"
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 1489,
+   "elementRenderDelay": 4926
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.002844009060329861,
+    "label": ""
+   },
+   {
+    "score": 0.00001012731481481482,
+    "label": ""
+   },
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 192,
+    "atMs": 5024
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 161,
+    "atMs": 9346
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 158,
+    "atMs": 9188
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 158,
+    "atMs": 10613
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 157,
+    "atMs": 11551
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 150,
+    "atMs": 9507
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 144,
+    "atMs": 9657
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 143,
+    "atMs": 10470
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 9141
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 2524
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 281
+   },
+   {
+    "g": "Rendering",
+    "ms": 90
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 29
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 20
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 18
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 133,
+    "kB": 1320
+   },
+   "script": {
+    "n": 63,
+    "kB": 1149
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 3,
+    "kB": 37
+   },
+   "other": {
+    "n": 62,
+    "kB": 30
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 67,
+    "kB": 265
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "target-size",
+    "title": "Touch targets do not have sufficient size or spacing.",
+    "n": 3,
+    "nodes": [
+     {
+      "label": "Go to step 1"
+     },
+     {
+      "label": "Go to step 2"
+     },
+     {
+      "label": "Go to step 3"
+     }
+    ]
+   },
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 3,
+    "nodes": [
+     {
+      "label": "AI Query"
+     },
+     {
+      "label": "0/5000"
+     },
+     {
+      "label": "2D"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-gis-1JU3cOkT.js",
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-008/mobile": {
+  "route": "/app/map",
+  "landed": "/app/map",
+  "valid": "VALID",
+  "lcpElement": {
+   "selector": "div.relative > div.p-6 > div.space-y-4 > p.text-base",
+   "label": "Enterprise spatial analytics, statutory valuation rolls, zoning scheme inspecti…"
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 251,
+   "elementRenderDelay": 8822
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.00003102756076388889,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 495,
+    "atMs": 58774
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 493,
+    "atMs": 24633
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 479,
+    "atMs": 51027
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 477,
+    "atMs": 37004
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 440,
+    "atMs": 49760
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 439,
+    "atMs": 49321
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 439,
+    "atMs": 59269
+   },
+   {
+    "url": "vendor-gis-1JU3cOkT.js",
+    "ms": 435,
+    "atMs": 19299
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 49358
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 9692
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 821
+   },
+   {
+    "g": "Rendering",
+    "ms": 349
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 327
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 65
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 54
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 101,
+    "kB": 1346
+   },
+   "script": {
+    "n": 63,
+    "kB": 1149
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "other": {
+    "n": 30,
+    "kB": 56
+   },
+   "stylesheet": {
+    "n": 3,
+    "kB": 37
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 35,
+    "kB": 291
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "target-size",
+    "title": "Touch targets do not have sufficient size or spacing.",
+    "n": 3,
+    "nodes": [
+     {
+      "label": "Go to step 1"
+     },
+     {
+      "label": "Go to step 2"
+     },
+     {
+      "label": "Go to step 3"
+     }
+    ]
+   },
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 2,
+    "nodes": [
+     {
+      "label": "0/5000"
+     },
+     {
+      "label": "2D"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-gis-1JU3cOkT.js",
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-009/desktop": {
+  "route": "/app/dashboard",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": null,
+  "lcpPhases": {
+   "timeToFirstByte": 442,
+   "elementRenderDelay": 1089
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 470,
+    "atMs": 5716
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 439,
+    "atMs": 13115
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 414,
+    "atMs": 6926
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 410,
+    "atMs": 6186
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 404,
+    "atMs": 5312
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 397,
+    "atMs": 3973
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 386,
+    "atMs": 2073
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 378,
+    "atMs": 4934
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 13946
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 549
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 195
+   },
+   {
+    "g": "Rendering",
+    "ms": 38
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 15
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 11
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 6
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-009/mobile": {
+  "route": "/app/dashboard",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": {
+   "selector": "div.flex > p.text-xs",
+   "label": "Synchronizing secure tenant credentials & spatial gates..."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 157,
+   "elementRenderDelay": 885
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.0007296736653645833,
+    "label": "Get Started"
+   },
+   {
+    "score": 0.00003102756076388889,
+    "label": "CAPEWISE"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 213,
+    "atMs": 2774
+   },
+   {
+    "url": "Unattributable",
+    "ms": 206,
+    "atMs": 1005
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 155,
+    "atMs": 7219
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 127,
+    "atMs": 3824
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 124,
+    "atMs": 2987
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 95,
+    "atMs": 5024
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 82,
+    "atMs": 3951
+   },
+   {
+    "url": "dashboard",
+    "ms": 57,
+    "atMs": 1211
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 1155
+   },
+   {
+    "g": "Other",
+    "ms": 788
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 465
+   },
+   {
+    "g": "Rendering",
+    "ms": 51
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 33
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 23
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-010/desktop": {
+  "route": "/app/planning",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": null,
+  "lcpPhases": {
+   "timeToFirstByte": 308,
+   "elementRenderDelay": 1190
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 477,
+    "atMs": 4328
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 465,
+    "atMs": 5536
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 464,
+    "atMs": 6740
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 434,
+    "atMs": 14113
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 428,
+    "atMs": 14547
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 427,
+    "atMs": 3584
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 401,
+    "atMs": 13712
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 394,
+    "atMs": 14975
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 14286
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 548
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 195
+   },
+   {
+    "g": "Rendering",
+    "ms": 34
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 16
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 10
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 5
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-010/mobile": {
+  "route": "/app/planning",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": {
+   "selector": "div.flex > p.text-xs",
+   "label": "Synchronizing secure tenant credentials & spatial gates..."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 219,
+   "elementRenderDelay": 1314
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.00003102756076388889,
+    "label": "CAPEWISE"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 296,
+    "atMs": 7118
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 280,
+    "atMs": 2731
+   },
+   {
+    "url": "Unattributable",
+    "ms": 214,
+    "atMs": 1220
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 199,
+    "atMs": 3011
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 191,
+    "atMs": 5131
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 180,
+    "atMs": 3781
+   },
+   {
+    "url": "Unattributable",
+    "ms": 139,
+    "atMs": 931
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 112,
+    "atMs": 3961
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 2001
+   },
+   {
+    "g": "Other",
+    "ms": 1424
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 596
+   },
+   {
+    "g": "Rendering",
+    "ms": 55
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 52
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 44
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 10
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-021/desktop": {
+  "route": "/app/deals",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": {
+   "selector": "header.sticky > div.max-w-7xl > a.flex > div.font-bold",
+   "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 154,
+   "elementRenderDelay": 2567
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 675,
+    "atMs": 7258
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 541,
+    "atMs": 15056
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 523,
+    "atMs": 5836
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 506,
+    "atMs": 7933
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 502,
+    "atMs": 6359
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 500,
+    "atMs": 4423
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 489,
+    "atMs": 5347
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 476,
+    "atMs": 15597
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 15008
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 722
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 271
+   },
+   {
+    "g": "Rendering",
+    "ms": 32
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 17
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 13
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 13
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-021/mobile": {
+  "route": "/app/deals",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": {
+   "selector": "div.flex > p.text-xs",
+   "label": "Synchronizing secure tenant credentials & spatial gates..."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 11382,
+   "elementRenderDelay": 2866
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.00008203125,
+    "label": "Loading module..."
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 178,
+    "atMs": 3939
+   },
+   {
+    "url": "Unattributable",
+    "ms": 161,
+    "atMs": 2223
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 107,
+    "atMs": 8430
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 107,
+    "atMs": 4989
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 101,
+    "atMs": 6189
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 84,
+    "atMs": 4117
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 57,
+    "atMs": 5096
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 943
+   },
+   {
+    "g": "Other",
+    "ms": 745
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 326
+   },
+   {
+    "g": "Rendering",
+    "ms": 44
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 39
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 18
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-025/desktop": {
+  "route": "/app/analytics",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": null,
+  "lcpPhases": {
+   "timeToFirstByte": 209,
+   "elementRenderDelay": 1474
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 454,
+    "atMs": 5310
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 417,
+    "atMs": 6791
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 400,
+    "atMs": 13538
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 394,
+    "atMs": 14512
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 378,
+    "atMs": 6413
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 377,
+    "atMs": 13161
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 352,
+    "atMs": 3587
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 351,
+    "atMs": 3939
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 14174
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 414
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 171
+   },
+   {
+    "g": "Rendering",
+    "ms": 31
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 12
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 8
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 3
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-025/mobile": {
+  "route": "/app/analytics",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": {
+   "selector": "div.flex > p.text-xs",
+   "label": "Synchronizing secure tenant credentials & spatial gates..."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 451,
+   "elementRenderDelay": 2387
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.00003102756076388889,
+    "label": "CAPEWISE"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 182,
+    "atMs": 2758
+   },
+   {
+    "url": "Unattributable",
+    "ms": 125,
+    "atMs": 1031
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 101,
+    "atMs": 7201
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 80,
+    "atMs": 3808
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 79,
+    "atMs": 2940
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 77,
+    "atMs": 5158
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 53,
+    "atMs": 3888
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 846
+   },
+   {
+    "g": "Other",
+    "ms": 611
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 271
+   },
+   {
+    "g": "Rendering",
+    "ms": 36
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 27
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 18
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 658
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-029/desktop": {
+  "route": "/app/library",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": null,
+  "lcpPhases": {
+   "timeToFirstByte": 1156,
+   "elementRenderDelay": 1803
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.0002399428128215021,
+    "label": ""
+   },
+   {
+    "score": 0.00001626653056412895,
+    "label": ""
+   },
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 482,
+    "atMs": 4006
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 473,
+    "atMs": 5379
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 472,
+    "atMs": 14620
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 458,
+    "atMs": 8581
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 451,
+    "atMs": 4488
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 447,
+    "atMs": 6532
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 445,
+    "atMs": 3561
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 442,
+    "atMs": 7740
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 14082
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 558
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 182
+   },
+   {
+    "g": "Rendering",
+    "ms": 36
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 16
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 11
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-029/mobile": {
+  "route": "/app/library",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": {
+   "selector": "div.flex > p.text-xs",
+   "label": "Synchronizing secure tenant credentials & spatial gates..."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 158,
+   "elementRenderDelay": 881
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.00003102756076388889,
+    "label": "CAPEWISE"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "Unattributable",
+    "ms": 232,
+    "atMs": 1015
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 227,
+    "atMs": 2726
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 157,
+    "atMs": 6862
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 136,
+    "atMs": 2953
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 124,
+    "atMs": 4976
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 120,
+    "atMs": 3776
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 88,
+    "atMs": 3896
+   },
+   {
+    "url": "Unattributable",
+    "ms": 59,
+    "atMs": 929
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 1355
+   },
+   {
+    "g": "Other",
+    "ms": 928
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 419
+   },
+   {
+    "g": "Rendering",
+    "ms": 58
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 53
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 25
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-037/desktop": {
+  "route": "/app/settings",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": null,
+  "lcpPhases": {
+   "timeToFirstByte": 158,
+   "elementRenderDelay": 1322
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 596,
+    "atMs": 15126
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 490,
+    "atMs": 13792
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 473,
+    "atMs": 14653
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 465,
+    "atMs": 13327
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 444,
+    "atMs": 4677
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 439,
+    "atMs": 3601
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 403,
+    "atMs": 5333
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 386,
+    "atMs": 6435
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 14759
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 525
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 209
+   },
+   {
+    "g": "Rendering",
+    "ms": 33
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 16
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 10
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 5
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-037/mobile": {
+  "route": "/app/settings",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": null,
+  "lcpPhases": {
+   "timeToFirstByte": 2854,
+   "elementRenderDelay": 2504
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.00008203125,
+    "label": ""
+   },
+   {
+    "score": 0.00003102756076388889,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 249,
+    "atMs": 7157
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 209,
+    "atMs": 2887
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 164,
+    "atMs": 3937
+   },
+   {
+    "url": "Unattributable",
+    "ms": 159,
+    "atMs": 1134
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 102,
+    "atMs": 5287
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 89,
+    "atMs": 3096
+   },
+   {
+    "url": "Unattributable",
+    "ms": 68,
+    "atMs": 5422
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 58,
+    "atMs": 4101
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 1330
+   },
+   {
+    "g": "Other",
+    "ms": 760
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 339
+   },
+   {
+    "g": "Rendering",
+    "ms": 44
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 36
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 30
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 12
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-038/desktop": {
+  "route": "/app/admin-dashboard",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": null,
+  "lcpPhases": {
+   "timeToFirstByte": 154,
+   "elementRenderDelay": 2158
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.000003830563057270234,
+    "label": ""
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 933,
+    "atMs": 7875
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 890,
+    "atMs": 5241
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 841,
+    "atMs": 7034
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 800,
+    "atMs": 4441
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 752,
+    "atMs": 8808
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 688,
+    "atMs": 9560
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 492,
+    "atMs": 3249
+   },
+   {
+    "url": "vendor-ui-DhYdaggq.js",
+    "ms": 490,
+    "atMs": 15391
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Other",
+    "ms": 14602
+   },
+   {
+    "g": "Script Evaluation",
+    "ms": 1360
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 452
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 46
+   },
+   {
+    "g": "Rendering",
+    "ms": 31
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 29
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 21
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [
+   {
+    "id": "label-content-name-mismatch",
+    "title": "Elements with visible text labels do not have matching accessible names.",
+    "n": 1,
+    "nodes": [
+     {
+      "label": "CapeWise GISBETA URBAN PROPERTY INTELLIGENCE"
+     }
+    ]
+   }
+  ],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ },
+ "PAGE-038/mobile": {
+  "route": "/app/admin-dashboard",
+  "landed": "/sign-in",
+  "valid": "BOUNCED",
+  "lcpElement": {
+   "selector": "div.flex > p.text-xs",
+   "label": "Synchronizing secure tenant credentials & spatial gates..."
+  },
+  "lcpPhases": {
+   "timeToFirstByte": 131,
+   "elementRenderDelay": 1423
+  },
+  "lcpDiscovery": null,
+  "shifts": [
+   {
+    "score": 0.00008203125,
+    "label": "Loading module..."
+   },
+   {
+    "score": 0.00003102756076388889,
+    "label": "CAPEWISE"
+   }
+  ],
+  "longTasks": [
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 389,
+    "atMs": 2738
+   },
+   {
+    "url": "Unattributable",
+    "ms": 373,
+    "atMs": 1161
+   },
+   {
+    "url": "cb=gapi.loaded_0?le=scs",
+    "ms": 304,
+    "atMs": 6971
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 244,
+    "atMs": 3788
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 242,
+    "atMs": 4988
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 223,
+    "atMs": 3127
+   },
+   {
+    "url": "vendor-react-BiS5rDNC.js",
+    "ms": 141,
+    "atMs": 4032
+   },
+   {
+    "url": "Unattributable",
+    "ms": 109,
+    "atMs": 5261
+   }
+  ],
+  "mainThread": [
+   {
+    "g": "Script Evaluation",
+    "ms": 2230
+   },
+   {
+    "g": "Other",
+    "ms": 1577
+   },
+   {
+    "g": "Style & Layout",
+    "ms": 664
+   },
+   {
+    "g": "Parse HTML & CSS",
+    "ms": 81
+   },
+   {
+    "g": "Script Parsing & Compilation",
+    "ms": 59
+   },
+   {
+    "g": "Rendering",
+    "ms": 55
+   },
+   {
+    "g": "Garbage Collection",
+    "ms": 20
+   }
+  ],
+  "resourcesByType": {
+   "total": {
+    "n": 59,
+    "kB": 802
+   },
+   "script": {
+    "n": 40,
+    "kB": 659
+   },
+   "font": {
+    "n": 3,
+    "kB": 100
+   },
+   "stylesheet": {
+    "n": 2,
+    "kB": 28
+   },
+   "other": {
+    "n": 12,
+    "kB": 11
+   },
+   "document": {
+    "n": 2,
+    "kB": 3
+   },
+   "image": {
+    "n": 0,
+    "kB": 0
+   },
+   "media": {
+    "n": 0,
+    "kB": 0
+   },
+   "third-party": {
+    "n": 17,
+    "kB": 246
+   }
+  },
+  "fontDisplay": [],
+  "images": [],
+  "unsized": [],
+  "legacy": [],
+  "cache": [
+   {
+    "url": "iframe.js"
+   }
+  ],
+  "depTree": 3,
+  "a11yFails": [],
+  "seoFails": [],
+  "bpFails": [
+   {
+    "id": "valid-source-maps",
+    "title": "Missing source maps for large first-party JavaScript",
+    "items": [
+     "https://capewise-fd-dev.web.app/assets/vendor-firebase-DvNcIUEv.js"
+    ]
+   }
+  ],
+  "consoleErrors": []
+ }
+}

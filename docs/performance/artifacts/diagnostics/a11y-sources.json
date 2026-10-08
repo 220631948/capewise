@@ -1,0 +1,36 @@
+{
+ "url": "http://localhost:4183/sources",
+ "at": "2026-10-07T16:14:54.950Z",
+ "settleMs": 12000,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice"
+ ],
+ "theme": "unset",
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4183/sources",
+   "axeVersion": "4.13.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "appliedTheme": "light",
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  },
+  "desktop": {
+   "landed": "http://localhost:4183/sources",
+   "axeVersion": "4.13.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "appliedTheme": "light",
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  }
+ }
+}
