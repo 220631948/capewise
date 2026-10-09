@@ -30,6 +30,19 @@
  *     rendered source detail; back navigation to /sources
  *
  * CHANGE NOTES:
+ *   - 2026-10-08 (OPT-056 / PERF-026, CLS on /sources/:id): the loading branch is now gated on
+ *     `isLoading && !source`. Measured cause (node-identity rAF attribution, .qa/ab42-attrib.json): this page
+ *     paints the FULL detail view first (`useSourceCatalog` seeds `sources` with VERIFIED_SOURCES synchronously
+ *     and `isLoading` starts false), then a post-paint effect flips `isLoading` true and this 116px box
+ *     (`div.p-12`, the only rendered `<main>` child) replaced the already-painted page for ~30 ms. On
+ *     412x915 `<main>` (PublicLayout.tsx:138 `flex-1 flex flex-col`) collapsed 1,723.5 -> 551.4 px and the
+ *     footer (PublicLayout.tsx:142) jumped 1,865.5 -> 693.4 px; on 1440x900, 1,261.3 -> 666 px and
+ *     1,342.3 -> 747 px. Chrome scores that because the footer crosses from below-the-fold (unpainted) into
+ *     view: one entry of 0.24262 (mobile) / 0.07028 (desktop) = the whole page CLS 0.24319 / 0.07057.
+ *     There is no inner scroll container (footer scrollable-ancestor chain = []), so no `min-h` reservation
+ *     on this box can help — the loaded height is content-driven (1,723.5 px mobile vs 1,261.3 px desktop).
+ *     Nothing is removed or hidden: an unresolved record during an in-flight fetch still renders this
+ *     `role="status"` box, and the not-found state is unchanged.
  *   - No leading directive; header inserted at top of file
  *   - 2026-09-04 UI/UX: loading state exposes role=status for assistive tech.
  *
@@ -58,7 +71,7 @@ export const SourceDetailPage = () => {
          'Provenance, refresh status and metadata for a Cape Town spatial dataset in the CapeWise catalogue.',
    });
 
-   if (isLoading) return <div className="p-12 text-center text-surface-500 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>;
+   if (isLoading && !source) return <div className="p-12 text-center text-surface-500 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>;
 
    if (!source) {
       return (
