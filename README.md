@@ -126,7 +126,7 @@ CapeWise provides sophisticated spatial analysis tools for property professional
   - Firebase Storage is NOT provisioned — `resolveStorageProviderId()` falls back to Azure, so Azure is the only working upload path
 - **Database**: 
   - Development: Firestore (local emulator or Firebase project)
-  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `POSTGRES_URL`)
+  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`)
 - **CI/CD**: GitHub Actions for ESLint, TypeScript type-checking, gitleaks secret scanning, CodeQL, and production builds
 - **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore
 
@@ -175,7 +175,13 @@ Create a `.env.local` file in the root directory with the following variables:
 | `FIREBASE_PROJECT_ID` | Firebase project ID (for local dev) | `capewise-fd-dev` |
 | `FIREBASE_PRIVATE_KEY` | Firebase private key (for local dev) | `-----BEGIN PRIVATE KEY-----\n...` |
 | `FIREBASE_CLIENT_EMAIL` | Firebase service account email | `firebase-adminsdk@project-id.iam.gserviceaccount.com` |
-| `POSTGRES_URL` | PostgreSQL connection string (for Drizzle) | `postgres://user:pass@host:5432/db` |
+| `SQL_HOST` | PostgreSQL host for Drizzle connection pool | `localhost` |
+| `SQL_DB_NAME` | PostgreSQL database name | `urban_intelligence` |
+| `SQL_USER` | PostgreSQL user | `postgres` |
+| `SQL_PASSWORD` | PostgreSQL password | `postgres` |
+| `VITE_FIREBASE_AI_PROVIDER` | Client Firebase AI Logic provider | `Gemini Developer API` |
+| `VITE_FIREBASE_AI_INITIALIZATION_MODE` | Client Firebase AI execution mode | `prefer_on_device` |
+| `VITE_FIREBASE_AI_DEFAULT_MODEL` | Client Firebase AI model ID | `gemini-2.5-flash` |
 | `ALGOLIA_APP_ID` | Algolia application ID | `XXXXXXXXXX` |
 | `ALGOLIA_SEARCH_KEY` | Algolia search-only API key | `xxxxxxxxxxxxxxxxxxxxxxxx` |
 | `ALGOLIA_ADMIN_KEY` | Algolia admin API key | `xxxxxxxxxxxxxxxxxxxxxxxx` |
@@ -371,7 +377,7 @@ See `src/services/SpatialComputationService.ts` for current bands:
   - Browser uploads PUT directly to blob using a short-lived, server-minted SAS token (`POST /api/storage/azure/sas`, gated by Firebase ID token)
   - `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit or expose
 - Database: PostgreSQL via Drizzle ORM (`src/db/`)
-  - Connection string in `POSTGRES_URL` environment variable
+  - Connection variables in `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`
 - Authentication:
   - Production: Firebase Authentication with custom claims (`super_admin`, `tenant_admin`, `standard_user`)
   - Azure AD B2C planned
