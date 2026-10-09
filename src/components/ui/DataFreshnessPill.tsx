@@ -63,6 +63,7 @@ export const DataFreshnessPill: React.FC<DataFreshnessPillProps> = ({
     return (
       <span
         role="status"
+        aria-live="polite"
         aria-label={`Data freshness status: ${label}`}
         title={`Status: ${label}`}
         className={cn(
@@ -82,6 +83,7 @@ export const DataFreshnessPill: React.FC<DataFreshnessPillProps> = ({
   return (
     <span
       role="status"
+      aria-live="polite"
       aria-label={`Data freshness status: ${fullLabel}`}
       title={fullLabel}
       className={cn(
