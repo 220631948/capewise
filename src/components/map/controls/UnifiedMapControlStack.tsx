@@ -78,6 +78,12 @@
  *   - 2026-10-03 (Workspace Composition Remediation): Attached data-overlay-id="map-controls" for canonical bottom-right workstation anchoring.
  *   - 2026-10-04 (Slice 1 toolbar hierarchy): Stripped measure/hover/time-series toggles;
  *     GIS triggers now live in SpatialActionPill (measure), always-on hover, status-zone time-series.
+ *   - 2026-10-09 (WCAG 2.5.3 / A11Y-010): two aria-labels no longer override their visible
+ *     text — the quota pill's name carries the same "N/LIMIT" readout it shows, and the
+ *     2D/3D toggle's name states both the current mode and the target. Before this, the
+ *     visible "2D"/"3D" glyph appeared only in the label for the OPPOSITE state, so the
+ *     control failed Label in Name in both modes, at both viewports, because neither
+ *     glyph is hidden below the sm breakpoint.
  *
  * AI AGENT NOTES:
  *   - Use surface-*, primary-*, state-* tokens; never raw hex
@@ -422,7 +428,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
                 : 'border-surface-200/60 dark:border-surface-800/60 bg-surface-50/80 dark:bg-surface-900/80 text-surface-500'
           )}
-          aria-label="Toggle API quota details"
+          aria-label={`Toggle API quota details (${apiCallsCount}/${quotaLimit})`}
           title={`API Quota: ${apiCallsCount}/${quotaLimit}`}
         >
           <span className={cn(
@@ -497,7 +503,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           type="button"
           onClick={onToggle3D}
           aria-pressed={is3D}
-          aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
+          aria-label={`Switch to ${is3D ? '2D' : '3D'} view — currently ${is3D ? '3D' : '2D'}`}
           title={is3D ? 'Reset to 2D flat view' : 'Switch to 3D perspective'}
           className={cn(
             'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
