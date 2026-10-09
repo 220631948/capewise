@@ -7114,37 +7114,68 @@ Your answers MUST adhere to the following rules:
       return res.status(400).json({error: "Missing tenantId or tenantName"});
     }
 
+    const sanitizedTenantId = String(tenantId).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (!sanitizedTenantId || sanitizedTenantId.length < 3) {
+      return res.status(400).json({ error: "Invalid tenantId: must be at least 3 alphanumeric characters" });
+    }
+
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2);
       // provisioning targets the verified caller's own uid only.
       const { decodedToken } = (req as AuthedRequest).auth;
       const uid = decodedToken.uid;
 
+      // Invariant 1: Prevent account re-binding across tenants
+      const existingUserSnap = await db.collection('users').doc(uid).get();
+      if (existingUserSnap.exists) {
+        const existingTenantId = existingUserSnap.data()?.tenantId;
+        if (existingTenantId && existingTenantId !== sanitizedTenantId) {
+          return res.status(409).json({
+            error: `User is already bound to tenant "${existingTenantId}". Multi-tenant rebinding is prohibited.`,
+            code: 'TENANT_REBIND_FORBIDDEN'
+          });
+        }
+      }
+
+      // Invariant 2: Prevent tenant takeover (if tenant exists, must be owner or super_admin)
+      const callerRole = decodedToken.role || 'standard_user';
+      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
+
+      const existingTenantSnap = await db.collection('tenants').doc(sanitizedTenantId).get();
+      if (existingTenantSnap.exists) {
+        const tenantData = existingTenantSnap.data();
+        const isOwner = tenantData?.ownerUid === uid;
+        if (!isOwner && !isSuper) {
+          return res.status(409).json({
+            error: `Tenant "${sanitizedTenantId}" already exists. Joining an existing tenant requires an invitation code.`,
+            code: 'TENANT_ALREADY_EXISTS'
+          });
+        }
+      }
+
       const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
       if (role && !ASSIGNABLE_ROLES.includes(role)) {
         return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
       }
 
-      const callerRole = decodedToken.role || 'standard_user';
-      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
-
       if (role === 'super_admin' && !isSuper) {
         return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin role" });
       }
 
-      const targetRole = isSuper ? (role || 'tenant_admin') : (decodedToken.role || role || 'tenant_admin');
+      const targetRole = isSuper ? (role || 'tenant_admin') : 'tenant_admin';
 
-      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${tenantId}`);
+      console.log(`[API Onboard] Initializing secure server-side provisioning flow for UID: ${uid} linking to Tenant: ${sanitizedTenantId}`);
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
 
       // 1. Tenant Document
-      const tenantRef = db.collection('tenants').doc(tenantId);
+      const tenantRef = db.collection('tenants').doc(sanitizedTenantId);
       batch.set(tenantRef, {
-        id: tenantId,
+        id: sanitizedTenantId,
         name: tenantName,
-        createdAt: new Date(),
+        ownerUid: uid,
+        createdAt: existingTenantSnap.exists ? (existingTenantSnap.data()?.createdAt || new Date()) : new Date(),
         updatedAt: new Date()
       }, { merge: true });
 
@@ -7156,7 +7187,7 @@ Your answers MUST adhere to the following rules:
         displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
         photoURL: decodedToken.picture || null,
         roles: [targetRole],
-        tenantId,
+        tenantId: sanitizedTenantId,
         status: 'active',
         lastLoginAt: new Date(),
         updatedAt: new Date()
@@ -7168,7 +7199,7 @@ Your answers MUST adhere to the following rules:
         uid,
         fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
         role: targetRole,
-        tenantId,
+        tenantId: sanitizedTenantId,
         tenantName,
         defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
         defaultZoom: 12,
@@ -7182,7 +7213,7 @@ Your answers MUST adhere to the following rules:
       const layerPrefsRef = db.collection('layer_preferences').doc(uid);
       batch.set(layerPrefsRef, {
         ownerUid: uid,
-        tenantId,
+        tenantId: sanitizedTenantId,
         lastBasemap: 'hybrid',
         opacityOverrides: {},
         layerOrder: ['osm', 'parcels', 'zoning'],
@@ -7194,13 +7225,13 @@ Your answers MUST adhere to the following rules:
       console.log(`[API Onboard] Server-side database batch committed successfully for UID: ${uid}`);
 
       // Set custom claims which can be checked by firestore.rules
-      const claims: any = { role: targetRole, tenantId };
+      const claims: any = { role: targetRole, tenantId: sanitizedTenantId };
       await adminApp.auth().setCustomUserClaims(uid, claims);
 
       // Create custom token so the client can optionally refresh claims immediately
       const customToken = await adminApp.auth().createCustomToken(uid, claims);
 
-      res.json({ success: true, message: "Onboarded successfully", tenantId, customToken });
+      res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
     } catch (err: any) {
       console.error("[API] Onboard error:", err);
       res.status(500).json({ error: err.message || "Failed to onboard user" });
@@ -7228,8 +7259,12 @@ Your answers MUST adhere to the following rules:
       const inviteRef = db.collection('tenant_invites').doc(cleanCode);
       let inviteSnap = await inviteRef.get();
 
-      // Auto-seeding helper for testing and offline development
+      // Auto-seeding helper for testing and offline development (only in non-production)
       if (!inviteSnap.exists) {
+        if (process.env.NODE_ENV === 'production' && !process.env.FIRESTORE_EMULATOR_HOST) {
+          return res.status(404).json({ error: `Invite code "${cleanCode}" is not registered in the database.` });
+        }
+
         const seedInvites: Record<string, any> = {
           'COCT-MEM-998': {
             tenantId: 'tenant_coct_statutory',
@@ -7269,6 +7304,18 @@ Your answers MUST adhere to the following rules:
       }
 
       const { tenantId, tenantName, role = 'standard_user' } = inviteData;
+
+      // Invariant: Guard against silent rebinding: check caller's existing tenant
+      const existingCallerSnap = await db.collection('users').doc(uid).get();
+      if (existingCallerSnap.exists) {
+        const currentTenant = existingCallerSnap.data()?.tenantId;
+        if (currentTenant && currentTenant !== tenantId) {
+          return res.status(409).json({
+            error: `User already belongs to tenant "${currentTenant}". An account cannot be rebound to another tenant without an authorized migration.`,
+            code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+          });
+        }
+      }
 
       console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
 
@@ -7359,7 +7406,7 @@ Your answers MUST adhere to the following rules:
   app.post('/api/add-member', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+    // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
 
     const { email, role, targetTenantId } = req.body;
     if (!email || !role || !targetTenantId) {
@@ -7394,12 +7441,33 @@ Your answers MUST adhere to the following rules:
          targetUser = await adminApp.auth().getUserByEmail(email);
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
-             const tempPassword = crypto.randomBytes(32).toString('hex');
-             targetUser = await adminApp.auth().createUser({ email, password: tempPassword, emailVerified: false });
+             const inviteToken = crypto.randomBytes(32).toString('hex');
+             targetUser = await adminApp.auth().createUser({ email, emailVerified: false });
              created = true;
          } else {
              throw e;
          }
+      }
+
+      // Invariant: Guard against silent cross-tenant user hijacking
+      if (!created && targetUser) {
+        const existingTargetSnap = await db.collection('users').doc(targetUser.uid).get();
+        if (existingTargetSnap.exists) {
+          const currentTenantId = existingTargetSnap.data()?.tenantId;
+          if (currentTenantId && currentTenantId !== targetTenantId && !isSuper) {
+            return res.status(409).json({
+              error: `User ${email} already belongs to another tenant (${currentTenantId}). Silent cross-tenant account rebinding is forbidden.`,
+              code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+            });
+          }
+        }
+        const customClaims = targetUser.customClaims || {};
+        if (customClaims.tenantId && customClaims.tenantId !== targetTenantId && !isSuper) {
+          return res.status(409).json({
+            error: `User ${email} custom claims already bound to tenant (${customClaims.tenantId}). Silent cross-tenant account rebinding is forbidden.`,
+            code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+          });
+        }
       }
 
       const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
