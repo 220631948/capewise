@@ -113,13 +113,30 @@ All security invariants and regression checks were executed and verified passing
    ```
    - `EvidenceEngine/empty-tenant-rejected`: **PASS**
    - `EvidenceEngine/query-tenant-required`: **PASS**
+   - `contract/dev-login-production-guard`: **PASS**
+   - `contract/seed-auth-and-production-guard`: **PASS**
    - `contract/process-geojson-auth-verified`: **PASS**
    - `contract/recompute-tiles-auth-verified`: **PASS**
    - `contract/delete-property-notes-auth-verified`: **PASS**
    - `contract/admin-bootstrap-security-hardened`: **PASS**
+   - `contract/get-property-notes-auth-verified`: **PASS**
+   - `contract/get-field-observations-auth-verified`: **PASS**
+   - `contract/get-property-leads-auth-verified`: **PASS**
+   - `contract/spatial-analyze-auth-verified`: **PASS**
+   - `contract/onboard-rbac-and-role-allowlist`: **PASS**
+   - `contract/seed-if-empty-auth-and-production-guard`: **PASS**
+   - `contract/delete-note-ownership-verified`: **PASS**
+   - `contract/search-auth-and-tenant-verified`: **PASS**
+   - `contract/agent-run-auth-and-claims-verified`: **PASS**
+   - `contract/bigquery-auth-and-rbac-verified`: **PASS**
+   - `contract/property-enrichment-auth-verified`: **PASS**
    - `contract/firestore-users-tenant-scoped-read`: **PASS**
+   - `contract/firestore-verified-locations-ownership-update`: **PASS**
+   - `contract/firestore-property-notes-tenant-scoped`: **PASS**
+   - `contract/firestore-field-observations-tenant-scoped`: **PASS**
+   - `contract/firestore-property-leads-tenant-scoped`: **PASS**
    - `contract/storage-users-tenant-scoped-read`: **PASS**
-   - Total Passed: **14**, Failed: **0**
+   - Total Passed: **25**, Failed: **0**
 
 2. **Quality Regression Test Suite**:
    ```bash

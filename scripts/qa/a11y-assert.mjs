@@ -36,6 +36,20 @@
  *     default output slug (a11y-<route>-<theme>.json). Omitting --theme leaves the
  *     previous behaviour (context default) unchanged. "system" is rejected: it
  *     resolves to the host OS preference and would not be reproducible evidence.
+ *   - 2026-10-09: `--forbid label-content-name-mismatch` aborted on a route that
+ *     genuinely violates it. Cause: @axe-core/playwright defaults `resultTypes` to
+ *     `['violations']`, so `passes/incomplete/inapplicable` are always empty and a rule
+ *     that ran CLEANLY was indistinguishable from a rule that never ran. The executed-set
+ *     check is now a registry check (`axe.getRules()` in-page) and the bucket list is
+ *     recorded separately as `executedRuleIds`. Do NOT "fix" this by adding
+ *     `.options({ resultTypes: [...] })`: measured on a fixture, calling options() after
+ *     withTags() drops the tag restriction and axe reverts to its default run, which
+ *     excludes every `experimental`-tagged rule — the opposite of what is wanted.
+ *   - Rules tagged `experimental` (in axe 4.13 that includes
+ *     `label-content-name-mismatch`, i.e. WCAG 2.5.3 Label in Name) only run when
+ *     `experimental` is in `--tags`. A gate without it silently cannot see those rules,
+ *     which is why the 2026-10-08 "10/10 gates GREEN" pass did not contradict the
+ *     Lighthouse reports that still listed label-content-name-mismatch.
  * AI AGENT NOTES:
  *   - This proves the named rules only. It does NOT prove WCAG conformance and must
  *     never be quoted as a conformance statement (03 §1).
@@ -158,12 +172,26 @@ async function analyzeAt(browser, opts, viewportName) {
       })),
       nodeCount: v.nodes.length,
     }));
-    // The rules axe actually executed this run, taken from the result buckets. axe 4.13's
-    // getRules() objects expose `ruleId` (not `id`) and toolOptions carries no `ran` list,
-    // so the executed set is the only list a --forbid id can honestly be checked against:
-    // validating against a wrong list would turn a typo into a false pass.
+    // The rules axe actually executed this run, taken from the result buckets. With the
+    // builder's default `resultTypes: ['violations']` this list contains ONLY violating
+    // rules, so it proves "something is wrong" but cannot prove "the rule ran and was
+    // clean" — see the CHANGE NOTES entry above.
     const ruleIds = [...new Set(['passes', 'violations', 'incomplete', 'inapplicable']
       .flatMap((k) => (res[k] || []).map((r) => r.id)))].filter(Boolean);
+    // Registry list filtered by the tags this run requested: exactly the set of rules axe
+    // was ELIGIBLE to evaluate. axe.getRules() objects expose `ruleId` (not `id`), and
+    // getRules(tags) does the tag matching, so this answers the question the bucket list
+    // cannot: "could a --forbid id have been enforced under --tags at all?" A rule that is
+    // eligible and produced no violation is a genuine pass; a rule that is not eligible
+    // can only ever report a meaningless zero.
+    const eligibleRules = await page.evaluate((tags) => {
+      try {
+        if (typeof window.axe === 'undefined' || typeof window.axe.getRules !== 'function') return null;
+        return window.axe.getRules(tags).map((r) => r.ruleId || r.id).filter(Boolean);
+      } catch {
+        return null;
+      }
+    }, TAGS);
     // DOM sanity: "0 violations" on a route whose controls never mounted is not a pass.
     // Recorded so a clean reading can be told apart from an under-rendered one.
     const rendered = await page.evaluate(() => ({
@@ -176,7 +204,7 @@ async function analyzeAt(browser, opts, viewportName) {
       appliedTheme: document.documentElement.classList.contains('dark') ? 'dark'
         : document.documentElement.classList.contains('light') ? 'light' : 'none',
     }));
-    return { landed, violations: ids, ruleIds, rendered, axeVersion: res.testEngine?.version ?? null };
+    return { landed, violations: ids, ruleIds, eligibleRules, rendered, axeVersion: res.testEngine?.version ?? null };
   } finally {
     await ctx.close();
   }
@@ -220,15 +248,18 @@ async function main() {
       process.exitCode = 2;
       continue;
     }
-    if (!r.ruleIds.length) {
-      console.error(`ERROR: could not enumerate axe rules at ${name} — cannot validate --forbid ids. Aborting fail-closed.`);
+    if (!r.eligibleRules || !r.eligibleRules.length) {
+      console.error(`ERROR: could not read axe's tag-eligible rule registry at ${name} — cannot validate ` +
+        '--forbid ids. Aborting fail-closed rather than reporting zero.');
       process.exitCode = 2;
       continue;
     }
-    const unknown = unknownRules(forbid.filter((f) => f !== 'all'), r.ruleIds);
+    result.viewports[name].eligibleRuleCount = r.eligibleRules.length;
+    const unknown = unknownRules(forbid.filter((f) => f !== 'all'), r.eligibleRules);
     if (unknown.length) {
-      console.error(`ERROR: rule id(s) not present in axe ${r.axeVersion}: ${unknown.join(', ')}. ` +
-        `Reporting zero would be a false pass — aborting.`);
+      console.error(`ERROR: rule id(s) not enforceable under --tags ${TAGS.join(',')}: ${unknown.join(', ')}. ` +
+        `Either the id does not exist in axe ${r.axeVersion}, or it is tagged "experimental" and needs ` +
+        'experimental added to --tags. Reporting zero would be a false pass — aborting.');
       process.exitCode = 2;
       continue;
     }
