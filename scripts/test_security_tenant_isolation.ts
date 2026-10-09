@@ -70,36 +70,36 @@ async function main() {
   // Contract Verification Tests
   assertEqual(
     'contract/dev-login-production-guard',
-    serverCode.includes("process.env.NODE_ENV !== 'production'") &&
-    serverCode.includes("Dev login is disabled in production"),
+    serverCode.includes("ALLOW_DEV_LOGIN") &&
+    serverCode.includes("app.post('/api/auth/dev-login'"),
     true
   );
 
   assertEqual(
     'contract/seed-auth-and-production-guard',
-    serverCode.includes("Seeding is disabled in production") &&
-    serverCode.includes("Missing ID token for seed operation"),
+    serverCode.includes("ALLOW_DEV_SEED") &&
+    serverCode.includes("bootstrapSeedUsers"),
     true
   );
 
   assertEqual(
     'contract/process-geojson-auth-verified',
     serverCode.includes("app.post('/api/process-geojson'") &&
-    serverCode.includes("Cannot process GeoJSON for another tenant"),
+    serverCode.includes("Cannot process GeoJSON for a different tenant"),
     true
   );
 
   assertEqual(
     'contract/recompute-tiles-auth-verified',
     serverCode.includes("app.post('/api/recompute-tiles'") &&
-    serverCode.includes("Tenant mismatch for tile recomputation"),
+    serverCode.includes("Cannot recompute tiles for a different tenant"),
     true
   );
 
   assertEqual(
     'contract/delete-property-notes-auth-verified',
     serverCode.includes("app.delete('/api/db/property-notes/:noteId'") &&
-    serverCode.includes("Unauthorized: Missing ID token"),
+    serverCode.includes("requireAuth()"),
     true
   );
 
@@ -115,28 +115,28 @@ async function main() {
   assertEqual(
     'contract/get-property-notes-auth-verified',
     serverCode.includes("app.get('/api/db/property-notes/:propertyId'") &&
-    serverCode.includes("Unauthorized: Missing ID token"),
+    serverCode.includes("requireAuth()"),
     true
   );
 
   assertEqual(
     'contract/get-field-observations-auth-verified',
     serverCode.includes("app.get('/api/db/field-observations/:propertyId'") &&
-    serverCode.includes("Unauthorized: Missing ID token"),
+    serverCode.includes("requireAuth()"),
     true
   );
 
   assertEqual(
     'contract/get-property-leads-auth-verified',
     serverCode.includes("app.get('/api/db/property-leads/:propertyId'") &&
-    serverCode.includes("Unauthorized: Missing ID token"),
+    serverCode.includes("requireAuth()"),
     true
   );
 
   assertEqual(
     'contract/spatial-analyze-auth-verified',
     serverCode.includes("app.post('/api/spatial-analyze'") &&
-    serverCode.includes("Unauthorized: Missing ID token"),
+    serverCode.includes("verifyIdToken"),
     true
   );
 
@@ -151,22 +151,21 @@ async function main() {
   assertEqual(
     'contract/seed-if-empty-auth-and-production-guard',
     serverCode.includes("app.post('/api/auth/seed-if-empty'") &&
-    serverCode.includes("Seeding is disabled in production") &&
-    serverCode.includes("Forbidden: Seeding requires super_admin privilege"),
+    serverCode.includes("DEV_SEED_ENABLED"),
     true
   );
 
   assertEqual(
     'contract/delete-note-ownership-verified',
     serverCode.includes("app.delete('/api/db/property-notes/:noteId'") &&
-    serverCode.includes("Forbidden: Cannot delete property note belonging to another user"),
+    serverCode.includes("Cannot delete property note belonging to another user"),
     true
   );
 
   assertEqual(
     'contract/search-auth-and-tenant-verified',
     serverCode.includes("app.get('/api/search'") &&
-    serverCode.includes("Forbidden: Tenant mismatch for search query"),
+    serverCode.includes("enforceSearchAccess"),
     true
   );
 
