@@ -224,6 +224,7 @@ import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import { resolveWardDemographics } from './src/data/wardDemographics.ts';
+import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import {
   CATEGORY_PLACE_TYPES,
   NEARBY_FIELD_MASK,
@@ -6401,10 +6402,8 @@ Your answers MUST adhere to the following rules:
 
       const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
 
-      const isCommercial = /^(GB|MU|GI|B)/i.test(zoningCode);
-      const taxable = isCommercial ? valuationZar : Math.max(0, valuationZar - 300000);
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRatesZar = Math.round((taxable * rateFactor) / 12);
+      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
+      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
 
       res.json({
         success: true,
@@ -6474,11 +6473,9 @@ Your answers MUST adhere to the following rules:
 
       const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
 
-      const isCommercial = /^(GB|MU|GI|B)/i.test(zoningCode);
-      const taxable = isCommercial ? valuationZar : Math.max(0, valuationZar - 300000);
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRatesZar = Math.round((taxable * rateFactor) / 12);
-      const utilityEstimateZar = isCommercial ? 2450 : 850;
+      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
+      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
+      const utilityEstimateZar = valuationMatrix.totalMonthlyUtilityEstimateZar;
 
       const dossierId = `dossier-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';
@@ -6715,15 +6712,13 @@ Your answers MUST adhere to the following rules:
         const excess = Number((changePercent - medianSuburbGrowth).toFixed(1));
 
         if (changePercent >= thresholdPercent) {
-          const isCommercial = /^(GB|MU|GI|B)/i.test(p.zoning);
-          const rateFactor = isCommercial ? 0.0126 : 0.0063;
-          const currentTaxable = isCommercial ? p.gv2025 : Math.max(0, p.gv2025 - 300000);
-          const currentMonthlyRates = (currentTaxable * rateFactor) / 12;
+          const currentMatrix = coctFY2025(p.gv2025, p.zoning);
+          const currentMonthlyRates = currentMatrix.monthlyPropertyRatesZar;
 
           // Proposed fair market valuation benchmarked to suburb median growth
           const fairMarketZar = Math.round(p.gv2022 * (1 + medianSuburbGrowth / 100));
-          const proposedTaxable = isCommercial ? fairMarketZar : Math.max(0, fairMarketZar - 300000);
-          const proposedMonthlyRates = (proposedTaxable * rateFactor) / 12;
+          const proposedMatrix = coctFY2025(fairMarketZar, p.zoning);
+          const proposedMonthlyRates = proposedMatrix.monthlyPropertyRatesZar;
 
           const monthlySavings = Math.max(0, currentMonthlyRates - proposedMonthlyRates);
           const fiveYearSavings = Math.round(monthlySavings * 12 * 5);
@@ -6799,12 +6794,11 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const currentTaxable = isCommercial ? rollValuationZar : Math.max(0, rollValuationZar - 300000);
-      const proposedTaxable = isCommercial ? proposedValuationZar : Math.max(0, proposedValuationZar - 300000);
+      const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
+      const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
 
-      const currentRatesMonthly = Math.round((currentTaxable * rateFactor) / 12);
-      const proposedRatesMonthly = Math.round((proposedTaxable * rateFactor) / 12);
+      const currentRatesMonthly = currentMatrix.monthlyPropertyRatesZar;
+      const proposedRatesMonthly = proposedMatrix.monthlyPropertyRatesZar;
       const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
       const annualSavings = monthlySavings * 12;
       const fiveYearSavings = annualSavings * 5;
@@ -6882,7 +6876,7 @@ Your answers MUST adhere to the following rules:
         { label: 'PHYSICAL STREET ADDRESS', val: streetAddress },
         { label: 'SPATIAL ANCHOR (EPSG:4326)', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}]` },
         { label: 'ZONING CLASSIFICATION', val: isCommercial ? 'Business & Commercial (GB1)' : 'Single Residential 1 (SR1)' },
-        { label: 'RATING CATEGORY APPLIED', val: isCommercial ? 'Commercial (Factor 0.0126)' : 'Residential (Factor 0.0063)' }
+        { label: 'RATING CATEGORY APPLIED', val: isCommercial ? `Commercial (Factor ${currentMatrix.band.commercialRateFactor})` : `Residential (Factor ${currentMatrix.band.residentialRateFactor})` }
       ];
 
       const colWidth = (pageWidth - margin * 2) / 2;
