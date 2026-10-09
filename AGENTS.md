@@ -3,8 +3,9 @@ FILE: AGENTS.md
 PURPOSE: Canonical, tool-neutral engineering contract for all AI agents and humans working on CapeWise.
 CANONICAL-FOR: Universal repo policy (see §2 precedence).
 AUTHORITY: Decides every conflict with adapters (.claude/rules, .github/instructions, CLAUDE.md, GEMINI.md, copilot-instructions.md).
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-09 (documentation reconciliation; source findings and runtime limitations in docs/audits/)
 CHANGE NOTES:
+  - 2026-10-09: §19 reorganized into the documentation operating contract; corrected source-backed stack, GIS input, authorization and valuation-debt descriptions; retained §1–18 numbering.
   - 2026-10-02: instruction-system refactor — section renumbering, fact corrections (tools=18, SQL_* env, CI action versions, trunk resolution, Vite 8), new sections §2/§9/§10/§17, deep content promoted to docs/engineering/domains/. Pre-refactor copy: docs/engineering/archive/2026-10-02-instruction-refactor/AGENTS.pre-refactor.md
   - 2026-10-02: §11 Completion Protocol added — post-code-change docs pass via docs-writer agent (inline fallback) + timestamped .ai-memory/ session record; synced to adapters + governance/checklist/git-and-ci docs
   - 2026-10-02: `docs-writer` agent registered (docs/agent/agents/docs-writer.md → .agents/custom-agents → .claude/agents symlink); stale multi-agent session state, junk binaries, .kiro farm, and superseded root planning docs archived to docs/archive/historical-audits/ and removed
@@ -21,9 +22,9 @@ This handbook is the structural contract and persistent system memory for AI Age
 
 ## 1. System Vision & Purpose
 
-CapeWise is a multi-tenant enterprise Urban Property Intelligence and GIS analysis application focused on the City of Cape Town (CoCT), South Africa. It integrates statutory municipal valuation rolls, real-time spatial buffer computation, zoning registries, and advanced comparable sales models.
+CapeWise is a multi-tenant urban property intelligence and WebGIS platform focused on Cape Town and the Western Cape, South Africa. Property lookup, mapping, spatial analysis and reporting code exists; secure tenancy, evidence integrity, commercial functionality and advanced planning capabilities require individual verification. A capability appearing in a specification is not proof of implementation; see [current audit](docs/audits/CURRENT_STATE_AUDIT.md).
 
-- **Stack (FACT, re-verified 2026-10-06 against `package.json`):** React 19 + Vite `^8.3.1` (`package.json:120`) + Tailwind v4 + MapLibre GL + `@vis.gl/react-google-maps`; Express 5 in `server.ts` (bundled to `dist/server.cjs`); Firestore (dev/live state) + PostgreSQL via Drizzle (`src/db`); npm + `package-lock.json` only (never pnpm/yarn); Node 22; single npm app — no Docker, no monorepo workspaces, no Python/Go services. Pin a caret range here only from `package.json`, never from prose — the previous `^8.2.2` entry had been stale for weeks.
+- **Stack (FACT, re-verified 2026-10-09 against `package.json`):** React 19 + Vite `^8.3.1` (`package.json:120`) + Tailwind v4 + MapLibre GL + `@vis.gl/react-google-maps`; Express 5 in `server.ts` (bundled to `dist/server.cjs`); Firestore (dev/live state) + PostgreSQL via Drizzle (`src/db`); npm + `package-lock.json` only (never pnpm/yarn); Node 22; one React/Express application plus a separate Firebase Functions package (`functions/package.json`), without npm workspaces in the inspected manifest. No Python/Go service runtime is declared in these manifests. Pin a caret range here only from `package.json`, never from prose — the previous `^8.2.2` entry had been stale for weeks.
 
 ## 2. Instruction Precedence & File Map
 
@@ -48,7 +49,7 @@ Precedence, highest first:
 - **Primary Interchange & Database Boundary (EPSG:4326):** All coordinates stored in Firestore, passed through JSON endpoints, proxies, or computed with Turf.js **MUST** be WGS84 `[longitude, latitude]`.
   - _Null-Island Guardrails:_ Reject any buffer/analysis centering on `[0,0]` with a structured, explainable failure.
   - _Range Boundaries:_ Verify longitude `[-180, 180]`, latitude `[-90, 90]`. Note: one code path (`toEPSG3857`) clamps latitude to ±85.0511 — do not widen it (see `docs/engineering/domains/spatial-and-projections.md`).
-- **Visual Viewport Render Boundary (EPSG:3857):** MapLibre GL renders in Spherical Mercator; reproject GeoJSON on the way in. Mount raster tiles underneath vector overlay definitions; avoid relative `beforeId` positioning during rapid tile state resets.
+- **Visual Viewport Render Boundary (EPSG:3857):** MapLibre GL projects WGS84 GeoJSON internally for rendering. Supply EPSG:4326 GeoJSON; explicitly transform projected upstream data to WGS84 before this boundary, rather than supplying EPSG:3857 coordinates as GeoJSON. Mount raster tiles underneath vector overlay definitions; avoid relative `beforeId` positioning during rapid tile state resets.
 - **Topology Integrity:** Validate geometries (no self-intersecting rings, crossing boundaries, orphan vertices) before parcel geometry updates.
 - **Deep rules** (field lists, ArcGIS esri-geometry envelope, client caps, non-uniform error types): `docs/engineering/domains/spatial-and-projections.md`. Copilot path-scope: `.github/instructions/gis-and-valuation.instructions.md`.
 
@@ -81,7 +82,7 @@ export interface MunicipalValuationBand {
 - **Calculation Logic** (`src/services/SpatialComputationService.ts`): resolve zoning type → commercial factor vs residential; apply rebates/statutory exclusions (first R300,000 residential); `monthlyPropertyRatesZar = (taxableValuation * rateFactor) / 12`; aggregate fixed service overheads.
 - **Temporal bands:** `COCT_TEMPORAL_VALUATION_BANDS` carries FY2024 (`0.0061`/`0.0122`), FY2025 (`0.0063`/`0.0126`), FY2026 (`0.0065`/`0.0130`) residential/commercial; `COCT_VALUATION_BANDS` aliases the FY2025 set; **`coctFY2025()` is the single canonical FY2025 entry point.**
 - **P0 TRUST rule:** never hardcode rate factors in UI, export, or service wrappers — always delegate to `coctFY2025()`.
-  - **Disclosed debt (FACT, 2026-10-02 — replaces the earlier false "verified in source" claim):** inline `0.0126 : 0.0063` still exists at `server.ts:5991, 6114, 6397, 6480` (+label `:6563`) in `/api/planning/*`, `src/components/landing/LiveMvpGisCard.tsx:105,137`, and `src/db/postgres-planning-schema.sql:299`. Do not add new violations; reconcile these via `computeValuationMatrix` when touching them. Legacy `calculateValuation` diverges from the canonical path (`exemptValueZar` means different things; still called from `LiveCompareColumn.tsx:143`) — details in `docs/engineering/domains/municipal-valuation.md`.
+  - **Disclosed debt (source inspected 2026-10-09):** previous `server.ts` and landing-card locations are historical. Current hardcoded factors occur in UI, planning services and SQL; the [verification matrix](docs/audits/IMPLEMENTATION_VERIFICATION_MATRIX.md) records the current paths and the canonical/legacy discrepancy. Do not add violations; delegate through `computeValuationMatrix` when the authorized scope touches them. Repository fiscal-year tables are implementation evidence, not confirmation of current statutory tariffs.
 
 ## 6. Security, Role Mapping & Tenancy Boundaries
 
@@ -93,7 +94,7 @@ Three-tier access model; profiles in Firestore `/users/`:
 | **`tenant_admin`**  | Dedicated organization lead | Confined to their `tenantId`; controls memberships, billing, custom imported maps.         |
 | **`standard_user`** | General analyst             | Locked to `tenantId`; drawings/workspace views/annotations/buffers within active projects. |
 
-- **Database Invariant:** no write-escalation of own roles. Firestore rules must verify `request.resource.data.role == resource.data.role` unless the writer is `super_admin`. Authentication ≠ authorization; email/claims are not an authorization signal (claims first, profile second).
+- **Database Invariant:** no write-escalation of own roles. Firestore rules must verify `request.resource.data.role == resource.data.role` unless the writer is `super_admin`. Authentication ≠ authorization; email addresses are not role or membership authority. Use verified custom claims and authorized profile/membership resolution (claims first, profile second), then enforce operation-specific access.
 - **Enforcement triangle:** `firestore.rules` + `server.ts` + search index must stay in agreement. Create-path denylist (`isSelfEscalatingCreate()`, privileged-role aliases) and line-referenced specifics: `docs/engineering/domains/tenancy-and-authorization.md`.
 - **PII:** run `scrubParcelData` (`src/services/geminiService.ts`) before any parcel payload reaches an LLM. Never log or commit credentials, service-account keys, or raw personal data.
 - **Analytics consent (POPIA):** GA4 is **denied by default** (`src/services/analytics/`, gtag only via `ga4AnalyticsHelper.ts`); never initialize before explicit grant; absent `VITE_GA4_MEASUREMENT_ID` means fully disabled.
@@ -139,7 +140,7 @@ Every source file you create or edit MUST carry the `FILE:` documentation header
 
 ## 9. Engineering Baselines
 
-Universal minimums for every change. The authoritative checklists live in [`docs/engineering/ENGINEERING-CHECKLIST.md`](file:///home/mr/Desktop/firebase-project/docs/engineering/ENGINEERING-CHECKLIST.md), structured into 14 domain baselines:
+Universal minimums for every change. The authoritative checklists live in [`docs/engineering/ENGINEERING-CHECKLIST.md`](docs/engineering/ENGINEERING-CHECKLIST.md), structured into 14 domain baselines:
 
 - **§A API & Server Performance:** Express 5 bounded payloads, CoCT pagination, timeouts on all upstream fetches, request dedupe, immutable asset caching.
 - **§B Database Engineering:** Drizzle `SQL_*` connection pool, index-before-query, GiST spatial indexing, **strict NO N+1 rule** (batch parcel lookups; never loop per-feature calls), mandatory bounded `LIMIT`, short transactions (no network I/O in transactions), never `SELECT *` on spatial tables.
@@ -234,7 +235,7 @@ Authoritative integration contract: **`docs/ai/gemini-integration.md`** (rewritt
 
 - **Dual-AI paths:** (A) server proxy `@google/genai` behind `server.ts` (`POST /api/gemini` actions `parseQuery`/`chat`/`insights`/`areaSummary`, `/api/spatial-analyze`) — the only place `GEMINI_API_KEY` may live (never `VITE_`-prefixed); (B) Firebase AI Logic client path `src/lib/firebaseAi.ts` (`VITE_FIREBASE_AI_*` env trio, on-device-preferred). Never delete the proxy path — `src/services/geminiService.ts` depends on it.
 - **Models with verified call sites (2026-10-02):** `gemini-2.5-flash` (default), `gemini-3-flash-preview` (query parsing/planner), `gemini-3.5-flash` (search-grounded chat), `gemini-3.1-pro-preview` (thinking HIGH). `gemini-2.5-pro` is a documented tier with NO call site — never describe it as active.
-- **Debt:** `@google/generative-ai@^0.24.1` still declared in root + `functions` package.json with zero imports — removal debt; grep imports before removing.
+- **Manifest refresh (2026-10-09):** root and Functions manifests declare `@google/genai`; neither inspected manifest declares `@google/generative-ai`. The earlier declaration/removal-debt note is historical; recheck imports and manifests before any dependency change.
 - **Guardrails:** PII-scrub before any LLM payload; spatial outputs are advisory-only (never "Approved/Compliant/Guaranteed"); AI estimates carry the `AI-generated insight` label; missing key → `{fallback:true}` 200, not an error.
 - `GEMINI.md` is now a thin tool adapter; it no longer owns these facts.
 
@@ -242,7 +243,7 @@ Authoritative integration contract: **`docs/ai/gemini-integration.md`** (rewritt
 
 - **Last Verified:** `2026-10-06` (memory/docs/root IA migration; §13 agent-core tool count re-derived from the running registry and corrected 18 → 15).
 - **Verification Scope:** `package.json` scripts + deps, `server.ts` route/API scan, `src/agent-core/tools/registry.ts` (**count established by constructing the registry at runtime**, not by line-counting — `createCctFeatureTools()` is spread in), `src/db/index.ts` env contract, `.github/workflows/ci.yml` action versions, `.claude/rules/` file count, `src/index.css` tokens, `firebase.json`/`.firebaserc`, git branch state (`origin/HEAD → master`).
-- **Known Documentation Gaps (open as of 2026-10-02):** README env table omits the `VITE_FIREBASE_AI_*` trio and still documents `POSTGRES_URL` (correction recommended, README not rewritten this pass); HANDOVER.md retains legacy-era infra/routes (marked historical by §12); `.env.example` default `VITE_STORAGE_PROVIDER=firebase` conflicts with the production azure contract and contains real-looking admin emails (human review); industrial-band question raised by HANDOVER tariff table is unresolved (§5 interface has no industrial field); `docs/agent/*.yaml` registries reference machine-local paths and predate this refactor.
+- **Known Documentation Gaps (historical, open as of 2026-10-02):** README environment names and SQL_* variable authority were reconciled on 2026-10-09; HANDOVER.md retains historical infrastructure claims; example environment values/defaults need human review; industrial-band statutory question remains open; docs/agent registries need separate provenance review.
 - Rule: dated "verified" claims in prose require `file:line` evidence (§10); prefer pointers to restatement — restated facts rot.
 
 ## 16. Agent Configuration Layout (`.agents/` + Canonical Docs Contract)
@@ -380,6 +381,79 @@ Before declaring any task or phase complete, verify all of the following:
 
 **The goal is not maximum code volume; the goal is the smallest correct, verified change with a clean audit trail and retained knowledge.**
 
+## 19. Documentation and Agent Operating Contract
+
+This section operationalizes the supplied v0.2 suite while retaining §1–18 and approved decisions. The suite is a source-informed baseline, not a fresh runtime audit. Read the [current audit](docs/audits/CURRENT_STATE_AUDIT.md), [reconciliation](docs/plans/DOCUMENTATION_RECONCILIATION_PLAN.md) and [governance](docs/AGENT_DOCUMENTATION_RULES.md) for verification limits.
+
+### 19.1 Project Identity and Scope
+
+CapeWise serves Cape Town and the Western Cape property intelligence, spatial visualization, evidence-based due diligence, reporting, GIS analysis and possible commercial workflows. Verify each capability separately; proposals and pricing hypotheses are not released features.
+
+### 19.2 Repository Structure
+
+`src/` contains React pages/components, contexts/stores, services, database adapters, agent-core and MCP modules. `server.ts` hosts Express and development Vite middleware; `functions/` is a separate Firebase Functions package. `scripts/` holds utilities/tests, `.github/workflows/` holds CI, and `docs/` holds durable contracts and evidence. Inspect manifests and paths before assuming services or a monorepo.
+
+### 19.3 Documentation Navigation
+
+Minimum reading: this handbook, relevant source/configuration, matching architecture/requirements and applicable approved ADRs. Load only the task-relevant row; use [docs navigation](docs/README.md) and [source inventory](docs/audits/DOCUMENTATION_SOURCE_INVENTORY.md).
+
+| Task category | Confirmed reading path |
+|---|---|
+| General onboarding | [README](README.md), [architecture](ARCHITECTURE.md), [current audit](docs/audits/CURRENT_STATE_AUDIT.md) |
+| UI/UX | [design](DESIGN.md), [design system](docs/DESIGN_SYSTEM.md), [flows](docs/APP_FLOWS.md), [tokens](docs/engineering/domains/design-tokens.md) |
+| Product development | [product](docs/PRODUCT.md), [requirements](docs/REQUIREMENTS.md), relevant [feature specifications](docs/features/) |
+| APIs | [API contracts](docs/API_CONTRACTS.md), [security](docs/SECURITY.md), relevant server source |
+| Database | [data model](docs/DATA_MODEL.md), [decisions](docs/decisions/README.md), executable schemas |
+| GIS | [GIS governance](docs/GIS_DATA_GOVERNANCE.md), [coordinate ADR (Approved)](docs/decisions/ADR-002-spatial-coordinate-contract.md), [projection contract](docs/engineering/domains/spatial-and-projections.md) |
+| Reporting | [report provenance](docs/REPORTING_AND_PROVENANCE.md), [artifact ADR (Proposed)](docs/decisions/ADR-003-report-artifacts.md) |
+| Commercial | [commercial model](docs/COMMERCIAL_MODEL.md), [COM-01 proposal](docs/features/COM-01-billing-entitlements.md), [domain entitlement specification](docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md) |
+| Testing | [testing](docs/TESTING.md), [engineering checklist](docs/engineering/ENGINEERING-CHECKLIST.md) |
+| Deployment | [deployment](docs/DEPLOYMENT.md), [operations](docs/OPERATIONS.md), [cloud runbook](docs/engineering/domains/cloud-and-deployment.md) |
+| Planning | [roadmap](docs/ROADMAP.md), [baseline backlog](docs/BACKLOG.md), [prioritized engineering backlog](docs/plans/PRIORITIZED_ENGINEERING_BACKLOG.md), [handoff](docs/IMPLEMENTATION_HANDOFF.md) |
+
+The three root suite documents (`ARCHITECTURE.md`, `DESIGN.md`, `CONTRIBUTING.md`) are now un-quarantined and tracked via `.gitignore` negations (DOC-002 resolved).
+
+### 19.4 Source-of-Truth Hierarchy
+
+For **current implementation**: inspected working-tree source/configuration → executable schemas/migrations/tests → available runtime/deployment evidence → current audits → historical implementation prose. Distinguish a schema file from an applied migration, a passing isolated test from end-to-end behavior, and local source from deployed versions.
+
+For **intended behavior**: explicit product-owner decisions/requirements → approved ADRs → current approved specifications → proposed architecture/roadmaps. Source may violate a requirement: preserve the requirement and record the discrepancy. Proposed ADRs do not become approved through import. §2 decides policy precedence, not whether an implementation satisfies its intended contract.
+
+### 19.5 Supported Technology Stack and Verification Rules
+
+Use `package.json`, `functions/package.json`, actual imports and runtime evidence (§1, §10). The inspected application is React/TypeScript/Vite/Tailwind/MapLibre with Express, Firebase and Drizzle adapters. Versions in manifests are declared ranges, not deployed version evidence. Do not introduce Next.js/Laravel, FastAPI or a deck.gl service from historical prose. Report PASS/FAIL/SKIPPED/BLOCKED checks and their actual commands; never turn NOT RUN into PASS.
+
+### 19.6 Standard Agent Workflow
+
+Identify scope → load relevant docs → inspect code → classify behavior/gaps → check constraints → plan acceptance criteria → obtain needed feature/architecture approval → implement one authorized scope → validate → synchronize docs → report evidence/risks. Implementation statuses are VERIFIED, PARTIAL, PLANNED, PROPOSED, SUPERSEDED or UNKNOWN. BLOCKED/RESEARCH_REQUIRED describe workflow, not implementation maturity. The imported CURRENT label means a historical reported baseline unless fresh evidence explicitly verifies it.
+
+### 19.7 Architecture and Security Constraints
+
+Enforce tenant isolation/authorization on the server and direct datastore boundaries; UI hiding is not authority. Apply least privilege and validation at untrusted boundaries. Keep secrets and raw PII out of code/docs/logs. Preserve accessible responsive interfaces and explicit loading, empty and error states. A checked-in guard is not certification of all routes; use the [risk register](docs/audits/ARCHITECTURE_RISKS.md).
+
+### 19.8 GIS and Data Provenance Rules
+
+Require provenance, source record IDs, retrieval timestamps, known effective/version dates and licensing limits for third-party GIS evidence. Keep official, derived, estimated, synthetic, AI and unavailable information distinct; never fabricate zoning, parcels, valuations or statutory authority. Use EPSG:4326 `[longitude, latitude]` at GeoJSON/interchange boundaries; retain source CRS and explicitly transform local/projected data. Use justified geodesic/projected methods for area/distance; reject Null-Island analysis inputs (§3). A hash confirms specific bytes only, not source truth or professional approval.
+
+### 19.9 Coding and Testing Standards
+
+Follow §7–11 for tokens, headers, boundaries and applicable checks. npm/package-lock governs application installs. Tests must exercise meaningful behavior and negative access/data cases. Run browser QA for UI changes; source inspection alone cannot certify accessibility/responsiveness. Scope documentation-only validation to links, structure, claims, instructions, secrets and unchanged-code evidence; report skipped application checks explicitly.
+
+### 19.10 Planning and Implementation Approval Gates
+
+Default to planning/read-only when implementation is not authorized. Explicit documentation/configuration authorization permits those scoped edits after inspection and a reversible plan; it does not authorize features. Seek approval for new features, material architecture decisions, migrations, production/permission changes, destructive operations and history rewrites. Do not implement the roadmap automatically. The present documentation task authorizes local Markdown/agent-instruction changes only and no commit/push/merge/reset/rebase/deploy.
+
+### 19.11 Documentation Maintenance Rules
+
+Use [document governance](docs/AGENT_DOCUMENTATION_RULES.md): identify owner/status, inspect evidence, preserve approved decisions and history, merge useful content, update affected headers/contracts/navigation, validate links and record limits. Adapters compress this handbook. Cite colliding ADRs with full paths. Never delete documents or overwrite unrelated uncommitted work as an integration shortcut.
+
+### 19.12 Task Completion Reporting
+
+Report objective/scope, relevant documents, verified behavior, gaps, affected files, dependencies/risks, acceptance checks with output, documentation updates and unresolved decisions. Distinguish this task's changes from the initial dirty tree. Use the [integration report](docs/audits/DOCUMENTATION_INTEGRATION_REPORT.md) and §11 completion protocol; a blocked gate prevents an unqualified completion claim.
+
+### 19.13 Forbidden Operations and Escalation Conditions
+
+No unrequested feature implementation, source refactor, schema/data migration, credential/global-agent/infrastructure change, destructive delete, overwritten user work, or Git history/publication operation. Do not weaken tests/controls or merge/deploy unvalidated changes. Escalate only for missing essential input, irreconcilable destructive conflicts, required credentials, material decisions or out-of-scope actions. Continue independent authorized work when a gate is blocked.
 
 <API_TASKS>
 Before responding to any non-trivial API engineering task — designing, implementing, mocking, testing, monitoring, documenting, or deploying an API or Postman Flow — read `postman/skills/api-engineer/SKILL.md` and follow it. It is the default entry point for API work in this repository. Pure questions and trivial one-line edits do not need it.

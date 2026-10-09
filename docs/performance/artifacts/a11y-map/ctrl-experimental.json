@@ -1,0 +1,177 @@
+{
+ "url": "http://localhost:4211/control.html",
+ "at": "2026-10-09T06:23:10.765Z",
+ "settleMs": 2500,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice",
+  "experimental"
+ ],
+ "theme": "unset",
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4211/control.html",
+   "axeVersion": "4.13.0",
+   "violationRules": 4,
+   "violationNodes": 6,
+   "byRule": [
+    {
+     "id": "html-has-lang",
+     "impact": "serious",
+     "nodeCount": 1,
+     "wcag": [
+      "wcag2a",
+      "wcag311"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html>"
+      }
+     ]
+    },
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodeCount": 3,
+     "wcag": [
+      "wcag21a",
+      "wcag253"
+     ],
+     "nodes": [
+      {
+       "target": "button[aria-label=\"AI Spatial Query Assistant\"]",
+       "html": "<button type=\"button\" aria-label=\"AI Spatial Query Assistant\"><span class=\"sm-hidden\">AI Query</span></button>"
+      },
+      {
+       "target": "button[aria-label=\"Switch to 2D view\"]",
+       "html": "<button type=\"button\" aria-label=\"Switch to 2D view\"><span>3D</span></button>"
+      },
+      {
+       "target": "button[aria-label=\"Toggle API quota details\"]",
+       "html": "<button type=\"button\" aria-label=\"Toggle API quota details\"><span>0/5000</span></button>"
+      }
+     ]
+    },
+    {
+     "id": "landmark-one-main",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html>"
+      }
+     ]
+    },
+    {
+     "id": "page-has-heading-one",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html>"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "none",
+   "eligibleRuleCount": 97,
+   "forbiddenHits": 3,
+   "forbiddenRules": [
+    "label-content-name-mismatch"
+   ]
+  },
+  "desktop": {
+   "landed": "http://localhost:4211/control.html",
+   "axeVersion": "4.13.0",
+   "violationRules": 4,
+   "violationNodes": 6,
+   "byRule": [
+    {
+     "id": "html-has-lang",
+     "impact": "serious",
+     "nodeCount": 1,
+     "wcag": [
+      "wcag2a",
+      "wcag311"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html>"
+      }
+     ]
+    },
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodeCount": 3,
+     "wcag": [
+      "wcag21a",
+      "wcag253"
+     ],
+     "nodes": [
+      {
+       "target": "button[aria-label=\"AI Spatial Query Assistant\"]",
+       "html": "<button type=\"button\" aria-label=\"AI Spatial Query Assistant\"><span class=\"sm-hidden\">AI Query</span></button>"
+      },
+      {
+       "target": "button[aria-label=\"Switch to 2D view\"]",
+       "html": "<button type=\"button\" aria-label=\"Switch to 2D view\"><span>3D</span></button>"
+      },
+      {
+       "target": "button[aria-label=\"Toggle API quota details\"]",
+       "html": "<button type=\"button\" aria-label=\"Toggle API quota details\"><span>0/5000</span></button>"
+      }
+     ]
+    },
+    {
+     "id": "landmark-one-main",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html>"
+      }
+     ]
+    },
+    {
+     "id": "page-has-heading-one",
+     "impact": "moderate",
+     "nodeCount": 1,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "html",
+       "html": "<html>"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "none",
+   "eligibleRuleCount": 97,
+   "forbiddenHits": 3,
+   "forbiddenRules": [
+    "label-content-name-mismatch"
+   ]
+  }
+ }
+}
