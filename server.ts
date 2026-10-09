@@ -224,6 +224,7 @@ import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import { resolveWardDemographics } from './src/data/wardDemographics.ts';
+import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import {
   CATEGORY_PLACE_TYPES,
   NEARBY_FIELD_MASK,
@@ -2872,8 +2873,15 @@ Your answers MUST adhere to the following rules:
       return res.status(503).json({ error: "Bootstrap secret not configured on server" });
     }
 
-    if (!bootstrapSecret || bootstrapSecret !== SERVER_BOOTSTRAP_SECRET) {
-       return res.status(403).json({ error: "Invalid bootstrap secret" });
+    if (!bootstrapSecret || typeof bootstrapSecret !== 'string') {
+      return res.status(403).json({ error: "Invalid bootstrap secret" });
+    }
+
+    // Constant-time timing-safe comparison to prevent timing side-channel attacks
+    const providedHash = crypto.createHash('sha256').update(bootstrapSecret).digest();
+    const expectedHash = crypto.createHash('sha256').update(SERVER_BOOTSTRAP_SECRET).digest();
+    if (!crypto.timingSafeEqual(providedHash, expectedHash)) {
+      return res.status(403).json({ error: "Invalid bootstrap secret" });
     }
 
     if (!email || typeof email !== 'string' || !tenantId || typeof tenantId !== 'string') {
@@ -6141,7 +6149,7 @@ Your answers MUST adhere to the following rules:
   };
 
   // 1. Development Pre-Screening API (Feature 1)
-  app.post('/api/planning/parcel/:id/pre-screen', planningLimiter, async (req, res) => {
+  app.post('/api/planning/parcel/:id/pre-screen', planningLimiter, requireAuth(), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6169,7 +6177,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 2. Parcel Urban Development Potential Profile API (Feature 8)
-  app.get('/api/planning/parcel/:id/potential', planningLimiter, async (req, res) => {
+  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth(), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6185,7 +6193,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 3. 15-Minute-City Accessibility API (Feature 3)
-  app.get('/api/planning/accessibility/:id', planningLimiter, async (req, res) => {
+  app.get('/api/planning/accessibility/:id', planningLimiter, requireAuth(), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6199,7 +6207,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 4. Climate & Multi-Hazard Resilience API (Feature 6)
-  app.get('/api/planning/resilience/:id', planningLimiter, async (req, res) => {
+  app.get('/api/planning/resilience/:id', planningLimiter, requireAuth(), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6211,7 +6219,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 5. Urban Change & Settlement Growth Observations (Feature 2)
-  app.get('/api/planning/changes', planningLimiter, async (req, res) => {
+  app.get('/api/planning/changes', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const suburb = sanitizeAgentText((req.query.suburb as string) || '', 120) || undefined;
       const verification = req.query.verification as any;
@@ -6228,7 +6236,7 @@ Your answers MUST adhere to the following rules:
 
   // 6. Service Request & Maintenance Hotspots (Feature 7)
   // Privacy: aggregated 250m grid centroids only; never household-exact points.
-  app.get('/api/planning/hotspots', planningLimiter, async (req, res) => {
+  app.get('/api/planning/hotspots', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const suburb = sanitizeAgentText((req.query.suburb as string) || 'Retreat / Cafda Village', 120);
       const category = req.query.category as any;
@@ -6240,7 +6248,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 7. Predictive Infrastructure-Demand Simulation (Feature 5)
-  app.post('/api/planning/simulate-infrastructure', planningLimiter, async (req, res) => {
+  app.post('/api/planning/simulate-infrastructure', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const b = req.body || {};
       const input = {
@@ -6260,7 +6268,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 8. Participatory Planning & Community Feedback (Feature 9)
-  app.get('/api/planning/participatory/submissions', planningLimiter, async (req, res) => {
+  app.get('/api/planning/participatory/submissions', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const projectId = req.query.projectId ? sanitizeAgentText(req.query.projectId as string, 128) : undefined;
@@ -6271,7 +6279,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/planning/participatory/submissions', planningLimiter, async (req, res) => {
+  app.post('/api/planning/participatory/submissions', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const submission = await CommunityMappingService.createSubmission({
@@ -6285,7 +6293,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 9. Urban Observatory Metrics & Reports (Feature 10)
-  app.get('/api/planning/observatory/metrics', planningLimiter, async (req, res) => {
+  app.get('/api/planning/observatory/metrics', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const allowedLevels = ['city', 'planning_district', 'ward', 'suburb'];
       const geoLevel = allowedLevels.includes(req.query.level as string) ? (req.query.level as any) : 'suburb';
@@ -6297,7 +6305,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/planning/observatory/report', planningLimiter, async (req, res) => {
+  app.post('/api/planning/observatory/report', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const allowedReports = ['parcel_pre_feasibility', 'suburb_brief', 'infrastructure_pressure', 'climate_exposure'];
       const reportType = allowedReports.includes(req.body.reportType) ? req.body.reportType : 'parcel_pre_feasibility';
@@ -6317,7 +6325,7 @@ Your answers MUST adhere to the following rules:
 
   // 10. Bounded Planning Agent Execution Endpoint
   // Roles come from verified token (resolvePlanningTenant); header role ignored when authenticated.
-  app.post('/api/planning/agent/execute', planningLimiter, async (req, res) => {
+  app.post('/api/planning/agent/execute', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const { toolName, params } = req.body || {};
       if (!toolName || typeof toolName !== 'string' || toolName.length > 64) {
@@ -6349,7 +6357,7 @@ Your answers MUST adhere to the following rules:
   const DOSSIER_VERIFICATION_LEDGER = new Map<string, VerificationLedgerRecord>();
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
-  app.post('/api/planning/suitability/evaluate', planningLimiter, async (req, res) => {
+  app.post('/api/planning/suitability/evaluate', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -6394,10 +6402,8 @@ Your answers MUST adhere to the following rules:
 
       const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
 
-      const isCommercial = /^(GB|MU|GI|B)/i.test(zoningCode);
-      const taxable = isCommercial ? valuationZar : Math.max(0, valuationZar - 300000);
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRatesZar = Math.round((taxable * rateFactor) / 12);
+      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
+      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
 
       res.json({
         success: true,
@@ -6422,7 +6428,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 12. Cryptographic Due Diligence Dossier Generation API
-  app.post('/api/planning/dossier/generate', planningLimiter, async (req, res) => {
+  app.post('/api/planning/dossier/generate', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -6467,11 +6473,9 @@ Your answers MUST adhere to the following rules:
 
       const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
 
-      const isCommercial = /^(GB|MU|GI|B)/i.test(zoningCode);
-      const taxable = isCommercial ? valuationZar : Math.max(0, valuationZar - 300000);
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRatesZar = Math.round((taxable * rateFactor) / 12);
-      const utilityEstimateZar = isCommercial ? 2450 : 850;
+      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
+      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
+      const utilityEstimateZar = valuationMatrix.totalMonthlyUtilityEstimateZar;
 
       const dossierId = `dossier-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';
@@ -6708,15 +6712,13 @@ Your answers MUST adhere to the following rules:
         const excess = Number((changePercent - medianSuburbGrowth).toFixed(1));
 
         if (changePercent >= thresholdPercent) {
-          const isCommercial = /^(GB|MU|GI|B)/i.test(p.zoning);
-          const rateFactor = isCommercial ? 0.0126 : 0.0063;
-          const currentTaxable = isCommercial ? p.gv2025 : Math.max(0, p.gv2025 - 300000);
-          const currentMonthlyRates = (currentTaxable * rateFactor) / 12;
+          const currentMatrix = coctFY2025(p.gv2025, p.zoning);
+          const currentMonthlyRates = currentMatrix.monthlyPropertyRatesZar;
 
           // Proposed fair market valuation benchmarked to suburb median growth
           const fairMarketZar = Math.round(p.gv2022 * (1 + medianSuburbGrowth / 100));
-          const proposedTaxable = isCommercial ? fairMarketZar : Math.max(0, fairMarketZar - 300000);
-          const proposedMonthlyRates = (proposedTaxable * rateFactor) / 12;
+          const proposedMatrix = coctFY2025(fairMarketZar, p.zoning);
+          const proposedMonthlyRates = proposedMatrix.monthlyPropertyRatesZar;
 
           const monthlySavings = Math.max(0, currentMonthlyRates - proposedMonthlyRates);
           const fiveYearSavings = Math.round(monthlySavings * 12 * 5);
@@ -6792,12 +6794,11 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const currentTaxable = isCommercial ? rollValuationZar : Math.max(0, rollValuationZar - 300000);
-      const proposedTaxable = isCommercial ? proposedValuationZar : Math.max(0, proposedValuationZar - 300000);
+      const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
+      const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
 
-      const currentRatesMonthly = Math.round((currentTaxable * rateFactor) / 12);
-      const proposedRatesMonthly = Math.round((proposedTaxable * rateFactor) / 12);
+      const currentRatesMonthly = currentMatrix.monthlyPropertyRatesZar;
+      const proposedRatesMonthly = proposedMatrix.monthlyPropertyRatesZar;
       const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
       const annualSavings = monthlySavings * 12;
       const fiveYearSavings = annualSavings * 5;
@@ -6875,7 +6876,7 @@ Your answers MUST adhere to the following rules:
         { label: 'PHYSICAL STREET ADDRESS', val: streetAddress },
         { label: 'SPATIAL ANCHOR (EPSG:4326)', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}]` },
         { label: 'ZONING CLASSIFICATION', val: isCommercial ? 'Business & Commercial (GB1)' : 'Single Residential 1 (SR1)' },
-        { label: 'RATING CATEGORY APPLIED', val: isCommercial ? 'Commercial (Factor 0.0126)' : 'Residential (Factor 0.0063)' }
+        { label: 'RATING CATEGORY APPLIED', val: isCommercial ? `Commercial (Factor ${currentMatrix.band.commercialRateFactor})` : `Residential (Factor ${currentMatrix.band.residentialRateFactor})` }
       ];
 
       const colWidth = (pageWidth - margin * 2) / 2;

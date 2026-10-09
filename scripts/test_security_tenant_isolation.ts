@@ -70,15 +70,15 @@ async function main() {
   // Contract Verification Tests
   assertEqual(
     'contract/dev-login-production-guard',
-    serverCode.includes("process.env.NODE_ENV !== 'production'") &&
-    serverCode.includes("Dev login is disabled in production"),
+    serverCode.includes("const DEV_LOGIN_ENABLED =") &&
+    serverCode.includes("INSECURE DEVELOPMENT MODE ENABLED"),
     true
   );
 
   assertEqual(
     'contract/seed-auth-and-production-guard',
-    serverCode.includes("Seeding is disabled in production") &&
-    serverCode.includes("Missing ID token for seed operation"),
+    !serverCode.includes("app.post('/api/seed',") &&
+    serverCode.includes("former POST /api/seed route was removed"),
     true
   );
 
@@ -92,7 +92,7 @@ async function main() {
   assertEqual(
     'contract/recompute-tiles-auth-verified',
     serverCode.includes("app.post('/api/recompute-tiles'") &&
-    serverCode.includes("Tenant mismatch for tile recomputation"),
+    serverCode.includes("Forbidden: Cannot recompute tiles for a different tenant"),
     true
   );
 
@@ -151,8 +151,8 @@ async function main() {
   assertEqual(
     'contract/seed-if-empty-auth-and-production-guard',
     serverCode.includes("app.post('/api/auth/seed-if-empty'") &&
-    serverCode.includes("Seeding is disabled in production") &&
-    serverCode.includes("Forbidden: Seeding requires super_admin privilege"),
+    serverCode.includes("DEV_SEED_ENABLED") &&
+    serverCode.includes("resolveBootstrapSeedUsers"),
     true
   );
 
@@ -166,7 +166,7 @@ async function main() {
   assertEqual(
     'contract/search-auth-and-tenant-verified',
     serverCode.includes("app.get('/api/search'") &&
-    serverCode.includes("Forbidden: Tenant mismatch for search query"),
+    serverCode.includes("enforceSearchAccess"),
     true
   );
 
