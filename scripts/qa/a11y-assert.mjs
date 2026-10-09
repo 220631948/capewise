@@ -178,16 +178,30 @@ async function analyzeAt(browser, opts, viewportName) {
     // clean" — see the CHANGE NOTES entry above.
     const ruleIds = [...new Set(['passes', 'violations', 'incomplete', 'inapplicable']
       .flatMap((k) => (res[k] || []).map((r) => r.id)))].filter(Boolean);
-    // Registry list filtered by the tags this run requested: exactly the set of rules axe
-    // was ELIGIBLE to evaluate. axe.getRules() objects expose `ruleId` (not `id`), and
-    // getRules(tags) does the tag matching, so this answers the question the bucket list
-    // cannot: "could a --forbid id have been enforced under --tags at all?" A rule that is
-    // eligible and produced no violation is a genuine pass; a rule that is not eligible
-    // can only ever report a meaningless zero.
-    const eligibleRules = await page.evaluate((tags) => {
+    // Two different questions, both must be answerable before a zero means anything:
+    //   allRules  — does this rule id exist in this axe version at all?  (typo detection)
+    //   eligible  — will axe actually evaluate it under the requested --tags?
+    // axe.getRules(tags) matches on tags ONLY, so it happily returns rules that the run
+    // then drops: measured on .qa/a11y-map/control-fixtures.html, label-content-name-mismatch
+    // is absent from every result bucket with the default tags and fires 3 nodes once
+    // "experimental" is added, yet getRules(['wcag21a',…]) lists it either way. The
+    // exclusion is a run-time filter on the rule's own tags, so eligibility is derived here.
+    const ruleRegistry = await page.evaluate((tags) => {
       try {
         if (typeof window.axe === 'undefined' || typeof window.axe.getRules !== 'function') return null;
-        return window.axe.getRules(tags).map((r) => r.ruleId || r.id).filter(Boolean);
+        const all = window.axe.getRules();
+        const META_EXCLUDED = ['experimental', 'deprecated'];
+        return {
+          all: all.map((r) => r.ruleId).filter(Boolean),
+          eligible: all
+            .filter((r) => {
+              const rt = r.tags || [];
+              if (!rt.some((t) => tags.includes(t))) return false;
+              return rt.every((t) => !META_EXCLUDED.includes(t) || tags.includes(t));
+            })
+            .map((r) => r.ruleId)
+            .filter(Boolean),
+        };
       } catch {
         return null;
       }
@@ -204,7 +218,7 @@ async function analyzeAt(browser, opts, viewportName) {
       appliedTheme: document.documentElement.classList.contains('dark') ? 'dark'
         : document.documentElement.classList.contains('light') ? 'light' : 'none',
     }));
-    return { landed, violations: ids, ruleIds, eligibleRules, rendered, axeVersion: res.testEngine?.version ?? null };
+    return { landed, violations: ids, ruleIds, ruleRegistry, rendered, axeVersion: res.testEngine?.version ?? null };
   } finally {
     await ctx.close();
   }
@@ -248,18 +262,29 @@ async function main() {
       process.exitCode = 2;
       continue;
     }
-    if (!r.eligibleRules || !r.eligibleRules.length) {
-      console.error(`ERROR: could not read axe's tag-eligible rule registry at ${name} — cannot validate ` +
-        '--forbid ids. Aborting fail-closed rather than reporting zero.');
+    if (!r.ruleRegistry || !r.ruleRegistry.all.length) {
+      console.error(`ERROR: could not read axe's rule registry at ${name} — cannot validate --forbid ids. ` +
+        'Aborting fail-closed rather than reporting zero.');
       process.exitCode = 2;
       continue;
     }
-    result.viewports[name].eligibleRuleCount = r.eligibleRules.length;
-    const unknown = unknownRules(forbid.filter((f) => f !== 'all'), r.eligibleRules);
-    if (unknown.length) {
-      console.error(`ERROR: rule id(s) not enforceable under --tags ${TAGS.join(',')}: ${unknown.join(', ')}. ` +
-        `Either the id does not exist in axe ${r.axeVersion}, or it is tagged "experimental" and needs ` +
-        'experimental added to --tags. Reporting zero would be a false pass — aborting.');
+    result.viewports[name].eligibleRuleCount = r.ruleRegistry.eligible.length;
+    const wanted = forbid.filter((f) => f !== 'all');
+    // Two distinct failures, both fatal: a rule that does not exist (typo, or renamed
+    // between axe versions) and a rule that exists but no tag in this run selects.
+    const missing = unknownRules(wanted, r.ruleRegistry.all);
+    const ineligible = unknownRules(wanted, r.ruleRegistry.eligible);
+    if (missing.length) {
+      console.error(`ERROR: rule id(s) do not exist in axe ${r.axeVersion}: ${missing.join(', ')}. ` +
+        'Reporting zero would be a false pass — aborting.');
+      process.exitCode = 2;
+      continue;
+    }
+    if (ineligible.length) {
+      console.error(`ERROR: rule(s) exist but no tag in --tags ${TAGS.join(',')} selects them: ` +
+        `${ineligible.join(', ')}. Add the rule's tag (e.g. "experimental" for ` +
+        'label-content-name-mismatch) to --tags. A gate that cannot run a rule can only ' +
+        'report a meaningless zero — aborting.');
       process.exitCode = 2;
       continue;
     }
