@@ -18,11 +18,12 @@
  * KEY ELEMENTS:
  *   - 1. Architecture & Implementation Roadmap Analysis
  *   - 2. Next Best Feature Selection & Strategic ROI
- *   - 3. Comprehensive Dependency Map
- *   - 4. Testable & Unambiguous Acceptance Criteria
- *   - 5. Technical Risk Assessment & Mitigation Matrix
- *   - 6. Testing Strategy
- *   - 7. Release & Rollout Plan (Validation & Rollback)
+ *   - 3. Comprehensive Implementation Plan & System Architecture
+ *   - 4. Comprehensive Dependency Map
+ *   - 5. Testable & Unambiguous Acceptance Criteria
+ *   - 6. Technical Risk Assessment & Mitigation Matrix
+ *   - 7. Multi-Tiered Testing Strategy
+ *   - 8. Release & Rollout Plan (Validation & Rollback)
  *
  * DEPENDENCIES:
  *   - docs/product/implementation-roadmap.md
@@ -38,9 +39,9 @@
 
 ## Executive Summary
 
-This document presents a comprehensive analysis of the current CapeWise application architecture and implementation roadmap (`docs/product/implementation-roadmap.md`, `docs/product/product-backlog-matrix.md`, `docs/architecture/cpto-strategic-recommendations.md`, `docs/architecture/ARCHITECTURE.md`).
+This document presents a comprehensive architectural analysis and strategic feature recommendation evaluating the current CapeWise application codebase (`src/`), implementation roadmap (`docs/product/implementation-roadmap.md`), platform backlog matrix (`docs/product/product-backlog-matrix.md`), and executive CPTO recommendations (`docs/architecture/cpto-strategic-recommendations.md`).
 
-Following the successful completion of P0 Search Autocomplete (synthetic SG26 canonical keys and statutory zoning badges), P0 Flood Risk Surface, P1 CMA Comparable Sales Finder, and Phase 3.5 Neighborhood Profile workflows, the single **"Next Best Feature"** to deliver next is:
+Following the successful delivery and verification of P0 Search Autocomplete (synthetic SG26 canonical keys and statutory zoning badges), P0 Flood Risk Surface & Water Table Alerts, P1 CMA Comparable Sales Finder, and Phase 3.5 Neighborhood Profile workflows, the single **highest ROI feature** to execute next with minimal risk is:
 
 > **Multi-Parcel Site Assembly & Cadastral Consolidation Studio (Backlog CW-PLN-005 / CPTO Strategic Action #1)**
 
@@ -49,33 +50,57 @@ Following the successful completion of P0 Search Autocomplete (synthetic SG26 ca
 ## 1. Architecture & Implementation Roadmap Analysis
 
 ### Current Application Architecture State
-- **Frontend Stack**: React 19, MapLibre GL JS 6.6 vector canvas, Tailwind CSS 4, Radix UI, Framer Motion, and Turf.js 7.4 (tree-shaken modular imports `@turf/union`, `@turf/area`, `@turf/length`).
-- **Backend API**: Express 5 on Azure App Service (`capewise-fd-dev-api.azurewebsites.net`), Firebase Auth (ID Bearer token verification `verifyIdToken`), and Firestore persistence with tenant isolation.
+- **Frontend Canvas & GIS Layer**: React 19, MapLibre GL JS 6.11 vector canvas, Tailwind CSS 4, Radix UI, Framer Motion, and Turf.js 7.4 (modular tree-shaken imports `@turf/union`, `@turf/area`, `@turf/length`, `@turf/buffer`, `@turf/kinks`).
+- **Backend API & Intelligence Server**: Express 5 on Azure App Service (`capewise-fd-dev-api.azurewebsites.net`), Firebase Auth ID Bearer token verification (`verifyIdToken`), and Firestore NoSQL persistence with tenant-scoped access isolation.
 - **Cadastre & Spatial Engine**: Dual-tier caching combining an offline-first IndexedDB cadastre store (`searchOfflineCadastre`, 0ms latency), live City of Cape Town Open Data feature endpoints (`searchCCTParcels`), and high-performance O(1) bounding-box spatial filtering (`spatialFilter.ts`).
-- **Domain Foundation**: `src/types/domain.ts` enforces EPSG:4326 `[longitude, latitude]` WGS84 coordinate invariants, branded `ParcelId`/`ErfId` types, and canonical 26-character Surveyor-General key generation (`C016...`).
+- **Domain Foundation & Invariants**: `src/types/domain.ts` enforces EPSG:4326 `[longitude, latitude]` WGS84 coordinate invariants, branded `ParcelId`/`ErfId` types, and canonical 26-character Surveyor-General key generation (`C016...`).
 
-### Roadmap Alignment (`docs/product/implementation-roadmap.md` & `cpto-strategic-recommendations.md`)
-- **Completed Phases**: Phase 0 (Research), Phase 1 (Agent Core Skeleton), Phase 2 (Evidence & Multi-Source Queries), Phase 3 (Environmental Intelligence), and Phase 3.5 (Neighborhood Profile & Accessibility) are fully delivered and verified.
-- **CPTO Strategic Alignment**: CPTO Strategic Action #1 (`docs/architecture/cpto-strategic-recommendations.md`) explicitly ranks **Multi-Parcel Site Assembly** as the highest ROI initiative across the entire platform backlog (Weighted CPS: **102.7**, Gap-10 in competitive matrix).
-- **Target User Persona Impact**: Commercial developers, REIT dealmakers, and municipal town planners frequently evaluate multi-ERF site assembly deals (e.g. combining 3 adjacent single-residential parcels into a high-density mixed-use envelope). Giving users dynamic map selection with real-time polygon union, consolidated GLA/FAR, combined valuation, and AI planning risk reviews unlocks major enterprise workflow value.
+### Roadmap Alignment & Gap Analysis
+- **Delivered Capabilities**: Phase 0 (Research & Inventory), Phase 1 (Agent Core Skeleton), Phase 2 (Evidence Engine & Multi-Source Queries), Phase 3 (Environmental Intelligence), Phase 3.5 (Neighborhood Profile & Accessibility), and 3D Massing Envelopes are fully delivered and verified.
+- **Backlog & CPTO Prioritization**: CPTO Strategic Action #1 (`docs/architecture/cpto-strategic-recommendations.md`) explicitly ranks **Multi-Parcel Site Assembly** as the highest ROI initiative across the platform backlog (Weighted CPS: **102.7**, Gap-10 in competitive matrix).
+- **Target User Impact**: Commercial real estate developers, REIT acquisition analysts, and municipal town planners regularly evaluate multi-ERF site assembly deals (e.g., combining 3 adjacent single-residential parcels into a high-density mixed-use envelope). Currently, analysts must query and evaluate each parcel individually in external spreadsheets. Giving users interactive multi-parcel map selection with dynamic boundary union, consolidated GLA/FAR rights, aggregate municipal valuations (GV2025), and Gemini AI planning risk reviews unlocks major enterprise workflow value.
 
 ---
 
-## 2. Identified "Next Best Feature" & ROI Justification
+## 2. Identified "Next Best Feature" & Strategic ROI Justification
 
 ### Selected Feature: Multi-Parcel Site Assembly & Cadastral Consolidation Studio (Backlog CW-PLN-005)
 
-| Dimension | Assessment |
+| Evaluation Dimension | Strategic Assessment |
 | :--- | :--- |
-| **Capability** | Interactive multi-parcel map canvas selection (Shift+Click / lasso / polygon picker), dynamic client-side geometry union (`@turf/union`), aggregate statutory bulk calculation (CoCT DMS 2015 FAR, GLA, height, coverage), consolidated municipal valuation (GV2025) and property rates scorecard, plus structured Gemini AI statutory planning feasibility review with offline fallback. |
-| **User Value** | **Extremely High (10/10)** — Unlocks high-ARR enterprise subscription tiers (R15,000–R45,000/mo) for commercial brokers, REITs, and property developers. Reduces multi-parcel site assembly feasibility analysis from hours in manual spreadsheets to <30 seconds on map. |
-| **Technical Risk** | **Minimal (2/10)** — 0 database schema migrations required. Consumes existing WGS84 GeoJSON parcel features and leverages modular `@turf/union` logic already implemented and tested in `src/services/siteAssemblyService.ts`. |
+| **Capability Scope** | Interactive multi-parcel map canvas selection (Shift+Click / lasso / polygon picker), dynamic client-side geometry union (`@turf/union`), aggregate statutory bulk calculation (CoCT DMS 2015 FAR, GLA, height, coverage), consolidated municipal valuation (GV2025) and property rates scorecard, plus structured Gemini AI statutory planning feasibility review with offline fallback. |
+| **Commercial ROI & Value** | **Extremely High (10/10)** — Unlocks high-ARR enterprise subscription tiers (R15,000–R45,000/mo) for commercial brokers, REITs, and property developers. Reduces multi-parcel site assembly feasibility analysis from hours in manual spreadsheets to <30 seconds on map. |
+| **Technical & Execution Risk** | **Minimal (2/10)** — 0 database schema migrations required. Consumes existing WGS84 GeoJSON parcel features and leverages modular `@turf/union` logic already implemented and verified in `src/services/siteAssemblyService.ts`. |
 | **Competitive Moat** | **High Differentiating Moat** — Legacy competitors (Lightstone, Property24) offer zero multi-parcel consolidation capability, providing only static single-parcel property reports. |
 | **ROI Ratio** | **Highest Overall ROI in Backlog** — Maximize commercial ARR expansion with minimal implementation risk. |
 
 ---
 
-## 3. Comprehensive Dependency Map
+## 3. Implementation Plan & System Architecture
+
+### Phase 1: Spatial Core & Mathematical Engine (`src/services/siteAssemblyService.ts`)
+- Leverage `mergeParcelGeometries(parcels)` to perform geometric union across selected parcel polygons (EPSG:4326).
+- Execute `calculateScenarioBulk(areaSqm, zoningCode)` to aggregate statutory Development Management Scheme (DMS 2015) rights:
+  - Total Permissible Gross Leasable Area (GLA $m^2$).
+  - Ground floor footprint ($m^2$) based on statutory max coverage %.
+  - Estimated residential unit yield and required parking bays.
+  - Consolidated municipal rates scorecard applying CoCT FY2025 tariffs (0.0063 residential / 0.0126 commercial) and R300k residential rebate per parcel.
+- Execute `generateStatutoryFeasibility(...)` querying Express Gemini proxy with deterministic local CoCT fallback for planning hurdles (MPBL Section 42(a) rezoning, Development Charges).
+
+### Phase 2: Selection Hook & Map State (`src/hooks/useSpatialSelection.ts`)
+- Support multi-parcel canvas state management: `selectionMode: 'single' | 'multi' | 'lasso'`.
+- Manage `selectedParcels: AssembledParcel[]` state array with addition, removal, and clear actions.
+- Compute merged GeoJSON feature in real time for MapLibre canvas highlight layers.
+
+### Phase 3: Inspection UI Studio (`src/components/planning/SiteAssemblyStudio.tsx`)
+- Render multi-parcel summary drawer inside `RightDetailDrawer.tsx`.
+- Display parcel list pills with Erf numbers, individual areas ($m^2$), and zoning badges.
+- Render comparative scenario sliders (As-Is baseline vs Proposed Rezoning).
+- Display statutory planning review card with feasibility score (0–100), key hurdles, and infrastructure impact score.
+
+---
+
+## 4. Comprehensive Dependency Map
 
 ```
                                ┌──────────────────────────────────────────────┐
@@ -110,7 +135,7 @@ Following the successful completion of P0 Search Autocomplete (synthetic SG26 ca
 
 ---
 
-## 4. Testable & Unambiguous Acceptance Criteria
+## 5. Testable & Unambiguous Acceptance Criteria
 
 1. **Interactive Multi-Parcel Map Canvas Selection**:
    - The map selection mode toggle in `useSpatialSelection.ts` must allow users to select multiple cadastral parcels via Shift+Click or multi-select toggle across 2 to 20 adjacent or non-adjacent parcels.
@@ -138,7 +163,7 @@ Following the successful completion of P0 Search Autocomplete (synthetic SG26 ca
 
 ---
 
-## 5. Technical Risk Assessment & Mitigation Matrix
+## 6. Technical Risk Assessment & Mitigation Matrix
 
 | Technical Risk | Impact | Likelihood | Mitigation Strategy |
 | :--- | :---: | :---: | :--- |
@@ -149,33 +174,33 @@ Following the successful completion of P0 Search Autocomplete (synthetic SG26 ca
 
 ---
 
-## 6. Multi-Tiered Testing Strategy
+## 7. Multi-Tiered Testing Strategy
 
 1. **Automated Quality Regression Suite**:
-   - Execute `pnpm run test:quality` (`src/services/planning/capewise-quality.regression.test.ts`).
+   - Execute `npm run test:quality` (`src/services/planning/capewise-quality.regression.test.ts`).
    - Asserts 40+ invariants across coordinate order, topology, DMS 2015 statutory envelopes, rates calculations, and tenant isolation.
 
 2. **GIS & Valuation Invariant Audit**:
-   - Execute `pnpm exec tsx scripts/test_gis_valuation_invariants.ts`.
+   - Execute `npx tsx scripts/test_gis_valuation_invariants.ts`.
    - Asserts EPSG:4326 / EPSG:3857 coordinate projections, Null Island guards, topology kinks, R300k residential rates rebate deductions, and commercial vs residential rate factors.
 
 3. **Security & Tenant Isolation Suite**:
-   - Execute `pnpm exec tsx scripts/test_security_tenant_isolation.ts`.
+   - Execute `npx tsx scripts/test_security_tenant_isolation.ts`.
    - Confirms API endpoint authorization, bearer token verification, and tenant-scoped Firestore document access.
 
 4. **Static Analysis & Type Checking**:
-   - Run `pnpm run lint` (`eslint src/ && tsc --noEmit`) to verify zero TypeScript compilation errors or ESLint violations.
+   - Run `npm run lint` (`eslint src/ && tsc --noEmit`) to verify zero TypeScript compilation errors or ESLint violations.
 
 5. **Production Build Verification**:
-   - Execute `pnpm run build` to verify clean Vite SPA and esbuild Express server bundling.
+   - Execute `npm run build` to verify clean Vite SPA and esbuild Express server bundling.
 
 ---
 
-## 7. Release & Rollout Plan
+## 8. Release & Rollout Plan
 
 ### Validation Phase (Pre-Flight)
-1. Execute all automated test suites (`test:quality`, `test_gis_valuation_invariants`, `test_security_tenant_isolation`).
-2. Run full workspace build (`pnpm run build`).
+1. Execute all automated test suites (`npm run test:quality`, `npx tsx scripts/test_gis_valuation_invariants.ts`).
+2. Run full workspace build (`npm run build`).
 3. Verify zero bundle regressions or missing exports.
 
 ### Rollout Strategy
