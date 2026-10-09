@@ -8,10 +8,12 @@
  *   GIS metadata chips, and spatial depth hover effects.
  *
  * RESPONSIBILITIES:
- *   - Render six feature cards with authentic spatial intelligence copy
+ *   - Render six feature cards with spatial intelligence copy limited to what
+ *     the repository substantiates
  *   - Apply zoning-coded accent colours per feature domain
  *   - Display technical GIS metadata chips (EPSG, Turf.js, etc.)
- *   - Provide 1-click CTA links into live map and deal CRM workflows
+ *   - Provide CTA links that are either guest-reachable (/app/map) or labelled
+ *     sign-in required (auth-gated workspace routes)
  *   - Animate scroll-triggered entrance with staggered delays
  *
  * ARCHITECTURE ROLE:
@@ -20,7 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - FeatureCards (exported React.FC)
- *   - FEATURES array with 6 verified platform capabilities
+ *   - FEATURES array with 6 repository-substantiated platform capabilities
  *
  * DEPENDENCIES:
  *   - motion/react (motion)
@@ -34,14 +36,48 @@
  *   Output: Rendered feature grid with interactive CTAs
  *
  * CHANGE NOTES:
+ *   - 2026-10-09 truthfulness pass: third-party product names removed from the
+ *     H2 and card titles. "ArcGIS Pro" names a desktop product with no
+ *     integration here — the reality is Turf.js plus an Esri REST/FeatureServer
+ *     proxy, and the selection tools are Pro-*inspired
+ *     (src/hooks/useSpatialSelection.ts:5). "Salesforce" has no integration
+ *     code anywhere in src/, server.ts or functions/src; the real fact is a
+ *     ten-stage kanban (src/pages/app/DealsPage.tsx:40,153).
+ *   - 2026-10-09: satellite card restated. /api/earth-engine/* routes exist
+ *     (server.ts:5324,5346,5384) but report earth-engine-not-implemented
+ *     (:5443-5458); the working imagery path is STAC/Sentinel-2 NDVI
+ *     (src/agent-core/tools/stacSentinelNdvi.ts). Marked beta; the "direct live
+ *     proxying" claim and the unsupported "Google Places" chip were removed.
+ *   - 2026-10-09: valuation card no longer claims a statutory roll lookup —
+ *     the public FeatureServer carries no valuation fields and the band table
+ *     is a model, not an enacted tariff (AGENTS.md §5). Hardcoded
+ *     residential-exemption rand figure and the "Audit Trail" chip removed;
+ *     server-side audit logging is VERIFIED-ABSENT
+ *     (docs/audits/IMPLEMENTATION_VERIFICATION_MATRIX.md:44).
+ *   - 2026-10-09: provenance title restated as a per-export SHA-256 content
+ *     fingerprint of the exact bytes; absolute-completeness wording and implied
+ *     Surveyor-General endorsement removed (REP-001 PARTIAL, :36).
+ *   - 2026-10-09: /app/deals CTAs labelled sign-in required — that route sits
+ *     under TenantAuthGuard + RequireAuth (src/App.tsx:226-287) and
+ *     RequireAuth (src/App.tsx:226-287) and src/components/RequireAuth.tsx:87-91
+ *     redirects logged-out visitors to /sign-in.
+ *   - 2026-10-09: unmeasured "instant" timing claim removed from the cadastre
+ *     card, whose coverage wording now reads "loaded parcel layers" (GIS-003
+ *     keeps synthetic parcel facts synthetic, VERIFICATION_MATRIX:32).
  *   - 2026-09-10: Redesigned with spatial UI primitives — SpatialCard,
  *     LayerChip, SpatialSectionHeader. Accent colours map to GIS domains.
  *   - 2026-09-09: Replaced inline DataSourceChip with canonical shared import.
  *   - 2026-09-05 a11y: decorative icons aria-hidden; CTAs meet 44px target.
  *
  * AI AGENT NOTES:
- *   - surface-* and primary-* tokens only; no slate/white hex (AGENTS.md §9)
- *   - Do not hardcode CoCT rate factors (AGENTS.md §5 P0 TRUST rule)
+ *   - surface-* and primary-* tokens only; no slate/white hex (AGENTS.md §7)
+ *   - Do not hardcode CoCT rate factors or tariff figures (AGENTS.md §5 P0
+ *     TRUST rule); delegate any genuinely needed figure to coctFY2025()
+ *   - Never name a third-party product as an integration or certification
+ *     unless integration code exists; "works with"/"inspired by" only
+ *   - No invented performance, accuracy or completeness figures, and no
+ *     Approved/Compliant/Guaranteed or determination framing (AGENTS.md §10, §14)
+ *   - CTAs must be guest-reachable (/app/map, /sources) or say sign-in needed
  * ============================================================
  */
 
@@ -82,8 +118,8 @@ interface FeatureItem {
 const FEATURES: FeatureItem[] = [
   {
     icon: Layers,
-    title: "ArcGIS Pro Spatial Geoprocessing",
-    desc: "Geodesic parametric buffer generation with Turf.js steps 64, polygon lasso multi-select, and real-time cadastral intersection matrices.",
+    title: "Geodesic Geoprocessing with Turf.js",
+    desc: "Parametric geodesic buffers at Turf.js steps 64, box and lasso multi-select, and intersection queries run against the layers loaded on your map.",
     badge: "Interactive GIS",
     href: "/app/map",
     ctaText: "Launch Geoprocessing",
@@ -98,15 +134,15 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: Globe,
-    title: "Open Geospatial Hub & Earth Engine",
-    desc: "Direct live proxying across City of Cape Town statutory registries, Western Cape spatial data, and Sentinel-2 multispectral feeds.",
+    title: "Open Data Hub & Sentinel-2 NDVI (beta)",
+    desc: "City of Cape Town and Western Cape open-data layers proxied through our server, plus Sentinel-2 NDVI read from a public STAC catalog. Google Earth Engine support is scaffolded server-side and reports unavailable until a service account is configured.",
     badge: "Open Data",
     href: "/app/map",
     ctaText: "Launch Open Data Hub",
     techMeta: [
       { label: "STAC API", color: "cyan" },
       { label: "Sentinel-2", color: "emerald" },
-      { label: "ArcGIS REST", color: "primary" },
+      { label: "ArcGIS REST (proxied)", color: "primary" },
     ],
     accent: "cyan",
     iconBg: "bg-cyan-500/10",
@@ -114,15 +150,15 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: Calculator,
-    title: "Statutory Valuation Roll (GV2025)",
-    desc: "City of Cape Town sliding-tier municipal property rates, residential R300,000 statutory rebates, and multi-year fiscal band simulations.",
-    badge: "Statutory Rates",
+    title: "FY2025 Municipal Rates Model",
+    desc: "Sliding-tier monthly property rates from the City's FY2025 band table, with the residential exemption and a multi-year fiscal comparison. A model to work from — confirm current tariffs with the City.",
+    badge: "Rates Model",
     href: "/app/map",
-    ctaText: "Explore Valuation Roll",
+    ctaText: "Explore Rate Model",
     techMeta: [
       { label: "coctFY2025()", color: "emerald" },
       { label: "Sliding Tier", color: "primary" },
-      { label: "R300k Rebate", color: "cyan" },
+      { label: "Residential Exemption", color: "cyan" },
     ],
     accent: "emerald",
     iconBg: "bg-emerald-500/10",
@@ -130,15 +166,15 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: Building2,
-    title: "Salesforce-Grade 10-Stage Pipeline",
-    desc: "Full acquisition CRM lifecycle from Discovery to Transfer Registered, with deal valuation scoring and statutory rate overheads.",
+    title: "Ten-Stage Acquisition Pipeline",
+    desc: "A kanban deal lifecycle from discovery through to registered transfer, carrying zoning-rights notes, rate estimates and due-diligence findings on each parcel. Ships with sample deals until you add your own.",
     badge: "Acquisition CRM",
     href: "/app/deals",
-    ctaText: "Open Deal Pipeline",
+    ctaText: "Open Deal Pipeline (sign in)",
     techMeta: [
-      { label: "10-Stage DAG", color: "amber" },
+      { label: "10-Stage Kanban", color: "amber" },
       { label: "ZAR Valuation", color: "primary" },
-      { label: "Audit Trail", color: "cyan" },
+      { label: "Source Notes", color: "cyan" },
     ],
     accent: "amber",
     iconBg: "bg-amber-500/10",
@@ -147,7 +183,7 @@ const FEATURES: FeatureItem[] = [
   {
     icon: FileSpreadsheet,
     title: "Excel-Like Cadastre Spreadsheet",
-    desc: "Interactive attribute explorer for Western Cape erven with multi-row selection, instant deal creation, and CSV/GeoJSON export.",
+    desc: "Interactive attribute explorer for the loaded Western Cape parcel layers, with multi-row selection, deal creation and CSV/GeoJSON export.",
     badge: "Attribute Table",
     href: "/app/map",
     ctaText: "Inspect Cadastre",
@@ -162,15 +198,15 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: ShieldCheck,
-    title: "Cryptographic Provenance & OmniSearch",
-    desc: "100% auditable provenance chain from Surveyor-General extracts with instant Erf number and address resolution via Algolia.",
-    badge: "Audit & Search",
+    title: "Report Fingerprints & Parcel Search",
+    desc: "Every exported report carries a SHA-256 fingerprint of its exact bytes, so you can prove a file has not changed since it left CapeWise. Erf number and address lookup run against Algolia and the CoCT open-data services.",
+    badge: "Integrity & Search",
     href: "/app/deals",
-    ctaText: "View Due Diligence",
+    ctaText: "View Due Diligence (sign in)",
     techMeta: [
-      { label: "SHA-256 Digest", color: "emerald" },
+      { label: "SHA-256 fingerprint", color: "emerald" },
       { label: "Algolia Cadastre", color: "primary" },
-      { label: "Google Places", color: "cyan" },
+      { label: "CoCT Open Data", color: "cyan" },
     ],
     accent: "emerald",
     iconBg: "bg-emerald-500/10",
@@ -183,14 +219,14 @@ export const FeatureCards: React.FC = () => {
     <section className="relative z-10 py-24 sm:py-32 px-4 sm:px-6 border-t border-surface-900">
       <div className="max-w-7xl mx-auto">
         <SpatialSectionHeader
-          eyebrow="Enterprise Architecture & Workflows"
+          eyebrow="Architecture & Workflows"
           title={
             <>
-              ArcGIS Pro Mapping Meets{" "}
-              <span className="text-primary-400">Salesforce Acquisition CRM.</span>
+              Cadastral mapping, rates modelling and{" "}
+              <span className="text-primary-400">acquisition workflow in one workspace.</span>
             </>
           }
-          subtitle="A deterministic spatial intelligence platform purpose-built for property acquisitions, municipal planning, and statutory due diligence across Cape Town and the Western Cape."
+          subtitle="A deterministic spatial platform purpose-built for property acquisitions, municipal planning, and due diligence across Cape Town and the Western Cape."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
