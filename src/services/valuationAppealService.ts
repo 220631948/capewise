@@ -48,6 +48,7 @@
  * ============================================================
  */
 
+import { auth } from '@/lib/firebase';
 import type {
   ValuationRollCycle,
   ValuationRollRecord,
@@ -360,12 +361,18 @@ export class ValuationAppealService {
   public static async generateMpraObjectionPacket(
     payload: MpraObjectionPayload
   ): Promise<MpraObjectionPacketResponse> {
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-tenant-id': payload.tenantId || 'capewise-default-tenant'
+    };
+    if (idToken) {
+      headers['Authorization'] = `Bearer ${idToken}`;
+    }
+
     const response = await fetch('/api/valuation/appeal/generate-packet', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-tenant-id': payload.tenantId || 'capewise-default-tenant'
-      },
+      headers,
       body: JSON.stringify(payload)
     });
 
@@ -384,11 +391,17 @@ export class ValuationAppealService {
     suburb: string,
     thresholdPercent: number = 25
   ): Promise<SuburbAnomalyScanResult> {
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json'
+    };
+    if (idToken) {
+      headers['Authorization'] = `Bearer ${idToken}`;
+    }
+
     const response = await fetch('/api/valuation/anomaly-scan', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers,
       body: JSON.stringify({ suburb, thresholdPercent })
     });
 

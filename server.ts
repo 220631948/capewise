@@ -6686,7 +6686,7 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
 
   // 14. Suburb-Wide Valuation Anomaly Scan API
-  app.post('/api/valuation/anomaly-scan', planningLimiter, async (req, res) => {
+  app.post('/api/valuation/anomaly-scan', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const raw = req.body || {};
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -6756,7 +6756,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 15. MPRA Section 49 Objection Packet Synthesis API
-  app.post('/api/valuation/appeal/generate-packet', planningLimiter, async (req, res) => {
+  app.post('/api/valuation/appeal/generate-packet', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const raw = req.body || {};
       const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
