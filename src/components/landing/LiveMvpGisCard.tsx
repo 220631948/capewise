@@ -73,6 +73,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
+import { coctFY2025 } from "@/services/SpatialComputationService";
 import { LandingMiniMap } from "./LandingMiniMap";
 
 interface FixtureData {
@@ -84,8 +85,6 @@ interface FixtureData {
   zoningCode: string;
   zoningName: string;
   extentSqm: number;
-  rateFactor: number;
-  rebateZar: number;
   amenitiesCount: number;
   walkabilityScore: number;
   sha256Digest: string;
@@ -102,8 +101,6 @@ const FIXTURES: FixtureData[] = [
     zoningCode: "SR1",
     zoningName: "Single Residential 1 (Conventional)",
     extentSqm: 492,
-    rateFactor: 0.0063,
-    rebateZar: 300000,
     amenitiesCount: 14,
     walkabilityScore: 88,
     sha256Digest: "a89c72e41fd8b5329801ecfa42b9183492ffc117d91e84f29051834e021a89bf",
@@ -118,8 +115,6 @@ const FIXTURES: FixtureData[] = [
     zoningCode: "MU2",
     zoningName: "Mixed Use 2 (High-Density Retail/Res)",
     extentSqm: 820,
-    rateFactor: 0.0126,
-    rebateZar: 0,
     amenitiesCount: 38,
     walkabilityScore: 98,
     sha256Digest: "3f7b99c011e428a19c52fe89b41830219dbca4812f8e12049ba9c00428fa719e",
@@ -134,8 +129,6 @@ const FIXTURES: FixtureData[] = [
     zoningCode: "GR4",
     zoningName: "General Residential 4 (Coastal Luxury)",
     extentSqm: 1150,
-    rateFactor: 0.0063,
-    rebateZar: 300000,
     amenitiesCount: 22,
     walkabilityScore: 94,
     sha256Digest: "7108ea49bc88192a01fbb9c240984ef2981da4801cf90172834b901aef4819d0",
@@ -173,12 +166,16 @@ export const LiveMvpGisCard: React.FC = () => {
       .catch(() => setHotspotsData(null));
   }, [current.suburb]);
 
-  const taxableValuation = Math.max(0, current.valuationZar - current.rebateZar);
-  const monthlyRates = Math.round((taxableValuation * current.rateFactor) / 12);
-  const annualRates = Math.round(taxableValuation * current.rateFactor);
-  const monthlyWaterBase = 185;
-  const monthlyRefuse = 224;
-  const totalMonthlyOverhead = monthlyRates + monthlyWaterBase + monthlyRefuse;
+  const valuationMatrix = useMemo(() => {
+    return coctFY2025(current.valuationZar, current.zoningCode);
+  }, [current.valuationZar, current.zoningCode]);
+
+  const taxableValuation = valuationMatrix.taxableValueZar;
+  const monthlyRates = valuationMatrix.monthlyPropertyRatesZar;
+  const annualRates = Math.round(monthlyRates * 12);
+  const monthlyWaterBase = valuationMatrix.monthlyWaterBaseZar;
+  const monthlyRefuse = valuationMatrix.monthlyRefuseBaseZar;
+  const totalMonthlyOverhead = valuationMatrix.totalMonthlyUtilityEstimateZar;
 
   // Live SHA-256 on fixture change: hash deterministic payload (address|erf|valuation|coords|zoning|timestamp seed)
   useEffect(() => {
