@@ -1495,21 +1495,42 @@ errors)" entry, which had never been named.
 `errors-in-console` with that message and report `best-practices = 0.96`; the mobile rows of the same document report
 `1.00` and carry only the CSP notice. Source reports: `.qa/baseline-v2-evidence/full/baseline-v2/PAGE-001-desktop-*.json`.
 
-**Root cause.** **NOT ESTABLISHED.** `06` PERF-025 records the HYPOTHESIS (a raster tile or sprite handed to the hero
-map's canvas fails to decode) and the two facts that constrain it: the served `/` document contains no `<img>`/
-`<picture>` markup, and `grep -rln "createImageBitmap" src/` returns nothing, so the decode call belongs to a
-dependency.
+**Root cause.** **NAMED — Branch A fired** (revised 2026-10-08, superseding this section's earlier "NOT ESTABLISHED").
+`src/components/landing/TerrainHeroMap.tsx:370-374` declares the hero's `raster-dem` source as
+`'demotiles-terrain': { type: 'raster-dem', tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json'], tileSize: 256 }`.
+A `tiles` array must hold a `{z}/{x}/{y}` template; this one holds the source's own **TileJSON manifest**, so every
+"tile" MapLibre requests returns a JSON document which the image decoder rejects. Reproduced with **zero app code** in
+`ab33-demgate.json`: the arm with that manifest-as-template logged **19** decode errors over 87 `demotiles` requests,
+the identical arm with a real `{z}/{x}/{y}.png` template logged **0**. The earlier constraints still hold and are now
+moot: the `/` document has no `<img>`/`<picture>`, `grep -rln "createImageBitmap" src/` is empty, so the decode call is
+MapLibre's.
 
-- [ ] **Step 1 — decide which defect this is, before touching anything.** One desktop run of `/` capturing (a) the
-  console entry with its stack and (b) every image-typed network response with URL, status, MIME type and byte size.
-  Branch A: a tile/sprite 200s but fails to decode → tile-delivery/encoding defect, stays P2. Branch B: an `<img>`
-  inside a lazily-mounted card 404s or is truncated → **desktop visitors are missing visible content on the marketing
-  page; raise to P1** and treat the console error as the symptom, not the finding. Record which branch fired in `06`
-  PERF-025 before proposing a change.
-- [ ] **Step 2 — fix per branch, at the source.** Branch A: correct the tile source/format at the map mount
-  (`src/components/landing/TerrainHeroMap.tsx`, `HeroSection.tsx`). Branch B: repair or remove-and-replace the broken
-  image reference — **never** wrap the decode in a `try/catch` to silence the console.
-- [ ] **Step 3 — re-measure both viewports** (`/` mobile and desktop, `--repeats 3`), because PERF-021 and the
+**The obvious fix is falsified — this is why OPT-055 was still open.** The manifest advertises
+`tiles: ["…/terrain-tiles/{z}/{x}/{y}.png"]`, `bounds [-180,-85.05,180,85.05]`, `maxzoom 12`. Direct probing shows that
+advertisement is **false**: `0/0/0`, `3/4/2`, `4/8/5` return `image/png`, but `4/0/0`, `4/4/4`, `4/8/9` (Cape Town) and
+**every z≥5 tile attempted, including the Mont Blanc demo area** `12/2102/1461`, return **404 with a 9379-byte HTML
+body**. `demotiles.maplibre.org/terrain-tiles` is a small region-limited demo pyramid, so correcting the template to
+demotiles converts JSON-decode failures into HTML-404-decode failures and still renders **no relief over Cape Town**.
+**Step 1's Branch A is therefore insufficient as written** — the defect is not only a malformed key, it is a data
+coverage gap for the region the product depicts.
+
+- [ ] **Step 1 — DONE, Branch A recorded** (see `06` PERF-025, 2026-10-08).
+- [ ] **Step 2 — choose the data source by measured cost, not by availability.** A keyless global DEM was verified
+  working over Cape Town: `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png` with
+  `encoding: 'terrarium'`, 200 `image/png` at every zoom probed (z8 91873 B/1.57 s · z9 72872 B/1.62 s · z10
+  71636 B/1.41 s · z11 32031 B/1.15 s · z12 31741 B/1.20 s · z13 39298 B/1.19 s · z14 81059 B/1.39 s · z15
+  68631 B/1.46 s). It is **not automatically the right answer**: the campaign separately measured **237–347 DEM
+  requests** at the shipped hero camera (`ab32-arms.json`, `ab33-demgate.json`), so an uncapped terrarium source could
+  ship hundreds of 32–92 KB raster tiles on a marketing page — a payload regression materially worse than today's
+  broken-but-empty state. Build all four variants in an isolated worktree and measure terrain request count, terrain
+  bytes, decode-error count and whether hillshade is visibly rendered, at BOTH the initial and the settled camera:
+  **V0** current (control) · **V1** terrarium with a low `maxzoom` so MapLibre overzooms a handful of coarse tiles ·
+  **V2** terrarium near the data ceiling · **V3** no DEM source, no `hillshade` layer, no `setTerrain()`.
+  V3 is a legitimate engineering answer and a prohibited shortcut at the same time: it **removes a shipped visual
+  feature**, so it may only be chosen with the visual loss stated plainly, never presented as free.
+- [ ] **Step 3 — fix at the source** once V1/V2/V3 is decided. Never wrap the decode in a `try/catch` to silence the
+  console.
+- [ ] **Step 4 — re-measure both viewports** (`/` mobile and desktop, `--repeats 3`), because PERF-021 and the
   residual CLS note make this the most layout-sensitive file pair in the audit.
 
 **Regression risks.** Any change to the hero's media path risks LCP (the hero block), CLS (PERF-021's history on this
