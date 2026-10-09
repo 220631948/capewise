@@ -22,6 +22,17 @@
  *
  * KEY ELEMENTS:
  *   - DockedHUDToolbar (main exported component)
+ *
+ * CHANGE NOTES:
+ *   - WCAG 2.5.3 (A11Y-010): the AI Query button's accessible name was
+ *     "AI Spatial Query Assistant" while its visible label is "AI Query", so no
+ *     contiguous substring related them — voice-control users saying the words on
+ *     screen did not match the computed name. Name is now "AI Query spatial assistant".
+ *   - The Select button's visible label changes with selectionMode ("Select" / "Multi" /
+ *     "Lasso" / "Box") but its aria-label was fixed, so the control broke 2.5.3 in every
+ *     mode except the default. That state never rendered during the Lighthouse passes,
+ *     which is why automated runs counted 3 nodes and the markup held a 4th (code-latent).
+ *     Name now interpolates getSelectLabel() so it always contains the visible word.
  * ============================================================
  */
 
@@ -196,7 +207,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           }}
           aria-pressed={activePrimaryTool === 'select'}
           title="Select & Inspect Parcels (S)"
-          aria-label="Select and inspect parcels"
+          aria-label={`Select and inspect parcels (${getSelectLabel()})`}
           className={cn(
             'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-l-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
             activePrimaryTool === 'select'
@@ -498,7 +509,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         onClick={handleToggleAiBuilder}
         aria-pressed={showSpatialBuilder}
         title="AI Spatial Query Assistant"
-        aria-label="AI Spatial Query Assistant"
+        aria-label="AI Query spatial assistant"
         className={cn(
           'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
           showSpatialBuilder
