@@ -17,20 +17,19 @@
  *
  * KEY ELEMENTS:
  *   - 1. Architecture & Implementation Roadmap Analysis
- *   - 2. Next Best Feature Selection & Strategic ROI
+ *   - 2. Next Best Feature Selection & Strategic ROI Justification
  *   - 3. Comprehensive Implementation Plan & System Architecture
  *   - 4. Comprehensive Dependency Map
  *   - 5. Testable & Unambiguous Acceptance Criteria
  *   - 6. Technical Risk Assessment & Mitigation Matrix
  *   - 7. Multi-Tiered Testing Strategy
- *   - 8. Release & Rollout Plan (Validation & Rollback)
+ *   - 8. Release & Rollout Plan (Validation & Rollback Considerations)
  *
  * DEPENDENCIES:
  *   - docs/product/implementation-roadmap.md
  *   - docs/product/product-backlog-matrix.md
  *   - docs/architecture/cpto-strategic-recommendations.md
  *   - docs/gis/map-centric-workflow-audit.md
- *   - docs/architecture/ARCHITECTURE.md
  *   - HANDOVER.md
  * ============================================================
  */
@@ -41,7 +40,7 @@
 
 This document presents a comprehensive architectural analysis and strategic feature recommendation evaluating the current CapeWise application codebase (`src/`), implementation roadmap (`docs/product/implementation-roadmap.md`), platform backlog matrix (`docs/product/product-backlog-matrix.md`), and executive CPTO recommendations (`docs/architecture/cpto-strategic-recommendations.md`).
 
-Following the successful delivery and verification of P0 Search Autocomplete (synthetic SG26 canonical keys and statutory zoning badges), P0 Flood Risk Surface & Water Table Alerts, P1 CMA Comparable Sales Finder, and Phase 3.5 Neighborhood Profile workflows, the single **highest ROI feature** to execute next with minimal risk is:
+Following the successful delivery and verification of Phase 0 (Research & Discovery), Phase 1 (Agent Core Skeleton), Phase 2 (Evidence Engine & Multi-Source Queries), Phase 3 (Environmental Intelligence), Phase 3.5 (Neighborhood Profile & Accessibility), P0 Search Autocomplete (synthetic SG26 canonical keys and statutory zoning badges), P0 Flood Risk Surface & Water Table Alerts, and P1 CMA Comparable Sales Finder, the single **highest ROI feature** to execute next with minimal risk is:
 
 > **Multi-Parcel Site Assembly & Cadastral Consolidation Studio (Backlog CW-PLN-005 / CPTO Strategic Action #1)**
 
@@ -50,13 +49,13 @@ Following the successful delivery and verification of P0 Search Autocomplete (sy
 ## 1. Architecture & Implementation Roadmap Analysis
 
 ### Current Application Architecture State
-- **Frontend Canvas & GIS Layer**: React 19, MapLibre GL JS 6.11 vector canvas, Tailwind CSS 4, Radix UI, Framer Motion, and Turf.js 7.4 (modular tree-shaken imports `@turf/union`, `@turf/area`, `@turf/length`, `@turf/buffer`, `@turf/kinks`).
+- **Frontend Canvas & GIS Layer**: React 19, MapLibre GL JS 6.12 vector canvas, Tailwind CSS 4, Radix UI, Framer Motion, and Turf.js 7.4 (modular tree-shaken imports `@turf/union`, `@turf/area`, `@turf/length`, `@turf/buffer`, `@turf/kinks`).
 - **Backend API & Intelligence Server**: Express 5 on Azure App Service (`capewise-fd-dev-api.azurewebsites.net`), Firebase Auth ID Bearer token verification (`verifyIdToken`), and Firestore NoSQL persistence with tenant-scoped access isolation.
 - **Cadastre & Spatial Engine**: Dual-tier caching combining an offline-first IndexedDB cadastre store (`searchOfflineCadastre`, 0ms latency), live City of Cape Town Open Data feature endpoints (`searchCCTParcels`), and high-performance O(1) bounding-box spatial filtering (`spatialFilter.ts`).
 - **Domain Foundation & Invariants**: `src/types/domain.ts` enforces EPSG:4326 `[longitude, latitude]` WGS84 coordinate invariants, branded `ParcelId`/`ErfId` types, and canonical 26-character Surveyor-General key generation (`C016...`).
 
 ### Roadmap Alignment & Gap Analysis
-- **Delivered Capabilities**: Phase 0 (Research & Inventory), Phase 1 (Agent Core Skeleton), Phase 2 (Evidence Engine & Multi-Source Queries), Phase 3 (Environmental Intelligence), Phase 3.5 (Neighborhood Profile & Accessibility), and 3D Massing Envelopes are fully delivered and verified.
+- **Delivered Capabilities**: Core Agent Loop, Evidence Engine, Environmental Intelligence, Neighborhood Proximity, Flood Risk Alerts, P0 Search Autocomplete, and P1 CMA Comparable Sales Studio are fully delivered and verified.
 - **Backlog & CPTO Prioritization**: CPTO Strategic Action #1 (`docs/architecture/cpto-strategic-recommendations.md`) explicitly ranks **Multi-Parcel Site Assembly** as the highest ROI initiative across the platform backlog (Weighted CPS: **102.7**, Gap-10 in competitive matrix).
 - **Target User Impact**: Commercial real estate developers, REIT acquisition analysts, and municipal town planners regularly evaluate multi-ERF site assembly deals (e.g., combining 3 adjacent single-residential parcels into a high-density mixed-use envelope). Currently, analysts must query and evaluate each parcel individually in external spreadsheets. Giving users interactive multi-parcel map selection with dynamic boundary union, consolidated GLA/FAR rights, aggregate municipal valuations (GV2025), and Gemini AI planning risk reviews unlocks major enterprise workflow value.
 
@@ -177,30 +176,30 @@ Following the successful delivery and verification of P0 Search Autocomplete (sy
 ## 7. Multi-Tiered Testing Strategy
 
 1. **Automated Quality Regression Suite**:
-   - Execute `npm run test:quality` (`src/services/planning/capewise-quality.regression.test.ts`).
+   - Execute `pnpm run test:quality` (`src/services/planning/capewise-quality.regression.test.ts`).
    - Asserts 40+ invariants across coordinate order, topology, DMS 2015 statutory envelopes, rates calculations, and tenant isolation.
 
 2. **GIS & Valuation Invariant Audit**:
-   - Execute `npx tsx scripts/test_gis_valuation_invariants.ts`.
+   - Execute `pnpm exec tsx scripts/test_gis_valuation_invariants.ts`.
    - Asserts EPSG:4326 / EPSG:3857 coordinate projections, Null Island guards, topology kinks, R300k residential rates rebate deductions, and commercial vs residential rate factors.
 
 3. **Security & Tenant Isolation Suite**:
-   - Execute `npx tsx scripts/test_security_tenant_isolation.ts`.
+   - Execute `pnpm exec tsx scripts/test_security_tenant_isolation.ts`.
    - Confirms API endpoint authorization, bearer token verification, and tenant-scoped Firestore document access.
 
 4. **Static Analysis & Type Checking**:
-   - Run `npm run lint` (`eslint src/ && tsc --noEmit`) to verify zero TypeScript compilation errors or ESLint violations.
+   - Run `pnpm run lint` to verify zero TypeScript compilation errors or ESLint violations.
 
 5. **Production Build Verification**:
-   - Execute `npm run build` to verify clean Vite SPA and esbuild Express server bundling.
+   - Execute `pnpm run build` to verify clean Vite SPA and esbuild Express server bundling.
 
 ---
 
 ## 8. Release & Rollout Plan
 
 ### Validation Phase (Pre-Flight)
-1. Execute all automated test suites (`npm run test:quality`, `npx tsx scripts/test_gis_valuation_invariants.ts`).
-2. Run full workspace build (`npm run build`).
+1. Execute all automated test suites (`pnpm run test:quality`, `pnpm exec tsx scripts/test_gis_valuation_invariants.ts`, `pnpm exec tsx scripts/test_security_tenant_isolation.ts`).
+2. Run full workspace build (`pnpm run build`).
 3. Verify zero bundle regressions or missing exports.
 
 ### Rollout Strategy
