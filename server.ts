@@ -5418,17 +5418,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // Geospatial Analytics PIPELINE (Earth Engine, BigQuery, GenAI)
-  app.post('/api/analytics/area-summary', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Area Summary' });
-    }
-    try {
-      await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
+  app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
 
     try {
       const { bbox } = req.body;
@@ -5829,17 +5819,15 @@ Your answers MUST adhere to the following rules:
   });
 
   // D. Delete or archive Keep-Like property note 
-  app.delete('/api/db/property-notes/:noteId', async (req, res) => {
+  app.delete('/api/db/property-notes/:noteId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
     const { noteId } = req.params;
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const isSuper = identity.isSuperAdmin;
 
       const noteDoc = await db.collection('property_notes').doc(noteId).get();
       if (!noteDoc.exists) {
@@ -6686,7 +6674,7 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
 
   // 14. Suburb-Wide Valuation Anomaly Scan API
-  app.post('/api/valuation/anomaly-scan', planningLimiter, async (req, res) => {
+  app.post('/api/valuation/anomaly-scan', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const raw = req.body || {};
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -6756,7 +6744,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 15. MPRA Section 49 Objection Packet Synthesis API
-  app.post('/api/valuation/appeal/generate-packet', planningLimiter, async (req, res) => {
+  app.post('/api/valuation/appeal/generate-packet', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const raw = req.body || {};
       const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';

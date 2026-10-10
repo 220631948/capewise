@@ -92,7 +92,18 @@ A comprehensive architectural and security audit was conducted covering all comm
 
 ---
 
-### 5. [LOW] Rate Limiter Proxy Configuration Alignment
+### 5. [HIGH] Unauthenticated Access to Valuation Anomaly Scan & Appeal Packet Generation
+- **File**: `server.ts` (lines 6674, 6744)
+- **Category**: API Authorization & Endpoint Protection
+- **Severity**: **High**
+- **Evidence**:
+  `POST /api/valuation/anomaly-scan` and `POST /api/valuation/appeal/generate-packet` were registered with `planningLimiter` but lacked `requireAuth()` middleware.
+- **Risk Analysis**: Unauthenticated callers could invoke valuation anomaly scans and generate MPRA Section 49 appeal packets without verified Bearer ID token credentials.
+- **Remediation Applied**: Enforced `requireAuth()` middleware on both `/api/valuation/anomaly-scan` and `/api/valuation/appeal/generate-packet` endpoints.
+
+---
+
+### 6. [LOW] Rate Limiter Proxy Configuration Alignment
 - **File**: `server.ts` (lines 135-150)
 - **Category**: API Authorization & Rate Limiting
 - **Severity**: **Low**
@@ -130,13 +141,15 @@ All security invariants and regression checks were executed and verified passing
    - `contract/agent-run-auth-and-claims-verified`: **PASS**
    - `contract/bigquery-auth-and-rbac-verified`: **PASS**
    - `contract/property-enrichment-auth-verified`: **PASS**
+   - `contract/valuation-anomaly-scan-auth-verified`: **PASS**
+   - `contract/valuation-appeal-generate-packet-auth-verified`: **PASS**
    - `contract/firestore-users-tenant-scoped-read`: **PASS**
    - `contract/firestore-verified-locations-ownership-update`: **PASS**
    - `contract/firestore-property-notes-tenant-scoped`: **PASS**
    - `contract/firestore-field-observations-tenant-scoped`: **PASS**
    - `contract/firestore-property-leads-tenant-scoped`: **PASS**
    - `contract/storage-users-tenant-scoped-read`: **PASS**
-   - Total Passed: **25**, Failed: **0**
+   - Total Passed: **27**, Failed: **0**
 
 2. **Quality Regression Test Suite**:
    ```bash
@@ -153,5 +166,6 @@ All security invariants and regression checks were executed and verified passing
 | Hardcoded Super Admin Email in Rules | Critical | `firestore.rules:50-56` | **Remediated** |
 | Unauthenticated `/api/workspaces` Token Fallback | High | `server.ts:5725-5730` | **Remediated** |
 | Unenforced Tenant Metadata on Storage Uploads | High | `storage.rules:12-18` | **Remediated** |
+| Unauthenticated Valuation Anomaly & Appeal Packet Routes | High | `server.ts:6674,6744` | **Remediated** |
 | Planning Tenant Header Fallbacks | Medium | `server.ts:1220-1260` | **Documented / Gated** |
 | Rate-Limiter Proxy Alignment | Low | `server.ts:135-150` | **Documented** |

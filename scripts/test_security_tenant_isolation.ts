@@ -191,6 +191,18 @@ async function main() {
     true
   );
 
+  assertEqual(
+    'contract/valuation-anomaly-scan-auth-verified',
+    serverCode.includes("app.post('/api/valuation/anomaly-scan', planningLimiter, requireAuth()"),
+    true
+  );
+
+  assertEqual(
+    'contract/valuation-appeal-generate-packet-auth-verified',
+    serverCode.includes("app.post('/api/valuation/appeal/generate-packet', planningLimiter, requireAuth()"),
+    true
+  );
+
   // Firestore Rules Contract Verification Tests
   const firestoreRules = fs.readFileSync('firestore.rules', 'utf8');
   assertEqual(
