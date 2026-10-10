@@ -95,6 +95,13 @@ import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMas
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
 import { formatSg26Code } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
+import {
+  mergeParcelGeometries,
+  calculateScenarioBulk,
+  computeScenarioComparison,
+  generateStatutoryFeasibility,
+} from '../siteAssemblyService';
+import type { AssembledParcel } from '../../types/siteAssembly';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -1006,6 +1013,76 @@ async function main(): Promise<void> {
     assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
     assert.equal(dryRisk.hasStatutoryWarning, false);
     assert.equal(dryRisk.hasWaterTableAlert, false);
+  });
+
+  // 37. Multi-Parcel Site Assembly & Cadastral Consolidation Invariants
+  await check('site-assembly/cadastral-consolidation-invariants', async () => {
+    const parcel1: AssembledParcel = {
+      id: 'erf-1029',
+      erfNumber: '1029',
+      suburb: 'Cafda Village',
+      municipality: 'City of Cape Town',
+      areaSqm: 540,
+      currentZoning: 'SR1',
+      currentValuationZar: 1850000,
+      geometry: {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4875, -34.0545], [18.4879, -34.0545], [18.4879, -34.0549], [18.4875, -34.0549], [18.4875, -34.0545]]],
+        },
+      },
+    };
+
+    const parcel2: AssembledParcel = {
+      id: 'erf-1030',
+      erfNumber: '1030',
+      suburb: 'Cafda Village',
+      municipality: 'City of Cape Town',
+      areaSqm: 520,
+      currentZoning: 'SR1',
+      currentValuationZar: 1800000,
+      geometry: {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4879, -34.0545], [18.4883, -34.0545], [18.4883, -34.0549], [18.4879, -34.0549], [18.4879, -34.0545]]],
+        },
+      },
+    };
+
+    // 1. Geometric consolidation merge
+    const merged = mergeParcelGeometries([parcel1, parcel2]);
+    assert.ok(merged.mergedGeometry !== null);
+    assert.equal(merged.combinedAreaSqm, 1060);
+    assert.ok(merged.combinedPerimeterMeters > 0);
+
+    // 2. As-Is and Proposed Bulk Scenarios
+    const asIs = calculateScenarioBulk(1060, 'SR1');
+    assert.equal(asIs.zoningCode, 'SR1');
+    assert.equal(asIs.far, 1.0);
+    assert.equal(asIs.permissibleGlaSqm, 1060);
+    assert.equal(asIs.monthlyRatesZar, 15703); // ((1060 * 28500 - 300000) * 0.0063) / 12
+
+    const proposed = calculateScenarioBulk(1060, 'MU2', { far: 2.5 });
+    assert.ok(proposed.far > 1.0);
+    assert.ok(proposed.permissibleGlaSqm > asIs.permissibleGlaSqm);
+
+    // 3. Scenario lift comparison
+    const delta = computeScenarioComparison(asIs, proposed);
+    assert.ok(delta.glaDeltaSqm > 0);
+    assert.ok(delta.glaPercentageLift > 0);
+    assert.ok(delta.gdvDeltaZar > 0);
+
+    // 4. Statutory feasibility report generation (with deterministic local fallback)
+    const report = await generateStatutoryFeasibility([parcel1, parcel2], asIs, proposed, delta);
+    assert.ok(report.overallFeasibilityScore >= 0 && report.overallFeasibilityScore <= 100);
+    assert.ok(['HIGHLY_FEASIBLE', 'CONDITIONAL_APPROVAL_LIKELY', 'HIGH_RISK_REVISE_SCOPE'].includes(report.recommendationRating));
+    assert.ok(report.recommendedMix.length > 0);
+    assert.ok(report.statutoryHurdles.length > 0);
+    assert.ok(report.infrastructureImpact.trafficAndAccessScore > 0);
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
