@@ -57,6 +57,12 @@
  *   - 2026-10-09: provenance title restated as a per-export SHA-256 content
  *     fingerprint of the exact bytes; absolute-completeness wording and implied
  *     Surveyor-General endorsement removed (REP-001 PARTIAL, :36).
+ *   - 2026-10-09: the rates card attributed its band table to "the City's FY2025
+ *     band table"; it is this product's own table, so the copy now says so and both
+ *     /app/map CTAs gained "(sign in)". "Cadastre" in the table card's title is
+ *     substantiated — wcg-provincial-cadastre is a registered layer
+ *     (src/registry/mapLayerRegistry.ts:85-87) and CadastreDataTableModal exists —
+ *     so only the "Excel-Like" comparison was dropped, not the data claim.
  *   - 2026-10-09: /app/deals CTAs labelled sign-in required — that route sits
  *     under TenantAuthGuard + RequireAuth (src/App.tsx:226-287) and
  *     RequireAuth (src/App.tsx:226-287) and src/components/RequireAuth.tsx:87-91
@@ -151,10 +157,10 @@ const FEATURES: FeatureItem[] = [
   {
     icon: Calculator,
     title: "FY2025 Municipal Rates Model",
-    desc: "Sliding-tier monthly property rates from the City's FY2025 band table, with the residential exemption and a multi-year fiscal comparison. A model to work from — confirm current tariffs with the City.",
+    desc: "Sliding-tier monthly property rates from this product's own FY2025 band table, with the residential exemption and a multi-year fiscal comparison. A model to work from — confirm current tariffs with the City.",
     badge: "Rates Model",
     href: "/app/map",
-    ctaText: "Explore Rate Model",
+    ctaText: "Explore Rate Model (sign in)",
     techMeta: [
       { label: "coctFY2025()", color: "emerald" },
       { label: "Sliding Tier", color: "primary" },
@@ -182,11 +188,11 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: FileSpreadsheet,
-    title: "Excel-Like Cadastre Spreadsheet",
+    title: "Cadastre Attribute Table",
     desc: "Interactive attribute explorer for the loaded Western Cape parcel layers, with multi-row selection, deal creation and CSV/GeoJSON export.",
     badge: "Attribute Table",
     href: "/app/map",
-    ctaText: "Inspect Cadastre",
+    ctaText: "Inspect the Table (sign in)",
     techMeta: [
       { label: "Virtual Grid", color: "primary" },
       { label: "GeoJSON / CSV", color: "cyan" },

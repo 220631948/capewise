@@ -14,8 +14,8 @@
  *   - Provide EPSG:4326 validation helper (null-island + range guards)
  *
  * ARCHITECTURE ROLE:
- *   Shared data atom consumed by HeroMap (interactive), HeroSceneFallback
- *   (static), and HeroSection (none currently — reserved).
+ *   Shared data atom consumed by TerrainHeroMap (interactive), ReducedMotionFallback
+ *   (static) and HeroSection (chips and inspect card).
  *
  * KEY ELEMENTS:
  *   - HeroInspectPoint interface
@@ -37,8 +37,9 @@
  *
  * AI AGENT NOTES:
  *   - All coordinates EPSG:4326 [lng, lat]; guards per AGENTS.md Sec.2.
- *   - Keep copy consistent with LiveMvpGisCard fixtures (GV2025 roll,
- *     MPBL C3 observatory, CoCT FY2025 rate factors).
+ *   - These are curated illustrative fixtures, not a municipal feed. Do not restore
+ *     roll/cycle labels (GV2025) or statutory rate figures here — AGENTS.md §5 keeps
+ *     rate factors inside SpatialComputationService via coctFY2025().
  * ============================================================
  */
 
