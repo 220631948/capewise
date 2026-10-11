@@ -5218,19 +5218,29 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // --- OUTBOUND MCP DUAL-TRANSPORT SSE / HTTP ENDPOINTS (ADR-0019 / D19) ---
+  // --- OUTBOUND MCP DUAL-TRANSPORT SSE / HTTP ENDPOINTS (ADR-0019 / D19 / PBI-012) ---
   const mcpSseTransports = new Map<string, SSEServerTransport>();
 
+  const mcpLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
+    message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false
+    }
+  });
+
   const authenticateMcp = async (req: any, res: any): Promise<boolean> => {
-    const apiKey = req.headers['x-capewise-api-key'] || req.query.apiKey;
+    const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
     const authHeader = req.headers.authorization;
 
+    // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
-      if (!apiKey && !authHeader) return true;
       if (apiKey === 'cw-dev-mcp-key-2026') return true;
     }
 
-    if (apiKey && apiKey === process.env.CAPEWISE_MCP_API_KEY) {
+    if (apiKey && process.env.CAPEWISE_MCP_API_KEY && apiKey === process.env.CAPEWISE_MCP_API_KEY) {
       return true;
     }
 
@@ -5241,7 +5251,7 @@ Your answers MUST adhere to the following rules:
           await adminApp.auth().verifyIdToken(token);
           return true;
         } catch {
-          res.status(401).json({ error: 'Invalid or expired Firebase Auth token' });
+          res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
           return false;
         }
       }
@@ -5254,7 +5264,7 @@ Your answers MUST adhere to the following rules:
     return false;
   };
 
-  app.get('/api/mcp/sse', async (req, res) => {
+  app.get('/api/mcp/sse', mcpLimiter, async (req, res) => {
     const isAuthed = await authenticateMcp(req, res);
     if (!isAuthed) return;
 
@@ -5298,8 +5308,8 @@ Your answers MUST adhere to the following rules:
     }
   };
 
-  app.post('/api/mcp/messages', handleMcpPost);
-  app.post('/api/mcp/message', handleMcpPost);
+  app.post('/api/mcp/messages', mcpLimiter, handleMcpPost);
+  app.post('/api/mcp/message', mcpLimiter, handleMcpPost);
 
   // NOTE: the former POST /api/seed route was removed. It was a dead-code,
   // fully UNAUTHENTICATED handler that minted a hardcoded super_admin (fixed
