@@ -99,6 +99,10 @@ test-results/
 # Copilot path-scoped instruction adapters are tracked governance; without
 # this negation the blanket *.md above silently untracks them.
 !.github/instructions/*.md
+# NOTE: a previous `!.codex/*.md` negation lived here, implying .codex/ was tracked
+# governance. It was inert (nothing ignored .codex/ in the first place) and misleading.
+# Per-tool agent config is machine-local (AGENTS.md §16, decision QDR-012) — see the
+# explicit ignore block at the end of this file.
 
 # Claude Code: commit the portable project surface, keep machine-local state
 # out of the repo. `.claude/*` above hides every direct child of .claude, so
@@ -150,6 +154,11 @@ docs/testing/lighthouse-full.json
 .qa/
 dist-perf/
 dist-a11y/
+# Landing-transformation build output from QA passes — regenerable, ~11M each, never source.
+dist-landing-*/
+# Raw probe dumps (axe/lighthouse/CLS fixtures). Durable evidence belongs beside the report
+# that cites it; these are working dumps, not contracts.
+docs/performance/artifacts/probe/
 
 # Raw Lighthouse reports from the performance campaign. Verified 2026-10-08: all 22
 # docs/performance/artifacts/lh-page-*.json embed the Firebase web apiKey inside an auth-iframe
@@ -158,3 +167,13 @@ dist-a11y/
 docs/performance/artifacts/lh-page-*.json
 docs/performance/artifacts/lighthouse-hosttest.json
 docs/performance/artifacts-baseline/
+
+# Machine-local per-tool agent configuration. These steer one developer's tooling and are
+# not a repository contract: AGENTS.md §16 keeps per-tool config out of tracked governance,
+# and no agent in this repo can verify that OpenCode/Codex accept them. Documenting a
+# question-tool name is the contract; committing its config is not (decision QDR-012).
+# `.codex/*` not `.codex/` — git cannot re-include a file under an excluded directory, so
+# the directory itself must stay visible for any future explicit exception.
+.codex/*
+opencode.json
+opencode.json5

@@ -16,4 +16,4 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 
 Canonical: `docs/engineering/ENGINEERING-CHECKLIST.md` §H, `docs/engineering/domains/spatial-and-projections.md`, `docs/engineering/domains/municipal-valuation.md`, AGENTS.md §3, §5.
 
-Behaviour is governed by AGENTS.md §18 (plan before code, smallest correct change, fetch upstream before branching, subagent ownership, own the bug through verification, evidence before "done", maintain `.ai-memory`). Those nine rules apply to every path in this file and are not restated here.
+Behaviour is governed by AGENTS.md §18 (plan before code, smallest correct change, fetch upstream before branching, subagent ownership, own the bug through verification, evidence before "done", maintain `.ai-memory`, governance markers stay out of user-reachable output). Those ten rules apply to every path in this file and are not restated here.

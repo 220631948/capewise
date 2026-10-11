@@ -5,6 +5,8 @@ CANONICAL-FOR: Universal repo policy (see §2 precedence).
 AUTHORITY: Decides every conflict with adapters (.claude/rules, .github/instructions, CLAUDE.md, GEMINI.md, copilot-instructions.md).
 LAST-VERIFIED: 2026-10-09 (documentation reconciliation; source findings and runtime limitations in docs/audits/)
 CHANGE NOTES:
+  - 2026-10-09 (LPD-005): §7 surface rule amended — `surface-950` is now sanctioned for use **inside `.public-editorial` only** (public landing / sign-in / sources dark-editorial pin at `src/index.css:384`); still banned for authenticated app surfaces. Decision recorded in `docs/ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md`.
+  - 2026-10-09 (pass 3): §20 Mandatory Directory-Scoped Instruction Discovery added (operator-supplied, appended after §19 so no §-number cross-reference breaks); discovery helper scripts/discover-agents.sh + CLAUDE/GEMINI blocks synced in the same change.
   - 2026-10-09: §19 reorganized into the documentation operating contract; corrected source-backed stack, GIS input, authorization and valuation-debt descriptions; retained §1–18 numbering.
   - 2026-10-02: instruction-system refactor — section renumbering, fact corrections (tools=18, SQL_* env, CI action versions, trunk resolution, Vite 8), new sections §2/§9/§10/§17, deep content promoted to docs/engineering/domains/. Pre-refactor copy: docs/engineering/archive/2026-10-02-instruction-refactor/AGENTS.pre-refactor.md
   - 2026-10-02: §11 Completion Protocol added — post-code-change docs pass via docs-writer agent (inline fallback) + timestamped .ai-memory/ session record; synced to adapters + governance/checklist/git-and-ci docs
@@ -32,13 +34,16 @@ Precedence, highest first:
 
 1. **Direct, explicit user instruction** in the current session.
 2. **`AGENTS.md`** — universal repo policy. Decides every conflict below.
-3. **Canonical domain & contract docs:**
+3. **Canonical domain & contract docs (cross-cutting):**
    - `docs/engineering/domains/*`, `docs/ai/gemini-integration.md`, `docs/engineering/ENGINEERING-CHECKLIST.md`, `docs/engineering/AI-AGENT-GOVERNANCE.md`.
+   - **Interactive Decision Protocol:** [`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`](docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md) (when an interview is mandatory, question-tool selection, approval thresholds).
+   - **Security & Git Safety Protocol:** [`docs/engineering/SECURITY_AND_GIT_GATES.md`](docs/engineering/SECURITY_AND_GIT_GATES.md) (Gitleaks, compliance boundary, PR discovery, rebase and release safety).
    - **Feature Specifications:** `docs/features/<domain>/` (authoritative Level A 37-section specs, Level B briefs, Level C research cards across commercial, valuation, planning-zoning, reports-evidence, spatial-analysis, developer-platform, etc.).
    - **Strategic Planning System:** `docs/planning/` (16-document strategic planning system: `00-PLANNING-INDEX.md` through `15-NEXT-WORK-QUEUE.md`).
    - **Implementation Plans:** `docs/plans/` (TDD execution plans).
-4. **Path-scoped adapters** — `.claude/rules/*.md` (13, `paths:` frontmatter) and `.github/instructions/*.instructions.md` (applyTo-gated). They COMPRESS layers 2–3; they may NEVER extend them or introduce a new fact. An adapter line not traceable upstream is a defect: fix by moving the fact upstream, not by trusting the adapter.
-5. **Tool adapters** — `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`: routing + tool-unique commands only.
+4. **Directory-scoped nested `AGENTS.md`** — subsystem-local conventions only (see the §20.3 registry). They may *add* specificity to layers 2–3 and may never weaken a security, privacy, authorization, provenance or Git invariant stated above them. Where a nested file and a domain doc disagree about a cross-cutting contract, the domain doc wins; where only the nested file speaks, it governs its subsystem.
+5. **Path-scoped adapters** — `.claude/rules/*.md` (13, `paths:` frontmatter) and `.github/instructions/*.instructions.md` (applyTo-gated). They COMPRESS layers 2–4; they may NEVER extend them or introduce a new fact. An adapter line not traceable upstream is a defect: fix by moving the fact upstream, not by trusting the adapter.
+6. **Tool adapters** — `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`: routing + tool-unique commands only. Per-tool runtime config (`opencode.json`, `.codex/`) is machine-local, gitignored, and is **not** a repository contract (§16).
 
 **Documentation Synchronization Mandate:** Whenever modifying, adding, or refactoring capabilities, contracts, or features, you **MUST update corresponding documentation** in `docs/` (feature specs in `docs/features/`, plans/roadmaps in `docs/planning/`, or technical domain docs in `docs/engineering/domains/`) and affected `FILE:` headers. Never leave code and documentation out of sync.
 
@@ -104,7 +109,7 @@ Three-tier access model; profiles in Firestore `/users/`:
 Single source of truth: **`src/index.css`** (Tailwind v4 `@theme` + `:root`/`.dark`). No parallel theme files.
 
 - **Canonical primary blue:** `primary-500` = `#0e98d9`; `indigo-*` aliases the same scale. Use `primary-*`, never raw hex, never `indigo-*` directly.
-- **Surfaces:** `surface-*` **50–900** only (they flip in dark mode). `surface-950` exists in CSS but is **not sanctioned for surface use**. Never `white`/`black`/`slate-*`/`zinc-*` for surfaces or borders.
+- **Surfaces:** `surface-*` **50–900** only (they flip in dark mode). `surface-950` exists in CSS but is **not sanctioned for general surface use** — one exception: it MAY be used inside `.public-editorial` (public landing / sign-in / sources routes that opt into the dark-editorial pin at `src/index.css:384`) for page shells, headers, footers and overlay scrims. Never use it inside authenticated app surfaces (where the light/dark flip must keep working). Never `white`/`black`/`slate-*`/`zinc-*` for surfaces or borders. Carve-out recorded as **LPD-005** (`docs/ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md`); the landing-token rule at `src/index.css:377` is the runtime pin that makes this safe — do not remove either without re-checking A11Y-006.
 - **Semantic status:** `state-success|warning|error|info`, `focus-ring` CSS variables. Valid shades only `50…950`; non-standard shades (`surface-150`, `zinc-850`) silently no-op — never introduce them.
 - **Fynbos accents:** `fynbos-green` / `fynbos-gold`. Dead theme files `src/theme/colors.ts` + `src/theme/capeTownPalette.ts` were removed (2026-08-04) — never restore.
 - Full hierarchy (MapLibre layer order, toast/confirm component names): `docs/engineering/domains/design-tokens.md`.
@@ -192,8 +197,14 @@ Never claim something was tested, built, green, or "verified in source" without 
 npx tsc --noEmit
 npx eslint "src/" --quiet
 npm run test:quality         # quality regression suite (also a CI step)
-npm run security:scan        # gitleaks — zero credentials in diffs
+npm run security:scan        # gitleaks detect — whole history; also a CI step
+npm run security:gate        # scripts/quality/security-gate.sh; scoped staged/worktree/range scan
+npm run compliance:check     # mechanical compliance items; regulatory rows report MANUAL_REQUIRED and never gate
+npm run docs:links           # scripts/qa/verify-doc-links.mjs — required for any docs/instruction change
+npm run governance:gate -- --dir .   # scripts/qa/verify-user-facing-governance-leaks.mjs — §18.10 containment in product text
 ```
+
+`.githooks/pre-commit` (forbidden-file list + `gitleaks protect --staged` + the §18.10 governance-leak scan) and `.githooks/pre-push` (history scan + eslint + tsc) run these automatically where hooks are installed; `security:gate` adds the scoped worktree and commit-range modes the hooks do not cover. See [`docs/engineering/SECURITY_AND_GIT_GATES.md`](docs/engineering/SECURITY_AND_GIT_GATES.md).
 
 Shell scripts additionally: `bash -n` + `shellcheck`. CI reality (`.github/workflows/ci.yml`): `actions/checkout@v4`, `actions/setup-node@v4` (Node 22), `gitleaks/gitleaks-action@v2`; the `validate` job runs ESLint, `tsc --noEmit`, build, and the quality regression. The composite action `run-gates` (`.github/actions/run-gates/action.yml`) bundles eslint+tsc but is not currently referenced by `ci.yml`; CodeQL workflow separate. Do not restate action versions elsewhere — `ci.yml` owns them.
 
@@ -241,7 +252,7 @@ Authoritative integration contract: **`docs/ai/gemini-integration.md`** (rewritt
 
 ## 15. Documentation Freshness
 
-- **Last Verified:** `2026-10-06` (memory/docs/root IA migration; §13 agent-core tool count re-derived from the running registry and corrected 18 → 15).
+- **Last Verified:** `2026-10-11` (§18 gained a tenth rule: §18.10 keeps internal governance markers out of user-reachable product text; §18's preamble count and §18.9's checklist were updated; §11's gate block registered `npm run governance:gate`, its hook sentence now names the third pre-commit stage, and `ci.yml` `jobs.validate` runs the scan). Prior entry `2026-10-09` (pass 3: §20 directory-scoped discovery added and the duplicated §20 collapsed; §2 precedence re-ordered so nested files sit below canonical domain docs; §19.14 duty 2 amended to name `INTERACTIVE_DECISION_PROTOCOL.md` as interview owner; §11 gate list extended with `security:gate`, `compliance:check`, `docs:links`, all three now registered in `package.json`). Earlier same day: §19.14 maintenance policy added, `docs/DOCUMENTATION_MAP.md` wired into §19.3, `scripts/qa/verify-doc-links.mjs` added as the link gate. Prior entry `2026-10-06`: memory/docs/root IA migration; §13 agent-core tool count re-derived from the running registry and corrected 18 → 15.
 - **Verification Scope:** `package.json` scripts + deps, `server.ts` route/API scan, `src/agent-core/tools/registry.ts` (**count established by constructing the registry at runtime**, not by line-counting — `createCctFeatureTools()` is spread in), `src/db/index.ts` env contract, `.github/workflows/ci.yml` action versions, `.claude/rules/` file count, `src/index.css` tokens, `firebase.json`/`.firebaserc`, git branch state (`origin/HEAD → master`).
 - **Known Documentation Gaps (historical, open as of 2026-10-02):** README environment names and SQL_* variable authority were reconciled on 2026-10-09; HANDOVER.md retains historical infrastructure claims; example environment values/defaults need human review; industrial-band statutory question remains open; docs/agent registries need separate provenance review.
 - Rule: dated "verified" claims in prose require `file:line` evidence (§10); prefer pointers to restatement — restated facts rot.
@@ -268,7 +279,7 @@ Instruction files are executable governance, not ordinary documentation — they
 
 ## 18. Agent Operating Contract (Tool-Neutral Behaviour Rules)
 
-These nine rules are **canonical and binding for every coding agent and human collaborator** in this repo, regardless of tool. Adapters (`.claude/rules/**`, `.github/instructions/**`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) must compress them, never contradict or extend them. Where §18 overlaps §9/§10/§11, §18 governs *behaviour* and those sections govern *artifacts and thresholds*.
+These ten rules are **canonical and binding for every coding agent and human collaborator** in this repo, regardless of tool. Adapters (`.claude/rules/**`, `.github/instructions/**`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`) must compress them, never contradict or extend them. Where §18 overlaps §9/§10/§11, §18 governs *behaviour* and those sections govern *artifacts and thresholds*.
 
 ### 18.1 Plan Before Code
 Before modifying source code, documentation, memory, branches, or repository structure:
@@ -373,11 +384,25 @@ Before declaring any task or phase complete, verify all of the following:
 - The scope stayed appropriately minimal; no unrelated files or formatting churn occurred.
 - Unrelated working code was preserved.
 - Relevant quality gates passed with evidence pasted (`tsc`, `eslint`, `npm run test:quality`, `npm run security:scan`).
+- No internal governance marker or filename appears in any user-reachable string, JSX text, report/PDF output or client-facing error message (§18.10).
+- Any statutory citation deliberately kept in product copy is allowlisted in `scripts/qa/verify-user-facing-governance-leaks.mjs` with a written reason (§18.10).
 - The original bug or requirement was directly re-tested where practical.
 - Subagent outputs were reviewed, reconciled, and integrated cleanly.
 - `.ai-memory` was updated when new durable knowledge or corrections were discovered.
 - Temporary debugging artifacts, logs, and scratch scripts were removed.
 - Any remaining limitations, trade-offs, or unverified edge cases are stated plainly.
+
+### 18.10 Governance Markers Stay Out of Product Surfaces
+
+Internal governance markers (`AGENTS.md §N`, `GEMINI.md §N`, `Spec §N`, and their ASCII-folded forms `S2` / `Sec. 2` / `section 2` / `Rule 6`) are **mandatory in agent↔engineer evidence and prohibited in user-reachable output**. This rule draws a containment boundary; it does not narrow any existing duty.
+
+- **Required, unchanged:** chat replies and `FACT` / `ASSUMPTION` / `INFERENCE` / `VERIFIED RESULT` proof tags, commit messages, `FILE:` documentation headers, code comments, `docs/**`, nested `AGENTS.md`, and `.claude/rules/**`. §10's duty to cite `file:line` and §20.2's "cite it" apply in full there — never strip a citation to satisfy this rule.
+- **Prohibited:** rendered JSX text, product and marketing copy, user-visible string constants, generated report / PDF / CSV / KML text, `error`, `reason` and `message` fields returned to API clients, and translation files.
+- **Say the mechanism, not the file:** "computed from the City of Cape Town GV2025 statutory sliding-tier bands", never the repository document that mandates it. The user needs the basis of the number, not the repo's addressing.
+- **Statutory citations are not governance markers.** `NHRA §34`, `MPBL §35`, `MPBL §162`, `MPRA §49` and `§13quad(1)` are correct South African legal citation style rendered to users on purpose; they stay verbatim. A new one is added to the allowlist **with its reason**, never silently.
+- **Enforced by** `npm run governance:gate` (`scripts/qa/verify-user-facing-governance-leaks.mjs`), stage 3 of `.githooks/pre-commit`, and a `jobs.validate` step in `ci.yml`. The scanner classifies literal vs comment text with the TypeScript AST — a line regex misclassifies block-comment continuation lines and misses JSX comments, which is how `AGENTS.md Section 5` first escaped detection in a generated dossier PDF.
+- A dangling pointer to a section that exists in no file (`Spec §3F` shipped in ten UI labels) is the same defect and must be deleted, not repointed: inventing a citation regresses §10.
+- **Never widen the allowlist or the exclude list to get a green run.** An unrun check is never a pass, and a scanner that has never been seen to fail proves nothing — confirm a positive control after changing its rules.
 
 **The goal is not maximum code volume; the goal is the smallest correct, verified change with a clean audit trail and retained knowledge.**
 
@@ -395,7 +420,7 @@ CapeWise serves Cape Town and the Western Cape property intelligence, spatial vi
 
 ### 19.3 Documentation Navigation
 
-Minimum reading: this handbook, relevant source/configuration, matching architecture/requirements and applicable approved ADRs. Load only the task-relevant row; use [docs navigation](docs/README.md) and [source inventory](docs/audits/DOCUMENTATION_SOURCE_INVENTORY.md).
+Minimum reading: this handbook, relevant source/configuration, matching architecture/requirements and applicable approved ADRs. Load only the task-relevant row. To decide **which** document is authoritative for a concern, use the source-of-truth router [docs/DOCUMENTATION_MAP.md](docs/DOCUMENTATION_MAP.md) (§3 concern table, §4 arbitrated boundaries); use [docs navigation](docs/README.md) for directory placement and [source inventory](docs/audits/DOCUMENTATION_SOURCE_INVENTORY.md) for what exists.
 
 | Task category | Confirmed reading path |
 |---|---|
@@ -454,6 +479,79 @@ Report objective/scope, relevant documents, verified behavior, gaps, affected fi
 ### 19.13 Forbidden Operations and Escalation Conditions
 
 No unrequested feature implementation, source refactor, schema/data migration, credential/global-agent/infrastructure change, destructive delete, overwritten user work, or Git history/publication operation. Do not weaken tests/controls or merge/deploy unvalidated changes. Escalate only for missing essential input, irreconcilable destructive conflicts, required credentials, material decisions or out-of-scope actions. Continue independent authorized work when a gate is blocked.
+
+### 19.14 Documentation Source-of-Truth and Maintenance Policy
+
+Every documentation or agent-instruction change obeys these fourteen duties. Each names its canonical owner so the rule is stated once; §2 still decides precedence, and this section adds no new authority beyond it.
+
+1. **Resolve ownership before reading far** — for "which document governs this concern?", use [docs/DOCUMENTATION_MAP.md](docs/DOCUMENTATION_MAP.md) §3, and its §4 for contested boundaries.
+2. **Task orchestration** — completion protocol is §11, plan-before-code is §18.1, and the mandatory pre-implementation interview is owned by [`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`](docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md) (its materiality trigger is §11's Tier 0/1/2 ladder — no second threshold). Beyond those three there is no orchestration protocol to discover and none should be invented.
+3. **Code before claims** — inspect source/configuration before stating a capability exists (§10, §19.4). A specification is not evidence of implementation.
+4. **Specifications before implementation** — read the governing `FEAT-*` spec and, for product scope, the `CW-*` definition in `docs/product/feature-registry.md` first (map §4.1).
+5. **ADRs before architectural changes** — consult the decision in the tree that owns it, cited by full path (map §4.2). Never cite a bare `ADR-` number.
+6. **Update documentation after verified implementation** — the Documentation Synchronization Mandate in §2; stale headers are part of the defect (§8).
+7. **Preserve historical decisions and evidence** — archive-not-delete (§17), dated-baseline preservation (map §4.3), and never rewrite a measurement without its original evidence.
+8. **Check for an existing document first** — search before authoring; extend the owner rather than opening a competing file (map §1).
+9. **Do not duplicate requirements** — reference requirement/feature IDs; copy-pasting definitions into a second file creates the drift this policy exists to end.
+10. **Validate links after moving anything** — run `node scripts/qa/verify-doc-links.mjs`; it fails on unresolvable relative links and on non-portable `file:///` or root-absolute targets, and it scans unstaged files so a new document cannot pass unseen.
+11. **Keep traceability current** — a changed feature updates [docs/planning/13-TRACEABILITY-MATRIX.md](docs/planning/13-TRACEABILITY-MATRIX.md) and, for specification moves, `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md`.
+12. **Report sparingly** — one completion note per task (§11) and an audit row in an existing register beats a new summary/handoff document; do not manufacture reports.
+13. **Use existing evidence locations** — session memory is `.ai-memory/` (§18.7), raw measurements sit beside the report that cites them; a new location needs a stated reason.
+14. **Canonical rules, thin adapters** — project-wide policy lives in this handbook and the canonical docs; `CLAUDE.md`, `GEMINI.md`, `.claude/rules/`, `.github/instructions/**` compress only and may never extend (§2, §16).
+
+## 20. Mandatory Directory-Scoped Instruction Discovery
+
+### 20.1 Core rule
+
+**Before changing anything in a directory, discover and read every `AGENTS.md` from the repository root down to that directory, in parent-to-child order.**
+
+The gate fires before: creating, editing, moving, renaming or deleting a file; running a directory-specific script; and delegating work to a subagent. It does **not** gate reading, listing or searching — an agent may form an initial model of a file freely, and must load the scoped chain before it writes. (Deliberate: gating reads in a tree this size taxes every access and deadlocks, because reading `AGENTS.md` is itself a read.)
+
+```
+walk: repo-root → … → target-directory
+for each directory in the walk: if AGENTS.md exists, read it
+```
+
+Editing `src/agent-core/tools/registry.ts` therefore means loading this file, then `src/agent-core/AGENTS.md`. A missing nested file is not an error.
+
+### 20.2 Why the registry below is authoritative
+
+Nested-file auto-loading is **not** uniform across tools: Codex walks `AGENTS.md` hierarchies, Claude Code auto-loads nested `CLAUDE.md` (not `AGENTS.md`), Copilot keys off `.github/instructions/**` `applyTo` globs, and other hosts are unverifiable from inside a session. So §20.3 is the contract and the chain-walk is only an optimisation: an agent that loads just this file is still told which scoped file governs the path it is about to touch. Never assume a tool discovered a nested file — cite it.
+
+### 20.3 Registered scoped instructions (verified present 2026-10-09)
+
+| Path | Governs (subsystem-local only) |
+|---|---|
+| `src/AGENTS.md` | *not created* — `src/` has no conventions beyond root §7/§8/§9 |
+| `src/agent-core/AGENTS.md` | Framework-free engine boundary, `$step` fail-fast, evidence tiers, tool registry, egress dual-write |
+| `src/backend/AGENTS.md` | Route handlers under the Express surface, request validation, tenant scoping, error contracts |
+| `src/server/AGENTS.md` | `server.ts` host process, Vite dev middleware, proxy allowlist, health and smoke probes |
+| `src/components/AGENTS.md` | Component conventions, token use, the 10 UI states, focus and labelling |
+| `src/mcp/AGENTS.md` | Outbound MCP transport, tool exposure, and its egress contract |
+| `docs/AGENTS.md` | Slim Markdown headers, link validation, status vocabulary, evidence preservation |
+| `docs/planning/AGENTS.md` | Planning registers, ID-family ownership, traceability rows |
+| `functions/AGENTS.md` | Separate package, `nodejs24` runtime, never hand-editing `lib/` output |
+
+`src/server/AGENTS.md` is the scoped file for the Express host process and explicitly reaches the root-level `server.ts` it boots, so `server.ts` is covered. Everything else at the repository root with no directory to own it — `firestore.rules`, `storage.rules`, `drizzle.config.ts`, `firebase.json`, `.github/workflows/**` — stays governed directly by §3/§5/§6/§9/§12 and the domain docs. `scripts/` conventions live in `docs/engineering/domains/scripts-and-tooling.md`; do not add a nested file there unless a real divergence appears.
+
+### 20.4 Discovery helper
+
+```bash
+bash scripts/quality/discover-instructions.sh [target-path]  # CANONICAL — the chain for a path, or all nested files
+bash scripts/discover-instructions.sh …                      # forwarder kept for the path already cited elsewhere
+bash scripts/discover-agents.sh …                            # convenience alias, same forwarder
+bash scripts/quality/discover-instructions.sh --cat <path>   # opt-in only: dumps full contents
+```
+
+Default output is paths, not contents — `--cat` on a root-level target emits the whole handbook (610+ lines) and would spend more context than the gate saves. List the chain, then read the scoped files you have not already loaded.
+
+### 20.5 Precedence, conflicts and caching
+
+§2 decides order. A nested file may add subsystem specificity but can never weaken a root or domain-doc invariant on security, authorization, privacy, provenance or Git safety; nested content must compress upstream policy, not restate it (§19.14 duty 9). Irreconcilable conflict → report before acting, and preserve the stricter rule. Unchanged files may be reused within one task; revalidate on a new directory, changed scope, branch or worktree switch, resumed session, or before any subagent delegation.
+
+### 20.6 Maintenance contract
+
+Creating a nested `AGENTS.md` requires registering it in §20.3 in the same change, and a `.gitignore` negation if the blanket `*.md` would untrack it (§16). Update or delete the §20.3 row whenever a file moves or goes. If discovery fails for permission or tooling reasons, say so — never report instructions as checked when they were not.
 
 <API_TASKS>
 Before responding to any non-trivial API engineering task — designing, implementing, mocking, testing, monitoring, documenting, or deploying an API or Postman Flow — read `postman/skills/api-engineer/SKILL.md` and follow it. It is the default entry point for API work in this repository. Pure questions and trivial one-line edits do not need it.

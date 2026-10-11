@@ -21,6 +21,7 @@ Before making changes, consult the relevant project documentation.
 - `README.md` - Project setup and overview
 - `DESIGN.md` - UI/UX and interaction principles
 - `ARCHITECTURE.md` - System architecture and boundaries
+- [`docs/DOCUMENTATION_MAP.md`](docs/DOCUMENTATION_MAP.md) - Canonical source-of-truth matrix for all concerns
 - `docs/REQUIREMENTS.md` - Functional and non-functional requirements
 - `docs/PRODUCT.md` - Product objectives and scope
 
@@ -119,6 +120,24 @@ Compressed adapter. AGENTS.md decides on conflict; all detailed policies live in
 - Do not run `git push`, force operations, or history rewrites without explicit user authorization (AGENTS.md §11 approval gates).
 - **Documentation workflow:** read [AGENTS.md §19](AGENTS.md#19-documentation-and-agent-operating-contract) and [docs navigation](docs/README.md). Keep current-source verification separate from intended requirements; Proposed ADRs remain unapproved. Explicit documentation authorization permits scoped edits; otherwise follow the approval gates.
 
+## Directory-Scoped Instructions
+
+Follow the repository root `AGENTS.md`.
+
+Before **changing** a file — create, edit, move or delete — read every
+nested `AGENTS.md` from the repository root down to that directory, in
+parent-to-child order. Reading, listing and searching are not gated.
+
+The authoritative directory→file list is `AGENTS.md` §20.3. Nested files
+are not guaranteed to auto-load in every host, so cite the one you used.
+
+For `docs/**`, load `docs/AGENTS.md` first. Recheck on a directory,
+branch, worktree or scope change, and before delegating to a subagent.
+
+Tier 2 changes require the interview in
+`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`; instruction-file
+edits are never exempt from it.
+
 ## Operating rules
 
-Read [AGENTS.md §18](AGENTS.md#18-agent-operating-contract-tool-neutral-behaviour-rules) for the nine canonical behavior rules and §19 for documentation routing and approval boundaries. This adapter introduces no independent policy. Preserve the host-specific conventions above; command availability does not grant authorization to execute deployments, seeds, cleanup or Git operations.
+Read [AGENTS.md §18](AGENTS.md#18-agent-operating-contract-tool-neutral-behaviour-rules) for the ten canonical behavior rules and §19 for documentation routing and approval boundaries. Interactive interview protocol: [`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`](docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md). Security and Git gates: [`docs/engineering/SECURITY_AND_GIT_GATES.md`](docs/engineering/SECURITY_AND_GIT_GATES.md). This adapter introduces no independent policy. Preserve the host-specific conventions above; command availability does not grant authorization to execute deployments, seeds, cleanup or Git operations.
