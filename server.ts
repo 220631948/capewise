@@ -215,6 +215,7 @@ import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TransactionLedger } from "./src/services/billing/TransactionLedger.ts";
+import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import {
   createRequireAuth,
@@ -6577,7 +6578,13 @@ Your answers MUST adhere to the following rules:
       const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
       const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-      const primary = rgb(0.055, 0.596, 0.851);
+      // Fetch Tenant White-Label Branding (PBI-017)
+      const brandingStore = new TenantBrandingStore({ db: getDb() as any });
+      const tenantBranding = await brandingStore.getBranding(tenantId);
+      const brandColors = TenantBrandingStore.hexToRgbRatio(tenantBranding.primaryColorHex);
+      const primary = rgb(brandColors.r, brandColors.g, brandColors.b);
+      const agencyDisplayName = tenantBranding.agencyName || 'CAPEWISE URBAN PROPERTY INTELLIGENCE';
+
       const surface900 = rgb(0.06, 0.09, 0.16);
       const surface500 = rgb(0.39, 0.45, 0.55);
       const border = rgb(0.85, 0.88, 0.92);
@@ -6591,7 +6598,7 @@ Your answers MUST adhere to the following rules:
 
       // Header Banner
       page.drawRectangle({ x: 0, y: 842 - 56, width: 595, height: 56, color: primary });
-      drawText('CAPEWISE URBAN PROPERTY INTELLIGENCE', margin, 842 - 24, 13, rgb(1, 1, 1), fontBold);
+      drawText(agencyDisplayName.toUpperCase(), margin, 842 - 24, 13, rgb(1, 1, 1), fontBold);
       drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', margin, 842 - 40, 7.5, rgb(0.9, 0.96, 1), fontBold);
 
       let cursorY = 842 - 76;
@@ -6662,14 +6669,14 @@ Your answers MUST adhere to the following rules:
       page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
       cursorY -= 14;
 
-      const disclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+      const disclaimer = tenantBranding.customDisclaimer || 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
       drawText(disclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
       drawText(disclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
       drawText(disclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
 
-      // Footer
+      // Footer with Non-Negotiable Cryptographic Seal Attestation Badge
       page.drawRectangle({ x: 0, y: 0, width: 595, height: 26, color: surface900 });
-      drawText(`CAPEWISE CRYPTOGRAPHIC LEDGER  ·  HASH: ${sha256Digest.slice(0, 32)}...  ·  PAGE 1 OF 1`, margin, 10, 6, rgb(0.8, 0.84, 0.88), fontMono);
+      drawText(`${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (SHA-256: ${sha256Digest.slice(0, 16)}...)  ·  PAGE 1 OF 1`, margin, 10, 6, rgb(0.8, 0.84, 0.88), fontMono);
 
       const pdfBytes = await pdfDoc.save();
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
