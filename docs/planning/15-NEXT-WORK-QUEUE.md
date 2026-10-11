@@ -47,7 +47,7 @@ CHANGE NOTES:
 |---|---|---|---|---|---|
 | **#6** | `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | Security | `P1` | `COMPLETED` (Implemented on `feat/pbi-006-cryptographic-report-sealing`, 10/10 contract tests passed) |
 | **#7** | `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | 3D GIS | `P1` | `COMPLETED` (Implemented on `feat/pbi-008-dms2015-3d-massing-ui`, 2/2 tests passed) |
-| **#8** | `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | Spatial GIS | `P1` | `PBI-005` (Entitlements) |
+| **#8** | `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | Spatial GIS | `P1` | `COMPLETED` (Implemented on `feat/pbi-009-site-assembly-feasibility`, 2/2 contract tests passed) |
 | **#9** | `PBI-010` | **Valuation Objection Evidence Pack Generator** | Valuation | `P1` | `PBI-007` (Dossier Engine) |
 | **#10**| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | Valuation | `P2` | `PBI-007` (Dossier Engine) |
 
