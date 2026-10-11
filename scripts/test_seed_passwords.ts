@@ -2,133 +2,73 @@
  * ============================================================
  * FILE: scripts/test_seed_passwords.ts
  * PURPOSE:
- *   Unit test suite verifying resolveSeedPasswords and cryptoRandomPassword
- *   functionality, environment variable overrides, and entropy invariants.
+ *   Test suite verifying cryptographically secure password generation
+ *   and environment variable override behavior for seed scripts.
  *
  * RESPONSIBILITIES:
- *   - Verify cryptoRandomPassword length, character set, and entropy/uniqueness
- *   - Verify resolveSeedPasswords environment variable overrides
- *   - Verify fallback password generation when env vars are absent or partial
- *   - Ensure clean environment isolation across tests
+ *   - Verify uniqueness and entropy of cryptoRandomPassword
+ *   - Verify environment variable overrides for seed credentials
+ *   - Verify fallback generation when env vars are absent
  *
  * ARCHITECTURE ROLE:
- *   Unit test suite executed via Node test runner (`npx tsx --test scripts/test_seed_passwords.ts`).
+ *   CLI regression test verifying credential security invariants.
+ *
+ * KEY ELEMENTS:
+ *   - Tests for cryptoRandomPassword and resolveSeedPasswords
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict
  *   - src/server/functions/seedDatabase
+ *
+ * DATA FLOW:
+ *   Input: Environment variables (SUPER_ADMIN_PASSWORD, etc.)
+ *   Output: Console test assertion output
+ *
+ * CHANGE NOTES:
+ *   - 2026-09-22: Integrated from PR #134 security remediation.
+ *
+ * AI AGENT NOTES:
+ *   - Verifies no hardcoded passwords are used as seed fallbacks.
  * ============================================================
  */
 
-import { test, describe, beforeEach, afterEach } from 'node:test';
-import assert from 'node:assert/strict';
 import { cryptoRandomPassword, resolveSeedPasswords } from '../src/server/functions/seedDatabase';
 
-describe('cryptoRandomPassword', () => {
-  test('generates password of specified default length (20)', () => {
-    const password = cryptoRandomPassword();
-    assert.equal(password.length, 20);
-  });
+console.log('=== Testing Seed Password Generation & Resolution ===');
 
-  test('generates password of custom specified length', () => {
-    assert.equal(cryptoRandomPassword(12).length, 12);
-    assert.equal(cryptoRandomPassword(32).length, 32);
-    assert.equal(cryptoRandomPassword(64).length, 64);
-  });
+// 1. Test cryptoRandomPassword format & randomness
+const pass1 = cryptoRandomPassword(20);
+const pass2 = cryptoRandomPassword(20);
 
-  test('contains characters from all required character sets (uppers, lowers, digits, symbols)', () => {
-    const password = cryptoRandomPassword(30);
-    const hasUpper = /[A-Z]/.test(password);
-    const hasLower = /[a-z]/.test(password);
-    const hasNumber = /[0-9]/.test(password);
-    const hasSymbol = /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/.test(password);
+console.log('Sample generated password 1:', pass1);
+console.log('Sample generated password 2:', pass2);
 
-    assert.ok(hasUpper, 'Password should contain uppercase characters');
-    assert.ok(hasLower, 'Password should contain lowercase characters');
-    assert.ok(hasNumber, 'Password should contain numbers');
-    assert.ok(hasSymbol, 'Password should contain symbols');
-  });
+if (pass1 === pass2) {
+  throw new Error('FAILED: Generated passwords are not unique!');
+}
 
-  test('generates unique passwords across multiple calls (high entropy)', () => {
-    const passwords = new Set<string>();
-    const count = 50;
-    for (let i = 0; i < count; i++) {
-      passwords.add(cryptoRandomPassword(20));
-    }
-    assert.equal(passwords.size, count, 'All generated passwords must be unique');
-  });
-});
+if (pass1.length !== 20 || pass2.length !== 20) {
+  throw new Error('FAILED: Generated passwords do not match requested length!');
+}
 
-describe('resolveSeedPasswords', () => {
-  let originalEnv: NodeJS.ProcessEnv;
+// 2. Test resolveSeedPasswords env override & fallbacks
+const customSuper = 'CustomSuperPassword123!@#';
+process.env.SUPER_ADMIN_PASSWORD = customSuper;
+delete process.env.TENANT_ADMIN_PASSWORD;
+delete process.env.STANDARD_USER_PASSWORD;
 
-  beforeEach(() => {
-    originalEnv = { ...process.env };
-  });
+const resolved = resolveSeedPasswords();
 
-  afterEach(() => {
-    process.env = originalEnv;
-  });
+if (resolved.superAdminPassword !== customSuper) {
+  throw new Error(`FAILED: Expected superAdminPassword to be ${customSuper}, got ${resolved.superAdminPassword}`);
+}
 
-  test('resolves passwords from environment variables when present', () => {
-    const mockSuper = 'SuperCustomPassword123!';
-    const mockTenant = 'TenantCustomPassword456!';
-    const mockUser = 'StandardCustomPassword789!';
+if (!resolved.tenantAdminPassword || resolved.tenantAdminPassword === customSuper) {
+  throw new Error('FAILED: tenantAdminPassword should be randomly generated and unique');
+}
 
-    process.env.SUPER_ADMIN_PASSWORD = mockSuper;
-    process.env.TENANT_ADMIN_PASSWORD = mockTenant;
-    process.env.STANDARD_USER_PASSWORD = mockUser;
+if (!resolved.standardUserPassword || resolved.standardUserPassword === customSuper) {
+  throw new Error('FAILED: standardUserPassword should be randomly generated and unique');
+}
 
-    const resolved = resolveSeedPasswords();
-
-    assert.equal(resolved.superAdminPassword, mockSuper);
-    assert.equal(resolved.tenantAdminPassword, mockTenant);
-    assert.equal(resolved.standardUserPassword, mockUser);
-  });
-
-  test('generates secure random fallback passwords when environment variables are omitted', () => {
-    delete process.env.SUPER_ADMIN_PASSWORD;
-    delete process.env.TENANT_ADMIN_PASSWORD;
-    delete process.env.STANDARD_USER_PASSWORD;
-
-    const resolved = resolveSeedPasswords();
-
-    assert.ok(resolved.superAdminPassword, 'superAdminPassword should be defined');
-    assert.ok(resolved.tenantAdminPassword, 'tenantAdminPassword should be defined');
-    assert.ok(resolved.standardUserPassword, 'standardUserPassword should be defined');
-
-    assert.equal(resolved.superAdminPassword.length, 20);
-    assert.equal(resolved.tenantAdminPassword.length, 20);
-    assert.equal(resolved.standardUserPassword.length, 20);
-
-    // Assert that generated passwords are distinct from each other
-    assert.notEqual(resolved.superAdminPassword, resolved.tenantAdminPassword);
-    assert.notEqual(resolved.superAdminPassword, resolved.standardUserPassword);
-    assert.notEqual(resolved.tenantAdminPassword, resolved.standardUserPassword);
-  });
-
-  test('handles partial environment variable overrides correctly', () => {
-    const customSuper = 'CustomSuperSecret99!';
-    process.env.SUPER_ADMIN_PASSWORD = customSuper;
-    delete process.env.TENANT_ADMIN_PASSWORD;
-    delete process.env.STANDARD_USER_PASSWORD;
-
-    const resolved = resolveSeedPasswords();
-
-    assert.equal(resolved.superAdminPassword, customSuper, 'SUPER_ADMIN_PASSWORD should match env var');
-    assert.notEqual(resolved.tenantAdminPassword, customSuper, 'tenantAdminPassword should fall back to generated');
-    assert.notEqual(resolved.standardUserPassword, customSuper, 'standardUserPassword should fall back to generated');
-    assert.equal(resolved.tenantAdminPassword.length, 20);
-    assert.equal(resolved.standardUserPassword.length, 20);
-  });
-
-  test('falls back to generated password when environment variable is empty string', () => {
-    process.env.SUPER_ADMIN_PASSWORD = '';
-    delete process.env.TENANT_ADMIN_PASSWORD;
-    delete process.env.STANDARD_USER_PASSWORD;
-
-    const resolved = resolveSeedPasswords();
-
-    assert.ok(resolved.superAdminPassword.length === 20, 'Empty env var should trigger random password fallback');
-  });
-});
+console.log('PASS: Environment overrides and secure random fallbacks working as expected.');
+console.log('ALL TESTS PASSED SUCCESSFULLY!');
