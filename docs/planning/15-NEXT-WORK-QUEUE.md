@@ -49,7 +49,7 @@ CHANGE NOTES:
 | **#7** | `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | 3D GIS | `P1` | `COMPLETED` (Implemented on `feat/pbi-008-dms2015-3d-massing-ui`, 2/2 tests passed) |
 | **#8** | `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | Spatial GIS | `P1` | `COMPLETED` (Implemented on `feat/pbi-009-site-assembly-feasibility`, 2/2 contract tests passed) |
 | **#9** | `PBI-010` | **Valuation Objection Evidence Pack Generator** | Valuation | `P1` | `COMPLETED` (Implemented on `feat/pbi-010-valuation-objection-pack`, 3/3 tests passed) |
-| **#10**| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | Valuation | `P2` | `PBI-007` (Dossier Engine) |
+| **#10**| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | Valuation | `P2` | `COMPLETED` (Implemented on `feat/pbi-011-comparable-sales-matching`, 1/1 tests passed) |
 
 ---
 
