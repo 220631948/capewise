@@ -11,6 +11,7 @@
     "seed": "tsx scripts/seed.ts",
     "clean": "rm -rf dist",
     "lint": "eslint src/ && tsc --noEmit",
+    "test:health": "tsx src/contexts/__tests__/ConnectionHealthContext.test.ts",
     "test:quality": "tsx src/services/planning/capewise-quality.regression.test.ts",
     "security:scan": "gitleaks detect --verbose --redact",
     "security:protect": "gitleaks protect --staged --verbose --redact",
