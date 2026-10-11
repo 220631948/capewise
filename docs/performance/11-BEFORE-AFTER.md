@@ -368,3 +368,31 @@ feature that did not run for real desktop users. **Fix** content-specific readin
 **Gates run:** `npx tsc --noEmit` exit 0 · `npx eslint src/components/landing/TerrainHeroMap.tsx --quiet` exit 0 ·
 `npm run test:quality` `SUMMARY passed=40 failed=0` · `npm run security:scan` `no leaks found` · `git diff --check`
 clean.
+
+## Dated addition — third-party request counts (2026-10-09, OPT-053 / PERF-023)
+
+| Route | Device | `services6.arcgis.com` before | after | Δ | `/api/health` before | after | Δ | Result |
+|---|---|---|---|---|---|---|---|---|
+| `/` | desktop | 2 | **0** | −2 (−100 %) | 1 | **0** | −1 | FIXED |
+| `/` | mobile | 2 | **0** | −2 (−100 %) | 1 | **0** | −1 | FIXED |
+| `/sign-in` | desktop | 2 | **0** | −2 (−100 %) | 1 | **0** | −1 | FIXED |
+| `/sources` | desktop | 2 | 2 | 0 | 1 | 1 | 0 | unchanged, as required |
+| `/app/map` | desktop | 2 | 2 | 0 | 1 | 1 | 0 | unchanged, as required |
+
+Method: two `vite build` outputs of the **same working tree** (one pre-edit, one post-edit), each served by
+`vite preview` on its own port and counted by `artifacts/probe/opt053-services6-probe.mjs` (Playwright + system Chrome,
+14 s settle, 25 s after in-app navigation). Same route set, same viewport pair, same browser, same host — the §1
+comparability rule holds. Counts are load-insensitive, which is why this table is publishable while the timing tables in
+§2 are not; **no LCP/TBT/FCP claim is made here**, and `10` records that no Lighthouse pass was run for this task.
+
+Navigation behaviour, which is the part that could have regressed: landing on `/` issues 0 and the same context
+clicking through to `/app/map` then issues 2. Before the change the same path issued 2 on `/` and **0** after
+navigating — i.e. the workstation status came from a probe that had run on a route with no consumer and had not been
+refreshed since. One request per 5-minute dwell window on `/sources` and `/app/*` is therefore not a loss but a
+correction: the probe now runs where its result is read.
+
+**Regression found during this A/B and fixed before it stood (§20 discipline).** The first implementation keyed the
+scheduling effect on the raw subscriber count, so each additional consumer mount re-armed the schedule; `/sources`
+measured **4 requests / 2 probes** where it should have stayed at 2/1 — a 2× *increase* on the route this task exists
+to protect. Re-keying on the zero→non-zero transition restored 2/1. That intermediate is recorded instead of deleted:
+the failure mode is the useful part.

@@ -263,7 +263,7 @@ export const DealMemoPDFReport = forwardRef<HTMLDivElement, DealMemoPDFReportPro
       <div className="mb-6">
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
-          2. Statutory Rates & Municipal Utility Overhead (AGENTS.md §5)
+          2. Statutory Rates & Municipal Utility Overhead
         </h2>
         <div className="border border-slate-200 rounded-lg overflow-hidden">
           <table className="w-full text-[11px] text-left">
