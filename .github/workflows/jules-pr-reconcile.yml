@@ -166,12 +166,10 @@ jobs:
                 --jq '[.comments[].body | select(contains("Auto-merge blocked — merge conflict"))] | length' \
                 2>/dev/null || echo "0")
               if [[ "$EXISTING" == "0" ]]; then
+                CONFLICT_BODY="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch and cannot be auto-merged."$'\n'"Please rebase or update the branch to resolve conflicts."
                 gh pr comment "$PR_NUM" \
                   --repo "${{ github.repository }}" \
-                  --body "⚠️ **Auto-merge blocked — merge conflict detected**
-
-This PR has conflicts with the base branch and cannot be auto-merged.
-Please rebase or update the branch to resolve conflicts." \
+                  --body "$CONFLICT_BODY" \
                   2>&1 || true
               fi
               continue

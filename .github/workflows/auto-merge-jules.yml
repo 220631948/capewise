@@ -155,7 +155,10 @@ jobs:
 
       - name: Check skip condition
         if: steps.pr_meta.outputs.skip == 'true'
-        run: echo "Skipping: no PR number to process." && exit 0
+        shell: bash
+        run: |
+          echo "Skipping: no PR number to process."
+          exit 0
 
       - name: Gate — PR must be open
         if: steps.pr_meta.outputs.skip != 'true'
@@ -252,15 +255,10 @@ jobs:
               --add-label "manual-review" \
               --remove-label "auto-merge" \
               2>&1 || true
+            SECURITY_COMMENT="🛡️ **Auto-merge blocked — security-sensitive change detected**"$'\n\n'"This PR touches files that require human review before merging:"$'\n'"- \`$RISK_REASON\`"$'\n\n'"The \`auto-merge\` label has been removed and \`manual-review\` has been added."$'\n'"To proceed: review the changes, then re-apply the \`auto-merge\` label after inspection."
             gh pr comment "$PR_NUMBER" \
               --repo "${{ github.repository }}" \
-              --body "🛡️ **Auto-merge blocked — security-sensitive change detected**
-
-This PR touches files that require human review before merging:
-- \`$RISK_REASON\`
-
-The \`auto-merge\` label has been removed and \`manual-review\` has been added.
-To proceed: review the changes, then re-apply the \`auto-merge\` label after inspection." \
+              --body "$SECURITY_COMMENT" \
               2>&1 || true
             echo "high_risk=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -382,12 +380,10 @@ To proceed: review the changes, then re-apply the \`auto-merge\` label after ins
 
           if [[ "$CURRENT_MERGEABLE" == "CONFLICTING" ]]; then
             echo "::warning::PR has merge conflicts. Auto-merge cannot be enabled until conflicts are resolved."
+            CONFLICT_COMMENT="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR cannot be auto-merged because it has conflicts with the base branch."$'\n'"Please resolve the conflicts and push an updated branch."
             gh pr comment "$PR_NUMBER" \
               --repo "${{ github.repository }}" \
-              --body "⚠️ **Auto-merge blocked — merge conflict detected**
-
-This PR cannot be auto-merged because it has conflicts with the base branch.
-Please resolve the conflicts and push an updated branch." \
+              --body "$CONFLICT_COMMENT" \
               2>&1 || true
             exit 0
           fi
