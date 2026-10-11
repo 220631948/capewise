@@ -211,6 +211,9 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
+import { TransactionLedger } from "./src/services/billing/TransactionLedger.ts";
+import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import {
   createRequireAuth,
   createRequireRole,
