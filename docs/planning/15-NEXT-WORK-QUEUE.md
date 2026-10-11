@@ -71,7 +71,7 @@ CHANGE NOTES:
 |---|---|---|---|---|
 | `PBI-012` | **Production Outbound MCP Server Release** | Developer | `PBI-001` (Route Auth Parity) | Exposing MCP server without token authentication risks unmetered data scraping. |
 | `PBI-018` | **Enterprise Immutable Audit Logging Stream**| Enterprise | `PBI-001`, `PBI-003` | Audit logging requires route authorization parity to capture authenticated user IDs. |
-| `PBI-017` | **White-Label Agency Corporate Branding** | Enterprise | `PBI-007` (Dossier Engine) | Cannot inject custom branding before core PDF dossier layout is frozen. |
+| `PBI-017` | **White-Label Agency Corporate Branding** | Enterprise | `COMPLETED` | Implemented on `feat/pbi-017-white-label-branding`, 3/3 tests passed. |
 
 ---
 
