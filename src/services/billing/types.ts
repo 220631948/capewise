@@ -63,3 +63,14 @@ export function isPlanTier(val: unknown): val is PlanTier {
 export function isSubscriptionActive(status: SubscriptionStatus): boolean {
   return status === 'active';
 }
+
+export interface SubscriptionRecord {
+  tenantId: string;
+  planId: PlanTier;
+  status: SubscriptionStatus;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  exportQuota: number;
+  exportsUsed: number;
+  updatedAt: string;
+}
