@@ -5775,7 +5775,14 @@ Your answers MUST adhere to the following rules:
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const propertyId = String(req.params.propertyId);
-    const { title, content, color, isPinned } = req.body;
+    const { title, content, color, isPinned } = req.body ?? {};
+
+    if (title && typeof title === 'string' && title.length > 200) {
+      return res.status(400).json({ error: 'Note title too long (max 200 characters).' });
+    }
+    if (content && typeof content === 'string' && content.length > 10000) {
+      return res.status(400).json({ error: 'Note content too long (max 10000 characters).' });
+    }
 
     // Bearer verify handled by requireAuth (Phase 2).
     try {
