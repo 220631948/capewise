@@ -41,3 +41,17 @@ test('firestore.rules contains server-only /transactions collection', () => {
     'Transactions ledger must be guarded'
   );
 });
+
+test('firestore.rules contains public read /report_seals collection', () => {
+  const rulesContent = fs.readFileSync(path.resolve('firestore.rules'), 'utf-8');
+
+  assert.ok(
+    rulesContent.includes('match /report_seals/{sealId}'),
+    'firestore.rules must define match /report_seals/{sealId}'
+  );
+
+  assert.ok(
+    rulesContent.includes('allow read: if true;'),
+    'firestore.rules must allow public read for /report_seals'
+  );
+});

@@ -211,6 +211,8 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
+import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TransactionLedger } from "./src/services/billing/TransactionLedger.ts";
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
@@ -6691,6 +6693,79 @@ Your answers MUST adhere to the following rules:
         metadata: canonicalObject,
         suitabilityScore: score,
         pdfBase64
+      });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // 13. Public Cryptographic Report Seal Verification API (PBI-006 / FEAT-REP-002)
+  app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
+    try {
+      const sealId = String(req.params.sealId || "").trim();
+      if (!sealId || sealId.length < 6) {
+        return res.status(400).json({
+          status: "unregistered",
+          error: "A valid SHA-256 digest or CW-xxxxxxxx short-code is required",
+          code: "INVALID_SEAL_IDENTIFIER",
+        });
+      }
+
+      const db = getDb();
+      if (db) {
+        const sealStore = new ReportSealStore({ db });
+        const record = await sealStore.getSealByIdOrShortCode(sealId);
+        if (record) {
+          return res.json({
+            status: "verified",
+            sealId: record.id,
+            shortCode: record.shortCode,
+            erfNumber: record.erfNumber,
+            allotmentArea: record.allotmentArea,
+            valuationZar: record.valuationZar,
+            monthlyRatesZar: record.monthlyRatesZar,
+            zoningCode: record.zoningCode,
+            coordinates: record.coordinates,
+            generatedAt: record.generatedAt,
+            verifiedAt: new Date().toISOString(),
+            attestationText: "Cryptographically verified against the CapeWise immutable trust ledger",
+          });
+        }
+      }
+
+      // Memory ledger fallback (for backward-compatibility with in-memory sessions)
+      let memMatch = DOSSIER_VERIFICATION_LEDGER.get(sealId.toLowerCase());
+      if (!memMatch) {
+        for (const [k, v] of DOSSIER_VERIFICATION_LEDGER.entries()) {
+          if (k.startsWith(sealId.toLowerCase()) || (v.metadata?.shortCode && v.metadata.shortCode.toLowerCase() === sealId.toLowerCase())) {
+            memMatch = v;
+            break;
+          }
+        }
+      }
+
+      if (memMatch) {
+        return res.json({
+          status: "verified",
+          sealId: memMatch.sha256Digest,
+          shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
+          erfNumber: memMatch.metadata?.erfNumber,
+          allotmentArea: memMatch.metadata?.suburb || "Cape Town Metro",
+          valuationZar: memMatch.metadata?.valuationZar,
+          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar,
+          zoningCode: memMatch.metadata?.zoningCode,
+          coordinates: memMatch.metadata?.coordinates,
+          generatedAt: memMatch.createdAt,
+          verifiedAt: new Date().toISOString(),
+          attestationText: "Cryptographically verified against immutable ledger",
+        });
+      }
+
+      return res.status(404).json({
+        status: "unregistered",
+        sealId,
+        verifiedAt: new Date().toISOString(),
+        attestationText: "Digest not registered in CapeWise cryptographic registry.",
       });
     } catch (err: any) {
       planningError(res, err);
