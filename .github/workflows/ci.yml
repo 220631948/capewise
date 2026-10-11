@@ -21,7 +21,7 @@
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
-#   - gitleaks/gitleaks-action@v3
+#   - gitleaks/gitleaks-action@v2
 #
 # DATA FLOW:
 #   Input:
@@ -94,6 +94,27 @@ jobs:
 
       - name: Run Quality Regression Tests
         run: npx tsx src/services/planning/capewise-quality.regression.test.ts
+
+      # Documentation link integrity. Nothing else in the pipeline covers this; the gate
+      # scans tracked AND unstaged Markdown and fails on unresolvable relative links and on
+      # non-portable file:/// or root-absolute targets (AGENTS.md §19.14 duty 10).
+      - name: Verify documentation links
+        run: node scripts/qa/verify-doc-links.mjs
+
+      # Governance-leak containment (AGENTS.md §18.10): internal markers such as
+      # `AGENTS.md §5` must not reach rendered JSX, product copy, generated PDF text or
+      # client-facing error strings. This is NOT a secret scan and NOT a link check — no
+      # existing step inspects user-reachable text. Placed in `validate` because a new
+      # top-level job would sit outside the required context and gate nothing.
+      - name: Governance-leak gate
+        run: npm run governance:gate -- --dir .
+
+      # Second, independent secret scan. Deliberate duplication of the gitleaks action above
+      # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
+      # codes, so a misconfigured or silently-skipped action cannot stop secret scanning.
+      # Redaction is on, so findings never print values.
+      - name: Security gate (working tree)
+        run: bash scripts/quality/security-gate.sh --dir .
 
   gate:
     name: CI & Security Checks
