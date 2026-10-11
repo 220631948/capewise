@@ -36,7 +36,7 @@ CHANGE NOTES:
 | **#2** | `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | Security | `P0` | `S` | `06 §9 IMP-002` (Implemented on `fix-p0-multi-tenant-isolation`, 28/28 contract tests passed) |
 | **#3** | `PBI-004` | **Provider-Agnostic Commercial Checkout Engine** | Billing | `P1` | `L` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` (Implemented on `feat/pbi-004-005-commercial-entitlement-gateway`, 22/22 contract tests passed) |
 | **#4** | `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | Monetization | `P1` | `M` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` (Implemented on `feat/pbi-004-005-commercial-entitlement-gateway`, 22/22 contract tests passed) |
-| **#5** | `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | Product | `P1` | `L` | `docs/plans/2026-10-07-feat-rep-001-due-diligence-dossier.md` |
+| **#5** | `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | Product | `P1` | `L` | `docs/plans/2026-10-07-feat-rep-001-due-diligence-dossier.md` (Integrated with requireEntitlement & ReportSealStore on `feat/pbi-007-evidence-sealed-dossier-pdf`) |
 
 ---
 
