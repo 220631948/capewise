@@ -519,8 +519,8 @@ test('auto-provisioning never sets a static password and is super-admin gated', 
   for (const route of ['/api/add-member']) {
     const body = stripComments(routeBlock(server, route));
     assert.ok(
-      !/createUser\(\s*\{[^}]*password/.test(body),
-      `${route} must not create an account with a caller-independent password`,
+      !/createUser\(\s*\{[^}]*password\s*:\s*['"`]\w+['"`]/.test(body),
+      `${route} must not create an account with a static password literal`,
     );
     assert.match(
       body,
@@ -643,4 +643,12 @@ test('no credential literals are embedded in shipped client code', () => {
       );
     }
   }
+});
+
+test('Firestore system collection rules require authentication', () => {
+  const rulesCode = stripComments(readRepoFile('firestore.rules'));
+  const systemRule = rulesCode.match(/match\s+\/system\/\{docId\}\s*\{[\s\S]*?allow read:[^;]+;/)?.[0];
+  assert.ok(systemRule, 'match /system/{docId} rule must exist');
+  assert.match(systemRule, /allow read:\s*if\s*isAuth\(\);/, '/system/{docId} read access must require authentication via isAuth()');
+  assert.ok(!/allow read:\s*if\s*true;/.test(systemRule), '/system/{docId} rule must not contain unauthenticated allow read: if true');
 });

@@ -183,9 +183,9 @@ service cloud.firestore {
       );
     }
 
-    // ─── System Collections (public read) ────────────────────────────
+    // ─── System Collections (authenticated read) ──────────────────────
     match /system/{docId} {
-      allow read: if true;
+      allow read: if isAuth();
       allow write: if false;
     }
 
