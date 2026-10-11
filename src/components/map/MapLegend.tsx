@@ -269,10 +269,10 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     {
       id: 'land_use_overlay',
       aliases: ['single_residential', 'general_business', 'mixed_land_use', 'public_open_space', 'municipal_utility_reserves', 'private_business_property', 'heritage_protection', 'infrastructure_overlay'],
-      name: 'Land-Use Tiers (Spec §3F)',
+      name: 'Land-Use Tiers',
       icon: Layers,
       colors: landUseTierItems.map(f => ({ label: f.label, color: f.color })) as unknown as { label: string; color: string }[],
-      detail: 'Spec §3F tiers: SR (amber), GB (ocean blue #0e98d9), MU (violet), POS (green), UT (slate). Each tier is a filterable vector overlay.'
+      detail: 'Tiers: SR (amber), GB (ocean blue #0e98d9), MU (violet), POS (green), UT (slate). Each tier is a filterable vector overlay.'
     },
     {
       id: 'public_facilities',

@@ -3533,6 +3533,63 @@ Your answers MUST adhere to the following rules:
   });
 
   // -------------------------------------------------------------------------
+  // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-004 + PBI-005)
+  // -------------------------------------------------------------------------
+
+  // 1. Checkout session initialization (Provider-agnostic port stub)
+  app.post("/api/billing/create-checkout-session", requireAuth(), async (req, res) => {
+    // Until RES-005 selects a PSP adapter, return explicit PSP_NOT_CONFIGURED code
+    res.status(503).json({
+      error: "No commercial payment gateway configured yet",
+      code: "PSP_NOT_CONFIGURED",
+    });
+  });
+
+  // 2. Incoming PSP Webhook (Unauthenticated, signature-verified port stub)
+  app.post("/api/billing/webhook", async (req, res) => {
+    if (!req.body || Object.keys(req.body).length === 0) {
+      res.status(400).json({ error: "Missing webhook payload" });
+      return;
+    }
+    // Stub returns 200 to acknowledge delivery safely without side-effects
+    res.status(200).json({ received: true });
+  });
+
+  // 3. Query current tenant subscription state
+  app.get("/api/billing/subscription", requireAuth(), async (req: any, res) => {
+    const db = getDb();
+    if (!db) {
+      res.status(500).json({ error: "Database not initialized" });
+      return;
+    }
+    const tenantId = req.auth?.identity?.tenantId;
+    if (!tenantId) {
+      res.status(403).json({ error: "Tenant context required" });
+      return;
+    }
+
+    try {
+      const subStore = new SubscriptionStore({ db });
+      const subscription = await subStore.getSubscription(tenantId);
+      res.json({ subscription });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 4. Customer portal session initialization (Tenant Admin only)
+  app.post(
+    "/api/billing/create-customer-portal",
+    adminRequireRole(["tenant_admin", "owner"]),
+    async (req, res) => {
+      res.status(503).json({
+        error: "Customer billing portal not configured yet",
+        code: "PORTAL_NOT_CONFIGURED",
+      });
+    }
+  );
+
+  // -------------------------------------------------------------------------
   // GEOSPATIAL INTELLIGENCE & CONTEXT DOSSIER ENDPOINTS (GEV Integration)
   // -------------------------------------------------------------------------
 
@@ -6591,7 +6648,7 @@ Your answers MUST adhere to the following rules:
       page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
       cursorY -= 14;
 
-      const disclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect sliding statutory tariffs (AGENTS.md Section 5). This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+      const disclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
       drawText(disclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
       drawText(disclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
       drawText(disclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
