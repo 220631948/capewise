@@ -36,9 +36,7 @@
  * ============================================================
  */
 
-import buffer from '@turf/buffer';
-import intersect from '@turf/intersect';
-import bbox from '@turf/bbox';
+import { buffer, intersect, bbox, featureCollection } from '@turf/turf';
 
 let workerInstance: Worker | null = null;
 const pendingPromises = new Map<
@@ -91,7 +89,11 @@ function dispatchToWorker<T>(
         if (type === 'BUFFER') {
           resolve(buffer(payload.feature, payload.radiusMeters, { steps: payload.steps || 64, units: payload.units || 'meters' }) as unknown as T);
         } else if (type === 'INTERSECT') {
-          resolve(intersect(payload.feature1, payload.feature2) as unknown as T);
+          if (!payload.feature1 || !payload.feature2) {
+            resolve(null as unknown as T);
+          } else {
+            resolve(intersect(featureCollection([payload.feature1, payload.feature2])) as unknown as T);
+          }
         } else if (type === 'BBOX') {
           resolve(bbox(payload.geojson) as unknown as T);
         } else {

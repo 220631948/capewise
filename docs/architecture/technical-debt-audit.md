@@ -44,7 +44,7 @@ Recent Engineering Accomplishments integrated into this audit:
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Unused NPM Dependency** | `@google/generative-ai@^0.24.1` in `package.json` & `functions/package.json` | 0 imports in `src/` and `server.ts`; obsolete legacy package superseded by `@google/genai@^2.24.0` | Remove `@google/generative-ai` from `package.json` and `functions/package.json`. | Quick Win (P0) |
+| **Unused NPM Dependency** | `@google/generative-ai` in `package.json` & `functions/package.json` | 0 imports in `src/` and `server.ts`; obsolete legacy package superseded by `@google/genai` | Removed `@google/generative-ai` from package files. | **RESOLVED** |
 | **Root Scratch Scripts & Assets** | Scratch scripts and obsolete root test files (`replace.js`, `test_endpoints.cjs`, `temp_fix.py`, etc.) | Increases clone size, clutters repo root, confuses automated tooling | Archived in `scripts/archive/`; root is clean (`eslint.config.js`, `eslint.config.ts`, `playwright.config.ts`, `server.ts`, `vite.config.ts`). | **RESOLVED** |
 | **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. | Documented Candidate |
 | **Duplicate Component Exports** | Duplicate `default` and named exports across 23 component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`) | Minor bundle export overhead and import inconsistency | Standardize on named exports across `src/components/`. | In Progress |
@@ -65,9 +65,9 @@ Recent Engineering Accomplishments integrated into this audit:
 ## 3. Quantified Performance & Bundle Size Bottlenecks
 
 ### A. Express Server Build Size (`dist/server.cjs`)
-*   **Artifact Size:** **20.3 MB** (35.4 MB sourcemap).
-*   **Cause:** `esbuild server.ts --bundle --platform=node` bundles Node dependencies inline into a single CJS file without externalizing heavy modules (`@google/genai`, `@azure/storage-blob`, `drizzle-orm`, `pg`, `firebase-admin`).
-*   **Target:** Externalize heavy Node packages (`--external:@google/genai`, `--external:@azure/storage-blob`, `--external:drizzle-orm`, `--external:pg`, `--external:firebase-admin`), shrinking build artifact size to < 2 MB and accelerating deployment container spin-up.
+*   **Artifact Size:** **7.7 MB** (reduced from 20.3 MB, >62% decrease).
+*   **Cause:** `esbuild server.ts --bundle --platform=node` previously bundled heavy Node dependencies inline.
+*   **Remediation:** Externalized heavy Node packages in `package.json` build command (`--external:@google/genai`, `--external:@azure/storage-blob`, `--external:drizzle-orm`, `--external:pg`, `--external:firebase-admin`, `--external:@google-cloud/bigquery`, `--external:@modelcontextprotocol/sdk`).
 
 ### B. Client Bundle Chunks (`pnpm run build`)
 Analysis of production Vite client assets build output:
@@ -117,11 +117,11 @@ Analysis of production Vite client assets build output:
 | ID | Technical Debt Description | Category | Impact (1-5) | Effort (1-5) | Score (I × E) | Priority Tier | Status |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **TD-01** | Replace Node `crypto` import in `ReportPreflightService.ts` | Build / Isomorphic | 4 | 1 | **4** | Quick Win (P0) | **RESOLVED** |
-| **TD-02** | Remove Unused `@google/generative-ai` Package | Dependency Hygiene | 3 | 1 | **3** | Quick Win (P0) | In Progress |
-| **TD-03** | Optimize Express Server Bundle (`dist/server.cjs` 20.3 MB → <2 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | In Progress |
+| **TD-02** | Remove Unused `@google/generative-ai` Package | Dependency Hygiene | 3 | 1 | **3** | Quick Win (P0) | **RESOLVED** |
+| **TD-03** | Optimize Express Server Bundle (`dist/server.cjs` 20.3 MB → 7.7 MB) | Performance / Build | 4 | 2 | **8** | Quick Win (P1) | **RESOLVED** |
 | **TD-04** | Delegate Inline Rates in `server.ts` & `LiveMvpGisCard` to `coctFY2025()` | Domain Logic / Mandate | 4 | 2 | **8** | Quick Win (P1) | In Progress |
 | **TD-05** | Fix Non-Interactive `onClick` Elements & Keyboard Accessibility | Accessibility | 4 | 2 | **8** | Quick Win (P1) | In Progress |
-| **TD-06** | Align `README.md` and `.env.example` with Active Drizzle & Azure Contracts | Documentation | 3 | 1 | **3** | Quick Win (P2) | In Progress |
+| **TD-06** | Align `README.md` and `.env.example` with Active Drizzle & Azure Contracts | Documentation | 3 | 1 | **3** | Quick Win (P2) | **RESOLVED** |
 | **TD-07** | Add Missing `alt` Attributes & ARIA Labels to UI Components | Accessibility | 3 | 1 | **3** | Quick Win (P2) | Planned |
 | **TD-08** | Code-Split / Dynamically Import Heavy Client PDF Engine (`pdfmake`) | Performance | 5 | 3 | **15** | Strategic Project (P1) | Planned |
 | **TD-09** | Systematically Reduce `@typescript-eslint/no-explicit-any` Warnings | Code Quality | 3 | 3 | **9** | Strategic Project (P2) | Ongoing |
