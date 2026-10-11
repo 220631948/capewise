@@ -6490,7 +6490,16 @@ Your answers MUST adhere to the following rules:
   });
 
   // 12. Cryptographic Due Diligence Dossier Generation API
-  app.post('/api/planning/dossier/generate', planningLimiter, requireAuth(), async (req, res) => {
+  const dossierEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
+    const db = getDb();
+    if (!db) {
+      return next();
+    }
+    const subStore = new SubscriptionStore({ db });
+    createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "dossier-export", { enforceQuota: true })(req, res, next);
+  };
+
+  app.post('/api/planning/dossier/generate', planningLimiter, requireAuth(), dossierEntitlementMiddleware, async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -6666,7 +6675,41 @@ Your answers MUST adhere to the following rules:
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
       const filename = `capewise_dossier_erf_${erfNumber}_${Date.now()}.pdf`;
 
-      // Record in ledger
+      // Record in persistent Firestore /report_seals and deduct entitlement quota
+      const db = getDb();
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const shortCode = deriveShortCode(sha256Digest);
+          await sealStore.saveSeal({
+            id: sha256Digest.toLowerCase(),
+            shortCode,
+            parcelId: String(raw.parcelId || erfNumber),
+            erfNumber,
+            allotmentArea: suburb,
+            valuationZar,
+            monthlyRatesZar,
+            zoningCode,
+            coordinates: [coordLng, coordLat],
+            tenantId,
+            generatedByUserId: (req as any).auth?.identity?.uid,
+            generatedAt: timestamp,
+            expiresAt: null,
+            reportType: "due_diligence_dossier",
+            canonicalJson,
+          });
+
+          // Deduct quota if not super_admin
+          if ((req as any).auth?.identity?.role !== "super_admin") {
+            const subStore = new SubscriptionStore({ db });
+            await subStore.recordExportUsage(tenantId);
+          }
+        } catch (sealErr) {
+          console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
+        }
+      }
+
+      // Record in memory ledger for backward compatibility
       const record: VerificationLedgerRecord = {
         dossierId,
         sha256Digest,
