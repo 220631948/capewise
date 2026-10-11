@@ -32,7 +32,7 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Complexity | Owner Plan |
 |---|---|---|---|---|---|---|
-| **#1** | `PBI-001` | **Express Route Authorization Parity & Guard Coverage** | Security | `P0` | `M` | `06 §9 IMP-001` |
+| **#1** | `PBI-001` | **Express Route Authorization Parity & Guard Coverage** | Security | `P0` | `M` | `06 §9 IMP-001` (`COMPLETED` on `feat/pbi-001-route-auth-parity`, 29/29 security & parity tests passed) |
 | **#2** | `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | Security | `P0` | `S` | `06 §9 IMP-002` (Implemented on `fix-p0-multi-tenant-isolation`, 28/28 contract tests passed) |
 | **#3** | `PBI-004` | **Provider-Agnostic Commercial Checkout Engine** | Billing | `P1` | `L` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` (Implemented on `feat/pbi-004-005-commercial-entitlement-gateway`, 22/22 contract tests passed) |
 | **#4** | `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | Monetization | `P1` | `M` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` (Implemented on `feat/pbi-004-005-commercial-entitlement-gateway`, 22/22 contract tests passed) |
@@ -69,8 +69,8 @@ CHANGE NOTES:
 
 | Work Item ID | Title | Target Domain | Hard Blocker | Resolution Path |
 |---|---|---|---|---|
-| `PBI-012` | **Production Outbound MCP Server Release** | Developer | `PBI-001` (Route Auth Parity) | Exposing MCP server without token authentication risks unmetered data scraping. |
-| `PBI-018` | **Enterprise Immutable Audit Logging Stream**| Enterprise | `PBI-001`, `PBI-003` | Audit logging requires route authorization parity to capture authenticated user IDs. |
+| `PBI-012` | **Production Outbound MCP Server Release** | Developer | `UNBLOCKED` | PBI-001 completed on `feat/pbi-001-route-auth-parity`. Ready for release verification. |
+| `PBI-018` | **Enterprise Immutable Audit Logging Stream**| Enterprise | `PBI-003` | PBI-001 completed. Blocked on PBI-003. |
 | `PBI-017` | **White-Label Agency Corporate Branding** | Enterprise | `COMPLETED` | Implemented on `feat/pbi-017-white-label-branding`, 3/3 tests passed. |
 
 ---
