@@ -72,7 +72,10 @@ let consent: AnalyticsConsentState = 'unknown';
 /** Read the measurement ID without ever throwing on missing env. */
 function readMeasurementId(): string | null {
   try {
-    const raw: unknown = import.meta.env[GA4_MEASUREMENT_ID_ENV];
+    const env: Record<string, unknown> =
+      (import.meta as unknown as { env?: Record<string, unknown> }).env ??
+      (typeof process !== 'undefined' ? (process.env as Record<string, unknown>) : {});
+    const raw: unknown = env[GA4_MEASUREMENT_ID_ENV];
     if (typeof raw !== 'string') return null;
     const trimmed = raw.trim();
     return trimmed ? trimmed : null;
