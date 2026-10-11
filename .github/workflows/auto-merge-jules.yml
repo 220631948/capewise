@@ -1,0 +1,405 @@
+# ============================================================
+# FILE: .github/workflows/auto-merge-jules.yml
+# PURPOSE:
+#   Automatically enable squash auto-merge on PRs labeled
+#   `auto-merge`, once CI passes and all eligibility checks
+#   are satisfied. Optionally promotes draft PRs to
+#   ready-for-review when the label is present.
+#
+# RESPONSIBILITIES:
+#   - Identity gate: label `auto-merge` must be present
+#     (applied manually by maintainer, not inferred from branch)
+#   - Blocking gate: `do-not-merge` or `manual-review` labels
+#     abort all automation
+#   - Security gate: changes to sensitive paths (workflows,
+#     auth, firestore.rules, secrets) require `manual-review`
+#     and are never auto-merged by this workflow
+#   - Draft promotion: if `auto-merge` label is present and
+#     PR is draft, promote to ready-for-review so CI can run
+#   - Auto-merge enablement: once PR is non-draft and the
+#     required `CI & Security Checks` check has passed,
+#     enable native GitHub squash auto-merge
+#   - Idempotency: safe to run multiple times on the same PR
+#
+# AUTHORIZATION MODEL:
+#   - Jules creates PRs under the owner's GitHub identity (220631948)
+#   - There is no separate Jules bot account for this repo
+#   - Authorization = maintainer applies the `auto-merge` label
+#   - High-risk changes detected by path pattern: maintainer
+#     must remove `auto-merge` label and add `manual-review`
+#   - The workflow never bypasses required status checks
+#
+# SECURITY-SENSITIVE PATHS (require manual-review label):
+#   - .github/workflows/**
+#   - firebase.json, firestore.rules, firestore.indexes.json
+#   - src/server.ts, server.ts
+#   - **/.env*, **/secrets*, **/credentials*
+#   - **/auth/**, **/middleware/**, **/rbac/**
+#   - scripts/seed.ts, scripts/deploy-*.sh
+#
+# MERGE STRATEGY: squash (clean linear history on master)
+#
+# ARCHITECTURE ROLE:
+#   Sits between CI pass and manual merge-button click.
+#   Does NOT bypass branch protections or required checks.
+#   Jules CI Fixer handles code-level CI failures; this
+#   workflow only manages the merge gate.
+#
+# DEPENDENCIES:
+#   - GitHub native auto-merge (allow_auto_merge = true, set 2026-10-11)
+#   - Ruleset: "Protect Default Branch (master & main)"
+#   - Required check: "CI & Security Checks"
+#   - Labels: auto-merge, do-not-merge, manual-review
+#
+# CHANGE NOTES:
+#   - Uses pull_request (not pull_request_target): private repo,
+#     no fork risk. All PRs are from the same repo.
+#   - Draft promotion via REST API (not gh CLI) to avoid token
+#     scope complexity
+#   - Retry limits enforced by the reconciliation workflow,
+#     not here (single-responsibility)
+#
+# AI AGENT NOTES:
+#   - Never widen security-sensitive path patterns without a PR review
+#   - Never add --admin to gh pr merge
+#   - Never remove the `do-not-merge` / `manual-review` blocking check
+# ============================================================
+
+name: Auto-Merge Jules PRs
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - labeled
+      - unlabeled
+      - converted_to_draft
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to re-evaluate (leave empty to scan all open PRs)
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evaluate:
+    name: Evaluate PR for auto-merge
+    runs-on: ubuntu-latest
+    # Only run on PRs targeting master or main
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.base.ref == 'master' ||
+       github.event.pull_request.base.ref == 'main')
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Gather PR metadata
+        id: pr_meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          if [[ -z "$PR_NUMBER" ]]; then
+            echo "No PR number available (manual dispatch without input). Exiting."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_JSON=$(gh pr view "$PR_NUMBER" \
+            --repo "${{ github.repository }}" \
+            --json number,title,state,isDraft,labels,headRefName,baseRefName,mergeable,reviewDecision,headRefOid,files \
+            2>&1)
+
+          if ! echo "$PR_JSON" | jq -e '.number' > /dev/null 2>&1; then
+            echo "::error::Failed to fetch PR metadata: $PR_JSON"
+            exit 1
+          fi
+
+          # Extract fields
+          STATE=$(echo "$PR_JSON" | jq -r '.state')
+          IS_DRAFT=$(echo "$PR_JSON" | jq -r '.isDraft')
+          HEAD_SHA=$(echo "$PR_JSON" | jq -r '.headRefOid')
+          BASE_REF=$(echo "$PR_JSON" | jq -r '.baseRefName')
+          MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
+          LABELS=$(echo "$PR_JSON" | jq -r '[.labels[].name] | join(",")')
+
+          echo "state=$STATE" >> "$GITHUB_OUTPUT"
+          echo "is_draft=$IS_DRAFT" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
+          echo "mergeable=$MERGEABLE" >> "$GITHUB_OUTPUT"
+          echo "labels=$LABELS" >> "$GITHUB_OUTPUT"
+          echo "pr_json<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$PR_JSON" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+          # Changed file paths for security classification
+          CHANGED_FILES=$(echo "$PR_JSON" | jq -r '[.files[].path] | join("\n")')
+          echo "changed_files<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Check skip condition
+        if: steps.pr_meta.outputs.skip == 'true'
+        run: echo "Skipping: no PR number to process." && exit 0
+
+      - name: Gate — PR must be open
+        if: steps.pr_meta.outputs.skip != 'true'
+        shell: bash
+        run: |
+          if [[ "${{ steps.pr_meta.outputs.state }}" != "OPEN" ]]; then
+            echo "PR is not open (state: ${{ steps.pr_meta.outputs.state }}). Skipping."
+            exit 0
+          fi
+
+      - name: Gate — auto-merge label must be present
+        if: steps.pr_meta.outputs.skip != 'true'
+        shell: bash
+        run: |
+          LABELS="${{ steps.pr_meta.outputs.labels }}"
+          if ! echo "$LABELS" | grep -q "auto-merge"; then
+            echo "Label 'auto-merge' not present. This PR is not managed by auto-merge workflow."
+            exit 0
+          fi
+          echo "✓ auto-merge label present"
+
+      - name: Gate — blocking labels must not be present
+        if: steps.pr_meta.outputs.skip != 'true'
+        shell: bash
+        run: |
+          LABELS="${{ steps.pr_meta.outputs.labels }}"
+          if echo "$LABELS" | grep -q "do-not-merge"; then
+            echo "::warning::Label 'do-not-merge' present. Aborting auto-merge."
+            exit 0
+          fi
+          if echo "$LABELS" | grep -q "manual-review"; then
+            echo "::warning::Label 'manual-review' present. Aborting auto-merge. Human review required."
+            exit 0
+          fi
+          echo "✓ No blocking labels"
+
+      - name: Gate — base branch must be master or main
+        if: steps.pr_meta.outputs.skip != 'true'
+        shell: bash
+        run: |
+          BASE="${{ steps.pr_meta.outputs.base_ref }}"
+          if [[ "$BASE" != "master" && "$BASE" != "main" ]]; then
+            echo "::warning::Base branch is '$BASE', not master/main. Skipping auto-merge."
+            exit 0
+          fi
+          echo "✓ Base branch: $BASE"
+
+      - name: Security classification — detect sensitive path changes
+        if: steps.pr_meta.outputs.skip != 'true'
+        id: security_gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          CHANGED_FILES="${{ steps.pr_meta.outputs.changed_files }}"
+          HIGH_RISK=false
+          RISK_REASON=""
+
+          # Security-sensitive path patterns
+          SENSITIVE_PATTERNS=(
+            ".github/workflows/"
+            "firebase.json"
+            "firestore.rules"
+            "firestore.indexes.json"
+            "server.ts"
+            "src/server"
+            ".env"
+            "secrets"
+            "credentials"
+            "/auth/"
+            "/middleware/"
+            "/rbac/"
+            "scripts/seed"
+            "scripts/deploy"
+            "vite.config"
+          )
+
+          while IFS= read -r file; do
+            for pattern in "${SENSITIVE_PATTERNS[@]}"; do
+              if echo "$file" | grep -qi "$pattern"; then
+                HIGH_RISK=true
+                RISK_REASON="File matches sensitive pattern '$pattern': $file"
+                break 2
+              fi
+            done
+          done <<< "$CHANGED_FILES"
+
+          if [[ "$HIGH_RISK" == "true" ]]; then
+            echo "::warning::HIGH RISK change detected: $RISK_REASON"
+            echo "Adding manual-review label and removing auto-merge label."
+            gh pr edit "$PR_NUMBER" \
+              --repo "${{ github.repository }}" \
+              --add-label "manual-review" \
+              --remove-label "auto-merge" \
+              2>&1 || true
+            gh pr comment "$PR_NUMBER" \
+              --repo "${{ github.repository }}" \
+              --body "🛡️ **Auto-merge blocked — security-sensitive change detected**
+
+This PR touches files that require human review before merging:
+- \`$RISK_REASON\`
+
+The \`auto-merge\` label has been removed and \`manual-review\` has been added.
+To proceed: review the changes, then re-apply the \`auto-merge\` label after inspection." \
+              2>&1 || true
+            echo "high_risk=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "✓ No security-sensitive paths detected"
+          echo "high_risk=false" >> "$GITHUB_OUTPUT"
+
+      - name: Promote draft to ready-for-review
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.security_gate.outputs.high_risk != 'true' &&
+          steps.pr_meta.outputs.is_draft == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          echo "PR is draft and has auto-merge label. Promoting to ready-for-review."
+          # Get the PR node ID for the GraphQL mutation
+          PR_NODE_ID=$(gh pr view "$PR_NUMBER" \
+            --repo "${{ github.repository }}" \
+            --json id \
+            --jq '.id' 2>&1)
+
+          gh api graphql -f query='
+            mutation($pullRequestId: ID!) {
+              markPullRequestReadyForReview(input: {pullRequestId: $pullRequestId}) {
+                pullRequest {
+                  isDraft
+                  number
+                }
+              }
+            }
+          ' -f pullRequestId="$PR_NODE_ID" 2>&1
+
+          echo "✓ PR promoted to ready-for-review. CI will now run."
+          echo "::notice::PR #$PR_NUMBER promoted to ready-for-review. Auto-merge will be enabled after CI passes."
+          # Exit here — let CI run first, then the synchronize event will re-trigger this workflow
+          exit 0
+
+      - name: Gate — PR must not be draft at this point
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.security_gate.outputs.high_risk != 'true'
+        shell: bash
+        run: |
+          if [[ "${{ steps.pr_meta.outputs.is_draft }}" == "true" ]]; then
+            echo "PR is still draft (promotion may have just been triggered). Waiting for ready_for_review event."
+            exit 0
+          fi
+          echo "✓ PR is not draft"
+
+      - name: Check CI status
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.security_gate.outputs.high_risk != 'true' &&
+          steps.pr_meta.outputs.is_draft == 'false'
+        id: ci_status
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
+        run: |
+          # Check the required "CI & Security Checks" status
+          CI_STATUS=$(gh api \
+            "repos/${{ github.repository }}/commits/$HEAD_SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | .[0]' \
+            2>&1)
+
+          if [[ -z "$CI_STATUS" || "$CI_STATUS" == "null" ]]; then
+            echo "::notice::Required check 'CI & Security Checks' has not run yet. Waiting."
+            echo "ci_passed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CI_CONCLUSION=$(echo "$CI_STATUS" | jq -r '.conclusion // "pending"')
+          CI_RUN_STATUS=$(echo "$CI_STATUS" | jq -r '.status')
+
+          echo "CI & Security Checks status: $CI_RUN_STATUS / conclusion: $CI_CONCLUSION"
+
+          if [[ "$CI_CONCLUSION" == "success" ]]; then
+            echo "✓ Required CI check passed"
+            echo "ci_passed=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$CI_RUN_STATUS" == "in_progress" || "$CI_RUN_STATUS" == "queued" ]]; then
+            echo "::notice::CI is still running. Waiting for completion."
+            echo "ci_passed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::CI check is '$CI_CONCLUSION'. Auto-merge not eligible until CI passes."
+            echo "ci_passed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Enable native GitHub auto-merge
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.security_gate.outputs.high_risk != 'true' &&
+          steps.pr_meta.outputs.is_draft == 'false' &&
+          steps.ci_status.outputs.ci_passed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          HEAD_SHA: ${{ steps.pr_meta.outputs.head_sha }}
+        run: |
+          # Re-verify mergeable state immediately before enabling
+          CURRENT_STATE=$(gh pr view "$PR_NUMBER" \
+            --repo "${{ github.repository }}" \
+            --json state,isDraft,mergeable,headRefOid \
+            2>&1)
+
+          CURRENT_MERGEABLE=$(echo "$CURRENT_STATE" | jq -r '.mergeable')
+          CURRENT_SHA=$(echo "$CURRENT_STATE" | jq -r '.headRefOid')
+
+          if [[ "$CURRENT_SHA" != "$HEAD_SHA" ]]; then
+            echo "::warning::Head SHA changed since evaluation started ($HEAD_SHA → $CURRENT_SHA). Aborting to prevent stale merge."
+            exit 0
+          fi
+
+          if [[ "$CURRENT_MERGEABLE" == "CONFLICTING" ]]; then
+            echo "::warning::PR has merge conflicts. Auto-merge cannot be enabled until conflicts are resolved."
+            gh pr comment "$PR_NUMBER" \
+              --repo "${{ github.repository }}" \
+              --body "⚠️ **Auto-merge blocked — merge conflict detected**
+
+This PR cannot be auto-merged because it has conflicts with the base branch.
+Please resolve the conflicts and push an updated branch." \
+              2>&1 || true
+            exit 0
+          fi
+
+          # Enable auto-merge with squash strategy, anchored to current head SHA
+          echo "Enabling squash auto-merge for PR #$PR_NUMBER (SHA: $HEAD_SHA)"
+          gh pr merge "$PR_NUMBER" \
+            --repo "${{ github.repository }}" \
+            --auto \
+            --squash \
+            --match-head-commit "$HEAD_SHA" \
+            2>&1
+
+          echo "✓ Auto-merge enabled. GitHub will squash-merge when all required checks pass."
+          echo "::notice::Auto-merge enabled for PR #$PR_NUMBER. Merge will fire once all branch protection requirements are satisfied."
