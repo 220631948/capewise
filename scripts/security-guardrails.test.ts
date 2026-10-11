@@ -375,6 +375,22 @@ test('Firestore rules never authorize from an email address', () => {
   );
 });
 
+test('Firestore verified_locations rules require authentication for read access', () => {
+  const rulesCode = stripComments(readRepoFile('firestore.rules'));
+  const vlMatch = rulesCode.match(/match\s+\/verified_locations\/\{locationId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(vlMatch, 'verified_locations match block must exist in firestore.rules');
+  const vlRules = vlMatch[1];
+  assert.match(
+    vlRules,
+    /allow\s+read:\s*if\s+isAuth\(\)\s*;/,
+    'verified_locations read access must require authentication (isAuth())',
+  );
+  assert.ok(
+    !/allow\s+read:\s*if\s+true\s*;/.test(vlRules),
+    'verified_locations read access must not allow public unauthenticated reads (allow read: if true)',
+  );
+});
+
 test('Firestore profile creation cannot self-escalate privilege', () => {
   const rulesCode = stripComments(readRepoFile('firestore.rules'));
   const createRuleFor = (collection: string): string => {
