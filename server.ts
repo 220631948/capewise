@@ -7395,7 +7395,7 @@ Your answers MUST adhere to the following rules:
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
              const tempPassword = crypto.randomBytes(32).toString('hex');
-             targetUser = await adminApp.auth().createUser({ email, password: tempPassword, emailVerified: false });
+             targetUser = await adminApp.auth().createUser({ email, emailVerified: false });
              created = true;
          } else {
              throw e;
