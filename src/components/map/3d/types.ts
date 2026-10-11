@@ -7,7 +7,7 @@
  * ============================================================
  */
 
-import type { FeatureCollection, Polygon, MultiPolygon } from 'geojson';
+import type { Polygon, MultiPolygon } from 'geojson';
 
 export interface FloorPlateItem {
   floorNumber: number;
