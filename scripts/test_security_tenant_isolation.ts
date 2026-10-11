@@ -231,6 +231,12 @@ async function main() {
     true
   );
 
+  assertEqual(
+    'contract/storage-avatars-auth-required-read',
+    storageRules.includes("match /avatars/{userId}/{allPaths=**} {\n      allow read: if request.auth != null;"),
+    true
+  );
+
   console.log(`\nSecurity Suite Summary: Passed ${passed}, Failed ${failed}`);
   if (failed > 0) {
     process.exit(1);
