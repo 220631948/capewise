@@ -214,7 +214,6 @@ import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
-import { TransactionLedger } from "./src/services/billing/TransactionLedger.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import {
@@ -1912,17 +1911,8 @@ Return JSON only.`;
     }
   });
 
-  app.post('/api/spatial-analyze', async (req, res) => {
+  app.post('/api/spatial-analyze', requireAuth(), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
-    try {
-      await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
@@ -3480,20 +3470,9 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/property/context/enrich', async (req, res) => {
+  app.post('/api/property/context/enrich', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
-
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-    }
-    try {
-      await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
 
     const { propertyId, lat, lng, categories, radius = 1000 } = req.body;
 
@@ -3599,18 +3578,7 @@ Your answers MUST adhere to the following rules:
   // GEOSPATIAL INTELLIGENCE & CONTEXT DOSSIER ENDPOINTS (GEV Integration)
   // -------------------------------------------------------------------------
 
-  app.post('/api/context/property-dossier', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Property Dossier' });
-    }
-    try {
-      await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
-
+  app.post('/api/context/property-dossier', requireAuth(), async (req, res) => {
     try {
       const { erfNumber, coordinates, address, suburb, zoningCode, marketValuationZar } = req.body;
 
@@ -4567,25 +4535,14 @@ Your answers MUST adhere to the following rules:
       }
   });
 
-  app.get('/api/property/enrichment/:propertyId', async (req, res) => {
+  app.get('/api/property/enrichment/:propertyId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
 
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-    }
-    let decodedToken: any;
-    try {
-      decodedToken = await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
-
-    const callerTenant = decodedToken.tenantId || decodedToken.uid;
-    const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
-    const { propertyId } = req.params;
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const callerTenant = identity.tenantId || decodedToken.uid;
+    const isSuper = identity.isSuperAdmin;
+    const propertyId = String(req.params.propertyId);
 
     try {
       const doc = await db.collection('propertyEnrichment').doc(propertyId).get();
@@ -4866,22 +4823,11 @@ Your answers MUST adhere to the following rules:
     return res.json(COCT_UDZ_GEOJSON);
   });
 
-  app.post('/api/gisAgent', mapsLimiter, async (req, res) => {
+  app.post('/api/gisAgent', mapsLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
 
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token for GIS Agent' });
-    }
-    let decodedToken: any;
-    try {
-      decodedToken = await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
-
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
     const { query, phase } = req.body;
     if (!query || typeof query !== 'string' || query.trim().length === 0) {
       return res.status(400).json({ error: 'Query is required as a non-empty string', code: 'INVALID_QUERY' });
@@ -4891,7 +4837,7 @@ Your answers MUST adhere to the following rules:
     }
     const safeQuery = String(query).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 2000);
     const safeUserId = decodedToken.uid;
-    const safeTenantId = decodedToken.tenantId || decodedToken.uid;
+    const safeTenantId = identity.tenantId || decodedToken.tenantId || decodedToken.uid;
     const safePhase = String(typeof phase === 'string' ? phase : 'analysis').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 64);
     
     const reportRef = db.collection('gis_reports').doc();
@@ -5013,18 +4959,8 @@ Your answers MUST adhere to the following rules:
     })();
   });
 
-  app.post('/api/agent/run', geminiLimiter, async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Agent Run' });
-    }
-    let decodedToken: any;
-    try {
-      decodedToken = await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
+  app.post('/api/agent/run', geminiLimiter, requireAuth(), async (req, res) => {
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
 
     try {
       const body = req.body ?? {};
@@ -5109,18 +5045,7 @@ Your answers MUST adhere to the following rules:
     }
   };
 
-  app.post('/api/agent/stream', geminiLimiter, async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Agent Stream' });
-    }
-    try {
-      await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
-
+  app.post('/api/agent/stream', geminiLimiter, requireAuth(), async (req, res) => {
     try {
       const body = req.body ?? {};
       const query = body.query;
@@ -5480,19 +5405,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // Geospatial Analytics PIPELINE (Earth Engine, BigQuery, GenAI)
-  app.post('/api/analytics/area-summary', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken || !adminApp) {
-      return res.status(401).json({ error: 'Unauthorized: Missing ID token for Area Summary' });
-    }
-    try {
-      await adminApp.auth().verifyIdToken(idToken);
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
-
+  app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
     try {
       const { bbox } = req.body;
       if (!bbox || bbox.length !== 4) {
@@ -5592,24 +5505,8 @@ Your answers MUST adhere to the following rules:
 
   // Geospatial Analytics via BigQuery
   let bqClient: BigQuery | null = null;
-  app.post('/api/analytics/bigquery', geminiLimiter, async (req, res) => {
+  app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const authHeader = req.headers.authorization;
-    const idToken = authHeader?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
-
-    try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const callerRole = decodedToken.role || 'standard_user';
-      const isSuper = callerRole === 'super_admin' || decodedToken.isSuperAdmin === true;
-      const isTenantAdmin = callerRole === 'tenant_admin';
-
-      if (!isSuper && !isTenantAdmin) {
-        return res.status(403).json({ error: 'Forbidden: BigQuery analytics query execution requires admin privileges' });
-      }
-    } catch {
-      return res.status(401).json({ error: 'Unauthorized: Invalid ID token' });
-    }
 
     const { query, params } = req.body;
     if (!query) return res.status(400).json({ error: 'Missing query' });
@@ -5892,17 +5789,15 @@ Your answers MUST adhere to the following rules:
   });
 
   // D. Delete or archive Keep-Like property note 
-  app.delete('/api/db/property-notes/:noteId', async (req, res) => {
+  app.delete('/api/db/property-notes/:noteId', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const idToken = req.headers.authorization?.split('Bearer ')[1];
-    if (!idToken) return res.status(401).json({ error: 'Unauthorized: Missing ID token' });
 
-    const { noteId } = req.params;
+    const noteId = String(req.params.noteId);
 
     try {
-      const decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      const isSuper = decodedToken.role === 'super_admin' || decodedToken.isSuperAdmin === true;
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const isSuper = identity.isSuperAdmin;
 
       const noteDoc = await db.collection('property_notes').doc(noteId).get();
       if (!noteDoc.exists) {
@@ -6871,7 +6766,7 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
 
   // 14. Suburb-Wide Valuation Anomaly Scan API
-  app.post('/api/valuation/anomaly-scan', planningLimiter, async (req, res) => {
+  app.post('/api/valuation/anomaly-scan', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const raw = req.body || {};
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -6953,6 +6848,7 @@ Your answers MUST adhere to the following rules:
   app.post(
     '/api/valuation/appeal/generate-packet',
     planningLimiter,
+    requireAuth(),
     objectionPackEntitlementMiddleware,
     async (req, res) => {
       try {
