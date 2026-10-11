@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /**
  * ============================================================
  * FILE: src/services/analytics/ga4AnalyticsHelper.test.ts
