@@ -69,7 +69,7 @@ CHANGE NOTES:
 
 | Work Item ID | Title | Target Domain | Hard Blocker | Resolution Path |
 |---|---|---|---|---|
-| `PBI-012` | **Production Outbound MCP Server Release** | Developer | `UNBLOCKED` | PBI-001 completed on `feat/pbi-001-route-auth-parity`. Ready for release verification. |
+| `PBI-012` | **Production Outbound MCP Server Release** | Developer | `COMPLETED` | Implemented on `feat/pbi-012-mcp-server-auth`, 88/88 MCP contract & auth tests passed. |
 | `PBI-018` | **Enterprise Immutable Audit Logging Stream**| Enterprise | `PBI-003` | PBI-001 completed. Blocked on PBI-003. |
 | `PBI-017` | **White-Label Agency Corporate Branding** | Enterprise | `COMPLETED` | Implemented on `feat/pbi-017-white-label-branding`, 3/3 tests passed. |
 
