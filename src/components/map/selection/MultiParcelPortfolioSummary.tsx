@@ -25,9 +25,10 @@
  *   - Aggregate KPI cards, Zoning distribution chips, Parcel list, Bulk actions
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Layers, Building2, MapPin, Download, Plus, X, Trash2, ArrowUpRight, TrendingUp)
+ *   - react, lucide-react (Layers, Download, Plus, Trash2, X)
  *   - @/lib/utils (cn)
  *   - @/hooks/useErfSearch (ErfRecord)
+ *   - @/utils/formatters (formatZar, formatExtent)
  *
  * DATA FLOW:
  *   Input:
@@ -39,9 +40,11 @@
  * CHANGE NOTES:
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Phase 5, Dual-State Context).
+ *   - 2026-10-10: Refactored currency and extent formatting to use centralized
+ *     `@/utils/formatters` (formatZar, formatExtent).
  *
  * AI AGENT NOTES:
- *   - All ZAR formatting must use standard South African currency formatting (R X,XXX,XXX)
+ *   - All ZAR formatting uses the centralized South African currency formatter (`formatZar`).
  *   - Do not mutate input records array; compute aggregates with useMemo
  *   - Use design system tokens only (primary-*, surface-*, state-*)
  * ============================================================
@@ -57,6 +60,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ErfRecord } from '@/hooks/useErfSearch';
+import { formatZar, formatExtent } from '@/utils/formatters';
 
 export interface MultiParcelPortfolioSummaryProps {
   /** Array of selected ErfRecords */
@@ -83,47 +87,35 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
   onBulkAddDeal,
   className,
 }) => {
-  // Aggregate portfolio metrics computation
+  // Aggregate Metrics Memoization
   const stats = useMemo(() => {
     let totalValuation = 0;
     let totalExtent = 0;
     const zoningCounts: Record<string, number> = {};
 
-    selectedParcels.forEach((p) => {
-      const val = typeof p.valuationZar === 'number' ? p.valuationZar : 0;
-      const ext = typeof p.extentSqm === 'number' ? p.extentSqm : 0;
-      totalValuation += val;
-      totalExtent += ext;
+    for (const p of selectedParcels) {
+      if (typeof p.valuationZar === 'number' && !Number.isNaN(p.valuationZar)) {
+        totalValuation += p.valuationZar;
+      }
+      if (typeof p.extentSqm === 'number' && !Number.isNaN(p.extentSqm)) {
+        totalExtent += p.extentSqm;
+      }
 
-      const zone = String(p.zoningCode || p.zoning || 'Unzoned');
-      zoningCounts[zone] = (zoningCounts[zone] || 0) + 1;
-    });
+      const zoneRaw = String(p.zoningCode || p.zoning || 'Unzoned').trim().toUpperCase();
+      const zoneKey = zoneRaw || 'UNZONED';
+      zoningCounts[zoneKey] = (zoningCounts[zoneKey] || 0) + 1;
+    }
 
-    const blendedRatePerSqm = totalExtent > 0 ? Math.round(totalValuation / totalExtent) : 0;
+    const blendedRatePerSqm = totalExtent > 0 ? totalValuation / totalExtent : 0;
 
     return {
+      count: selectedParcels.length,
       totalValuation,
       totalExtent,
       blendedRatePerSqm,
       zoningCounts,
-      count: selectedParcels.length,
     };
   }, [selectedParcels]);
-
-  const formatZar = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
-  const formatExtent = (sqm: number) => {
-    if (sqm >= 10000) {
-      return `${(sqm / 10000).toFixed(2)} ha (${new Intl.NumberFormat('en-ZA').format(Math.round(sqm))} m²)`;
-    }
-    return `${new Intl.NumberFormat('en-ZA').format(Math.round(sqm))} m²`;
-  };
 
   return (
     <div className={cn('flex flex-col h-full w-full bg-surface-50 dark:bg-surface-950 overflow-hidden', className)}>
