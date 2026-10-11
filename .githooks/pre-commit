@@ -80,20 +80,28 @@ echo "✅ [Security Gate] Pre-commit secrets check passed."
 # rendered JSX, product copy, generated report/PDF text or client-facing error strings.
 # The scanner classifies literal vs comment text with the TypeScript AST, so governance
 # citations in comments, FILE: headers and docs/ stay untouched — they are required evidence.
-# Fails the commit on a real leak (exit 1). Exit >=2 means the tool itself could not reach a
-# verdict (unresolvable `typescript`, parse failure): reported as a warning, not a pass, so
-# a broken instrument never certifies a commit (AGENTS.md §18.6). No retry loop here: the
+# Fails the commit only on a real leak (exit 1). Exit 2 means the tool could not reach a
+# verdict (unresolvable `typescript`, parse failure): reported as BLOCKED so a broken
+# instrument never certifies a commit (AGENTS.md §18.6). Exit 3/4 means no staged file sits
+# under a user-reachable root — a docs-only commit is legitimately nothing to certify, and
+# screaming about it would train everyone to ignore this stage. No retry loop here: the
 # gitleaks retries above exist for an index race, while a parse failure is deterministic.
 LEAK_RC=0
 node scripts/qa/verify-user-facing-governance-leaks.mjs --staged || LEAK_RC=$?
-if [ "$LEAK_RC" -eq 1 ]; then
-  echo "❌ [Governance Gate Error] Internal governance markers found in user-reachable text."
-  echo "Reword the copy to name the mechanism (statute, dataset, valuation band) it already"
-  echo "describes — see AGENTS.md §18.10. Do not widen the scanner allowlist to get green."
-  exit 1
-fi
-if [ "$LEAK_RC" -ne 0 ]; then
-  echo "⚠️  [Governance Gate] scanner exited $LEAK_RC — BLOCKED, not a pass. Fix the tool before relying on this gate."
-fi
+case "$LEAK_RC" in
+  0) : ;;
+  1)
+    echo "❌ [Governance Gate Error] Internal governance markers found in user-reachable text."
+    echo "Reword the copy to name the mechanism (statute, dataset, valuation band) it already"
+    echo "describes — see AGENTS.md §18.10. Do not widen the scanner allowlist to get green."
+    exit 1 ;;
+  2)
+    echo "⚠️  [Governance Gate] BLOCKED — the scanner could not run. This is NOT a pass:"
+    echo "fix the tool (node + the typescript package) and re-commit." ;;
+  3|4)
+    echo "ℹ️  [Governance Gate] No staged file under a user-reachable root — nothing to certify." ;;
+  *)
+    echo "⚠️  [Governance Gate] Unexpected exit $LEAK_RC — treat as BLOCKED, not as a pass." ;;
+esac
 
 exit 0
