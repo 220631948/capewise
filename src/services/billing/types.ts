@@ -74,3 +74,13 @@ export interface SubscriptionRecord {
   exportsUsed: number;
   updatedAt: string;
 }
+
+export interface PaymentTransactionRecord {
+  id: string;
+  gatewayPaymentId: string;
+  tenantId: string;
+  amountZar: number;
+  status: 'succeeded' | 'failed' | 'pending';
+  gatewayId: PaymentGatewayId;
+  createdAt: string;
+}
