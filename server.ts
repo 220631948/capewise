@@ -6934,10 +6934,19 @@ Your answers MUST adhere to the following rules:
   });
 
   // 15. MPRA Section 49 Objection Packet Synthesis API
+  const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
+    const db = getDb();
+    if (!db) {
+      return next();
+    }
+    const subStore = new SubscriptionStore({ db });
+    createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "objection-pack", { enforceQuota: true })(req, res, next);
+  };
+
   app.post(
     '/api/valuation/appeal/generate-packet',
     planningLimiter,
-    requireEntitlement('objection_pack'),
+    objectionPackEntitlementMiddleware,
     async (req, res) => {
       try {
         const raw = req.body || {};
@@ -7262,28 +7271,49 @@ Your answers MUST adhere to the following rules:
         const filename = `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`;
 
         // Cryptographic Report Sealing & Usage Tracking
-        const tenantId = (req as AuthedRequest).user?.tenantId || (req.headers['x-tenant-id'] as string) || 'default-tenant';
+        const tenantId = (req.headers['x-tenant-id'] as string) || 'default-tenant';
         const sealDigest = computeCanonicalPayloadDigest({
-          packetId,
-          objectionNumber,
           erfNumber,
-          rollValuationZar,
-          proposedValuationZar,
-          pdfBase64Sha: crypto.createHash('sha256').update(pdfBytes).digest('hex'),
+          allotmentArea: suburb,
+          valuationZar: proposedValuationZar,
+          monthlyRatesZar: proposedRatesMonthly,
+          zoningCode: isCommercial ? 'GB1' : 'SR1',
+          coordinates: [coordLng, coordLat],
+          generatedAt: timestamp,
+          tenantId
         });
         const shortCode = deriveShortCode(sealDigest);
         const sealRecord = createReportSealRecord(
-          sealDigest,
-          shortCode,
-          tenantId,
-          'Valuation Objection Pack (Section 49)',
-          { erfNumber, objectionNumber, valuationReductionZar: valuationReduction }
+          {
+            erfNumber,
+            allotmentArea: suburb,
+            valuationZar: proposedValuationZar,
+            monthlyRatesZar: proposedRatesMonthly,
+            zoningCode: isCommercial ? 'GB1' : 'SR1',
+            coordinates: [coordLng, coordLat],
+            generatedAt: timestamp,
+            tenantId
+          },
+          {
+            parcelId: String(raw.parcelId || erfNumber),
+            reportType: 'valuation_objection_pack',
+            generatedByUserId: (req as any).auth?.identity?.uid,
+            expiresAt: null
+          }
         );
-        const sealStore = new ReportSealStore(getDb() as any);
-        await sealStore.saveSeal(sealRecord);
 
-        const subStore = new SubscriptionStore(getDb() as any);
-        await subStore.recordExportUsage(tenantId);
+        const db = getDb();
+        if (db) {
+          try {
+            const sealStore = new ReportSealStore({ db });
+            await sealStore.saveSeal(sealRecord);
+
+            const subStore = new SubscriptionStore({ db });
+            await subStore.recordExportUsage(tenantId);
+          } catch (storageErr) {
+            console.warn('[ValuationObjection] Storage warning:', storageErr);
+          }
+        }
 
         res.json({
           success: true,
@@ -7295,7 +7325,7 @@ Your answers MUST adhere to the following rules:
           seal: {
             hash: sealDigest,
             shortCode,
-            verifiedAt: sealRecord.sealedAt,
+            verifiedAt: sealRecord.generatedAt,
           },
           summary: {
             erfNumber,
