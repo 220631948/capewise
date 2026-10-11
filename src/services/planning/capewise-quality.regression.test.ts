@@ -95,6 +95,13 @@ import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMas
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
 import { formatSg26Code } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
+import {
+  mergeParcelGeometries,
+  calculateScenarioBulk,
+  computeScenarioComparison,
+  generateStatutoryFeasibility,
+} from '../siteAssemblyService';
+import type { AssembledParcel } from '../../types/siteAssembly';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -1006,6 +1013,72 @@ async function main(): Promise<void> {
     assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
     assert.equal(dryRisk.hasStatutoryWarning, false);
     assert.equal(dryRisk.hasWaterTableAlert, false);
+  });
+
+  // 37. Multi-Parcel Site Assembly & Cadastral Consolidation Studio (siteAssemblyService)
+  await check('site-assembly/multi-parcel-spatial-dissolve-and-bulk-rules', async () => {
+    const parcel1: AssembledParcel = {
+      id: 'erf-1029',
+      erfNumber: '1029',
+      suburb: 'Cafda Village',
+      areaSqm: 540,
+      currentZoning: 'SR1',
+      currentValuationZar: 1850000,
+      geometry: {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4875, -34.0545], [18.4880, -34.0545], [18.4880, -34.0550], [18.4875, -34.0550], [18.4875, -34.0545]]]
+        },
+        properties: {}
+      }
+    };
+
+    const parcel2: AssembledParcel = {
+      id: 'erf-1030',
+      erfNumber: '1030',
+      suburb: 'Cafda Village',
+      areaSqm: 500,
+      currentZoning: 'SR1',
+      currentValuationZar: 1750000,
+      geometry: {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4880, -34.0545], [18.4885, -34.0545], [18.4885, -34.0550], [18.4880, -34.0550], [18.4880, -34.0545]]]
+        },
+        properties: {}
+      }
+    };
+
+    // 1. Test geometric union of 2 adjacent parcels
+    const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = mergeParcelGeometries([parcel1, parcel2]);
+    assert.ok(mergedGeometry !== null, 'Merged geometry must not be null');
+    assert.ok(combinedAreaSqm > 4000 && combinedAreaSqm < 6000, `Combined area should be ~5122m², got ${combinedAreaSqm}`);
+    assert.ok(combinedPerimeterMeters > 0, 'Combined perimeter must be positive');
+
+    // 2. Test DMS 2015 Bulk Rules (As-Is SR1 vs Proposed MU2)
+    const asIsBulk = calculateScenarioBulk(combinedAreaSqm, 'SR1');
+    assert.equal(asIsBulk.zoningCode, 'SR1');
+    assert.equal(asIsBulk.far, 1.0);
+    assert.equal(asIsBulk.permissibleGlaSqm, combinedAreaSqm);
+
+    const proposedBulk = calculateScenarioBulk(combinedAreaSqm, 'MU2');
+    assert.equal(proposedBulk.zoningCode, 'MU2');
+    assert.equal(proposedBulk.far, 2.5);
+    assert.equal(proposedBulk.permissibleGlaSqm, Math.round(combinedAreaSqm * 2.5));
+
+    // 3. Test scenario comparison delta calculations
+    const delta = computeScenarioComparison(asIsBulk, proposedBulk);
+    assert.equal(delta.glaDeltaSqm, proposedBulk.permissibleGlaSqm - asIsBulk.permissibleGlaSqm);
+    assert.ok(delta.glaPercentageLift > 100, `GLA lift percentage should be >100%, got ${delta.glaPercentageLift}%`);
+    assert.ok(delta.gdvDeltaZar > 0, 'GDV lift must be positive');
+
+    // 4. Test statutory feasibility fallback report
+    const feasibility = await generateStatutoryFeasibility([parcel1, parcel2], asIsBulk, proposedBulk, delta);
+    assert.ok(feasibility.overallFeasibilityScore >= 0 && feasibility.overallFeasibilityScore <= 100);
+    assert.ok(feasibility.statutoryHurdles.length >= 2, 'Must return at least 2 statutory hurdles');
+    assert.ok(feasibility.recommendedMix.length >= 1, 'Must return recommended mix');
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
