@@ -52,6 +52,8 @@
  * ============================================================
  */
 import { spawnSync } from 'node:child_process';
+import { existsSync, unlinkSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { SolarCoverageBoundary } from '../src/types/environmental';
 
@@ -191,12 +193,127 @@ async function describeDataLayers(
   }
 }
 
-function probeRasterTooling(): { gdalTranslate: boolean; rio: boolean; pmtiles: boolean } {
-  const has = (bin: string): boolean => {
-    const r = spawnSync(bin, ['--version'], { stdio: 'ignore' });
+export interface ToolingProbe {
+  gdalTranslate: boolean;
+  rio: boolean;
+  pmtiles: boolean;
+  gdalRasterConvert: boolean;
+}
+
+export function probeRasterTooling(): ToolingProbe {
+  const has = (bin: string, args: string[] = ['--version']): boolean => {
+    const r = spawnSync(bin, args, { stdio: 'ignore' });
     return r.error === undefined && r.status === 0;
   };
-  return { gdalTranslate: has('gdal_translate'), rio: has('rio'), pmtiles: has('pmtiles') };
+
+  const gdalTranslate = has('gdal_translate');
+  const rio = has('rio');
+  const pmtiles = has('pmtiles');
+  const gdalRasterConvert = has('gdal', ['raster', 'convert', '--help']);
+
+  return { gdalTranslate, rio, pmtiles, gdalRasterConvert };
+}
+
+export interface ConvertOptions {
+  tooling?: ToolingProbe;
+  tempMbTilesPath?: string;
+  keepIntermediateMbTiles?: boolean;
+}
+
+/**
+ * Converts a GeoTIFF raster file to PMTiles using available system binaries.
+ * Supported strategies (in preference order):
+ * 1. gdal_translate -of MBTILES in.tif out.mbtiles followed by pmtiles convert out.mbtiles out.pmtiles
+ * 2. rio pmtiles in.tif -o out.pmtiles
+ * 3. gdal raster convert in.tif out.pmtiles
+ *
+ * Cleans up intermediate .mbtiles artifacts after conversion unless keepIntermediateMbTiles is true.
+ * Returns true if conversion succeeded, false if conversion tooling is absent or execution failed.
+ */
+export function convertGeoTiffToPmTiles(
+  inputTifPath: string,
+  outputPmTilesPath: string,
+  options: ConvertOptions = {}
+): boolean {
+  const tooling = options.tooling ?? probeRasterTooling();
+
+  // Strategy 1: gdal_translate + pmtiles CLI
+  if (tooling.gdalTranslate && tooling.pmtiles) {
+    const tempMbTiles = options.tempMbTilesPath || outputPmTilesPath.replace(/\.pmtiles$/i, '.mbtiles');
+    try {
+      console.log(`[solar-bake] converting ${inputTifPath} -> ${tempMbTiles} via gdal_translate...`);
+      const gdalRes = spawnSync('gdal_translate', ['-of', 'MBTILES', inputTifPath, tempMbTiles], {
+        stdio: 'inherit',
+      });
+      if (gdalRes.error || gdalRes.status !== 0) {
+        console.warn(`[solar-bake] gdal_translate failed for ${inputTifPath}`);
+        return false;
+      }
+
+      console.log(`[solar-bake] converting ${tempMbTiles} -> ${outputPmTilesPath} via pmtiles convert...`);
+      const pmtilesRes = spawnSync('pmtiles', ['convert', tempMbTiles, outputPmTilesPath], {
+        stdio: 'inherit',
+      });
+      if (pmtilesRes.error || pmtilesRes.status !== 0) {
+        console.warn(`[solar-bake] pmtiles convert failed for ${tempMbTiles}`);
+        return false;
+      }
+
+      return true;
+    } finally {
+      if (!options.keepIntermediateMbTiles && tempMbTiles && tempMbTiles !== outputPmTilesPath) {
+        if (existsSync(tempMbTiles)) {
+          try {
+            unlinkSync(tempMbTiles);
+          } catch {
+            // Ignore cleanup errors
+          }
+        }
+      }
+    }
+  }
+
+  // Strategy 2: rio pmtiles CLI
+  if (tooling.rio) {
+    try {
+      console.log(`[solar-bake] converting ${inputTifPath} -> ${outputPmTilesPath} via rio pmtiles...`);
+      const rioRes = spawnSync('rio', ['pmtiles', inputTifPath, '-o', outputPmTilesPath], {
+        stdio: 'inherit',
+      });
+      if (rioRes.error || rioRes.status !== 0) {
+        console.warn(`[solar-bake] rio pmtiles failed for ${inputTifPath}`);
+        return false;
+      }
+      return true;
+    } catch {
+      console.warn(`[solar-bake] rio pmtiles exception for ${inputTifPath}`);
+      return false;
+    }
+  }
+
+  // Strategy 3: GDAL direct driver (GDAL 3.8+)
+  if (tooling.gdalRasterConvert) {
+    try {
+      console.log(`[solar-bake] converting ${inputTifPath} -> ${outputPmTilesPath} via gdal raster convert...`);
+      const gdalRes = spawnSync('gdal', ['raster', 'convert', inputTifPath, outputPmTilesPath], {
+        stdio: 'inherit',
+      });
+      if (gdalRes.error || gdalRes.status !== 0) {
+        console.warn(`[solar-bake] gdal raster convert failed for ${inputTifPath}`);
+        return false;
+      }
+      return true;
+    } catch {
+      console.warn(`[solar-bake] gdal raster convert exception for ${inputTifPath}`);
+      return false;
+    }
+  }
+
+  console.warn(
+    `[solar-bake] PMTiles conversion skipped for ${inputTifPath}: required tools missing ` +
+      `(gdal_translate+pmtiles, rio, or gdal CLI)`
+  );
+  return false;
 }
 
 async function main(): Promise<void> {
@@ -233,21 +350,50 @@ async function main(): Promise<void> {
       'Subject to Google Maps Platform Terms of Service.',
   };
 
-  // TODO(PMTiles conversion): after real dataLayers rasters are downloaded,
-  // convert each annualFlux/monthlyFlux/flux GeoTIFF to PMTiles:
-  //   gdal_translate -of MBTiles in.tif out.mbtiles   (or `rio ...`), then
-  //   pmtiles convert out.mbtiles out.pmtiles
-  // (probe with probeRasterTooling(); skip if binaries are absent).
-  //
+  // PMTiles conversion for downloaded dataLayers rasters:
+  const tooling = probeRasterTooling();
+  console.log(
+    `[solar-bake] raster tooling — gdal_translate=${tooling.gdalTranslate}, ` +
+      `rio=${tooling.rio}, pmtiles=${tooling.pmtiles}, gdalRasterConvert=${tooling.gdalRasterConvert}`
+  );
+
+  const solarDataDir = new URL('./output/solar/', import.meta.url);
+  try {
+
+    const dirPath = fileURLToPath(solarDataDir);
+
+    if (existsSync(dirPath)) {
+      const files = readdirSync(dirPath) as string[];
+      const tiffFiles = files.filter((f) => f.endsWith('.tif') || f.endsWith('.tiff'));
+
+      if (tiffFiles.length > 0) {
+        console.log(`[solar-bake] found ${tiffFiles.length} GeoTIFF raster(s) in ${dirPath} for PMTiles conversion`);
+        for (const tifFile of tiffFiles) {
+          const inputPath = `${dirPath}/${tifFile}`;
+          const outputPath = inputPath.replace(/\.tiff?$/i, '.pmtiles');
+          console.log(`[solar-bake] processing GeoTIFF: ${tifFile}`);
+          const success = convertGeoTiffToPmTiles(inputPath, outputPath, { tooling });
+          if (success) {
+            console.log(`[solar-bake] successfully converted ${tifFile} -> ${outputPath}`);
+          } else {
+            console.log(`[solar-bake] skipped or failed PMTiles conversion for ${tifFile}`);
+          }
+        }
+      } else {
+        console.log(`[solar-bake] no .tif rasters found in ${dirPath} to convert`);
+      }
+    } else {
+      console.log(`[solar-bake] solar raster directory ${dirPath} does not exist yet (rasters not downloaded)`);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[solar-bake] error scanning or converting rasters: ${msg}`);
+  }
+
   // TODO(Azure Blob upload): upload the resulting .pmtiles archive to
   //   container `app-uploads`, prefix `tiles/solar/`, via the server-minted
   //   SAS endpoint (POST /api/storage/azure/sas). Keep manifest extent here
   //   in sync with the uploaded PMTiles bounds.
-  const tooling = probeRasterTooling();
-  console.log(
-    `[solar-bake] raster tooling — gdal_translate=${tooling.gdalTranslate}, ` +
-      `rio=${tooling.rio}, pmtiles=${tooling.pmtiles}`
-  );
 
   const outDir = new URL('./output/', import.meta.url);
   const outFile = new URL('solar-coverage-boundary.json', outDir);
@@ -260,7 +406,9 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((err) => {
+if (process.argv[1] && process.argv[1].endsWith("solar-bake.ts")) {
+  main().catch((err) => {
   console.error('[solar-bake] failed:', err instanceof Error ? err.message : err);
   process.exitCode = 1;
-});
+  });
+}
