@@ -25,7 +25,7 @@ All identified vulnerabilities have been classified, documented with file and li
 | **RBAC Privilege-Escalation Paths** | 0 | **PASSED (0 Found / Remediated)** |
 | **API Endpoints Enforcing Auth/Authz** | 100% | **PASSED (100%)** |
 | **Findings Mapped to Files/Lines** | 100% | **PASSED (100%)** |
-| **Automated Security Test Suite** | 100% Pass | **PASSED (25/25 Checks Pass)** |
+| **Automated Security Test Suite** | 100% Pass | **PASSED (28/28 Checks Pass)** |
 
 ---
 
@@ -184,7 +184,7 @@ PASS contract/firestore-field-observations-tenant-scoped
 PASS contract/firestore-property-leads-tenant-scoped
 PASS contract/storage-users-tenant-scoped-read
 
-Security Suite Summary: Passed 25, Failed 0
+Security Suite Summary: Passed 28, Failed 0
 ```
 
 ```bash

@@ -136,13 +136,19 @@ All security invariants and regression checks were executed and verified passing
    - `contract/firestore-field-observations-tenant-scoped`: **PASS**
    - `contract/firestore-property-leads-tenant-scoped`: **PASS**
    - `contract/storage-users-tenant-scoped-read`: **PASS**
-   - Total Passed: **25**, Failed: **0**
+   - Total Passed: **28**, Failed: **0**
 
 2. **Quality Regression Test Suite**:
    ```bash
    pnpm run test:quality
    ```
    - Total Passed: **40**, Failed: **0**
+
+3. **Security Guardrails Test Suite**:
+   ```bash
+   pnpm exec tsx scripts/security-guardrails.test.ts
+   ```
+   - Total Passed: **17**, Failed: **0**
 
 ---
 
