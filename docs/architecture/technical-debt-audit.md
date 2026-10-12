@@ -9,7 +9,7 @@
  *   - Quantify performance bottlenecks, bundle sizes, and architectural risks.
  *   - Identify dead code candidates, unused dependencies, and duplicate exports.
  *   - Report documentation drift against live code contracts.
- *   - Categorize accessibility findings by WCAG 2.1 severity.
+ *   - Categorize accessibility findings by WCAG 2.1 AA severity.
  *   - Score technical debt using Business Impact × Remediation Effort matrix.
  *   - Deliver actionable Top 10 Debt-Reduction Opportunities.
  * ============================================================
@@ -30,7 +30,7 @@ This document provides a systematic, data-driven audit of technical debt, dead c
 
 All findings are evaluated using a standardized **Business Impact (1–5) × Remediation Effort (1–5)** scoring framework to establish the **Top 10 Debt-Reduction Opportunities** and track remediation progress across engineering sprints.
 
-Recent Engineering Accomplishments integrated into this audit:
+### Recent Engineering Accomplishments Integrated:
 - **P0 Enhanced Search Autocomplete**: Sub-16ms query relevance ranking, synthetic SG26 cadastral parsing, zoning badges, and suburb tags in `OmniSearchPalette.tsx`.
 - **P0 Flood Risk Surface Visibility**: `evaluateFloodAndWaterTableRisk` service engine and `FloodWaterTableRiskCard` wired across `EnvironmentTab.tsx`, `ZoningTab.tsx`, and `RightDetailDrawer.tsx`.
 - **P1 Unified Right Context Rail**: `MapRightRail.tsx` consolidated floating GIS agent and market chat overlays into an accessible, tabbed container.
@@ -44,10 +44,10 @@ Recent Engineering Accomplishments integrated into this audit:
 
 | Item Category | Target File(s) / Path(s) | Impact / Risk | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Unused NPM Dependency** | `@google/generative-ai@^0.24.1` in `package.json` & `functions/package.json` | 0 imports in `src/` and `server.ts`; obsolete legacy package superseded by `@google/genai@^2.24.0` | Remove `@google/generative-ai` from `package.json` and `functions/package.json`. | Quick Win (P0) |
-| **Root Scratch Scripts & Assets** | Scratch scripts and obsolete root test files (`replace.js`, `test_endpoints.cjs`, `temp_fix.py`, etc.) | Increases clone size, clutters repo root, confuses automated tooling | Archived in `scripts/archive/`; root is clean (`eslint.config.js`, `eslint.config.ts`, `playwright.config.ts`, `server.ts`, `vite.config.ts`). | **RESOLVED** |
-| **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer | Prune unused enum values or consolidate into `src/types/evidence.ts`. | Documented Candidate |
-| **Duplicate Component Exports** | Duplicate `default` and named exports across 23 component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`) | Minor bundle export overhead and import inconsistency | Standardize on named exports across `src/components/`. | In Progress |
+| **Unused NPM Dependency** | `@google/generative-ai@^0.24.1` in `package.json` & `functions/package.json` | 0 imports in `src/` and `server.ts`; obsolete legacy package superseded by `@google/genai@^2.24.0`. | Remove `@google/generative-ai` from `package.json` and `functions/package.json`. | Quick Win (P0) |
+| **Root Scratch Scripts & Assets** | Scratch scripts and obsolete root test files (`replace.js`, `test_endpoints.cjs`, `temp_fix.py`, etc.) | Increases clone size, clutters repo root, confuses automated tooling. | Archived in `scripts/archive/`; root is clean (`eslint.config.js`, `eslint.config.ts`, `playwright.config.ts`, `server.ts`, `vite.config.ts`). | **RESOLVED** |
+| **Unused Enum Members** | `EvidenceOrigin` and `EvidenceResultType` in `src/types/evidence-model.ts` | Discrepancy flagged by Knip analyzer (e.g. `ValuationService`, `ZoningService`, `Rate`, `Buffer`, `Risk`, `Zoning`). | Prune unused enum values or consolidate into `src/types/evidence.ts`. | Documented Candidate |
+| **Duplicate Component Exports** | Duplicate `default` and named exports across 23 component files (e.g., `AiProviderBadge`, `RBACGuard`, `KanbanBoard`, `LiveMvpGisCard`, `Map3DPage`, `PlanningPage`, `SuburbScanLayer`, `LandingMiniMap`) | Minor bundle export overhead and import inconsistency. | Standardize on named exports across `src/components/` and `src/pages/`. | In Progress |
 
 ---
 
@@ -69,18 +69,18 @@ Recent Engineering Accomplishments integrated into this audit:
 *   **Cause:** `esbuild server.ts --bundle --platform=node` bundles Node dependencies inline into a single CJS file without externalizing heavy modules (`@google/genai`, `@azure/storage-blob`, `drizzle-orm`, `pg`, `firebase-admin`).
 *   **Target:** Externalize heavy Node packages (`--external:@google/genai`, `--external:@azure/storage-blob`, `--external:drizzle-orm`, `--external:pg`, `--external:firebase-admin`), shrinking build artifact size to < 2 MB and accelerating deployment container spin-up.
 
-### B. Client Bundle Chunks (`pnpm run build`)
-Analysis of production Vite client assets build output:
+### B. Client Bundle Chunks (`pnpm run build` Output)
+Quantified analysis of production Vite client assets build output:
 
 | Chunk / Asset Name | Size (Uncompressed) | Gzipped Size | Description & Bottleneck Risk |
 | :--- | :--- | :--- | :--- |
 | **`vendor-gis`** | **1,072.77 kB** | 293.39 kB | MapLibre GL, Deck.gl, ArcGIS REST wrappers. Heavy initial loading cost for WebGIS map pages. |
 | **`vendor-firebase`** | **635.75 kB** | 194.58 kB | Firebase Auth & Firestore SDKs. Essential for real-time state & auth. |
 | **`vendor-pdf`** | **433.11 kB** | 180.30 kB | Client PDF generation engine statically imported in `pdfGenerator.ts`. Top candidate for dynamic `import()`. |
-| **`MapPage`** | **367.11 kB** | 101.11 kB | Main interactive WebGIS route container chunk. Lazy-loaded via React Suspense. |
 | **`vendor-turf`** | **371.84 kB** | 95.32 kB | Turf.js spatial calculation functions (modular `@turf/*` refactor ongoing). |
+| **`MapPage`** | **367.13 kB** | 101.09 kB | Main interactive WebGIS route container chunk. Lazy-loaded via React Suspense. |
 | **`vendor-ui`** | **352.05 kB** | 114.57 kB | Radix UI primitives and shared UI widgets. |
-| **`RightDetailDrawer`** | **308.67 kB** | 69.17 kB | Decomposed into lazy tab components; market and comparables tabs load dynamically. |
+| **`RightDetailDrawer`** | **308.65 kB** | 69.16 kB | Decomposed into lazy tab components; market and comparables tabs load dynamically. |
 
 ---
 
@@ -101,7 +101,7 @@ Analysis of production Vite client assets build output:
 | Finding Category | Affected Locations | Risk & Impact | Remediation Action | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **Hardcoded Municipal Rate Factors** | `/api/planning/*` routes in `server.ts` (lines 6399, 6472, 6712, 6795, 6878) and `LiveMvpGisCard.tsx` (lines 105, 121, 137) | Divergence risk against CoCT statutory rate updates. Violates AGENTS.md §5 mandate ("always delegate to `coctFY2025()`"). | Replace inline rate factor ratios (`0.0126 : 0.0063`) with canonical `coctFY2025()` function calls. | Documented Debt |
-| **Explicit `any` Type Annotations** | ESLint warnings reported across services, types, and utility files (e.g., `SpatialComputationService.ts`, `SpatialAnalysisBus.ts`, `vectorTiles.ts`). | Weakens TypeScript type safety and compile-time contract guarantees. | Replace `any` annotations with strong domain types from `src/types/domain.ts` and `src/types/spatial.ts`. | Ongoing |
+| **Explicit `any` Type Annotations** | 877 ESLint warnings reported across services, types, and utility files (e.g., `SpatialComputationService.ts`, `SpatialAnalysisBus.ts`, `vectorTiles.ts`). | Weakens TypeScript type safety and compile-time contract guarantees. | Replace `any` annotations with strong domain types from `src/types/domain.ts` and `src/types/spatial.ts`. | Ongoing |
 | **`import.meta` CJS Build Warnings** | `src/lib/firebase.ts:73` and `src/lib/adminEmails.ts:24` | `esbuild server.ts --bundle --format=cjs` outputs warnings because `import.meta` is empty in CJS output format. | Refactor environment access helpers to check `typeof process !== 'undefined'` or safe environment getters. | Planned |
 
 ---
@@ -182,7 +182,7 @@ Analysis of production Vite client assets build output:
 ### Opportunity 9: Systematically Reduce `@typescript-eslint/no-explicit-any` Warnings
 *   **Category:** Code Quality / Type Safety
 *   **Impact:** 3 | **Effort:** 3 | **Score:** 9
-*   **Description:** Explicit `any` warnings exist across spatial computation services, API routes, and admin UI components.
+*   **Description:** Explicit `any` warnings (877) exist across spatial computation services, API routes, and admin UI components.
 *   **Remediation Steps:** Replace `any` usages in `SpatialComputationService`, `SpatialAnalysisBus`, and `vectorTiles.ts` with strong domain types from `src/types/domain.ts` and `src/types/spatial.ts`.
 
 ### Opportunity 10: Standardize Export Conventions & Remove Duplicate Exports
