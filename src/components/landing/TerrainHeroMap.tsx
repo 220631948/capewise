@@ -9,7 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Initialize and manage one MapLibre GL map instance
- *   - Render layer stack: Esri dark raster, hillshade, buildings,
+ *   - Render layer stack: Esri dark raster, buildings,
  *     parcels, analysis rings, data flows, and labels
  *   - Expose HeroCanvasBridge imperative API via forwardRef
  *   - Animate camera choreography on viewport intersection
@@ -28,7 +28,7 @@
  *   - IntersectionObserver for camera/loop lifecycle
  *
  * DEPENDENCIES:
- *   - maplibre-gl ^6.6.0
+ *   - maplibre-gl ^6.11.2 (declare the installed range, never a stale one)
  *   - motion/react (~12.x, for motion.div wrapper)
  *   - heroCanvasTypes.ts, heroSceneData.ts, heroInspectPoints.ts
  *
@@ -43,7 +43,6 @@
  *   - Replaces prior dual-canvas WebGL hero architecture
  *   - All coords EPSG:4326 [lng, lat]; isValidLngLat guards enforced
  *   - OpenFreeMap buildings wrapped in defensive try/catch (type gap)
- *   - setTerrain guarded with @ts-expect-error for MapLibre v6 type gap
  *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
  *     + pmtiles protocol init in this lazy chunk (entry is config-free).
  *   - 2026-10-07 PERF-021: the map container class is `absolute!` (important) because MapLibre
@@ -76,9 +75,25 @@
  *     nothing for the style's own layers during the mount pass (ab29/ab35 both saw all six still `(unset)`
  *     at rest), so one apply after the ready body is what makes a click that landed earlier stick.
  *
+ *   - 2026-10-09 LANDING-P0 terrain removal: the `demotiles-terrain` `raster-dem` source pointed its
+ *     `tiles:` array at `terrain-tiles/tiles.json` — a TileJSON metadata document, not a tile URL template —
+ *     so every "tile" was a JSON body MapLibre tried to decode as an image. Measured on the deployed origin:
+ *     33–34 `InvalidStateError: The source image could not be decoded` per desktop/tablet load with ZERO 4xx/5xx
+ *     responses (i.e. not an availability problem, contradicting the 404 framing in docs/performance/06
+ *     PERF-025). The source, its dependent `hillshade` layer and the `setTerrain` call are removed; the hero is
+ *     a flat-tiled basemap with OpenFreeMap extrusions and is now described that way in copy. `INITIAL_CAMERA.pitch`
+ *     is 60 because MapLibre clamps the previous 62 anyway — the code now says what the engine does.
+ *     Attribution: `attributionControl: false` hid every credit while the hero fetches Esri rasters and
+ *     OSM-derived OpenFreeMap buildings; the control is now enabled (compact) and the buildings source declares
+ *     its own attribution. Whether this satisfies each upstream licence is a policy question, not settled here.
+ *     Parcel fills previously matched on `residential|business|industrial` while `heroSceneData` emits CoCT-style
+ *     `MU|GB1|GR1|SR2|GN1` codes, so every parcel fell through to the grey default and the "Zoning Coverage"
+ *     story was visually absent. The match expression now keys the real fixture codes.
+ *
  * AI AGENT NOTES:
  *   - EPSG:4326 invariant: reject [0,0] via isValidLngLat
- *   - setTerrain not in MapLibre v6 types; use @ts-expect-error
+ *   - Do not re-add a `raster-dem` source without a tile URL TEMPLATE (…/{z}/{x}/{y}.terrain) or a `url:`
+ *     TileJSON. `tiles:` expects images; feeding it a TileJSON document reproduces the decode-error loop.
  *   - motion imported from motion/react, not framer-motion
  *   - Do not drop the `!` from `absolute!` on the map container — see PERF-021 in CHANGE NOTES.
  *   - Do not re-gate hero behaviour on `map.on('load')` or `isStyleLoaded()`: for this style neither is
@@ -132,9 +147,11 @@ const CAMERA_START_DELAY_MS = 1200;
 const RAF_FRAME_INTERVAL = 16;
 
 const ZONING_COLOR: Record<string, string> = {
-  residential: '#3b82f6',
-  business: '#f59e0b',
-  industrial: '#ef4444',
+  MU: '#f59e0b',
+  GB1: '#22c55e',
+  GR1: '#84cc16',
+  SR2: '#3b82f6',
+  GN1: '#14b8a6',
 };
 const ZONING_DEFAULT_COLOR = '#94a3b8';
 
@@ -151,7 +168,7 @@ const INITIAL_CAMERA = {
   lng: 18.4241,
   lat: -33.82,
   zoom: 10.8,
-  pitch: 62,
+  pitch: 60,
   bearing: -18,
 };
 const SETTLE_CAMERA = {
@@ -367,14 +384,10 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
               tileSize: 256,
               attribution: 'Esri Dark Gray Reference',
             },
-            'demotiles-terrain': {
-              type: 'raster-dem',
-              tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json'],
-              tileSize: 256,
-            },
             'openfreemap-buildings': {
               type: 'vector',
               url: 'https://tiles.openfreemap.org/planet',
+              attribution: 'Buildings © OpenStreetMap contributors via OpenFreeMap',
             },
             'hero-parcels': {
               type: 'geojson',
@@ -391,17 +404,6 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
               type: 'raster',
               source: 'esri-dark-gray',
               paint: { 'raster-opacity': 0.85 },
-            },
-            {
-              id: 'hillshade',
-              type: 'hillshade',
-              source: 'demotiles-terrain',
-              paint: {
-                'hillshade-exaggeration': 0.6,
-                'hillshade-shadow-color': '#000000',
-                'hillshade-highlight-color': '#ffffff',
-                'hillshade-accent-color': '#000000',
-              },
             },
             {
               id: 'hero-buildings-fill',
@@ -424,9 +426,11 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
                 'fill-color': [
                   'match',
                   ['get', 'zoning'],
-                  'residential', ZONING_COLOR.residential,
-                  'business', ZONING_COLOR.business,
-                  'industrial', ZONING_COLOR.industrial,
+                  'MU', ZONING_COLOR.MU,
+                  'GB1', ZONING_COLOR.GB1,
+                  'GR1', ZONING_COLOR.GR1,
+                  'SR2', ZONING_COLOR.SR2,
+                  'GN1', ZONING_COLOR.GN1,
                   ZONING_DEFAULT_COLOR,
                 ],
                 'fill-opacity': 0.35,
@@ -465,7 +469,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         zoom: INITIAL_CAMERA.zoom,
         pitch: INITIAL_CAMERA.pitch,
         bearing: INITIAL_CAMERA.bearing,
-        attributionControl: false,
+        attributionControl: { compact: true },
       });
 
       // a11y: decorative WebGL hero canvas inside aria-hidden container must not be focusable
@@ -485,15 +489,6 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         map.off('load', runReadySideEffects);
         map.off('styledata', runReadySideEffects);
         map.off('sourcedata', runReadySideEffects);
-
-        try {
-          map.setTerrain({
-            source: 'demotiles-terrain',
-            exaggeration: 0.8,
-          });
-        } catch (_e) {
-          // terrain type gap: MapLibre v6 type definitions incomplete
-        }
 
         if (heroSceneData.rings) {
           setAnalysisRing(heroSceneData.rings);

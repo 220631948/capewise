@@ -14,8 +14,8 @@
  *   - Provide EPSG:4326 validation helper (null-island + range guards)
  *
  * ARCHITECTURE ROLE:
- *   Shared data atom consumed by HeroMap (interactive), HeroSceneFallback
- *   (static), and HeroSection (none currently — reserved).
+ *   Shared data atom consumed by TerrainHeroMap (interactive), ReducedMotionFallback
+ *   (static) and HeroSection (chips and inspect card).
  *
  * KEY ELEMENTS:
  *   - HeroInspectPoint interface
@@ -37,8 +37,9 @@
  *
  * AI AGENT NOTES:
  *   - All coordinates EPSG:4326 [lng, lat]; guards per AGENTS.md Sec.2.
- *   - Keep copy consistent with LiveMvpGisCard fixtures (GV2025 roll,
- *     MPBL C3 observatory, CoCT FY2025 rate factors).
+ *   - These are curated illustrative fixtures, not a municipal feed. Do not restore
+ *     roll/cycle labels (GV2025) or statutory rate figures here — AGENTS.md §5 keeps
+ *     rate factors inside SpatialComputationService via coctFY2025().
  * ============================================================
  */
 
@@ -70,13 +71,13 @@ export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [
     zoom: 14.5,
     pitch: 60,
     bearing: -30,
-    heading: "Cape Town CBD — Statutory Valuation Core",
+    heading: "Cape Town CBD — Valuation Density",
     body:
-      "Highest-density GV2025 roll assessment cluster. CapeWise reconciles " +
-      "zoning, erf extent, and the FY2025 residential/commercial rate factors " +
-      "band by band against Surveyor-General cadastral boundaries.",
+      "Densest assessment cluster in the demonstration dataset. CapeWise lines up zoning, " +
+      "erf extent and municipal rate factors band by band, and states which source each " +
+      "figure came from so you can check it.",
     stat: "FY2025",
-    statLabel: "res. 0.0063 / comm. 0.0126 rate-in-the-rand applied per band",
+    statLabel: "rate factors computed from this product's FY2025 band table — advisory",
   },
   {
     id: "khayelitsha-corridor",
@@ -85,13 +86,13 @@ export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [
     zoom: 12.5,
     pitch: 55,
     bearing: 15,
-    heading: "Khayelitsha — C3 Service-Delivery Corridor",
+    heading: "Khayelitsha — Service-Delivery Corridor",
     body:
-      "MPBL Municipal Observatory hot zone. Service-request failure clusters " +
-      "are spatially binned and surfaced alongside valuation growth pressure, " +
-      "so planners see maintenance debt before it prices in.",
+      "Service-request hotspots are spatially binned alongside valuation growth pressure so " +
+      "maintenance debt is visible before it prices in. In this demonstration the hotspot " +
+      "points are sample data, not a live CoCT feed.",
     stat: "C3",
-    statLabel: "live service-request hotspot layer in the Planning Observatory",
+    statLabel: "sample hotspot layer · not live service data",
   },
   {
     id: "coastal-belt",
@@ -102,10 +103,10 @@ export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [
     bearing: -75,
     heading: "Coastal Belt — Zoning & Single-Residential Coverage",
     body:
-      "SR1-dominated littoral with flood and setback overlays. CapeWise " +
-      "pre-screens scheme rules per erf before valuation, so a single parcel " +
-      "query returns zoning feasibility and statutory rates together.",
+      "SR1-dominated littoral with flood and setback overlays. CapeWise surfaces scheme rules " +
+      "and rate estimates for one parcel in a single query. Overlays here are illustrative — " +
+      "confirm rights and constraints with the City's scheme.",
     stat: "SR1",
-    statLabel: "single-residential zoning dominant across the coastal belt",
+    statLabel: "illustrative zoning overlay · verify rights with CoCT",
   },
 ];
