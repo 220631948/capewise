@@ -1358,7 +1358,7 @@ verification tail (commands actually run + result, or an explicit "NOT RUN: reas
 
 ### OPT-053 · Stop the workstation health probe from running on routes that render no consumer of it
 
-**P3** · **S** · **Not started** · owns **PERF-023** · added 2026-10-08 from the `02` §4 per-host recompute
+**P3** · **S** · **VALIDATED 2026-10-09 (all five DoD items met with measured numbers)** · owns **PERF-023** · added 2026-10-08 from the `02` §4 per-host recompute
 
 **Problem** Every anonymous load of the marketing and auth pages issues three health requests — two to
 `services6.arcgis.com` and one to `/api/health` — for a state tree nothing on those pages reads. The set is then
@@ -1417,11 +1417,54 @@ every `/app/*` route behaviour is unchanged.
   (d) gates green; (e) `02` §4 and `06` §PERF-023 updated with the measured numbers, not with this paragraph's
   predictions.
 
+**Result (2026-10-09) — shipped and measured. One file changed: `src/contexts/ConnectionHealthContext.tsx`.**
+
+Same-build A/B: two `vite build` outputs from the same working tree (one before the edit, one after), each served by
+`vite preview` on its own port and driven by `artifacts/probe/opt053-services6-probe.mjs` (Playwright + system Chrome,
+request listener, 14 s settle, 25 s after the in-app navigation). Request counts are load-insensitive, so they are
+reportable on this shared host; **no timing figure is claimed anywhere in this result.**
+
+| Route (device) | `services6.arcgis.com` before → after | `/api/health` before → after |
+|---|---|---|
+| `/` (desktop) | 2 → **0** | 1 → **0** |
+| `/` (mobile) | 2 → **0** | 1 → **0** |
+| `/sign-in` (desktop) | 2 → **0** | 1 → **0** |
+| `/sources` (desktop) | 2 → **2** (unchanged; consumers present) | 1 → **1** |
+| `/app/map` (desktop) | 2 → **2** (unchanged) | 1 → **1** |
+
+(a) met, (b) met, and (c) met in the stronger form: on the fixed build landing on `/` issues **0**, then the same
+browser context clicking through to `/app/map` issues **2** — the probe re-arms on consumer mount, and the `/app/map`
+chrome was confirmed mounted (`hasStatusBadge: true`, `hasBanner: true`). On the pre-fix build the identical
+navigation issued **2 then 0**: it reused the landing probe's answer and refreshed nothing. The change therefore
+removes waste *and* improves freshness, which is the opposite of a deferred-interaction trade.
+
+**The first implementation was wrong and the A/B caught it.** Making the scheduling effect depend on the raw
+subscriber **count** re-armed it on every additional consumer mount: `/sources` measured **4 requests / 2 probes**
+instead of 2/1 — a 2× regression on the very route this task exists to protect. The cleanup did cancel the pending
+`requestIdleCallback`, but the re-arm scheduled a second `checkAllServices()` that fired in a later idle window.
+Fixed by depending on the **transition** (`hasConsumers = consumerCount > 0`), so 1→2 does not re-run and 0→1 does.
+The table above is the corrected build; the 4-request intermediate is recorded rather than deleted, because "the
+obvious implementation of this plan doubled the traffic on `/sources`" is the load-bearing fact for whoever touches
+this provider next.
+
+**Prohibited fix honoured.** The provider stayed at `App.tsx:195`; the `AppLayout` relocation was never attempted,
+and the reason is now written into the file's AI AGENT NOTES (public `/sources` routes consume it, and
+`useConnectionHealth()` throws without a provider → white screen on an indexable page).
+
+**Not done / not claimed.** No `perf-matrix` Lighthouse run for this task — the metric that moved is a request count,
+and adding a contaminated timing row to `10` would be noise (recorded there as a deliberate absence). `/sign-up` and
+`/register-tenant` were not probed directly; they are inferred from `/sign-in` being the same kind of route (public,
+no consumer) — stated as inference, not measurement. The deployed origin still serves the unfixed bundle; no deploy
+was authorised.
+
+**Gates on the final tree:** `tsc --noEmit` 0 · `eslint "src/" --quiet` 0 · `npm run test:quality`
+`SUMMARY passed=40 failed=0` · `npm run security:scan` "no leaks found" · `vite build` 0 · `git diff --check` clean.
+
 ---
 
 ### OPT-054 · Register the workstation basemap host, and fix the preconnect list's inverted priority
 
-**P2** · **XS** · **Not started** · owns **PERF-024** · added 2026-10-08 from the same per-host recompute
+**P2** · **XS** · **VALIDATED 2026-10-09 (both halves; timing claim deliberately withheld)** · owns **PERF-024** · added 2026-10-08 from the same per-host recompute
 
 **Problem** Two separable things surfaced together, and only one of them is a code change:
 
@@ -1480,6 +1523,58 @@ both `server.arcgisonline.com` and `services.arcgisonline.com` separately; (d) a
 its denominator and its repeatability, or explicitly withheld.
 
 **Priority** P2 · **Complexity** XS
+
+**Result (2026-10-09) — both halves shipped; the timing claim is withheld, not measured.**
+
+Step 0 (attribution) did not just answer the licensing question, it **found a defect**, and it is now **PERF-030**:
+`/app/map` renders **no provider attribution at all** while loading Esri raster tiles. MapLibre's own class names
+prove it — the control is present but carries `maplibregl-attrib-empty`, its inner `<div>` is empty, and a
+whole-document `innerText` scan finds **0** occurrences of Esri / Maxar / Earthstar / OpenStreetMap / CARTO /
+MapLibre. Root cause is *not* the control: `MapPage.tsx:6086` mounts a working `<AttributionControl>`, but the
+Esri `<Source>` declarations at `:4776-4803` and `:4806-4812` **omit `attribution`**, so no control could ever
+render it. Fix = supply the attribution; the control then switches to `maplibregl-compact-show` and renders
+`© Esri, Maxar, Earthstar Geographics` (verified in a production build, guest origin, canvas 1051×804).
+`terrain` is credited to `© OpenTopoMap (CC-BY-SA)` — crediting Esri for OpenTopoMap tiles would have been a
+second wrong-attribution bug. `/app/map3d` is **auth-gated** (`App.tsx:239`, verified: it redirects to `/sign-in`
+on both deployed and localhost), so its runtime state is **UNVERIFIED** and stays blocked on `OPT-003`; only the
+code fact is recorded (`Map3DPage.tsx:251` sets Esri credit; the second, also-Esri source at `:255-259` does not).
+
+**The fix initially caused an accessibility regression, and the regression rule caught it.** With attribution
+present, the compact toggle `<summary>` became a real target and axe reported **`target-size` (serious,
+WCAG 2.5.8)** — `/app/map` desktop read **2 rules / 3 nodes, `target-size (serious) ×1 — summary`** (`.qa/opt054/a11y-ts.log`), against
+the artifact committed **before** this task on the same route: **0 rules / 0 nodes**. (The other 2 nodes in that run
+are `focus-order-semantics (minor)`, which that invocation did not forbid — the forbidden count was 1.) The reason is invisible to a code
+read: the element measures 44×44 with `min-height: 44px`, so it *looks* compliant, but its `<details>` parent is
+only 24 px tall, so axe scored the **unobscured** area as **44×7 with a 2 px safe distance**. Fixed by
+`compact={false}` in both surfaces (`MapPage.tsx:6089`, `MapCanvasZone.tsx:284`): no toggle exists to be too
+small, and the credit is now permanently visible rather than collapsible — better for the licence as well as for
+WCAG. Verified in the two post-fix gate runs (`.qa/opt054/a11y-full.log`, `a11y-final.log`): `target-size` **gone**;
+desktop **2 rules / 3 nodes** = `color-contrast (serious) ×1` (A11Y-022, not this change) +
+`focus-order-semantics (minor) ×2`; mobile **0 rules / 0 nodes**. `tsc --noEmit` 0, `eslint src/ --quiet` 0, build 0.
+
+**One thing found that is NOT mine, stated so it isn't buried:** the same run then showed
+`color-contrast (serious)` on the "Cached Geospatial Mode (Offline)" badge (`.bg-rose-50 > .sm\:inline`). It is
+not caused by this change — the badge **does not exist on the deployed origin at all** (`querySelectorAll
+('[class*="bg-rose-50"]').length`: deployed 0, local 2), it lives in a file this task never opened, and the
+overlap hypothesis was tested and rejected (attribution y=778, badge y=9.5, intersection null at both
+viewports). It renders only in the offline state localhost enters. **Corrected the same day by direct measurement** (six axe
+reads of that one node): the colour pair is fine — `animation: none` gives **5.49:1**, an AA pass — and
+`animate-pulse` (`opacity` min measured 0.5) is what drags it to **2.64 / 2.67 / 3.83:1** mid-cycle. So the defect is
+an opacity animation on a text-bearing container, not a token choice, and any contrast gate must freeze the
+animation first or it can pass by luck. Full write-up: `03` §14. Filed as `A11Y-022` rather than absorbed into this
+task; **no owner, unfixed.**
+
+Step 1 shipped as written, and its premise was re-verified from archived evidence rather than from prose:
+`lh-page-001-desktop.json` → `server.arcgisonline.com` **156 requests** (single run, not an aggregate),
+`lh-page-001-mobile.json` → **0** (the map never mounts on mobile), and `lh-page-008-*` shows `/app/map` uses
+the already-preconnected `services.` host (48 desktop / 16 mobile). So the missing hint helps `/` only.
+**Timing effect: NOT MEASURED, deliberately withheld** — concurrent Lighthouse agents are running on this shared
+host, so `perf-matrix` first-request timings would be untrustworthy under the standing `PERF-000` caveat, and
+`OPT-004`'s quiet-host baseline has not landed. DoD (a)(b)(c) met, (d) met by withholding. **(c) was already satisfied before this task shipped**: `07` §2 carries a
+"Third-party tile payload, **named per host**" row (added 2026-10-08) that lists `server.arcgisonline.com`
+156 req / 384 kB and `services.arcgisonline.com` 48 req / 536 kB desktop + 16 / 201 kB mobile as separate lines, so
+the vendor-rollup blind spot Step 2 was written to close is closed and no `07` edit was needed. Reading the plan's
+own DoD against the file rather than from memory is what turned up the fact.
 
 ---
 
@@ -1548,7 +1643,9 @@ a visible defect into an invisible one and is exactly the "make Lighthouse happi
 
 ### OPT-056 · Attribute and close `/sources/:sourceId` mobile CLS 0.096 (PERF-026)
 
-**Priority** P2 · **Complexity** S (then XS–S) · **Status** Not started · **Owns** PERF-026
+**Priority** P2 · **Complexity** S · **Status** **VALIDATED 2026-10-09** (all five DoD items met with measured
+numbers — Result block below) · **Owns** PERF-026, and closed two accessibility defects found by its own retest gate
+(`03` A11Y-023)
 
 **Problem.** `/sources/C0160000000000` measures CLS **0.0964 mobile** (range 0.0964–0.0969 across runs) and
 **0.0471 desktop** — four thousandths inside the "poor" boundary on an indexable detail route that has never had a
@@ -1558,19 +1655,29 @@ baseline row.
 `.qa/baseline-v2-evidence/full/baseline-v2/PAGE-007-*.json`. Notable: this is the *most stable* timing-class number in
 the entire matrix, which is why it is quotable when almost nothing else in the same run is.
 
-**Root cause.** **UNKNOWN, and deliberately so.** Every PAGE-007 report carries `shiftElements: []` despite a 0.096
-CLS — the harness is not capturing shift attribution for this row. `06` PERF-026 refuses to name a cause; the nearest
-analogue (PERF-021, lazy CSS flipping a container into flow) is a class match, not a diagnosis, and PERF-022 is the
-house example of a plausible diagnosis that did not survive measurement.
+**Root cause.** **Was UNKNOWN, and was written here as unknown rather than guessed; now attributed by measurement.**
+Every PAGE-007 report carried `shiftElements: []` despite a 0.096 CLS — the harness was not capturing shift
+attribution for this row. The nearest analogue (PERF-021, lazy CSS flipping a container into flow) was a class match,
+not a diagnosis, and PERF-022 is the house example of a plausible diagnosis that did not survive measurement. The
+measured answer, which the guessed "async record content reflows the card" is **not**: the site `footer` is displaced
+363.6 px **twice**, because the route commits its 915 px terminal not-found shell before its 551.4 px loading
+placeholder (`isLoading` initialises `false`, `src/hooks/useSourceCatalog.ts:292`). See `06` PERF-026 for the
+frame-rate table.
 
-- [ ] **Step 1 — harness: capture shift attribution.** Make `scripts/qa/perf-matrix.mjs` populate `shiftElements`
-  from the `layout-shifts`/`layout-shift-elements` audit details for every row, and prove it by re-running PAGE-007
-  mobile once and getting a **non-empty** list on a row whose CLS is 0.096. Tooling-only change; documented here
-  because diagnostic configuration changes must not travel silently.
-- [ ] **Step 2 — attribute.** Run the existing `.qa/cls-attrib.mjs` / `.qa/cls-cause.mjs` pair (the tooling that
-  closed PERF-021) against that route and write the shifting node + the reason into `06` PERF-026.
-- [ ] **Step 3 — reserve layout for the identified node** in `src/pages/SourceDetailPage.tsx` (or wherever the node
-  lives), smallest change only, then re-measure 3 runs.
+- [x] **Step 1 — harness: capture shift attribution.** `scripts/qa/perf-matrix.mjs` now populates `shiftElements` from
+  the `layout-shifts`/`layout-shift-elements` audit details for every row (the field shipped under OPT-004's harness
+  work). **Proven on this route, not asserted:** the OPT-056 A/B runs record the shifting node by name —
+  `.qa/opt056/lh/full/opt056/OPT056-BEFORE-mobile-1.json` →
+  `{"node": "CAPEWISE SPATIAL NODE • CITY OF CAPE TOWN…", "score": 0.09640}` and the same node at 0.04707 desktop.
+- [x] **Step 2 — attribute.** The `.qa/cls-attrib.mjs` / `.qa/cls-cause.mjs` pair could not close this on its own —
+  what worked was a purpose-built frame-rate probe (`.qa/opt056/cls-ab.mjs`, rAF sampling of `<main>` height, the
+  footer rect and the `layout-shift` source list at once). Shifting node + reason written into `06` PERF-026.
+  **A step-2 lesson worth keeping:** the 1-second-grid diagnostic (`diag.mjs`) reported the placeholder arriving
+  *first* and the not-found shell *second*; the frame-rate trace showed the opposite order (shell at 303.3 ms,
+  placeholder at 304.7 ms). A sampler coarser than the transition invents a causal story.
+- [x] **Step 3 — reserve layout for the identified node** in `src/pages/SourceDetailPage.tsx`: the in-flight
+  placeholder and the settled not-found state now render into **one** reserved `min-h-screen` shell instead of two
+  sibling branches with different heights. Measured, 3 agreeing runs (see Result).
 
 **Regression risks.** **SEO first:** this is an indexable public page in the sitemap, so a reserved-height container
 must not clip the record content or leave a skeleton that never swaps — verify the rendered text is still present in a
@@ -1580,6 +1687,36 @@ data-loaded state, so measure the list route again too, to prove the sibling was
 **DoD.** (a) `shiftElements` non-empty for PAGE-007; (b) PERF-026's "root cause" line replaced with a node + reason;
 (c) mobile CLS ≤ 0.05 with 3 agreeing runs; (d) `/sources` list-route CLS unchanged; (e) the detail page's record
 content still present and readable in a real browser at mobile width.
+
+**Result — VALIDATED 2026-10-09, all five DoD items met with numbers.**
+
+| DoD | Met? | Measured |
+|---|---|---|
+| (a) `shiftElements` non-empty for PAGE-007 | **yes** | BEFORE names the footer at 0.09640 mobile / 0.04707 desktop; AFTER mobile run 2 records `shiftElements: []` with CLS **0** |
+| (b) root cause = node + reason | **yes** | `footer` displaced 363.6 px twice; reason is the 915 px not-found shell committing before the 551.4 px placeholder (`useSourceCatalog.ts:292`) |
+| (c) mobile CLS ≤ 0.05, 3 agreeing runs | **yes** | 0.00476 / 0.00476 / 0.00485 (from 0.19352) — −97.5 %; desktop 0.00116 / 0.00120 / 0.00124 (from 0.05937) |
+| (d) `/sources` list route unchanged | **yes** | 0.01254 mobile / 0.00132 desktop before and after, identical to five decimals; seeded detail branch 0.00052 → 0.00052 |
+| (e) record content still rendered in a real browser | **yes** | seeded detail byte-identical: h1 "City of Cape Town Open Data Portal", innerText 1,028 chars, 11 links; mobile-width screenshots compared side by side (`.qa/opt056/{before,after}-docs-mobile.png`) |
+
+**What this task found that was not in the plan.** Two accessibility defects on the same node the CLS fix touched,
+caught by running the a11y gate rather than by looking: the placeholder's `text-surface-500` on `bg-surface-950`
+measured **4.24:1** (WCAG 1.4.3 fail) and the not-found state had no level-one heading. Both fixed in the same change
+and filed as **A11Y-023** in `03`, with the phase-dependence caveat — the contrast node is only on screen during the
+loading phase, so a gate that settles after the read resolves cannot see it, and axe reported 2 rules at 2500 ms and
+1 at 9000 ms on the *same* unpatched build.
+
+**Not done, and why.** The 0.00476–0.00485 residual (the loading block re-centring inside the unchanged shell) is left
+open: it is 5 % of the Class-A ceiling, and closing it means fixing the placeholder's height — a P3 polish item, not
+worth a second build cycle at this position. **The patched build has not been probed on the deployed origin**
+(`capewise-fd-dev.web.app`) — the A/B is local `vite preview` of production builds, same tree both sides, which is the
+comparable-condition rule but not a field measurement.
+
+**Gates run for this change** (tails pasted from the actual runs, 2026-10-09):
+`npx tsc --noEmit` → exit 0, no output. `npx eslint src/pages/SourceDetailPage.tsx
+src/contexts/ConnectionHealthContext.tsx --quiet` → exit 0. `npm run test:quality` →
+`SUMMARY passed=40 failed=0`, exit 0. `npm run security:scan` → see the run tail recorded with this task's close-out.
+**Nothing is committed** — `src/pages/SourceDetailPage.tsx` remains a working-tree change awaiting the user's
+instruction.
 
 ---
 

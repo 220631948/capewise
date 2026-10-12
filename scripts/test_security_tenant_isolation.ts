@@ -149,6 +149,29 @@ async function main() {
   );
 
   assertEqual(
+    'contract/onboard-tenant-isolation-guards',
+    serverCode.includes("code: 'TENANT_REBIND_FORBIDDEN'") &&
+    serverCode.includes("code: 'TENANT_ALREADY_EXISTS'") &&
+    serverCode.includes("Multi-tenant rebinding is prohibited"),
+    true
+  );
+
+  assertEqual(
+    'contract/add-member-cross-tenant-guard',
+    serverCode.includes("app.post('/api/add-member'") &&
+    serverCode.includes("Silent cross-tenant account rebinding is forbidden") &&
+    serverCode.includes("code: 'CROSS_TENANT_REBIND_FORBIDDEN'"),
+    true
+  );
+
+  assertEqual(
+    'contract/invite-cross-tenant-rebind-guard',
+    serverCode.includes("app.post('/api/invite/validate'") &&
+    serverCode.includes("An account cannot be rebound to another tenant without an authorized migration"),
+    true
+  );
+
+  assertEqual(
     'contract/seed-if-empty-auth-and-production-guard',
     serverCode.includes("app.post('/api/auth/seed-if-empty'") &&
     serverCode.includes("DEV_SEED_ENABLED") &&

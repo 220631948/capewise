@@ -2,19 +2,22 @@
  * ============================================================
  * FILE: src/components/landing/LiveMvpGisCard.tsx
  * PURPOSE:
- *   Interactive Live GIS MVP Showcase Card with embedded MapLibre
- *   mini-map. Lets prospects test real CoCT parcels: statutory
- *   municipal rates, live 500m Turf.js buffer (steps 64) with
- *   measured latency, zoning feasibility, and a live SHA-256 seal
- *   generated via crypto.subtle on fixture change.
+ *   Interactive landing-page DEMONSTRATION card for the CapeWise
+ *   property-intelligence sandbox, built on three badged sample
+ *   fixtures — no cadastre or open-data connection is made. The
+ *   client-side math it shows is real: a Turf.js 500m buffer
+ *   (steps 64) with measured latency and turf-computed area,
+ *   advisory FY2025 municipal rate modelling via coctFY2025(), and
+ *   a live SHA-256 digest of the active fixture payload.
  *
  * RESPONSIBILITIES:
- *   - Fixture switching (Cafda Village, Gardens, Camps Bay)
- *   - Mount LandingMiniMap (220-280px, zoom 15, buffer fill primary-500/20, erf polygon)
- *   - Compute CoCT statutory rates (taxable = valuation - R300k rebate)
+ *   - Fixture switching (Cafda Village, Gardens, Camps Bay) — sample data, never presented as live
+ *   - Mount LandingMiniMap (inline SVG schematic, 260px; no tile basemap on landing)
+ *   - Surface advisory municipal rate output via coctFY2025() (no hardcoded factors or fixed charges here)
+ *   - Compute real buffer area with @turf/area on the mini-map's circle feature
  *   - Generate live SHA-256 digest via WebCrypto per active fixture
  *   - Measure performance.now() buffer latency and surface in metrics
- *   - Provide CTA paths to /app/map and /register-tenant
+ *   - CTA paths: /app/map (guest-reachable), /register-tenant; /app/planning CTA labelled "(sign in)"
  *
  * ARCHITECTURE ROLE:
  *   Landing showcase atom lazy-mounted in HeroSection (React.lazy + SkeletonBlock fallback).
@@ -22,36 +25,45 @@
  *
  * KEY ELEMENTS:
  *   - LiveMvpGisCard (exported React.FC)
- *   - FIXTURES (EPSG:4326 [lng, lat], validated, null-island guarded)
- *   - LandingMiniMap embedding with onMetrics latency plumbing
+ *   - FIXTURES (sample parcels; EPSG:4326 [lng, lat], validated, null-island guarded)
+ *   - LandingMiniMap embedding with onMetrics latency + bufferFeature plumbing
  *   - sha256Hex helper via crypto.subtle.digest
  *
  * DEPENDENCIES:
- *   - react, motion/react, lucide-react, react-router
- *   - @turf/turf (indirect via LandingMiniMap), ./LandingMiniMap
+ *   - react, motion/react, react-router, lucide-react, @turf/area
+ *   - ./LandingMiniMap (uses @turf/helpers + @turf/circle)
+ *   - @/services/SpatialComputationService (coctFY2025), @/services/planning/ServiceHotspotService (fixture clusters)
  *
  * DATA FLOW:
  *   Input:
- *     User tab + fixture selection; crypto digest async; buffer latency
+ *     User tab + fixture selection; crypto digest async; latency + circle geometry from mini-map callback
  *   Output:
- *     Rendered sandbox with live metrics, mini-map canvas, and nav links
+ *     Rendered demonstration sandbox with computed metrics, SVG schematic, and nav links
  *
  * CHANGE NOTES:
- *   - Embedded LandingMiniMap (h=260, zoom 15, buffer + erf overlay)
+ *   - Embedded LandingMiniMap (h=260, buffer + erf overlay)
  *   - Live SHA-256 via crypto.subtle (replaces static sha256Digest)
  *   - Buffer latency via performance.now() surfaced in buffer tab + mini-map HUD
  *   - Token drift fixed: emerald->state-success, cyan->state-info, amber->state-warning, rose->state-error, teal->primary/state-info, white/5->surface-50/5
  *   - P0/P1 a11y: fixture + tab rows use role=tablist/tab + aria-selected, >=44px targets, focus-visible ring
  *   - P1 perf: onMetrics stabilized with useCallback (no mini-map effect loop)
- *   - P2 keyless: preview basemap is CARTO dark_all (keyless); satellite path is Esri World_Imagery with attribution; OSM data via CARTO
- *   - 2026-09-03: Added Municipal Observatory (C3 Hotspots) tab with live service request
- *     failure clusters, climate floodline indicators, and direct deep-links to /app/planning
- *     and /app/map with layer pre-activation.
+ *   - Landing mini-map is an inline SVG schematic (2026-09-15 single-WebGL-budget conversion; see
+ *     LandingMiniMap AI AGENT NOTES); it renders no tile basemap, so the old basemap credit line was removed as false
+ *   - 2026-09-03: Added Municipal Observatory (C3 Hotspots) tab; ServiceHotspotService returns literal fixture
+ *     clusters (queried features are discarded), so this panel is badged sample data
+ *   - 2026-10-09 truthful-claims pass: demo/sample badging added; live-feed and valuation-roll provenance claims,
+ *     scheme-approval / bylaw-compliance / tariff-accuracy / conveyancing-lock wording, fixed service-charge
+ *     figures and the fabricated buffer-area formula removed; buffer area now computed with @turf/area on the
+ *     mini-map's real circle; /app/planning CTA labelled "(sign in)" (RequireAuth bounces logged-out visitors)
  *
  * AI AGENT NOTES:
+ *   - Truthfulness invariant: this card makes NO network data connection. Never restore live-feed claims and
+ *     never assert a legal status (approval, compliance, verification, guarantee) about a property
+ *     (AGENTS.md §14, docs/GIS_DATA_GOVERNANCE.md).
+ *   - Rate math must delegate to coctFY2025(); never hardcode rate factors or fixed charges in this file (AGENTS.md §5).
  *   - All colors use surface-*, primary-*, state-*, fynbos-* only; no raw hex drift
- *   - Keep EPSG:4326 [lng, lat] order and validate ranges per AGENTS.md Sec.2
- *   - CTA links must stay /app/map (Explore Live Map) and /register-tenant (Request Early Access)
+ *   - Keep EPSG:4326 [lng, lat] order and validate ranges (root AGENTS.md §3)
+ *   - CTA links: /app/map is guest-reachable; /app/planning requires sign-in and must say so in its label
  *   - Valid shades only: 50-950; state tokens are semantic, not shaded
  * ============================================================
  */
@@ -59,6 +71,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Link } from "react-router";
+import area from "@turf/area";
 import {
   Building2,
   Calculator,
@@ -149,16 +162,18 @@ export const LiveMvpGisCard: React.FC = () => {
   const [liveDigest, setLiveDigest] = useState<string>(FIXTURES[0].sha256Digest);
   const [digestInput, setDigestInput] = useState<string>("");
   const [bufferLatencyMs, setBufferLatencyMs] = useState<number | null>(null);
+  const [bufferFeature, setBufferFeature] = useState<GeoJSON.Feature<GeoJSON.Polygon> | null>(null);
   const [hotspotsData, setHotspotsData] = useState<GeoJSON.FeatureCollection | null>(null);
 
   // P1 stabilize: stable callback so LandingMiniMap metrics effect fires once per compute, not per render.
-  const handleMiniMapMetrics = useCallback(({ latencyMs }: { latencyMs: number }) => {
+  const handleMiniMapMetrics = useCallback(({ latencyMs, bufferFeature: feature }: { latencyMs: number; bufferFeature: GeoJSON.Feature<GeoJSON.Polygon> | null }) => {
     setBufferLatencyMs(latencyMs);
+    setBufferFeature(feature);
   }, []);
 
   const current = FIXTURES[activeFixtureIndex];
 
-  // Load municipal maintenance hotspots for current fixture suburb
+  // Load sample hotspot fixture clusters for current fixture suburb (ServiceHotspotService returns literal clusters)
   useEffect(() => {
     const suburb = current.suburb.includes('Cafda') ? 'Retreat / Cafda Village' : current.suburb.split(',')[0].trim();
     ServiceHotspotService.getHotspotsGeoJSON(suburb)
@@ -190,29 +205,28 @@ export const LiveMvpGisCard: React.FC = () => {
   }, [current]);
 
   const bufferAreaSqm = useMemo(() => {
-    // Turf circle area is ~785k sqm for 500m radius; use deterministic constant + small variance per fixture
-    // Keep client math cheap: derive from extent for display without re-running turf here (mini-map does real turf)
-    return 785398 + current.extentSqm * 2;
-  }, [current.extentSqm]);
+    // Real spherical area (m²) of the same 500m turf circle the mini-map draws (was a fabricated constant formula).
+    return bufferFeature ? Math.round(area(bufferFeature)) : null;
+  }, [bufferFeature]);
 
   return (
     <div className="w-full max-w-5xl mx-auto rounded-3xl bg-surface-900/90 border border-surface-700/80 shadow-2xl backdrop-blur-2xl p-6 sm:p-8 text-left relative overflow-hidden">
       <div className="absolute top-0 right-0 w-96 h-96 bg-primary-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-96 h-96 bg-primary-500/5 rounded-full blur-3xl pointer-events-none" />
 
-      {/* Header & Live Fixture Selector */}
+      {/* Header & Sample Fixture Selector */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-surface-800 pb-6 relative z-10">
         <div>
           <div className="flex items-center gap-2 mb-1">
             {/* P0 contrast: label uses surface-50 (14:1 on dark) — state-success #16a34a alone is 3.67:1 at 10px. Green cue kept via dot + tint. */}
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-state-success/20 text-surface-50 border border-state-success/30">
-              <span className="w-1.5 h-1.5 rounded-full bg-state-success animate-pulse" aria-hidden="true" /> Live MVP Engine
+              <span className="w-1.5 h-1.5 rounded-full bg-state-success" aria-hidden="true" /> Interactive demonstration · sample data
             </span>
-            <span className="text-surface-400 text-xs font-mono">City of Cape Town Spatial Cadastre</span>
+            <span className="text-surface-400 text-xs font-mono">Cape Town fixtures · no live cadastre feed</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-display">Interactive Property Intelligence Sandbox</h2>
           <p className="text-surface-300 text-xs sm:text-sm mt-0.5">
-            Test real municipal statutory rates, 500m geodesic buffers, and zoning rules in real-time.
+            Municipal rate factors come from the FY2025 band table in this product — advisory. Buffer and zoning math runs live in your browser on the sample parcels.
           </p>
         </div>
 
@@ -268,7 +282,7 @@ export const LiveMvpGisCard: React.FC = () => {
           />
           <div className="mt-2 flex items-center justify-between text-[10px] font-mono text-surface-400">
             <span>
-              MAPLIBRE GL - EPSG:4326 to EPSG:3857 viewport - CARTO dark_all raster (keyless) - (c) OpenStreetMap contributors (c) CARTO
+              Illustrative SVG schematic — not a live basemap. Buffer circle computed by Turf.js from EPSG:4326 [lng, lat].
             </span>
             <Link to="/app/map" className="text-primary-400 hover:text-primary-300 font-semibold rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
               Open in full GIS {">"}
@@ -277,7 +291,7 @@ export const LiveMvpGisCard: React.FC = () => {
         </div>
         <div className="lg:col-span-2 flex flex-col gap-3">
           <div className="rounded-2xl bg-surface-950/80 border border-surface-800 p-4">
-            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">Live GIS Metrics</div>
+            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">Demonstration Metrics</div>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Buffer</div>
@@ -293,8 +307,8 @@ export const LiveMvpGisCard: React.FC = () => {
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Buffer Area</div>
-                <div className="text-sm font-bold text-white font-mono">{bufferAreaSqm.toLocaleString()} m2</div>
-                <div className="text-[11px] text-surface-300 font-mono">EPSG:4326</div>
+                <div className="text-sm font-bold text-white font-mono">{bufferAreaSqm !== null ? `${bufferAreaSqm.toLocaleString()} m2` : "-- m2"}</div>
+                <div className="text-[11px] text-surface-300 font-mono">Turf.js spherical area</div>
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Erf Overlay</div>
@@ -308,7 +322,7 @@ export const LiveMvpGisCard: React.FC = () => {
             </div>
           </div>
           <div className="rounded-2xl bg-surface-950/60 border border-surface-800 p-4">
-            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">SHA-256 Live Seal (preview)</div>
+            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">SHA-256 Seal (sample payload)</div>
             <div className="mt-2 rounded-lg bg-surface-900 border border-surface-800 p-2.5 font-mono text-[11px] text-surface-300 break-all leading-relaxed">
               {liveDigest}
             </div>
@@ -332,7 +346,7 @@ export const LiveMvpGisCard: React.FC = () => {
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
-          <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Statutory Rates (GV2025)
+          <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates (FY2025 model)
         </button>
         <button
           role="tab"
@@ -371,7 +385,7 @@ export const LiveMvpGisCard: React.FC = () => {
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
-          <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Observatory (C3)
+          <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" /> Service Hotspots (sample)
         </button>
         <button
           role="tab"
@@ -384,7 +398,7 @@ export const LiveMvpGisCard: React.FC = () => {
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
-          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> SHA-256 Audit Seal
+          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> SHA-256 Payload Seal
         </button>
       </div>
 
@@ -401,9 +415,9 @@ export const LiveMvpGisCard: React.FC = () => {
             >
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                 <div>
-                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Statutory Market Valuation</span>
+                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Sample Market Valuation</span>
                   <div className="text-2xl font-bold text-white font-mono mt-1">R {current.valuationZar.toLocaleString()}</div>
-                  <p className="text-surface-300 text-[11px] mt-1">City of Cape Town General Valuation Roll (GV2025).</p>
+                  <p className="text-surface-300 text-[11px] mt-1">Demonstration fixture value — not retrieved from the City of Cape Town General Valuation Roll.</p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span>Rebate Applied:</span>
@@ -418,7 +432,7 @@ export const LiveMvpGisCard: React.FC = () => {
                     R {monthlyRates.toLocaleString()} <span className="text-xs text-surface-300 font-sans">/ mo</span>
                   </div>
                   <p className="text-surface-300 text-[11px] mt-1">
-                    Calculated on R {taxableValuation.toLocaleString()} taxable band @ {(rateFactor * 100).toFixed(2)}%.
+                    Model output on R {taxableValuation.toLocaleString()} taxable @ {(rateFactor * 100).toFixed(2)}% — advisory estimate, not a municipal bill.
                   </p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
@@ -433,13 +447,13 @@ export const LiveMvpGisCard: React.FC = () => {
                   <div className="text-2xl font-bold text-state-info font-mono mt-1">
                     R {totalMonthlyOverhead.toLocaleString()} <span className="text-xs text-surface-300 font-sans">/ mo</span>
                   </div>
-                  <p className="text-surface-300 text-[11px] mt-1">Includes basic water access (R185) and fixed refuse retrieval (R224).</p>
+                  <p className="text-surface-300 text-[11px] mt-1">Water, electricity-service and refuse components come from the FY2025 band model; actual charges depend on the registered account.</p>
                 </div>
-                <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-state-success font-medium">
+                <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span className="flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Verified Tariff Model
+                    <Shield className="w-3.5 h-3.5" /> Advisory model output
                   </span>
-                  <span className="text-surface-300 text-[10px] font-mono">100% Match</span>
+                  <span className="text-surface-300 text-[10px] font-mono">Not a rates account</span>
                 </div>
               </div>
             </motion.div>
@@ -457,7 +471,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Walkability and Proximity</span>
                 <div className="text-2xl font-bold text-state-info font-mono mt-1">{current.walkabilityScore} / 100</div>
                 <p className="text-surface-300 text-[11px] mt-1">
-                  High urban integration with proximate healthcare, public transit, and retail nodes.
+                  Sample score shown for demonstration; in the product, proximity analysis runs against open data.
                 </p>
               </div>
 
@@ -465,18 +479,18 @@ export const LiveMvpGisCard: React.FC = () => {
                 <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">500m Geodesic Services</span>
                 <div className="text-2xl font-bold text-white font-mono mt-1">{current.amenitiesCount} Essential POIs</div>
                 <p className="text-surface-300 text-[11px] mt-1">
-                  Computed using Turf.js spherical distance vectors against verified provincial databases.
+                  POI counts are fixture values. The product itself computes buffers with Turf.js spherical distance.
                 </p>
               </div>
 
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                 <div>
                   <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Transit Proximity</span>
-                  <div className="text-sm font-bold text-state-success mt-1">Primary Rail and Bus Corridors</div>
-                  <p className="text-surface-300 text-[11px] mt-1">Under 8-minute pedestrian access to transport interchanges.</p>
+                  <div className="text-sm font-bold text-state-info mt-1">Illustrative only</div>
+                  <p className="text-surface-300 text-[11px] mt-1">No live isochrone or transit routing runs in this demonstration.</p>
                 </div>
                 <div className="text-[10px] font-mono text-state-info pt-2 border-t border-surface-800 font-semibold">
-                  Live buffer latency: {bufferLatencyMs !== null ? `${bufferLatencyMs.toFixed(2)} ms` : "-- ms"} (Turf circle steps 64)
+                  Buffer compute latency: {bufferLatencyMs !== null ? `${bufferLatencyMs.toFixed(2)} ms` : "-- ms"} (Turf circle, steps 64)
                 </div>
               </div>
             </motion.div>
@@ -506,20 +520,20 @@ export const LiveMvpGisCard: React.FC = () => {
                       : "Multi-Unit Townhouse / Boutique Flats"}
                 </div>
                 <p className="text-surface-300 text-[11px] mt-1">
-                  Full compliance parameters derived from City of Cape Town Development Management Scheme (DMS).
+                  Indicative development rights for this sample zoning code under the CoCT DMS — advisory pre-screening only, not a compliance determination.
                 </p>
               </div>
 
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                 <div>
-                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Regulatory Scheme Risk</span>
-                  <div className="text-sm font-bold text-state-success mt-1 flex items-center gap-1.5">
-                    <Shield className="w-4 h-4" /> Low Heritage / Flood Risk
+                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Regulatory Screening</span>
+                  <div className="text-sm font-bold text-state-warning mt-1 flex items-center gap-1.5">
+                    <Shield className="w-4 h-4" /> Not assessed in this demo
                   </div>
-                  <p className="text-surface-300 text-[11px] mt-1">Verified clear of critical coastal overlay buffers and wetland corridors.</p>
+                  <p className="text-surface-300 text-[11px] mt-1">Heritage, flood and coastal overlay screening runs in the product — no clearance is asserted for this sample parcel.</p>
                 </div>
                 <div className="text-[10px] font-mono text-surface-300 pt-2 border-t border-surface-800 font-semibold">
-                  DMS Scheme Status: APPROVED
+                  Advisory only — confers no land-use rights
                 </div>
               </div>
             </motion.div>
@@ -536,23 +550,23 @@ export const LiveMvpGisCard: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                   <div>
-                    <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">C3 Failure Clusters</span>
+                    <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Failure Clusters (sample)</span>
                     <div className="text-2xl font-bold text-rose-400 font-mono mt-1">
                       {hotspotsData?.features?.length ?? 4} Hotspot Nodes
                     </div>
                     <p className="text-surface-300 text-[11px] mt-1">
-                      Aggregated municipal water leaks, sewer overflows, and stormwater blockages in {current.suburb.split(',')[0]}.
+                      Sample nodes standing in for water, sewer and stormwater service requests near {current.suburb.split(',')[0]}.
                     </p>
                   </div>
                   <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
-                    <span>Recurrence Index:</span>
-                    <span className="font-mono text-rose-400 font-bold">84 / 100 (Chronic)</span>
+                    <span>Source:</span>
+                    <span className="font-mono text-surface-300 font-bold">Demonstration fixtures</span>
                   </div>
                 </div>
 
                 <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                   <div>
-                    <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">15-Min City Catchment</span>
+                    <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">15-Min City Catchment (sample)</span>
                     <div className="text-2xl font-bold text-emerald-400 font-mono mt-1">
                       {current.walkabilityScore}% Integrated
                     </div>
@@ -573,19 +587,19 @@ export const LiveMvpGisCard: React.FC = () => {
                       Catchment Floodline
                     </div>
                     <p className="text-surface-300 text-[11px] mt-1">
-                      Multi-hazard floodline exposure (1:50 year storm) and stormwater attenuation.
+                      Floodline exposure is illustrative here; multi-hazard screening (1:50-year storm) runs in the product.
                     </p>
                   </div>
-                  <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-state-success font-medium">
+                  <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                     <span>Mitigation Status:</span>
-                    <span className="text-surface-300 text-[10px] font-mono">Bylaw Compliant</span>
+                    <span className="text-surface-300 text-[10px] font-mono">Not assessed in demo</span>
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-800/80 text-xs">
                 <span className="text-surface-400 font-mono text-[11px]">
-                  City of Cape Town C3 notifications & spatial multi-criteria decision analysis (MCDA).
+                  Sample nodes styled on CoCT C3 service requests; full MCDA screening lives in the planning workspace (sign-in required).
                 </span>
                 <div className="flex items-center gap-2">
                   <Button asChild size="sm" variant="outline" className="h-8 text-xs font-semibold border-surface-700 hover:bg-surface-800 text-white">
@@ -595,7 +609,7 @@ export const LiveMvpGisCard: React.FC = () => {
                   </Button>
                   <Button asChild size="sm" className="h-8 text-xs font-bold bg-primary-600 hover:bg-primary-500 text-white">
                     <Link to="/app/planning" state={{ selectedErf: { id: current.id, erfNumber: current.erfNumber, address: current.address, suburb: current.suburb, center: { lng: current.coordinates[0], lat: current.coordinates[1] } } }}>
-                      Open in Planning Studio <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                      Open Planning (sign in) <ArrowRight className="w-3.5 h-3.5 ml-1" />
                     </Link>
                   </Button>
                 </div>
@@ -617,12 +631,12 @@ export const LiveMvpGisCard: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    Cryptographic Due Diligence Seal Verified
+                    Cryptographic Payload Seal
                     <span className="text-[10px] bg-state-success/20 text-state-success px-2 py-0.5 rounded font-mono">SHA-256</span>
                   </h3>
                   <p className="text-xs text-surface-300 font-mono mt-1 break-all select-all">{liveDigest}</p>
                   <p className="text-[11px] text-surface-300 mt-1">
-                    Live WebCrypto digest of {current.address} | {current.erfNumber} | {current.valuationZar} | {current.coordinates.join(",")} - immutability-locked for conveyancing.
+                    SHA-256 digest computed in your browser over this sample payload ({current.address} | {current.erfNumber}) — it attests to these bytes only, certifies no underlying data, and carries no conveyancing status.
                   </p>
                 </div>
               </div>
@@ -634,7 +648,7 @@ export const LiveMvpGisCard: React.FC = () => {
       <div className="mt-6 pt-6 border-t border-surface-800 flex flex-col sm:flex-row items-center justify-between gap-4 relative z-10">
         <div className="flex items-center gap-2 text-surface-300 text-xs">
           <Activity className="w-4 h-4 text-primary-400" />
-          <span>Real-time connection to Western Cape Cadastre and CoCT Open Data Portal.</span>
+          <span>Runs entirely in your browser on sample parcels — no cadastre or open-data feed is connected.</span>
         </div>
 
         <div className="flex items-center gap-3 w-full sm:w-auto">

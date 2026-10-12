@@ -137,12 +137,15 @@ Canonical: **AGENTS.md §18**. Read §18 before coding; this is a compression, n
    obsolete guidance, evidence under `.ai-memory/evidence/`, never secrets (§18.7).
 8. Learn from corrections — find why, fix, check blast radius, record the lesson (§18.8).
 9. Completion standard checklist before reporting done (§18.9).
+10. Internal governance markers (`AGENTS.md §N`, `Spec §N`) belong in evidence — never in
+    rendered copy, reports, exports or client-facing error strings (§18.10).
 
 ## File headers & path-scoped rules
 
 - Source files carry the `FILE:` header block (AGENTS.md §8); `.md` docs use slim
   governance headers, not the code skeleton.
 - Path-scoped guidance: `.github/instructions/*.instructions.md` (applyTo-gated).
+- **Directory-Scoped Instructions:** Before **changing** a file (create, edit, move, delete), read every nested `AGENTS.md` from repo root down to that directory, parent-to-child; reads and searches are not gated. The authoritative directory→file list is `AGENTS.md` §20.3 — nested files are not guaranteed to auto-load, so cite the one you used. For `docs/**`, load `docs/AGENTS.md` first. Helper: `bash scripts/quality/discover-instructions.sh <path>`. Tier 2 changes require `docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`; instruction-file edits are never exempt.
 
 ## Forbidden
 
