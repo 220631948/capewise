@@ -42,6 +42,9 @@
  * AI AGENT NOTES:
  *   - Step names must mirror agent-core tool names (do not drift)
  *   - surface-* and primary-* token families only
+ *   - Coverage limits belong in the step copy. The 2026-10-09 pass replaced "exact
+ *     cadastral registry", "legal-grade" and "sealed" with what the code returns,
+ *     because an erf the lookup cannot resolve is reported unresolved, not inferred.
  * ============================================================
  */
 
@@ -89,7 +92,7 @@ const STEPS: WorkflowStep[] = [
     icon: MapPinned,
     title: "2. Parcels",
     shortTitle: "Parcels",
-    desc: "Resolve the exact cadastral parcel registry records (erf, zoning, ward) from the CoCT ArcGIS FeatureServer join.",
+    desc: "Match the buffer against the parcel and zoning layers the platform can reach, and report which records actually came back. Coverage is partial: an erf the lookup cannot resolve is shown as unresolved, not guessed.",
     accent: "cyan",
     iconBg: "bg-cyan-500/10",
     iconColor: "text-cyan-400",
@@ -116,7 +119,7 @@ const STEPS: WorkflowStep[] = [
     icon: FileDown,
     title: "5. Export",
     shortTitle: "Export",
-    desc: "Compile the evidence dossier with citations per step and SHA-256 digests for packaging into legal-grade report snapshots.",
+    desc: "Compile the per-step citations and a SHA-256 content fingerprint of the exported file. That proves the bytes were not altered after export; it does not certify the figures inside or make the report legally authoritative.",
     accent: "primary",
     iconBg: "bg-primary-500/10",
     iconColor: "text-primary-400",
@@ -141,7 +144,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
               <span className="text-primary-400">spatial compute chain.</span>
             </>
           }
-          subtitle="From geodesic buffer to sealed export — every stage is traceable to official CoCT open data."
+          subtitle="From geodesic buffer to fingerprinted export — each step names the layer it reads and what it could not resolve."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
@@ -234,7 +237,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
             { label: "Data Jurisdiction", value: "City of Cape Town" },
             { label: "Spatial Standard", value: "EPSG:4326" },
             { label: "Computation", value: "Turf.js offline" },
-            { label: "Audit Assurance", value: "SHA-256 sealed" },
+            { label: "Audit Assurance", value: "SHA-256 content fingerprint" },
           ].map(({ label, value }) => (
             <div key={label} className="text-center">
               <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">

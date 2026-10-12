@@ -1,0 +1,170 @@
+{
+ "desktop": {
+  "control": {
+   "count": 3,
+   "targets": [
+    "button[aria-label=\"AI Spatial Query Assistant\"]",
+    "button[aria-label=\"Switch to 2D view\"]",
+    "button[aria-label=\"Toggle API quota details\"]"
+   ]
+  },
+  "states": {
+   "0-default": {
+    "axe": {
+     "count": 0,
+     "targets": []
+    },
+    "dom": {
+     "dim": {
+      "aria": "Switch to 3D view — currently 2D",
+      "text": "2D"
+     },
+     "select": {
+      "aria": "Select and inspect parcels (Select)",
+      "text": "Select"
+     },
+     "ai": {
+      "aria": "AI Query spatial assistant",
+      "text": "AI Query"
+     },
+     "quota": {
+      "aria": "Toggle API quota details (0/5000)",
+      "text": "0/5000"
+     }
+    }
+   },
+   "1-3d-on": {
+    "axe": {
+     "count": 0,
+     "targets": []
+    },
+    "dom": {
+     "dim": {
+      "aria": "Switch to 2D view — currently 3D",
+      "text": "3D"
+     },
+     "select": {
+      "aria": "Select and inspect parcels (Select)",
+      "text": "Select"
+     },
+     "ai": {
+      "aria": "AI Query spatial assistant",
+      "text": "AI Query"
+     },
+     "quota": {
+      "aria": "Toggle API quota details (0/5000)",
+      "text": "0/5000"
+     }
+    }
+   },
+   "2-mode-lasso": {
+    "axe": {
+     "count": 0,
+     "targets": []
+    },
+    "dom": {
+     "dim": {
+      "aria": "Switch to 2D view — currently 3D",
+      "text": "3D"
+     },
+     "select": {
+      "aria": "Select and inspect parcels (Select)",
+      "text": "Select"
+     },
+     "ai": {
+      "aria": "AI Query spatial assistant",
+      "text": "AI Query"
+     },
+     "quota": {
+      "aria": "Toggle API quota details (0/5000)",
+      "text": "0/5000"
+     }
+    }
+   }
+  }
+ },
+ "mobile": {
+  "control": {
+   "count": 3,
+   "targets": [
+    "button[aria-label=\"AI Spatial Query Assistant\"]",
+    "button[aria-label=\"Switch to 2D view\"]",
+    "button[aria-label=\"Toggle API quota details\"]"
+   ]
+  },
+  "states": {
+   "0-default": {
+    "axe": {
+     "count": 0,
+     "targets": []
+    },
+    "dom": {
+     "dim": {
+      "aria": "Switch to 3D view — currently 2D",
+      "text": "2D"
+     },
+     "select": {
+      "aria": "Select and inspect parcels (Select)",
+      "text": "Select"
+     },
+     "ai": {
+      "aria": "AI Query spatial assistant",
+      "text": "AI Query"
+     },
+     "quota": {
+      "aria": "Toggle API quota details (0/5000)",
+      "text": "0/5000"
+     }
+    }
+   },
+   "1-3d-on": {
+    "axe": {
+     "count": 0,
+     "targets": []
+    },
+    "dom": {
+     "dim": {
+      "aria": "Switch to 2D view — currently 3D",
+      "text": "3D"
+     },
+     "select": {
+      "aria": "Select and inspect parcels (Select)",
+      "text": "Select"
+     },
+     "ai": {
+      "aria": "AI Query spatial assistant",
+      "text": "AI Query"
+     },
+     "quota": {
+      "aria": "Toggle API quota details (0/5000)",
+      "text": "0/5000"
+     }
+    }
+   },
+   "2-mode-lasso": {
+    "axe": {
+     "count": 0,
+     "targets": []
+    },
+    "dom": {
+     "dim": {
+      "aria": "Switch to 2D view — currently 3D",
+      "text": "3D"
+     },
+     "select": {
+      "aria": "Select and inspect parcels (Select)",
+      "text": "Select"
+     },
+     "ai": {
+      "aria": "AI Query spatial assistant",
+      "text": "AI Query"
+     },
+     "quota": {
+      "aria": "Toggle API quota details (0/5000)",
+      "text": "0/5000"
+     }
+    }
+   }
+  }
+ }
+}

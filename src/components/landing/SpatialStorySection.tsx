@@ -50,6 +50,9 @@
  *   - DO NOT remove the aria-hidden role/presentation split: chapter text
  *     is the accessible substance; the map canvas does not convey content.
  *   - Vignette fallback must use surface and primary token families only.
+ *   - The pinned visual is SpatialStoryMap: a decorative aria-hidden SVG that reads
+ *     no tiles and no layers. Chapter copy must therefore describe intent only —
+ *     never claim a flood line, cadastre or utility dataset is on screen (2026-10-09).
  * ============================================================
  */
 
@@ -83,7 +86,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     Icon: Bus,
     heading: "CBD Transport Nexus",
     description:
-      "Rail, MyCiTi trunk routes, and the N2 corridor converge here. Buffer analysis over the network reveals station-area walkability, and the cadastre overlays show where constraints on stand assembly actually sit.",
+      "Rail, MyCiTi trunk routes and the N2 converge near here. The buffer step can ring a fixed distance around a chosen point and report what it found; a live transit feed or station-walkability score is not part of that result.",
     center: [18.4241, -33.9249],
     zoom: 14,
     pitch: 60,
@@ -95,7 +98,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     Icon: Building2,
     heading: "Hospital & Tertiary Corridor",
     description:
-      "Groote Schuur, Red Cross, and the UCT node anchor a district where public-facility catchment mapping is a core CapeWise overlay for residential valuation context.",
+      "Groote Schuur, the Red Cross War Memorial and the UCT node anchor this district. Drawing a catchment ring around a named facility is what the buffer step does; whether that facility exists in a dataset the platform can reach is reported per run, not assumed.",
     center: [18.4557, -33.941],
     zoom: 13,
     pitch: 58,
@@ -107,7 +110,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     Icon: Briefcase,
     heading: "Mixed-Use Zoning Corridor",
     description:
-      "GB1-GB7 and MU codes along the southern suburbs show how scheme rules shape futures. CapeWise pre-screens zone intent per erf before a rand of valuation work happens.",
+      "Southern-suburb schemes carry codes such as MU, GB1, GR1, SR2 and GN1. The screening check reads the small set of codes it ships with and says so when a code falls outside that list — a shortlist, not a determination of rights.",
     center: [18.4721, -34.0531],
     zoom: 13,
     pitch: 55,
@@ -119,7 +122,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     Icon: ShieldAlert,
     heading: "Coastal Flood Belt",
     description:
-      "The Atlantic littoral carries flood lines, setback rules and environmental overlays that materially shape insurable value on seaside SR1 stock.",
+      "The Atlantic seaboard is where flood lines, setback rules and environmental overlays would matter most to seaside stock. This platform does not currently read a flood or insurance dataset, so treat any seaside figure here as unverified until a sourced layer is connected.",
     center: [18.3775, -33.9055],
     zoom: 12,
     pitch: 50,
@@ -131,7 +134,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     Icon: Droplets,
     heading: "Mountain Catchment Belt",
     description:
-      "Table Mountain's catchment, dams and bulk-water context sit behind every utility-side estimate the platform composes per parcel.",
+      "Table Mountain's catchment sits above the infrastructure that supplies the southern suburbs. Nothing in the rates model reads dam or bulk-water data — the utility figures come from the fixed service charges in this product's own band table.",
     center: [18.4184, -33.9628],
     zoom: 11.5,
     pitch: 48,
@@ -141,9 +144,9 @@ const STORY_CHAPTERS: StoryChapter[] = [
     id: "cadastre",
     label: "Cadastral Fabric",
     Icon: MapIcon,
-    heading: "Surveyor-General Erf Fabric",
+    heading: "Erf and Boundary Geometry",
     description:
-      "Individual erven, servitudes and boundary geometry — the legal layer everything else pins to, reconciled against the municipal roll.",
+      "Erven, servitudes and boundary geometry are the layer an analysis should pin to. The shapes on this page are sample fixtures; the legal record stays with the Deeds Office and the City's valuation roll, which must be consulted directly.",
     center: [18.4241, -33.9249],
     zoom: 15,
     pitch: 62,
@@ -216,7 +219,7 @@ export const SpatialStorySection: React.FC = () => {
           className="max-w-3xl mx-auto text-center mb-12"
         >
           <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
-            Spatial Data Integration
+            Illustrated viewpoints
           </span>
           <h2
             id="spatial-story-title"
@@ -225,8 +228,8 @@ export const SpatialStorySection: React.FC = () => {
             Read Cape Town <span className="text-primary-400">layer by layer.</span>
           </h2>
           <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
-            Each chapter pans the camera to a real district. The copy explains what the
-            layer changes about the analysis.
+            Each chapter names a real Cape Town place and what the platform would look at
+            there. The artwork behind is a drawn schematic, not map data.
           </p>
         </motion.div>
 
