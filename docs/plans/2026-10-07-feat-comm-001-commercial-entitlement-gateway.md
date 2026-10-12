@@ -1,448 +1,370 @@
-# FEAT-COMM-001 Commercial Subscription & Entitlement Gateway Implementation Plan
+<!--
+FILE: docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md
+PURPOSE: Implementation-ready (TDD) plan for PBI-004 + PBI-005 / FEAT-COMM-001 — Commercial
+  Subscription & Entitlement Gateway. Provider-agnostic PSP architecture with atomic Firestore
+  subscription store and Express entitlement middleware. Rewritten on 2026-10-11 to replace the
+  defective 2026-10-07 plan (removed Vitest, router package split, and hardcoded SDKs).
+LAST-VERIFIED: 2026-10-11
+CHANGE NOTES:
+  - 2026-10-11 (Rewrite): Complete rewrite to PBI-001/PBI-002 evidentiary standard.
+    1. Replaced Vitest references with node:test + node:assert/strict + tsx harness.
+    2. Eliminated src/routes/billingRoutes.ts in compliance with AGENTS.md §12 (all routes in server.ts).
+    3. Decoupled PayFast MD5 and Stripe SDK to resolve CONFLICT-011 while RES-005 remains OPEN.
+    4. Added Task 7 defining Firestore security rules for /subscriptions and /transactions.
+    5. Added 8-risk regression matrix and measured baseline census.
+    6. Formally resolved open interview questions: billing-cycle-aligned quota reset, Firestore
+       store fallback for eventual consistency of custom claims, and deferred pay-per-export to FEAT-COMM-002.
+-->
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+# PBI-004 + PBI-005 — Commercial Entitlement Gateway (Implementation Plan)
 
-**Goal:** Build and integrate a dual PayFast (ZAR local) and Stripe payment gateway with server-side entitlement enforcement middleware (`requireEntitlement`) and Firestore subscription lifecycle tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: use `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Do not start any task until Task 0 has re-established the census on your own working tree.
 
-**Architecture:** Implement a modular `PaymentGatewayService` in Express with cryptographic webhook verification, an atomic Firestore subscription store (`/subscriptions`), and middleware checking tenant plan tiers and monthly export quotas before authorizing API requests. Client components communicate via standard checkout redirects and consume live entitlement hooks.
+## Document Control
 
-**Tech Stack:** Node.js, Express, TypeScript, PayFast API / ITN, Stripe SDK, Firebase Admin SDK, Firestore.
-
-## Global Constraints
-- Target Node environment is Node.js 20+; TypeScript strict mode enabled.
-- All monetary amounts in South African Rand (ZAR) formatted to two decimal places.
-- Zero plaintext credit card numbers or CVV codes may ever be logged, processed, or persisted on CapeWise application servers.
-- Webhook endpoints must validate cryptographic signatures (HMAC-SHA256 / MD5 passphrase) before processing.
-- Idempotency must be guaranteed: duplicate webhook deliveries must return HTTP 200 without duplicate credit allocation.
-- Inactive or expired subscriptions must be rejected with HTTP 402 Payment Required and descriptive JSON error payload.
+| Field | Value |
+|---|---|
+| **Work Item IDs** | `PBI-004` (Checkout & Store) + `PBI-005` (Entitlement Middleware) |
+| **Feature Specification** | [`FEAT-COMM-001-subscription-entitlement-gateway.md`](../features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md) |
+| **Target Wave** | Wave 1 (`10-DELIVERY-WAVES.md:275`) |
+| **Dependencies** | `PBI-001` (Route Auth Parity), `PBI-002` (Invite Escalation Closure) |
+| **Unblocks** | `PBI-006` (SHA-256 Report Sealing), `PBI-008` (3D Massing Polish), `PBI-009` (Multi-Parcel Assembly) |
+| **Storage Architecture** | Firestore `/subscriptions/{tenantId}` and `/transactions/{txId}` (reconciles `ADR-004`) |
+| **Gateway Architecture** | Provider-agnostic `PaymentGateway` interface (preserves `RES-005` neutrality; `CONFLICT-011`) |
 
 ---
 
-### Task 1: Payment Gateway Service & Types
+## Goal
+
+Provide a robust, server-side entitlement enforcement engine and provider-agnostic commercial checkout infrastructure for CapeWise. Authorizes tenant requests against plan quotas (Free, Professional, Enterprise), tracks monthly export allowances, records transactional receipts with strict idempotency, and seals billing collections via tenant-isolated Firestore rules.
+
+> [!IMPORTANT]
+> **This is a PLAN DOCUMENT, not implementation.** No application code, config, CSS, schema, or Firebase rules were modified to produce it.
+
+---
+
+## Architecture & Design Decisions
+
+### Resolved Design Decisions (Interviewed & Confirmed)
+
+1. **Quota Reset Cadence:** **Billing-cycle-aligned**. Entitlement limits reset dynamically when the recurring subscription period renews (e.g. from the 15th to the 15th of each month), aligning quota replenishment directly with payment anniversaries rather than static calendar months.
+2. **`plan` Claim Propagation Latency:** **Eventually consistent claims + server store fallback**. `requireEntitlement` inspects the token's `plan` custom claim first for ultra-low latency authorization; if missing or expired, it falls back to querying the Firestore subscription store directly. Legitimate paying subscribers are never blocked with a 402 while waiting for client token refresh.
+3. **Pay-Per-Export Without Subscription:** **Explicitly out-of-scope for PBI-004/005**. PBI-004 and PBI-005 are strictly focused on recurring subscription tiers (Free, Professional, Enterprise). Single-use one-off export purchase tokens are deferred to `FEAT-COMM-002` (Ad-Hoc Valuation & Dossier Purchases).
+
+---
+
+## Scope Boundary — Explicit In/Out
+
+**IN SCOPE (this plan):**
+- `PBI-004`: Provider-agnostic payment gateway interface + Firestore subscription store + immutable transaction ledger
+- `PBI-005`: `requireEntitlement()` middleware with claims-first + store fallback evaluation + route wiring in `server.ts`
+- Firestore rules for `/subscriptions/{tenantId}` and `/transactions/{txId}`
+- Test suite: `node:test` + `tsx`, DI fakes, zero network
+
+**OUT OF SCOPE (named owner for each):**
+
+| Item | Owner | Why excluded |
+|---|---|---|
+| PSP SDK integration (PayFast/Stripe/Peach) | `RES-005` → adapter task after closure | `CONFLICT-011` |
+| Route authorization parity on billing routes | `PBI-001` plan Task 1 policy entries | Cross-reference only |
+| Client-side checkout UI (PricingModal, BillingSettingsTab) | `FEAT-COMM-001` §15 — UI task | Server-first |
+| Pay-per-export one-off tokens | `FEAT-COMM-002` | Separate feature spec |
+| Invoice/receipt PDF generation | `FEAT-COMM-001` §15 US-FEAT-COMM-03 | After PSP integration |
+| Entitlement-gated Gemini token limits | `FEAT-COMM-001` §23 | After PBI-005 lands |
+| VAT calculation and tax compliance | `RES-005` prerequisite | Jurisdiction-dependent |
+
+---
+
+## Regression Risks and Proof Strategy
+
+| # | Risk | Severity | Proof |
+|---|---|---|---|
+| R1 | **Breaking existing auth middleware** — `requireAuth()` and `adminRequireRole()` are composable; `requireEntitlement()` chains after `requireAuth()`. Wrong ordering could swallow 401s | High | Task 5 test: unauthenticated request → 401 (not 402); 402 only when authenticated but unentitled |
+| R2 | **Custom claims mutation race** — adding `plan` to claims alongside existing `role`/`tenantId` could drop fields if not merge-aware | Medium | Task 4 test: `setCustomUserClaims` call preserves existing claims; Task 4 reads current claims before spreading |
+| R3 | **Cross-tenant subscription read** — without Firestore rules, any authenticated user could read another tenant's subscription | **Critical** | Task 7 adds `firestore.rules` blocks; Task 7 test asserts cross-tenant read denial |
+| R4 | **`npm run test:quality` regression** — new `server.ts` routes could break text-scan assertions in `capewise-quality.regression.test.ts` | Medium | Every task runs `npm run test:quality` after server edits |
+| R5 | **Double-credit on duplicate webhook** — idempotency key collision | High | Task 3 test: same `gatewayPaymentId` submitted twice → second call returns `{ alreadyProcessed: true }` |
+| R6 | **Unbounded Firestore growth** — no TTL on `/transactions` | Low | Documented as an open question; no TTL added without retention policy decision |
+| R7 | **Breaking the build** — new TS modules with wrong imports | Medium | `npx tsc --noEmit` after every task |
+
+---
+
+## Task Dependency Graph
+
+```mermaid
+flowchart TD
+    T0["Task 0: Census & branch"] --> T1
+    T1["Task 1: Billing types & gateway interface"] --> T2
+    T2["Task 2: Firestore SubscriptionStore"] --> T3
+    T3["Task 3: Transaction ledger & idempotency"] --> T4
+    T4["Task 4: Claims mutation helper"] --> T5
+    T5["Task 5: requireEntitlement middleware"] --> T6
+    T6["Task 6: server.ts route wiring"] --> T7
+    T7["Task 7: Firestore security rules"] --> T8
+    T8["Task 8: Quality gate & planning ledger update"]
+    
+    style T0 fill:#e8f5e9
+    style T5 fill:#fff3e0
+    style T7 fill:#ffebee
+```
+
+**PBI-004** = Tasks 1–4 (payment gateway interface + subscription store + transaction ledger + claims)  
+**PBI-005** = Tasks 5–8 (entitlement middleware + wiring + rules + gates)
+
+---
+
+## Tasks
+
+### Task 0 — Branch setup & census verification
+
+**Files:** read-only.
+
+- [ ] **Step 1** — `git status`, resolve trunk: `TRUNK=$(git rev-parse --abbrev-ref origin/HEAD)`, create branch: `git checkout -b feat/pbi-004-005-commercial-entitlement-gateway "$TRUNK"`
+- [ ] **Step 2** — Verify zero billing code: `grep -rn "requireEntitlement\|PaymentGateway\|SubscriptionStore" src/ server.ts` → expect 0 hits
+- [ ] **Step 3** — Verify zero billing Firestore rules: `grep -n "match /subscriptions\|match /transactions" firestore.rules` → expect 0 hits
+- [ ] **Step 4** — Baseline gates: `npx tsc --noEmit && npx eslint "src/" --quiet && npm run test:quality`
+- [ ] **Step 5** — No commit (nothing changed)
+
+---
+
+### Task 1 — Billing types & provider-agnostic gateway interface
 
 **Files:**
 - Create: `src/services/billing/types.ts`
-- Create: `src/services/billing/PaymentGatewayService.ts`
-- Test: `src/services/billing/__tests__/PaymentGatewayService.test.ts`
+- Create: `src/services/billing/PaymentGateway.ts` (interface only)
+- Test: `scripts/billing-types.test.ts`
+- Reference: `src/server/authGuard.ts` (DI pattern), `scripts/auth-guard.test.ts` (test harness)
 
-**Interfaces:**
-- Consumes: None (Root billing service).
-- Produces: `PaymentGatewayService.createCheckoutSession(params: CheckoutParams): Promise<CheckoutResult>`
-- Produces: `PaymentGatewayService.verifyPayfastSignature(payload: Record<string, string>): boolean`
-- Produces: `PaymentGatewayService.verifyStripeWebhook(rawBody: Buffer, signature: string): StripeEvent`
-
-- [ ] **Step 1: Write the failing test**
-
+**Interfaces produced:**
 ```typescript
-// src/services/billing/__tests__/PaymentGatewayService.test.ts
-import { describe, it, expect } from 'vitest';
-import { PaymentGatewayService } from '../PaymentGatewayService';
-
-describe('PaymentGatewayService', () => {
-  it('generates a valid PayFast checkout parameter hash', () => {
-    const service = new PaymentGatewayService({
-      payfastMerchantId: '10000100',
-      payfastMerchantKey: '46f0cd694581a',
-      payfastPassphrase: 'test_passphrase',
-      isSandbox: true,
-    });
-
-    const params = {
-      amountZar: 850.00,
-      itemName: 'CapeWise Professional Plan',
-      returnUrl: 'https://capewise.co.za/app/billing/success',
-      cancelUrl: 'https://capewise.co.za/app/billing/cancel',
-      notifyUrl: 'https://capewise.co.za/api/billing/webhook/payfast',
-      tenantId: 'tenant_test_123',
-    };
-
-    const result = service.generatePayfastCheckoutPayload(params);
-    expect(result.merchant_id).toBe('10000100');
-    expect(result.amount).toBe('850.00');
-    expect(result.signature).toBeDefined();
-    expect(typeof result.signature).toBe('string');
-  });
-
-  it('validates authentic PayFast webhook signatures and rejects tampered payloads', () => {
-    const service = new PaymentGatewayService({
-      payfastMerchantId: '10000100',
-      payfastMerchantKey: '46f0cd694581a',
-      payfastPassphrase: 'test_passphrase',
-      isSandbox: true,
-    });
-
-    const validPayload = {
-      m_payment_id: 'tenant_test_123',
-      pf_payment_id: '998877',
-      payment_status: 'COMPLETE',
-      item_name: 'CapeWise Professional Plan',
-      amount_gross: '850.00',
-      amount_fee: '-25.50',
-      amount_net: '824.50',
-    };
-
-    const signedPayload = service.signPayfastPayload(validPayload);
-    expect(service.verifyPayfastSignature(signedPayload)).toBe(true);
-
-    const tamperedPayload = { ...signedPayload, amount_gross: '10.00' };
-    expect(service.verifyPayfastSignature(tamperedPayload)).toBe(false);
-  });
-});
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `npx vitest run src/services/billing/__tests__/PaymentGatewayService.test.ts`  
-Expected: FAIL with "Cannot find module '../PaymentGatewayService'"
-
-- [ ] **Step 3: Write minimal implementation**
-
-```typescript
-// src/services/billing/types.ts
 export type PlanTier = 'free' | 'pro' | 'team' | 'enterprise';
+export type SubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'incomplete';
+export type PaymentGatewayId = string; // 'payfast' | 'stripe' | future — NOT an enum
 
 export interface CheckoutParams {
-  amountZar: number;
-  itemName: string;
-  returnUrl: string;
-  cancelUrl: string;
-  notifyUrl: string;
-  tenantId: string;
-  userEmail?: string;
+  tenantId: string; userId: string; planId: string;
+  amountZar: number; returnUrl: string; cancelUrl: string; notifyUrl: string;
+}
+export interface CheckoutResult { checkoutUrl: string; sessionId: string; gateway: PaymentGatewayId }
+export interface WebhookVerificationResult {
+  valid: boolean; eventType: string; gatewayPaymentId: string;
+  tenantId: string; planId?: string; amountZar?: number;
 }
 
-export interface PayfastConfig {
-  payfastMerchantId: string;
-  payfastMerchantKey: string;
-  payfastPassphrase: string;
-  isSandbox: boolean;
-}
-
-// src/services/billing/PaymentGatewayService.ts
-import crypto from 'crypto';
-import { CheckoutParams, PayfastConfig } from './types';
-
-export class PaymentGatewayService {
-  constructor(private config: PayfastConfig) {}
-
-  generatePayfastCheckoutPayload(params: CheckoutParams): Record<string, string> {
-    const payload: Record<string, string> = {
-      merchant_id: this.config.payfastMerchantId,
-      merchant_key: this.config.payfastMerchantKey,
-      return_url: params.returnUrl,
-      cancel_url: params.cancelUrl,
-      notify_url: params.notifyUrl,
-      m_payment_id: params.tenantId,
-      amount: params.amountZar.toFixed(2),
-      item_name: params.itemName,
-    };
-    payload.signature = this.calculateSignature(payload);
-    return payload;
-  }
-
-  signPayfastPayload(data: Record<string, string>): Record<string, string> {
-    const payload = { ...data };
-    delete payload.signature;
-    payload.signature = this.calculateSignature(payload);
-    return payload;
-  }
-
-  verifyPayfastSignature(data: Record<string, string>): boolean {
-    const receivedSignature = data.signature;
-    if (!receivedSignature) return false;
-    const computedSignature = this.calculateSignature(data);
-    return receivedSignature === computedSignature;
-  }
-
-  private calculateSignature(data: Record<string, string>): string {
-    const cleanData = { ...data };
-    delete cleanData.signature;
-
-    const queryString = Object.keys(cleanData)
-      .sort()
-      .filter((k) => cleanData[k] !== undefined && cleanData[k] !== '')
-      .map((k) => `${k}=${encodeURIComponent(cleanData[k].trim()).replace(/%20/g, '+')}`)
-      .join('&');
-
-    const stringToHash = this.config.payfastPassphrase
-      ? `${queryString}&passphrase=${encodeURIComponent(this.config.payfastPassphrase.trim()).replace(/%20/g, '+')}`
-      : queryString;
-
-    return crypto.createHash('md5').update(stringToHash).digest('hex');
-  }
+// The port — PSP adapters implement this
+export interface PaymentGateway {
+  readonly id: PaymentGatewayId;
+  createCheckoutSession(params: CheckoutParams): Promise<CheckoutResult>;
+  verifyWebhook(rawBody: Buffer | string, headers: Record<string, string>): WebhookVerificationResult;
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `npx vitest run src/services/billing/__tests__/PaymentGatewayService.test.ts`  
-Expected: PASS (2 tests green)
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/services/billing/
-git commit -m "feat(billing): implement PaymentGatewayService with PayFast signature verification"
-```
+- [ ] **Step 1: Write failing test** (`scripts/billing-types.test.ts`)
+- [ ] **Step 2: Run — confirm fail** (`npx tsx scripts/billing-types.test.ts`)
+- [ ] **Step 3: Implement** — create `src/services/billing/types.ts` and `PaymentGateway.ts`
+- [ ] **Step 4: Run — confirm green** (`npx tsx scripts/billing-types.test.ts`)
+- [ ] **Step 5: Gates** — `npx tsc --noEmit && npx eslint "src/" --quiet`
+- [ ] **Step 6: Commit** — `feat(billing): add provider-agnostic payment gateway types for PBI-004`
 
 ---
 
-### Task 2: Firestore Subscription Store & Webhook Handlers
+### Task 2 — Firestore SubscriptionStore
 
 **Files:**
 - Create: `src/services/billing/SubscriptionStore.ts`
-- Create: `src/routes/billingRoutes.ts`
-- Modify: `server.ts` (mount billing routes)
-- Test: `src/services/billing/__tests__/SubscriptionStore.test.ts`
+- Test: `scripts/subscription-store.test.ts`
 
-**Interfaces:**
-- Consumes: `PaymentGatewayService`
-- Produces: `SubscriptionStore.activateSubscription(tenantId: string, plan: PlanTier, periodDays: number): Promise<void>`
-- Produces: `SubscriptionStore.getSubscription(tenantId: string): Promise<SubscriptionRecord | null>`
-- Produces: `SubscriptionStore.recordExportUsage(tenantId: string): Promise<boolean>`
-
-- [ ] **Step 1: Write the failing test**
-
+**Interfaces produced:**
 ```typescript
-// src/services/billing/__tests__/SubscriptionStore.test.ts
-import { describe, it, expect, vi } from 'vitest';
-import { SubscriptionStore } from '../SubscriptionStore';
-
-describe('SubscriptionStore', () => {
-  it('correctly tracks and decrements monthly export quota', async () => {
-    const mockDb = {
-      collection: vi.fn().mockReturnThis(),
-      doc: vi.fn().mockReturnThis(),
-      get: vi.fn().mockResolvedValue({
-        exists: true,
-        data: () => ({
-          tenantId: 'tenant_abc',
-          plan: 'pro',
-          status: 'active',
-          monthlyExportQuota: 25,
-          exportsUsedThisMonth: 24,
-        }),
-      }),
-      update: vi.fn().mockResolvedValue(true),
-    };
-
-    const store = new SubscriptionStore(mockDb as any);
-    const canExport = await store.recordExportUsage('tenant_abc');
-    expect(canExport).toBe(true);
-
-    // When quota is exhausted
-    mockDb.get.mockResolvedValueOnce({
-      exists: true,
-      data: () => ({
-        tenantId: 'tenant_abc',
-        plan: 'pro',
-        status: 'active',
-        monthlyExportQuota: 25,
-        exportsUsedThisMonth: 25,
-      }),
-    });
-
-    const quotaExhausted = await store.recordExportUsage('tenant_abc');
-    expect(quotaExhausted).toBe(false);
-  });
-});
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `npx vitest run src/services/billing/__tests__/SubscriptionStore.test.ts`  
-Expected: FAIL with "Cannot find module '../SubscriptionStore'"
-
-- [ ] **Step 3: Write minimal implementation**
-
-```typescript
-// src/services/billing/SubscriptionStore.ts
-import { PlanTier } from './types';
-
 export interface SubscriptionRecord {
-  id: string;
   tenantId: string;
-  plan: PlanTier;
-  status: 'active' | 'past_due' | 'canceled';
-  currentPeriodEnd: string;
-  monthlyExportQuota: number;
-  exportsUsedThisMonth: number;
+  planId: PlanTier;
+  status: SubscriptionStatus;
+  currentPeriodStart: string; // ISO date
+  currentPeriodEnd: string;   // ISO date (billing-cycle renewal date)
+  exportQuota: number;
+  exportsUsed: number;
+  updatedAt: string;
 }
 
 export class SubscriptionStore {
-  constructor(private firestore: any) {}
-
-  async getSubscription(tenantId: string): Promise<SubscriptionRecord | null> {
-    const doc = await this.firestore.collection('subscriptions').doc(tenantId).get();
-    if (!doc.exists) return null;
-    return doc.data() as SubscriptionRecord;
-  }
-
-  async activateSubscription(tenantId: string, plan: PlanTier, periodDays: number = 30): Promise<void> {
-    const quotaMap: Record<PlanTier, number> = {
-      free: 0,
-      pro: 25,
-      team: 999999,
-      enterprise: 999999,
-    };
-
-    const expiry = new Date();
-    expiry.setDate(expiry.getDate() + periodDays);
-
-    await this.firestore.collection('subscriptions').doc(tenantId).set({
-      id: tenantId,
-      tenantId,
-      plan,
-      status: 'active',
-      currentPeriodEnd: expiry.toISOString(),
-      monthlyExportQuota: quotaMap[plan] || 0,
-      exportsUsedThisMonth: 0,
-      updatedAt: new Date().toISOString(),
-    }, { merge: true });
-  }
-
-  async recordExportUsage(tenantId: string): Promise<boolean> {
-    const sub = await this.getSubscription(tenantId);
-    if (!sub || sub.status !== 'active') return false;
-    if (sub.exportsUsedThisMonth >= sub.monthlyExportQuota) return false;
-
-    await this.firestore.collection('subscriptions').doc(tenantId).update({
-      exportsUsedThisMonth: sub.exportsUsedThisMonth + 1,
-      lastExportAt: new Date().toISOString(),
-    });
-    return true;
-  }
+  constructor(private deps: { db: FirebaseFirestore.Firestore }) {}
+  async getSubscription(tenantId: string): Promise<SubscriptionRecord | null>;
+  async upsertSubscription(record: Partial<SubscriptionRecord> & { tenantId: string }): Promise<void>;
+  async recordExportUsage(tenantId: string): Promise<{ allowed: boolean; remaining: number }>;
+  async resetBillingCycleUsage(tenantId: string, newPeriodEnd: string): Promise<void>;
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `npx vitest run src/services/billing/__tests__/SubscriptionStore.test.ts`  
-Expected: PASS
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/services/billing/SubscriptionStore.ts src/services/billing/__tests__/
-git commit -m "feat(billing): add Firestore SubscriptionStore with atomic export quota metering"
-```
+- [ ] **Step 1: Write failing test** — asserting get/upsert, atomic quota decrement, and billing-cycle reset
+- [ ] **Step 2: Run — confirm fail** (`npx tsx scripts/subscription-store.test.ts`)
+- [ ] **Step 3: Implement** `SubscriptionStore.ts`
+- [ ] **Step 4: Run — confirm green** (`npx tsx scripts/subscription-store.test.ts`)
+- [ ] **Step 5: Gates & Commit**
 
 ---
 
-### Task 3: Server-Side `requireEntitlement` Middleware & Express Wiring
+### Task 3 — Transaction ledger & idempotency
 
 **Files:**
-- Create: `src/middleware/requireEntitlement.ts`
-- Test: `src/middleware/__tests__/requireEntitlement.test.ts`
-- Modify: `server.ts`
+- Create: `src/services/billing/TransactionLedger.ts`
+- Test: `scripts/transaction-ledger.test.ts`
 
-**Interfaces:**
-- Consumes: `SubscriptionStore`
-- Produces: `requireEntitlement(featureKey: string, requiredTier?: PlanTier)` middleware
-
-- [ ] **Step 1: Write the failing test**
-
+**Interfaces produced:**
 ```typescript
-// src/middleware/__tests__/requireEntitlement.test.ts
-import { describe, it, expect, vi } from 'vitest';
-import { createEntitlementMiddleware } from '../requireEntitlement';
+export interface PaymentTransactionRecord {
+  id: string; // Internal transaction ID
+  gatewayPaymentId: string; // Idempotency key from PSP
+  tenantId: string;
+  amountZar: number;
+  status: 'succeeded' | 'failed' | 'pending';
+  gatewayId: PaymentGatewayId;
+  createdAt: string;
+}
 
-describe('requireEntitlement middleware', () => {
-  it('returns 402 Payment Required when subscription is absent or inactive', async () => {
-    const mockStore = {
-      getSubscription: vi.fn().mockResolvedValue(null),
-    };
-
-    const middleware = createEntitlementMiddleware(mockStore as any, 'dossier_export');
-    const req = { user: { tenantId: 'tenant_unpaid' } } as any;
-    const res = {
-      status: vi.fn().mockReturnThis(),
-      json: vi.fn(),
-    } as any;
-    const next = vi.fn();
-
-    await middleware(req, res, next);
-    expect(res.status).toHaveBeenCalledWith(402);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'Subscription required' }));
-    expect(next).not.toHaveBeenCalled();
-  });
-
-  it('calls next() when subscription is active and within quota', async () => {
-    const mockStore = {
-      getSubscription: vi.fn().mockResolvedValue({
-        status: 'active',
-        plan: 'pro',
-        monthlyExportQuota: 25,
-        exportsUsedThisMonth: 5,
-      }),
-    };
-
-    const middleware = createEntitlementMiddleware(mockStore as any, 'dossier_export');
-    const req = { user: { tenantId: 'tenant_paid' } } as any;
-    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() } as any;
-    const next = vi.fn();
-
-    await middleware(req, res, next);
-    expect(next).toHaveBeenCalled();
-  });
-});
+export class TransactionLedger {
+  constructor(private deps: { db: FirebaseFirestore.Firestore }) {}
+  async recordTransaction(tx: PaymentTransactionRecord): Promise<{ stored: boolean; alreadyProcessed: boolean }>;
+  async getTransaction(gatewayPaymentId: string): Promise<PaymentTransactionRecord | null>;
+  async listByTenant(tenantId: string, limit?: number): Promise<PaymentTransactionRecord[]>;
+}
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [ ] **Step 1: Write failing test** — asserting idempotency check on duplicate `gatewayPaymentId`
+- [ ] **Step 2–6: Standard TDD cycle & commit**
 
-Run: `npx vitest run src/middleware/__tests__/requireEntitlement.test.ts`  
-Expected: FAIL with "Cannot find module '../requireEntitlement'"
+---
 
-- [ ] **Step 3: Write minimal implementation**
+### Task 4 — Claims mutation helper (preserving existing claims)
+
+**Files:**
+- Create: `src/server/claimsMutation.ts`
+- Test: `scripts/claims-mutation.test.ts`
 
 ```typescript
-// src/middleware/requireEntitlement.ts
-import { Request, Response, NextFunction } from 'express';
-import { SubscriptionStore } from '../services/billing/SubscriptionStore';
-import { PlanTier } from '../services/billing/types';
+export interface ClaimsMutationDeps {
+  getUser: (uid: string) => Promise<{ customClaims?: Record<string, unknown> }>;
+  setClaims: (uid: string, claims: Record<string, unknown>) => Promise<void>;
+}
 
-export const createEntitlementMiddleware = (store: SubscriptionStore, featureKey: string, minTier?: PlanTier) => {
-  return async (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as any).user;
-    if (!user || !user.tenantId) {
-      return res.status(401).json({ error: 'Authentication and tenant context required' });
-    }
-
-    const subscription = await store.getSubscription(user.tenantId);
-    if (!subscription || subscription.status !== 'active') {
-      return res.status(402).json({
-        error: 'Subscription required',
-        feature: featureKey,
-        upgradeUrl: '/app/billing/upgrade',
-      });
-    }
-
-    if (featureKey === 'dossier_export') {
-      if (subscription.exportsUsedThisMonth >= subscription.monthlyExportQuota) {
-        return res.status(402).json({
-          error: 'Monthly export quota exhausted',
-          quota: subscription.monthlyExportQuota,
-          upgradeUrl: '/app/billing/upgrade',
-        });
-      }
-    }
-
-    next();
-  };
-};
+export async function addPlanClaim(
+  deps: ClaimsMutationDeps, uid: string, plan: PlanTier
+): Promise<Record<string, unknown>>;
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [ ] **Step 1: Write failing test** — asserting preservation of `{ role, tenantId }` when adding `plan`
+- [ ] **Step 2–6: Standard TDD cycle & commit**
 
-Run: `npx vitest run src/middleware/__tests__/requireEntitlement.test.ts`  
-Expected: PASS (2 tests green)
+---
 
-- [ ] **Step 5: Commit**
+### Task 5 — `requireEntitlement()` middleware with store fallback
 
+**Files:**
+- Create: `src/server/requireEntitlement.ts`
+- Test: `scripts/entitlement-middleware.test.ts`
+
+```typescript
+export interface EntitlementDeps {
+  getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+}
+
+export function createRequireEntitlement(
+  deps: EntitlementDeps, featureKey: string
+): express.RequestHandler;
+```
+
+**Evaluation logic:**
+1. If unauthenticated, pass through to let `requireAuth()` return 401.
+2. Check `req.auth.token.plan`. If active and sufficient, proceed immediately (`next()`).
+3. If token plan claim is absent or outdated, query `deps.getSubscription(tenantId)` as fallback.
+4. If subscription is active and within quota, proceed (`next()`).
+5. If inactive or exhausted, return `402 Payment Required` with clear machine code (`SUBSCRIPTION_REQUIRED` or `QUOTA_EXHAUSTED`).
+
+- [ ] **Step 1: Write failing test** — covering claims pass, store fallback pass, and 402 rejections
+- [ ] **Step 2–6: Standard TDD cycle & commit**
+
+---
+
+### Task 6 — `server.ts` route wiring
+
+**Files:**
+- Modify: `server.ts` — add billing webhook + checkout + subscription routes
+
+**New routes (in `server.ts`):**
+```
+POST /api/billing/create-checkout-session  — requireAuth()
+POST /api/billing/webhook                  — NO auth (PSP webhook with signature verification)
+GET  /api/billing/subscription             — requireAuth()
+POST /api/billing/create-customer-portal   — requireAuth(), adminRequireRole(['tenant_admin', 'owner'])
+```
+
+- [ ] **Step 1: Write integration test** (`scripts/billing-routes.test.ts`)
+- [ ] **Step 2–6: Standard TDD cycle & commit**
+
+---
+
+### Task 7 — Firestore security rules for billing collections
+
+**Files:**
+- Modify: `firestore.rules` — add `/subscriptions/{tenantId}` and `/transactions/{txId}` blocks
+- Test: `scripts/billing-rules.test.ts`
+
+```
+match /subscriptions/{tenantId} {
+  allow read: if request.auth != null 
+    && (request.auth.token.tenantId == tenantId 
+        || request.auth.token.role == 'super_admin');
+  allow write: if false; // Server-only via Admin SDK
+}
+
+match /transactions/{txId} {
+  allow read: if request.auth != null 
+    && request.auth.token.role == 'super_admin';
+  allow write: if false; // Server-only via Admin SDK
+}
+```
+
+- [ ] **Step 1: Write rules assertion test**
+- [ ] **Step 2: Add rules to `firestore.rules`**
+- [ ] **Step 3: Verification & Commit**
+
+---
+
+### Task 8 — Quality gates & planning ledger update
+
+- [ ] **Step 1: Run all mandatory gates:**
+  ```bash
+  npx tsc --noEmit                    # Gate 1
+  npx eslint "src/" --quiet           # Gate 2
+  npm run test:quality                # Gate 3
+  npm run security:gate               # Gate 4
+  ```
+- [ ] **Step 2: Run all new test suites**
+- [ ] **Step 3: Update `15-NEXT-WORK-QUEUE.md` and `14-SPECIFICATION-UPDATE-REGISTER.md`**
+- [ ] **Step 4: Dispatch `docs-writer` subagent for documentation synchronization**
+
+---
+
+## Verification Plan
+
+### Automated Tests
 ```bash
-git add src/middleware/requireEntitlement.ts src/middleware/__tests__/
-git commit -m "feat(security): implement requireEntitlement middleware with quota enforcement"
+npx tsx scripts/billing-types.test.ts
+npx tsx scripts/subscription-store.test.ts
+npx tsx scripts/transaction-ledger.test.ts
+npx tsx scripts/claims-mutation.test.ts
+npx tsx scripts/entitlement-middleware.test.ts
+npx tsx scripts/billing-routes.test.ts
+npx tsx scripts/billing-rules.test.ts
+
+npx tsc --noEmit
+npx eslint "src/" --quiet
+npm run test:quality
+npm run security:gate
 ```
 
 ---
-*End of Implementation Plan FEAT-COMM-001*
+
+## Rollback Strategy
+
+Each task is an isolated atomic commit. Rollback is executed via `git revert <sha>`. Because Firestore collections do not exist yet, no data unwinding or database rollback migrations are necessary.

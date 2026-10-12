@@ -58,6 +58,8 @@ export interface BulkScenario {
   zoningCode: string;
   zoningName: string;
   far: number;
+  blendedFar?: number;
+  isContiguous?: boolean;
   maxHeightMeters: number;
   maxCoveragePercent: number;
   permissibleGlaSqm: number;

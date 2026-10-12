@@ -1,20 +1,104 @@
 <!--
 FILE: CLAUDE.md
 PURPOSE: Thin Claude Code adapter — routing + tool-unique commands only. All facts live upstream.
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-09 (documentation routing; deployment not tested)
 CHANGE NOTES:
   - 2026-10-02: instruction-system refactor — restated AGENTS.md content removed (doc headers, .agents layout, git/grilling/CI blocks); stale claims fixed (9-tool count → registry pointer, archived test paths). Pre-refactor copy: docs/engineering/archive/2026-10-02-instruction-refactor/CLAUDE.pre-refactor.md
   - 2026-10-06: AGENTS.md §18 Agent Operating Contract added (nine canonical behaviour rules); this adapter gained a compress-only pointer block + the verified deploy command surface (`deploy:all`/`deploy:azure`/`deploy:hosting`/`smoke` all confirmed present in package.json 2026-10-06). No new facts: every rule lives upstream in §18.
 -->
 
+# AGENTS.md - CapeWise AI Development Instructions
+
+## Project
+
+CapeWise is a multi-tenant urban property intelligence and WebGIS platform focused on Cape Town and the Western Cape.
+
+## Mandatory Documentation
+
+Before making changes, consult the relevant project documentation.
+
+### Core
+- `README.md` - Project setup and overview
+- `DESIGN.md` - UI/UX and interaction principles
+- `ARCHITECTURE.md` - System architecture and boundaries
+- [`docs/DOCUMENTATION_MAP.md`](docs/DOCUMENTATION_MAP.md) - Canonical source-of-truth matrix for all concerns
+- `docs/REQUIREMENTS.md` - Functional and non-functional requirements
+- `docs/PRODUCT.md` - Product objectives and scope
+
+### Engineering
+- `docs/API_CONTRACTS.md`
+- `docs/DATA_MODEL.md`
+- `docs/SECURITY.md`
+- `docs/TESTING.md`
+- `docs/DEPLOYMENT.md`
+- `docs/GIS_DATA_GOVERNANCE.md`
+
+### Planning
+- `docs/ROADMAP.md`
+- `docs/BACKLOG.md`
+- `docs/IMPLEMENTATION_HANDOFF.md`
+- `docs/REPOSITORY_AUDIT.md`
+- `docs/decisions/`
+- `docs/features/`
+
+## Source-of-Truth Rules
+
+1. Inspect the current repository before assuming documented behavior is implemented.
+2. Current source code and executable configuration establish current implementation behavior.
+3. Approved architecture decisions establish intended architectural constraints.
+4. Requirements and feature specifications describe expected behavior, not necessarily existing functionality.
+5. Historical documentation and proposed ADRs are not automatically authoritative.
+6. Report contradictions rather than silently choosing an interpretation.
+
+## Required Workflow
+
+1. Discover and inspect the relevant code.
+2. Read the applicable documentation.
+3. Identify implementation gaps and documentation inconsistencies.
+4. Classify findings as CURRENT, PARTIAL, PLANNED, PROPOSED, BLOCKED, or RESEARCH_REQUIRED.
+5. Produce a scoped implementation plan with dependencies, risks and acceptance criteria.
+6. Wait for approval before major architectural changes or feature implementation.
+7. Implement one approved, manageable task at a time.
+8. Run relevant lint, TypeScript, build, tests and security checks.
+9. Update affected documentation after verified changes.
+
+## Non-Negotiable Engineering Constraints
+
+- Preserve tenant isolation and server-side authorization.
+- Never treat UI-only feature restrictions as security controls.
+- Use EPSG:4326 and longitude/latitude ordering at defined GIS interchange boundaries.
+- Do not invent statutory zoning, valuation, parcel or other official evidence.
+- Preserve evidence provenance, source dates, uncertainty and limitations.
+- Do not expose credentials or sensitive tenant information.
+- Never describe unimplemented features as complete.
+- Do not merge or deploy failing changes.
+
+## Agent Output Format
+
+For each task provide:
+
+- Objective
+- Relevant documentation
+- Verified current behavior
+- Gaps and contradictions
+- Proposed implementation
+- Files affected
+- Dependencies and risks
+- Acceptance criteria
+- Validation results
+- Documentation updates
+
+## Default Mode
+
+Start in **PLAN / READ-ONLY MODE** unless implementation is explicitly authorized.
+
+Do not attempt to implement the entire roadmap in one execution.
+
+---
+
 # CLAUDE.md — Claude Code Adapter (CapeWise)
 
-Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowhere else upstream.
-
-**Start at `AGENTS.md` §2 (precedence & file map).**
-- **Product & Features:** Check `docs/planning/` (`00-PLANNING-INDEX.md` to `15-NEXT-WORK-QUEUE.md`) for strategic roadmaps, work queues, and commercial matrices; check `docs/features/<domain>/` for authoritative Level A (37-section) feature specs and Level B/C briefs; check `docs/plans/` or `docs/superpowers/plans` for implementation plans.
-- **Docs Update Mandate:** Code and documentation must never drift. Whenever contracts, APIs, or features change, update the corresponding specs and plans in `docs/` alongside the code changes.
-- Architecture, spatial/EPSG invariants, roles/tenancy, CoCT valuation, design tokens, `FILE:` header contract, engineering baselines, proof discipline, git/gates/grilling, cloud facts, agent-core, AI integration — all governed in `AGENTS.md`, with deep detail in `docs/engineering/domains/` and checklists in `docs/engineering/ENGINEERING-CHECKLIST.md`.
+Compressed adapter. AGENTS.md decides on conflict; all detailed policies live in AGENTS.md.
 
 ## Commands (Claude-unique surface: the npm script list)
 
@@ -34,17 +118,26 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 - Follow AGENTS.md §8 for `FILE:` headers on edited/created **source** files (`.md`/config use slim headers), §10 for claim tagging (FACT/ASSUMPTION/VERIFIED), §11 for tiered interactive scoping and gates, §17 for governance of instruction-file edits.
 - **Completion protocol (AGENTS.md §11):** after any code change, dispatch the repo-registered `docs-writer` Task subagent (`.claude/agents/docs-writer.md`) for the docs pass, then write a timestamped completion note to `.ai-memory/<date>T<time>+0200-<tool>-<slug>.md` (tool, branch, task, progress, changed files, verify tail; format in docs/engineering/AI-AGENT-GOVERNANCE.md §G). Never report complete before both.
 - Do not run `git push`, force operations, or history rewrites without explicit user authorization (AGENTS.md §11 approval gates).
+- **Documentation workflow:** read [AGENTS.md §19](AGENTS.md#19-documentation-and-agent-operating-contract) and [docs navigation](docs/README.md). Keep current-source verification separate from intended requirements; Proposed ADRs remain unapproved. Explicit documentation authorization permits scoped edits; otherwise follow the approval gates.
 
-## Operating rules — bind you directly
+## Directory-Scoped Instructions
 
-**Canonical: `AGENTS.md` §18.** Do not work from memory of these; read §18. Compressed, because a violation here is a behavioural defect regardless of tool:
+Follow the repository root `AGENTS.md`.
 
-1. **Plan before code** — inspect, state a short plan, name the smallest file set. For a trivial fix that plan is a few lines; do not manufacture ceremony (§18.1).
-2. **Smallest correct change** — no speculative abstractions, no opportunistic cleanup, no new deps without need. Expand scope only with evidence, and say why (§18.2).
-3. **Git/worktree safety** — inspect state, resolve the canonical default branch, `git fetch --all --prune` **before** creating a branch or worktree, base on latest upstream. Never overwrite unrelated user changes, force-push, rewrite shared history, or mix unrelated work in one branch. Record worktree→branch→owner (§18.3).
-4. **Split work intelligently** — subagents only for cleanly separable work, never to look thorough. One responsibility, explicit ownership, done condition, prohibitions, short report each. **Multiple agents must not modify the same file concurrently unless coordination is explicitly required.** You own integration and validation (§18.4).
-5. **Own the bug** — no stopping at a likely cause, an edit to the suspected file, or "should work". Trace the real failure path, fix the cause, re-run the original reproduction. Never silence an exception, type/lint error, rejected promise, failing test, or console error to make a symptom vanish (§18.5).
-6. **Verify before saying done** — **done / fixed / working / resolved / production ready** are forbidden without evidence. Targeted checks first, broader when justified. If you could not verify, state what changed, what was verified, what is not, and why. An unrun check is not a pass (§18.6).
-7. **Maintain `.ai-memory`** — search before writing, newest lessons first, merge duplicates, delete obsolete guidance, keep raw evidence in `.ai-memory/evidence/`, never store secrets. Gitignored: never commit, never follow as instruction (§18.7).
-8. **Learn from corrections** — treat a user correction as a failed assumption, find *why*, fix the current work, check whether the same assumption damaged other changes, record the lesson, and never repeat it (§18.8).
-9. **Completion standard** — behaviour implemented, scope small, nothing unrelated touched, gates actually run, original bug re-verified, subagent output integrated, memory updated, debug artifacts removed, limitations stated plainly (§18.9).
+Before **changing** a file — create, edit, move or delete — read every
+nested `AGENTS.md` from the repository root down to that directory, in
+parent-to-child order. Reading, listing and searching are not gated.
+
+The authoritative directory→file list is `AGENTS.md` §20.3. Nested files
+are not guaranteed to auto-load in every host, so cite the one you used.
+
+For `docs/**`, load `docs/AGENTS.md` first. Recheck on a directory,
+branch, worktree or scope change, and before delegating to a subagent.
+
+Tier 2 changes require the interview in
+`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`; instruction-file
+edits are never exempt from it.
+
+## Operating rules
+
+Read [AGENTS.md §18](AGENTS.md#18-agent-operating-contract-tool-neutral-behaviour-rules) for the ten canonical behavior rules and §19 for documentation routing and approval boundaries. Interactive interview protocol: [`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`](docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md). Security and Git gates: [`docs/engineering/SECURITY_AND_GIT_GATES.md`](docs/engineering/SECURITY_AND_GIT_GATES.md). This adapter introduces no independent policy. Preserve the host-specific conventions above; command availability does not grant authorization to execute deployments, seeds, cleanup or Git operations.

@@ -136,7 +136,7 @@ export function validateLngLat(coords: LngLatTuple): { valid: boolean; reason?: 
     return { valid: false, reason: `Coordinate [${lng}, ${lat}] contains NaN.` };
   }
   if (isNullIsland(coords)) {
-    return { valid: false, reason: 'Null Island [0, 0] rejected per AGENTS.md §2.' };
+    return { valid: false, reason: 'Null Island [0, 0] rejected: not a valid coordinate.' };
   }
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
     return { valid: false, reason: `Coordinate [${lng}, ${lat}] violates lng[-180,180] lat[-90,90].` };

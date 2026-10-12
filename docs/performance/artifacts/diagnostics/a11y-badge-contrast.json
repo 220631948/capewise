@@ -1,0 +1,64 @@
+{
+  "rows": [
+    {
+      "cls": "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold borde",
+      "txt": "Cached Geospatial Mode (Offline)",
+      "aria": "Cached geospatial mode — offline",
+      "opacity": "0.83168",
+      "anim": "pulse",
+      "fontSizePx": "14px"
+    }
+  ],
+  "sampling": [
+    {
+      "bucket": "pass",
+      "opacity": "0.524298",
+      "msgs": [
+        "Element has sufficient color contrast of 4.54"
+      ]
+    },
+    {
+      "bucket": "violation",
+      "opacity": "0.519017",
+      "msgs": [
+        "Element has insufficient color contrast of 2.67 (foreground color: #dc718e, background color: #f4edef, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1"
+      ]
+    },
+    {
+      "bucket": "violation",
+      "opacity": "0.72214",
+      "msgs": [
+        "Element has insufficient color contrast of 2.64 (foreground color: #dd728f, background color: #f4edf0, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1"
+      ]
+    },
+    {
+      "bucket": "violation",
+      "opacity": "0.868823",
+      "msgs": [
+        "Element has insufficient color contrast of 3.83 (foreground color: #d5426a, background color: #f8eef1, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1"
+      ]
+    },
+    {
+      "bucket": "pass",
+      "opacity": "0.96361",
+      "msgs": [
+        "Element has sufficient color contrast of 4.79"
+      ]
+    },
+    {
+      "bucket": "pass",
+      "opacity": "0.999701",
+      "msgs": [
+        "Element has sufficient color contrast of 5.27"
+      ]
+    }
+  ],
+  "paused": {
+    "bucket": "pass",
+    "opacity": "1",
+    "msgs": [
+      "Element has sufficient color contrast of 5.49"
+    ]
+  },
+  "parentBg": "HEADER.flex-shrink-0=oklab(0.984146 -0.00124145 -0.00314122 / 0.9)"
+}
