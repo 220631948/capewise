@@ -146,22 +146,28 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
           <select 
             value={engine} 
             onChange={(e) => setEngine(e.target.value as 'gemini' | 'local')}
+            aria-label="Select AI engine"
             className="text-[10px] bg-primary-100 border border-primary-200 text-primary-800 rounded px-1.5 py-0.5 outline-none focus:border-primary-400 font-medium mr-1"
           >
             <option value="gemini">Gemini API</option>
             <option value="local">Local Mode</option>
           </select>
-          <Button variant="ghost" size="icon" onClick={handleClearChat} className="h-6 w-6 text-primary-400 hover:text-primary-600" title="Clear Chat">
+          <Button variant="ghost" size="icon" onClick={handleClearChat} className="h-6 w-6 text-primary-400 hover:text-primary-600" title="Clear Chat" aria-label="Clear chat history">
             <Trash2 className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={onClose} className="h-6 w-6 text-primary-400 hover:text-primary-600">
+          <Button variant="ghost" size="icon" onClick={onClose} className="h-6 w-6 text-primary-400 hover:text-primary-600" title="Close Market Analyst AI panel" aria-label="Close Market Analyst AI panel">
             <X className="h-4 w-4" />
           </Button>
         </div>
       </CardHeader>
       
       <CardContent className="flex-1 flex flex-col p-0 overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label="Market analyst conversation history"
+          className="flex-1 overflow-y-auto p-4 space-y-4"
+        >
           {messages.map(msg => (
             <div key={msg.id} className={cn("flex flex-col max-w-[85%]", msg.role === 'user' ? "ml-auto items-end" : "mr-auto items-start")}>
               <div className={cn("px-3 py-2 rounded-2xl text-sm", 
@@ -192,10 +198,17 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about local trends..."
+            aria-label="Ask market analyst about local trends"
             className="flex-1 bg-surface-50 text-sm h-9"
             disabled={isTyping}
           />
-          <Button type="submit" size="icon" disabled={!input.trim() || isTyping} className="h-9 w-9 bg-primary-600 hover:bg-primary-700">
+          <Button
+            type="submit"
+            size="icon"
+            disabled={!input.trim() || isTyping}
+            className="h-9 w-9 bg-primary-600 hover:bg-primary-700"
+            aria-label={isTyping ? "Sending message..." : "Send message"}
+          >
             {isTyping ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : <Send className="h-4 w-4 text-white" />}
           </Button>
         </form>
