@@ -2,7 +2,7 @@
 
 - **Document ID**: CW-QA-TEST-001
 - **Release Version**: 2.1.0-prod
-- **Verification Date**: 2026-10-08
+- **Verification Date**: 2026-10-09
 - **Auditor**: Principal QA & Release Engineer (Antigravity CLI)
 
 ---
@@ -12,13 +12,16 @@
 | Test Category | Suite / Command | Total Executed | Passed | Failed | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **Quality Regression** | `npm run test:quality` | 40 | 40 | 0 | **PASS** (100%) |
+| **Auth Guard** | `npx tsx scripts/auth-guard.test.ts` | 10 | 10 | 0 | **PASS** (100%) |
+| **Search Authorization** | `npx tsx scripts/search-authorization.test.ts` | 15 | 15 | 0 | **PASS** (100%) |
+| **Security Guardrails** | `npx tsx scripts/security-guardrails.test.ts` | 17 | 17 | 0 | **PASS** (100%) |
 | **Type Integrity** | `npx tsc --noEmit` | Full Tree | Full Tree | 0 | **PASS** (0 errors) |
 | **Static Code Analysis** | `npx eslint "src/" --quiet` | Full Tree | Full Tree | 0 | **PASS** (0 errors) |
-| **Production Build** | `npm run build` | Vite + esbuild | 2 / 2 bundles | 0 | **PASS** (Clean) |
-| **Secret Detection** | `npm run security:scan` | 721 commits | 721 commits | 0 | **PASS** (0 leaks) |
+| **Production Build** | `npm run build` | Vite + esbuild | 2 / 2 bundles | 0 | **PASS** (Clean, 5.58s) |
+| **Secret Detection** | `npm run security:scan` | 742 commits | 742 commits | 0 | **PASS** (0 leaks) |
 | **Post-Deploy Smoke** | `scripts/smoke-test-deployment.ts` | 16 | 16 | 0 | **PASS** (100%) |
-| **Accessibility (A11y)**| Playwright `@axe-core` | 21 nodes | 21 nodes | 0 | **PASS** (0 violations) |
-| **Visual State Matrix** | 15 Screenshot States | 15 | 15 | 0 | **PASS** (100%) |
+| **Accessibility (A11y)**| Playwright `@axe-core` | Full DOM | 0 violations | 0 | **PASS** (0 violations) |
+| **Lighthouse Dual Audit** | `scripts/qa/run-lighthouse-dual-benchmark.mjs` | Desktop + Mobile | 100 A11y/BP/SEO | 0 | **PASS** (CLS 0.002) |
 
 ---
 
