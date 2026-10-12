@@ -61,16 +61,25 @@ export interface ComparableFilterOptions {
   sameZoningOnly: boolean;
 }
 
+export type ConfidenceGrade = 'A' | 'B' | 'C' | 'D' | 'E';
+
 export interface FilteredComparableAnalysis {
   comparables: ComparableSale[];
   totalAvailable: number;
   filteredCount: number;
   medianPricePerSqm: number | null;
+  timeAdjustedPricePerSqm?: number | null;
   distanceWeightedValuationZar: number | null;
+  valuationRange?: {
+    lowZar: number;
+    expectedZar: number;
+    highZar: number;
+  };
   municipalValuationZar: number | null;
   valuationVariancePercent: number | null; // Market comp vs Municipal roll variance %
   confidenceScore: number;
   confidenceCategory: ConfidenceCategory;
+  confidenceGrade?: ConfidenceGrade;
 }
 
 export type ConfidenceCategory = 'High' | 'Moderate' | 'Low';

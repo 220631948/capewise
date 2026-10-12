@@ -1,4 +1,18 @@
+<!--
+FILE: CHANGELOG.md
+PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
+LAST-VERIFIED: 2026-10-09 (repository source inspection; runtime limits recorded below)
+CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+-->
+
 # Changelog
+
+## Documentation suite v0.2 — source edition 2026-10-08
+
+- Added requirements, UX flows, design contracts, GIS/source governance, provenance, commercial and report proposals, operational guidance, source register and traceability references.
+- Added four proposed ADRs on identity/tenancy, spatial coordinates, report artifacts and commercial ledger.
+- The source edition explicitly did not perform a current repository, route/CI, browser, licensing or deployment audit and implemented no feature.
+
 
 All notable changes to this project will be documented in this file.
 
@@ -174,3 +188,15 @@ All notable changes to this project will be documented in this file.
 - Fixed unhandled exceptions in `mapsDiagnostics.ts`.
 - Resolved unused import warnings in `AnalyticsPage.tsx` and `OnboardingModal.tsx`.
 - Improved image source authenticity in `[OnboardingModal.tsx](src/components/layout/OnboardingModal.tsx)`.
+
+## [Unreleased] — Documentation Suite v0.2 Integration (2026-10-09)
+### Added
+- Installed 32-file supplied suite v0.2 (2026-10-08) to exact flat paths: root `DESIGN.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md` (gitignored local-only, see `.gitignore:76`); `docs/PRODUCT.md`, `REQUIREMENTS.md`, `APP_FLOWS.md`, `DESIGN_SYSTEM.md`, `API_CONTRACTS.md`, `DATA_MODEL.md`, `SECURITY.md`, `TESTING.md`, `DEPLOYMENT.md`, `GIS_DATA_GOVERNANCE.md`, `REPORTING_AND_PROVENANCE.md`, `OPERATIONS.md`, `OBSERVABILITY.md`, `REPOSITORY_AUDIT.md`, `TRACEABILITY.md`, `SOURCE_REGISTER.md`, `AGENT_DOCUMENTATION_RULES.md`, `ROADMAP.md`, `BACKLOG.md`, `COMMERCIAL_MODEL.md`, `IMPLEMENTATION_HANDOFF.md`; `docs/decisions/ADR-000`–`ADR-004` + `README.md` (Proposed); `docs/features/COM-01`, `REV-01`.
+- Merged (not overwritten): root `README.md` navigation section, `docs/README.md` taxonomy row + collision notes, and this changelog entry. Supplied suite `CURRENT` labels = October 2026 baseline, not live-verified; ADRs remain Proposed pending owner approval.
+
+
+## Documentation source suite reconciliation — 2026-10-09
+
+- **Reconciled:** User-supplied CapeWise documentation v0.2 (35 Markdown documents) with repository navigation, agent instructions, source-backed audits, verification matrix, risks and prioritized follow-up backlog.
+- **Preserved:** Existing domain specifications, project history, proposed ADR status and dirty user work.
+- **Not implemented:** No product features, schema changes, deployment or history operations. See docs/audits/DOCUMENTATION_INTEGRATION_REPORT.md.

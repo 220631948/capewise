@@ -24,6 +24,7 @@
 #     Label set
 #
 # CHANGE NOTES:
+#   - Upgraded to actions/labeler@v5 syntax (changed-files -> any-glob-to-any-file)
 #   - Globs quoted: bare ** parses as YAML aliases and breaks loads
 #   - functions/** covered under area:api (Cloud Functions backend)
 #
@@ -31,28 +32,37 @@
 #   - Add new top-level dirs here when the repo layout grows
 # ============================================================
 area:frontend:
-  - any: ['src/components/**', 'src/pages/**', 'src/layouts/**', 'src/contexts/**', 'src/index.css', 'src/main.tsx', 'src/App.tsx', 'index.html', 'public/**']
+  - changed-files:
+      - any-glob-to-any-file: ['src/components/**', 'src/pages/**', 'src/layouts/**', 'src/contexts/**', 'src/index.css', 'src/main.tsx', 'src/App.tsx', 'index.html', 'public/**']
 
 area:agent-core:
-  - any: ['src/agent-core/**', 'scripts/poc6-demo.ts']
+  - changed-files:
+      - any-glob-to-any-file: ['src/agent-core/**', 'scripts/poc6-demo.ts']
 
 area:api:
-  - any: ['server.ts', 'functions/**', 'src/backend/**', 'src/db/**', 'src/services/**']
+  - changed-files:
+      - any-glob-to-any-file: ['server.ts', 'functions/**', 'src/backend/**', 'src/db/**', 'src/services/**']
 
 area:spatial:
-  - any: ['src/services/Spatial*.ts', 'src/types/spatial.ts', 'src/types/neighborhood.ts']
+  - changed-files:
+      - any-glob-to-any-file: ['src/services/Spatial*.ts', 'src/types/spatial.ts', 'src/types/neighborhood.ts']
 
 area:ci:
-  - any: ['.github/**']
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**']
 
 area:scripts:
-  - any: ['scripts/**', 'bin/**']
+  - changed-files:
+      - any-glob-to-any-file: ['scripts/**', 'bin/**']
 
 area:docs:
-  - any: ['docs/**', '*.md']
+  - changed-files:
+      - any-glob-to-any-file: ['docs/**', '*.md']
 
 area:deps:
-  - any: ['package.json', 'package-lock.json', 'functions/package.json', 'functions/package-lock.json']
+  - changed-files:
+      - any-glob-to-any-file: ['package.json', 'package-lock.json', 'functions/package.json', 'functions/package-lock.json']
 
 area:tests:
-  - any: ['scripts/test-*.ts', 'scripts/qa/**']
+  - changed-files:
+      - any-glob-to-any-file: ['scripts/test-*.ts', 'scripts/qa/**']
