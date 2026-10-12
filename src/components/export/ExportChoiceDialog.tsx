@@ -361,7 +361,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 ))}
               </div>
               <p className="mt-2 text-[11px] text-surface-500">
-                EPSG:4326 [lng, lat] per feature. <span className="font-semibold">Datum: WGS84</span> · CRS: EPSG:4326 (QGIS/ArcGIS default). CoCT rate math per AGENTS.md §5 in
+                EPSG:4326 [lng, lat] per feature. <span className="font-semibold">Datum: WGS84</span> · CRS: EPSG:4326 (QGIS/ArcGIS default). CoCT GV2025 rate math included in the
                 PDF.
               </p>
             </details>

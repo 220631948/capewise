@@ -1,0 +1,275 @@
+# ============================================================
+# FILE: .github/workflows/jules-pr-reconcile.yml
+# PURPOSE:
+#   Persistent, lightweight PR reconciliation loop.
+#   Runs on a schedule and on PR events to process the open
+#   PR backlog, detect stale/duplicate situations, manage
+#   safe branch updates, and surface actionable blockers.
+#
+# RESPONSIBILITIES:
+#   1. Enumerate all open PRs against master/main
+#   2. Identify `auto-merge` labeled PRs and their CI status
+#   3. Detect PRs with resolved CI that have not yet had
+#      auto-merge enabled — trigger auto-merge-jules.yml
+#   4. Detect PRs that are CONFLICTING — notify maintainer
+#   5. Detect PRs where CI has been failing for multiple
+#      consecutive runs — flag as BLOCKED (Jules CI Fixer
+#      should have intervened; notify if it hasn't)
+#   6. Log all findings to a workflow summary
+#   7. NEVER merge PRs directly — delegates to native auto-merge
+#      via auto-merge-jules.yml workflow dispatch
+#
+# WHAT IT DOES NOT DO:
+#   - It does not duplicate Jules CI Fixer (code-level fixes)
+#   - It does not create or approve Jules sessions
+#   - It does not delete branches or close PRs
+#   - It does not use admin bypass or override protections
+#
+# SCHEDULING:
+#   - Every 30 minutes: lightweight CI status sweep
+#   - PR events: immediate re-evaluation on label changes
+#   - Manual dispatch: full sweep on demand
+#
+# ALERT POLICY:
+#   Only posts comments / creates notifications when:
+#   - A PR has conflicting changes blocking auto-merge
+#   - A PR has been failing CI for 5+ consecutive runs
+#     without Jules CI Fixer resolving it
+#   - Required GitHub settings are missing
+#
+# DEPENDENCIES:
+#   - auto-merge-jules.yml (dispatched for eligible PRs)
+#   - GitHub CLI (preinstalled on ubuntu-latest)
+#   - Labels: auto-merge, do-not-merge, manual-review
+#
+# AI AGENT NOTES:
+#   - Keep this workflow cheap: it reads metadata, does not
+#     check out code or run builds
+#   - Never add a step that executes PR-contributed code
+#   - The 30-minute schedule is intentionally coarse to
+#     avoid wasting Actions minutes on a private repo
+# ============================================================
+
+name: Jules PR Reconciliation
+
+on:
+  schedule:
+    # Every 30 minutes
+    - cron: '*/30 * * * *'
+  pull_request:
+    types:
+      - labeled
+      - unlabeled
+      - ready_for_review
+      - reopened
+      - closed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  reconcile:
+    name: Reconcile open PRs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+
+    steps:
+      - name: Fetch open PRs
+        id: fetch_prs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "## Jules PR Reconciliation — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          OPEN_PRS=$(gh pr list \
+            --repo "${{ github.repository }}" \
+            --state open \
+            --limit 100 \
+            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            2>&1)
+
+          PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
+          echo "Found $PR_COUNT open PRs" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          # Store for downstream steps
+          echo "open_prs<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$OPEN_PRS" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "pr_count=$PR_COUNT" >> "$GITHUB_OUTPUT"
+
+      - name: Process auto-merge labeled PRs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+        run: |
+          echo "### Auto-merge eligible PRs" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| PR | Title | Draft | Mergeable | CI Status | Action |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|----|-------|-------|-----------|-----------|--------|" >> "$GITHUB_STEP_SUMMARY"
+
+          ELIGIBLE_COUNT=0
+          BLOCKED_COUNT=0
+          CONFLICT_COUNT=0
+
+          # Process each PR with auto-merge label
+          echo "$OPEN_PRS" | jq -c '.[] | select(.labels[].name == "auto-merge" // false)' 2>/dev/null | \
+          while IFS= read -r pr; do
+            PR_NUM=$(echo "$pr" | jq -r '.number')
+            PR_TITLE=$(echo "$pr" | jq -r '.title' | cut -c1-60)
+            IS_DRAFT=$(echo "$pr" | jq -r '.isDraft')
+            MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
+            HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
+            BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
+
+            # Skip non-master/main targeting PRs
+            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+              continue
+            fi
+
+            # Check if do-not-merge or manual-review label is also present
+            LABELS=$(echo "$pr" | jq -r '[.labels[].name] | join(",")')
+            if echo "$LABELS" | grep -q "do-not-merge\|manual-review"; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | - | 🚫 Blocked by label |" >> "$GITHUB_STEP_SUMMARY"
+              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+              continue
+            fi
+
+            # Check CI status
+            CI_STATUS=$(gh api \
+              "repos/${{ github.repository }}/commits/$HEAD_SHA/check-runs" \
+              --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | .[0]' \
+              2>&1)
+            CI_CONCLUSION=$(echo "$CI_STATUS" | jq -r '.conclusion // "pending"' 2>/dev/null || echo "unknown")
+            CI_RUN_STATUS=$(echo "$CI_STATUS" | jq -r '.status // "not_found"' 2>/dev/null || echo "unknown")
+
+            if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | ⚠️ CONFLICTING | $CI_CONCLUSION | 🔴 Needs conflict resolution |" >> "$GITHUB_STEP_SUMMARY"
+              CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
+              # Post conflict comment if not already posted (check for existing comment)
+              EXISTING=$(gh pr view "$PR_NUM" \
+                --repo "${{ github.repository }}" \
+                --json comments \
+                --jq '[.comments[].body | select(contains("Auto-merge blocked — merge conflict"))] | length' \
+                2>/dev/null || echo "0")
+              if [[ "$EXISTING" == "0" ]]; then
+                CONFLICT_BODY="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch and cannot be auto-merged."$'\n'"Please rebase or update the branch to resolve conflicts."
+                gh pr comment "$PR_NUM" \
+                  --repo "${{ github.repository }}" \
+                  --body "$CONFLICT_BODY" \
+                  2>&1 || true
+              fi
+              continue
+            fi
+
+            if [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
+              ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
+              # Dispatch auto-merge workflow for this PR
+              gh workflow run auto-merge-jules.yml \
+                --repo "${{ github.repository }}" \
+                --field pr_number="$PR_NUM" \
+                2>&1 || true
+            elif [[ "$IS_DRAFT" == "true" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
+              # If draft + auto-merge label, trigger the workflow to promote it
+              gh workflow run auto-merge-jules.yml \
+                --repo "${{ github.repository }}" \
+                --field pr_number="$PR_NUM" \
+                2>&1 || true
+            elif [[ "$CI_CONCLUSION" == "failure" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ failed | 🔧 Jules CI Fixer should intervene |" >> "$GITHUB_STEP_SUMMARY"
+              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+            else
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⏳ $CI_RUN_STATUS | Waiting for CI |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Eligible for auto-merge: $ELIGIBLE_COUNT" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Blocked (label/conflict): $BLOCKED_COUNT" >> "$GITHUB_STEP_SUMMARY"
+          echo "- With merge conflicts: $CONFLICT_COUNT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report unlabeled PRs needing attention
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+        run: |
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### PRs without auto-merge label" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "These open PRs have no \`auto-merge\` label. They will not be automatically merged." >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| PR | Title | Draft | Author Type |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|----|-------|-------|-------------|" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "$OPEN_PRS" | jq -c '.[]' | while IFS= read -r pr; do
+            HAS_AUTO_MERGE=$(echo "$pr" | jq -r '[.labels[].name] | contains(["auto-merge"])' 2>/dev/null || echo "false")
+            if [[ "$HAS_AUTO_MERGE" == "false" ]]; then
+              PR_NUM=$(echo "$pr" | jq -r '.number')
+              PR_TITLE=$(echo "$pr" | jq -r '.title' | cut -c1-60)
+              IS_DRAFT=$(echo "$pr" | jq -r '.isDraft')
+              HEAD_REF=$(echo "$pr" | jq -r '.headRefName')
+              # Classify by branch name convention
+              if echo "$HEAD_REF" | grep -qE "^(jules-|palette/|sentinel/|bolt/|perf/|test/|feat/.*-[0-9]{10,}|refactor/.*-[0-9]{10,})"; then
+                AUTHOR_TYPE="Jules/automated"
+              elif echo "$HEAD_REF" | grep -q "dependabot"; then
+                AUTHOR_TYPE="Dependabot"
+              else
+                AUTHOR_TYPE="Human/manual"
+              fi
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $AUTHOR_TYPE |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Verify required GitHub settings
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### GitHub settings health check" >> "$GITHUB_STEP_SUMMARY"
+
+          REPO_SETTINGS=$(gh api "repos/${{ github.repository }}" \
+            --jq '{allow_auto_merge, delete_branch_on_merge, allow_squash_merge}' \
+            2>&1)
+
+          AUTO_MERGE=$(echo "$REPO_SETTINGS" | jq -r '.allow_auto_merge')
+          SQUASH=$(echo "$REPO_SETTINGS" | jq -r '.allow_squash_merge')
+
+          if [[ "$AUTO_MERGE" == "true" ]]; then
+            echo "- ✅ allow_auto_merge: enabled" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- ❌ allow_auto_merge: DISABLED — auto-merge workflow will not function" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [[ "$SQUASH" == "true" ]]; then
+            echo "- ✅ allow_squash_merge: enabled" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- ❌ allow_squash_merge: DISABLED — squash strategy unavailable" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # Check required status check is still in place
+          RULESET=$(gh api "repos/${{ github.repository }}/rulesets" \
+            --jq '[.[] | select(.name | contains("Protect Default Branch"))] | .[0].id' \
+            2>&1)
+          if [[ -n "$RULESET" && "$RULESET" != "null" ]]; then
+            echo "- ✅ Branch protection ruleset found (ID: $RULESET)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
+          fi

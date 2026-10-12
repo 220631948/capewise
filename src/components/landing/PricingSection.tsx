@@ -2,136 +2,138 @@
  * ============================================================
  * FILE: src/components/landing/PricingSection.tsx
  * PURPOSE:
- *   Transparent enterprise pricing & tier selection section for CapeWise
- *   landing page. Redesigned with spatial intelligence design language —
- *   pricing tiers as SpatialCard instances with layer-coded accents, GIS
- *   feature chips, and spatial telemetry provenance footer.
+ *   Honest "Access" block for the CapeWise landing page. Communicates the
+ *   three ways a visitor can actually use the product today — explore the
+ *   public map as a guest, self-serve a tenant workspace, or sign in to an
+ *   organisation-managed account — without claiming a checkout that does
+ *   not exist.
  *
  * RESPONSIBILITIES:
- *   - Render three pricing tiers with ZAR monthly/annual breakdowns
- *   - Annual/Monthly billing toggle (role=switch + aria-checked)
- *   - Route prospective clients to registration with preselected plan
- *   - Display spatial data source provenance
+ *   - Render three access cards as SpatialCard-style panels with tag accents
+ *   - Route each card to a route that a logged-out visitor can reach
+ *   - State plainly that team pricing and self-serve enterprise setup are
+ *     not published yet
+ *   - Show spatial provenance and qualified trust badges
  *
  * ARCHITECTURE ROLE:
- *   Marketing landing-page section mounted on Landing.tsx.
+ *   Marketing landing-page section mounted on Landing.tsx (export name is
+ *   kept as PricingSection for import stability).
  *
  * KEY ELEMENTS:
  *   - PricingSection (exported React.FC)
- *   - PLANS array with verified tier specifications
+ *   - ACCESS_TIERS array with the access paths available today
  *
  * DEPENDENCIES:
- *   - React (useState); motion/react; lucide-react; react-router Link
+ *   - React; motion/react; lucide-react (Check, ArrowRight); react-router Link
  *   - @/components/landing/DataSourceChip
- *   - @/components/landing/spatial/SpatialPrimitives
+ *   - @/components/landing/spatial/SpatialPrimitives (SpatialSectionHeader, GeoBadge)
  *
  * DATA FLOW:
- *   Input: Billing interval toggle (Monthly vs Annual)
- *   Output: Rendered pricing table with direct onboarding routes
+ *   Input: None (static content)
+ *   Output: Rendered access cards with direct onboarding routes
  *
  * CHANGE NOTES:
- *   - 2026-09-14: Fixed React Router context mismatch by importing Link from react-router instead of react-router-dom.
+ *   - 2026-10-09: Rebuilt as an honest access block. Removed advertised
+ *     price figures, the annual/monthly discount toggle, the free-trial CTAs
+ *     and the enterprise-provisioning bullets — no working checkout exists
+ *     (FEAT-COMM-001 is Status PLANNED, "zero billing code"; verification
+ *     matrix records paid checkout as PROPOSED/not located). Enterprise card
+ *     now links to sign-in rather than a non-existent sales endpoint, and the
+ *     old /sources "Contact Enterprise Sales" mismatch is gone.
+ *   - 2026-10-09: Dropped the plan query param — RegisterTenantPage never
+ *     reads plan, so they silently did nothing. Trust badge relabelled from an
+ *     audit-trail claim to a report content fingerprint (server-side audit
+ *     logging is VERIFIED-ABSENT).
+ *   - 2026-09-14: Fixed React Router context mismatch by importing Link from
+ *     react-router instead of react-router-dom.
  *   - 2026-09-10: Redesigned with spatial intelligence design language.
- *     SpatialSectionHeader, LayerChip accents on popular plan.
- *   - 2026-09-09: Replaced inline DataSourceChip with canonical import.
- *   - 2026-09-05 a11y: removed competing aria-label on switch.
  *
  * AI AGENT NOTES:
- *   - Toggle MUST keep role=switch + aria-checked (do not revert)
- *   - surface-* and primary-* token families only (AGENTS.md §9)
- *   - Do not hardcode CoCT rate factors (AGENTS.md §5)
+ *   - Access paths only. Do not reintroduce price, discount, trial or
+ *     enterprise-provisioning claims until a checkout is verified live
+ *     (AGENTS.md §6/§14; FEAT-COMM-001).
+ *   - surface-* and primary-* token families only (AGENTS.md §7).
+ *   - Keep every CTA pointing at a route reachable while logged out, or a
+ *     clearly-labelled sign-in.
  * ============================================================
  */
 
-import React, { useState } from "react";
+import React from "react";
 import { motion } from "motion/react";
 import { Link } from "react-router";
-import { Check, Sparkles, ArrowRight, ShieldCheck } from "lucide-react";
+import { Check, ArrowRight } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
 import {
   SpatialSectionHeader,
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
 
-interface PricingPlan {
+interface AccessTier {
   id: string;
   name: string;
-  badge: string;
-  priceMonthly: number | null;
-  priceAnnualMonthly: number | null;
+  tag: string;
   description: string;
   features: string[];
   ctaText: string;
   ctaLink: string;
-  popular: boolean;
+  ctaNote?: string;
+  featured: boolean;
 }
 
-const PLANS: PricingPlan[] = [
+const ACCESS_TIERS: AccessTier[] = [
   {
-    id: "analyst",
-    name: "Analyst Pro",
-    badge: "Individual License",
-    priceMonthly: 1450,
-    priceAnnualMonthly: 1190,
+    id: "guest",
+    name: "Explore the map",
+    tag: "Guest · no account",
     description:
-      "Ideal for independent property valuers, appraisers, and solo GIS researchers.",
+      "Open the Cape Town map in your browser and inspect parcels right away.",
     features: [
-      "1 Dedicated Analyst Seat",
-      "Unlimited Statutory Valuation lookups (GV2025)",
-      "Turf.js 500m/1000m Geodesic Buffer Analysis",
-      "Algolia Cadastre & Suburb Search (Cmd+K)",
-      "Standard CSV & GeoJSON data exports",
-      "Standard Community Support",
+      "Cadastral parcels, valuation and zoning layers for the City of Cape Town",
+      "Valuation figures carried from the CoCT General Valuation 2025 roll",
+      "Pan, zoom and read parcel detail without signing up",
+      "Sources: CoCT Open Data and ArcGIS FeatureServer",
     ],
-    ctaText: "Start 14-Day Free Trial",
-    ctaLink: "/register-tenant?plan=analyst",
-    popular: false,
+    ctaText: "Open the live map",
+    ctaLink: "/app/map",
+    featured: false,
   },
   {
-    id: "studio",
-    name: "Studio Team",
-    badge: "Most Popular",
-    priceMonthly: 4850,
-    priceAnnualMonthly: 3950,
+    id: "workspace",
+    name: "Create your workspace",
+    tag: "Free self-service",
     description:
-      "Built for property development firms, conveyancing practices, and urban consultancies.",
+      "Provision a private tenant for your firm and invite your team.",
     features: [
-      "Up to 5 Team Seats with Role-Based Access",
-      "Multi-Parcel Site Assembly & Boundary Merging",
-      "Cryptographic SHA-256 Sealed Due Diligence PDFs",
-      "Offline Python/GeoPandas Notebook Generation",
-      "Unlimited Custom Layer & Shapefile Uploads",
-      "Priority Technical & Spatial Data Support",
+      "A private CapeWise tenant workspace you own",
+      "Invite colleagues with role-based access",
+      "Save your own drawings, uploaded layers and annotations",
+      "Export due-diligence reports stamped with a SHA-256 content fingerprint",
     ],
-    ctaText: "Start Team Free Trial",
-    ctaLink: "/register-tenant?plan=studio",
-    popular: true,
+    ctaText: "Create a workspace",
+    ctaLink: "/register-tenant",
+    ctaNote: "Self-service setup. Billing is not enabled yet.",
+    featured: true,
   },
   {
-    id: "enterprise",
-    name: "Enterprise / Municipal",
-    badge: "Full Platform",
-    priceMonthly: null,
-    priceAnnualMonthly: null,
+    id: "organisation",
+    name: "Teams and municipalities",
+    tag: "Managed accounts",
     description:
-      "For municipal authorities, large REITs, and enterprise property portfolios.",
+      "Multi-seat billing and enterprise provisioning are not sold online yet.",
     features: [
-      "Unlimited Seats & Custom Sub-Tenancies",
-      "Dedicated Private Firestore DB Partition",
-      "Direct ArcGIS REST / OGC WFS API Streaming",
-      "Custom Spatial Data Connectors & Integrations",
-      "Custom SSO (SAML / Okta) & Audit Logging",
-      "99.9% SLA & Dedicated Account Engineer",
+      "No published team pricing at this time",
+      "No self-serve enterprise setup today",
+      "Accounts are issued by your organisation's administrator",
+      "SSO, dedicated data partitions and service-level terms are outside this release",
     ],
-    ctaText: "Contact Enterprise Sales",
-    ctaLink: "/sources",
-    popular: false,
+    ctaText: "Existing members: sign in",
+    ctaLink: "/sign-in",
+    ctaNote: "No access yet? Ask your administrator.",
+    featured: false,
   },
 ];
 
 export const PricingSection: React.FC = () => {
-  const [isAnnual, setIsAnnual] = useState(true);
-
   return (
     <section
       className="relative z-10 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
@@ -139,157 +141,95 @@ export const PricingSection: React.FC = () => {
     >
       <div className="max-w-7xl mx-auto">
         <SpatialSectionHeader
-          eyebrow="Transparent Subscription"
+          eyebrow="Access"
           id="pricing-heading"
           title={
             <>
-              Predictable plans for{" "}
-              <span className="text-primary-400">every team scale.</span>
+              Start where it{" "}
+              <span className="text-primary-400">suits your work.</span>
             </>
           }
-          subtitle="Full access to verified City of Cape Town cadastre, statutory rates models, and spatial analytics."
+          subtitle="CapeWise is live as a public map and a self-service workspace. Team plans and enterprise setup are not sold online yet, so there is no checkout to click."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
           </div>
         </SpatialSectionHeader>
 
-        {/* Billing toggle */}
-        <div className="mb-12 flex items-center justify-center gap-3">
-          <span
-            id="billing-monthly-label"
-            className={`text-xs font-semibold ${!isAnnual ? "text-white" : "text-surface-400"}`}
-          >
-            Monthly
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isAnnual}
-            aria-labelledby="billing-monthly-label billing-annual-label"
-            onClick={() => setIsAnnual(!isAnnual)}
-            className="relative flex min-h-[44px] min-w-[44px] w-12 cursor-pointer items-center rounded-full border border-surface-700 bg-surface-800 p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            <div
-              aria-hidden="true"
-              className={`h-5 w-5 rounded-full bg-primary-600 transition-transform duration-200 ${isAnnual ? "translate-x-5" : "translate-x-0"}`}
-            />
-          </button>
-          <span
-            id="billing-annual-label"
-            className={`flex items-center gap-1.5 text-xs font-semibold ${isAnnual ? "text-white" : "text-surface-400"}`}
-          >
-            Annual Billing
-            <span className="rounded-full border border-state-success/30 bg-state-success/20 px-2 py-0.5 font-mono text-[10px] font-bold text-state-success">
-              Save 20%
-            </span>
-          </span>
-        </div>
-
-        {/* Pricing cards */}
+        {/* Access cards */}
         <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-3">
-          {PLANS.map((plan, idx) => {
-            const price = isAnnual ? plan.priceAnnualMonthly : plan.priceMonthly;
-            return (
-              <motion.div
-                key={plan.id}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: idx * 0.1, duration: 0.4 }}
-                className={`relative flex flex-col justify-between rounded-3xl p-8 backdrop-blur-xl transition-all ${
-                  plan.popular
-                    ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
-                    : "border border-surface-800 bg-surface-900/50 hover:border-surface-700"
-                }`}
-              >
-                {/* Popular badge */}
-                {plan.popular && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full bg-primary-600 px-3.5 py-1 font-mono text-[11px] font-bold uppercase text-white shadow-md">
-                    <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    {plan.badge}
+          {ACCESS_TIERS.map((tier, idx) => (
+            <motion.div
+              key={tier.id}
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: idx * 0.1, duration: 0.4 }}
+              className={`relative flex flex-col justify-between rounded-3xl p-8 backdrop-blur-xl transition-all ${
+                tier.featured
+                  ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
+                  : "border border-surface-800 bg-surface-900/50 hover:border-surface-700"
+              }`}
+            >
+              <div>
+                {/* Name + tag + description */}
+                <div className="mb-6">
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-xl font-bold text-white">
+                      {tier.name}
+                    </h3>
+                    <span className="rounded border border-surface-700 bg-surface-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-400">
+                      {tier.tag}
+                    </span>
                   </div>
-                )}
-
-                <div>
-                  {/* Plan name + description */}
-                  <div className="mb-4">
-                    <div className="mb-1 flex items-center gap-2">
-                      <h3 className="font-display text-xl font-bold text-white">
-                        {plan.name}
-                      </h3>
-                      {!plan.popular && (
-                        <span className="rounded border border-surface-700 bg-surface-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-400">
-                          {plan.badge}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-surface-300">{plan.description}</p>
-                  </div>
-
-                  {/* Price */}
-                  <div className="mb-6 border-b border-surface-800 pb-6">
-                    {price !== null ? (
-                      <>
-                        <div className="flex items-baseline gap-1">
-                          <span className="font-mono text-xs text-surface-300">ZAR</span>
-                          <span className="font-mono text-4xl font-extrabold text-white">
-                            R {price.toLocaleString()}
-                          </span>
-                          <span className="text-xs text-surface-300">/ seat / mo</span>
-                        </div>
-                        {isAnnual && (
-                          <p className="mt-1 font-mono text-[11px] font-semibold text-state-success">
-                            Billed annually (R {(price * 12).toLocaleString()} / yr)
-                          </p>
-                        )}
-                      </>
-                    ) : (
-                      <div className="font-display text-3xl font-extrabold text-white">
-                        Custom Enterprise
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Feature checklist */}
-                  <div className="mb-8 space-y-3">
-                    {plan.features.map((feat, fIdx) => (
-                      <div
-                        key={fIdx}
-                        className="flex items-start gap-2.5 text-xs text-surface-200"
-                      >
-                        <Check
-                          className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
-                          aria-hidden="true"
-                        />
-                        {feat}
-                      </div>
-                    ))}
-                  </div>
+                  <p className="text-xs text-surface-300">{tier.description}</p>
                 </div>
 
-                {/* CTA */}
+                {/* Feature checklist */}
+                <div className="mb-8 space-y-3">
+                  {tier.features.map((feat, fIdx) => (
+                    <div
+                      key={fIdx}
+                      className="flex items-start gap-2.5 text-xs text-surface-200"
+                    >
+                      <Check
+                        className="mt-0.5 h-4 w-4 shrink-0 text-primary-400"
+                        aria-hidden="true"
+                      />
+                      {feat}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* CTA */}
+              <div>
                 <Link
-                  to={plan.ctaLink}
+                  to={tier.ctaLink}
                   className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    plan.popular
-                      ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:scale-105 hover:bg-primary-500 active:scale-95"
+                    tier.featured
+                      ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:bg-primary-500"
                       : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-white"
                   }`}
                 >
-                  {plan.ctaText}
+                  {tier.ctaText}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
-              </motion.div>
-            );
-          })}
+                {tier.ctaNote && (
+                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-500">
+                    {tier.ctaNote}
+                  </p>
+                )}
+              </div>
+            </motion.div>
+          ))}
         </div>
 
         {/* Trust footer */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-4">
-          <GeoBadge label="GV2025 Statutory Roll" variant="authority" icon={ShieldCheck} />
-          <GeoBadge label="EPSG:4326 Verified" variant="crs" />
-          <GeoBadge label="SHA-256 Audit Trail" variant="tier" />
+          <GeoBadge label="CoCT General Valuation 2025" variant="open" />
+          <GeoBadge label="EPSG:4326 · WGS84" variant="crs" />
+          <GeoBadge label="SHA-256 report fingerprint" variant="tier" />
         </div>
       </div>
     </section>
