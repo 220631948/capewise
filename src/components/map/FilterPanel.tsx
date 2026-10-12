@@ -84,12 +84,6 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
     const fetchPropertyTypes = async () => {
       setLoadingPropertyTypes(true);
       try {
-        // const url = 'https://gis.westerncape.gov.za/server/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=PRCL_TYPE&returnGeometry=false&returnDistinctValues=true&orderByFields=PRCL_TYPE&f=json';
-        // const proxyUrl = `/api/proxy?url=${encodeURIComponent(url)}`;
-        // const res = await fetch(proxyUrl);
-        // const data = await res.json();
-        // const types = data.features?.map((f: any) => f.attributes?.PRCL_TYPE).filter(Boolean) || [];
-        // setPropertyTypes(types.length > 0 ? types : ['Erf', 'Farm', 'Public Place', 'Agricultural']);
         setPropertyTypes(['Erf', 'Farm', 'Public Place', 'Agricultural']);
       } catch(e) {
         console.error(e);

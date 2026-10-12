@@ -214,6 +214,22 @@ export const CAPE_FLATS_LOW_LYING_SUBURBS = [
   'nyanga'
 ] as const;
 
+// ⚡ Bolt Optimization: Pre-compiled static RegExp patterns for O(1) multi-keyword string matching.
+// Eliminates repetitive .toLowerCase() string allocations and Array.some(s.includes()) iterations.
+const CAPE_FLATS_LOW_LYING_REGEX = new RegExp(CAPE_FLATS_LOW_LYING_SUBURBS.join('|'), 'i');
+const CAPE_TOWN_RETREAT_CAFDA_REGEX = /cape town|retreat|cafda/i;
+
+const KEYSER_BASIN_REGEX = /retreat|cafda|lotus river|grassy park/i;
+const AQUIFER_BASIN_REGEX = /philippi|pelican park|strandfontein/i;
+const KUILS_CORRIDOR_REGEX = /delft|gugulethu|nyanga|mitchells plain/i;
+const SALT_RIVER_BASIN_REGEX = /woodstock|salt river|maitland/i;
+
+// Bounded Map lookup caches for O(1) memoized resolution during search autocomplete,
+// high-frequency map feature mousemove hover frames, and detail drawer re-renders.
+const CACHE_LIMIT = 500;
+const isLowLyingCache = new Map<string, boolean>();
+const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
+
 /**
  * Unified evaluator for low-lying stormwater catchment hazard detection.
  * Evaluates flood hazard flag, recognized low-lying Cape Flats catchment names,
@@ -224,11 +240,35 @@ export function isCapeFlatsLowLyingCatchment(
   elevationM?: number | null,
   floodHazardArea?: boolean | null
 ): boolean {
+  // Fast-path early return for explicit flood hazard flag
   if (floodHazardArea === true) return true;
-  const s = String(suburbOrAddress || '').toLowerCase();
-  const hasNameMatch = CAPE_FLATS_LOW_LYING_SUBURBS.some(name => s.includes(name));
-  const isLowElev = typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 12;
-  return hasNameMatch || (isLowElev && (s.includes('cape town') || s.includes('retreat') || s.includes('cafda')));
+
+  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}`;
+  const cached = isLowLyingCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  let result = false;
+  const rawStr = suburbOrAddress || '';
+
+  if (rawStr) {
+    result = CAPE_FLATS_LOW_LYING_REGEX.test(rawStr);
+  }
+
+  if (!result) {
+    const isLowElev = typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 12;
+    if (isLowElev && rawStr) {
+      result = CAPE_TOWN_RETREAT_CAFDA_REGEX.test(rawStr);
+    }
+  }
+
+  if (isLowLyingCache.size >= CACHE_LIMIT) {
+    isLowLyingCache.clear();
+  }
+  isLowLyingCache.set(key, result);
+
+  return result;
 }
 
 export interface FloodAndWaterTableRiskResult {
@@ -253,21 +293,31 @@ export function evaluateFloodAndWaterTableRisk(
   suburbOrAddress?: string | null,
   elevationM?: number | null,
   floodHazardArea?: boolean | null,
-  coordinates?: [number, number] | null
+  _coordinates?: [number, number] | null
 ): FloodAndWaterTableRiskResult {
+  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}`;
+
+  const cached = floodRiskEvalCache.get(key);
+  if (cached) {
+    return {
+      ...cached,
+      recommendations: [...cached.recommendations]
+    };
+  }
+
   const isFloodHazardArea = floodHazardArea === true;
   const isLowLying = isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea);
 
-  // Suburb check for specific catchment branding
-  const s = String(suburbOrAddress || '').toLowerCase();
+  // Suburb check for specific catchment branding using pre-compiled regex
+  const s = suburbOrAddress || '';
   let catchmentName = 'General Cape Town Catchment';
-  if (s.includes('retreat') || s.includes('cafda') || s.includes('lotus river') || s.includes('grassy park')) {
+  if (KEYSER_BASIN_REGEX.test(s)) {
     catchmentName = 'Keysers River & Sand River Stormwater Basin';
-  } else if (s.includes('philippi') || s.includes('pelican park') || s.includes('strandfontein')) {
+  } else if (AQUIFER_BASIN_REGEX.test(s)) {
     catchmentName = 'Cape Flats Aquifer & Lotus River Basin';
-  } else if (s.includes('delft') || s.includes('gugulethu') || s.includes('nyanga') || s.includes('mitchells plain')) {
+  } else if (KUILS_CORRIDOR_REGEX.test(s)) {
     catchmentName = 'Kuils River & Mitchells Plain Stormwater Corridor';
-  } else if (s.includes('woodstock') || s.includes('salt river') || s.includes('maitland')) {
+  } else if (SALT_RIVER_BASIN_REGEX.test(s)) {
     catchmentName = 'Salt River & Table Bay Low-Lying Basin';
   } else if (isLowLying) {
     catchmentName = 'Cape Flats Stormwater Detention Basin';
@@ -316,7 +366,7 @@ export function evaluateFloodAndWaterTableRisk(
     recommendations.push('Standard municipal stormwater connection applicable; no statutory flood plain restrictions detected.');
   }
 
-  return {
+  const result: FloodAndWaterTableRiskResult = {
     isFloodHazardArea,
     isLowLyingCatchment: isLowLying,
     waterTableDepthEstimate,
@@ -329,5 +379,12 @@ export function evaluateFloodAndWaterTableRisk(
     waterTableAlert,
     recommendations
   };
+
+  if (floodRiskEvalCache.size >= CACHE_LIMIT) {
+    floodRiskEvalCache.clear();
+  }
+  floodRiskEvalCache.set(key, result);
+
+  return result;
 }
 

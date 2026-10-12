@@ -179,7 +179,7 @@ export function validateCapeTownLngLat(lng: number, lat: number): { valid: boole
     return { valid: false, error: `Invalid numeric coordinates [${lng}, ${lat}]` };
   }
   if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
-    return { valid: false, error: `Null Island coordinates [${lng}, ${lat}] rejected per AGENTS.md §2` };
+    return { valid: false, error: `Null Island coordinates [${lng}, ${lat}] are invalid.` };
   }
   if (lng < CAPE_TOWN_BBOX.minLng || lng > CAPE_TOWN_BBOX.maxLng || lat < CAPE_TOWN_BBOX.minLat || lat > CAPE_TOWN_BBOX.maxLat) {
     return {
