@@ -37,7 +37,8 @@
  */
 
 import buffer from '@turf/buffer';
-import intersect from '@turf/intersect';
+import { intersect } from '@turf/turf';
+import { featureCollection } from '@turf/helpers';
 import bbox from '@turf/bbox';
 
 let workerInstance: Worker | null = null;
@@ -91,7 +92,7 @@ function dispatchToWorker<T>(
         if (type === 'BUFFER') {
           resolve(buffer(payload.feature, payload.radiusMeters, { steps: payload.steps || 64, units: payload.units || 'meters' }) as unknown as T);
         } else if (type === 'INTERSECT') {
-          resolve(intersect(payload.feature1, payload.feature2) as unknown as T);
+          resolve(intersect(featureCollection([payload.feature1, payload.feature2])) as unknown as T);
         } else if (type === 'BBOX') {
           resolve(bbox(payload.geojson) as unknown as T);
         } else {

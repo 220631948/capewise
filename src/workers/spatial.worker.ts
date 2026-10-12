@@ -36,7 +36,8 @@
  */
 
 import buffer from '@turf/buffer';
-import intersect from '@turf/intersect';
+import { intersect } from '@turf/turf';
+import { featureCollection } from '@turf/helpers';
 import bbox from '@turf/bbox';
 import area from '@turf/area';
 import centroid from '@turf/centroid';
@@ -70,7 +71,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
       }
       case 'INTERSECT': {
         const { feature1, feature2 } = payload;
-        result = intersect(feature1, feature2);
+        result = intersect(featureCollection([feature1, feature2]));
         break;
       }
       case 'BBOX': {
