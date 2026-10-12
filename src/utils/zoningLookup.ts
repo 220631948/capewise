@@ -224,6 +224,27 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     ],
     developmentOpportunityScore: 89
   },
+  MU2: {
+    code: 'MU2',
+    name: 'Mixed Use 2: High-Density Mixed Commercial & Residential',
+    category: 'Mixed Use',
+    primaryUses: ['Offices', 'Shops', 'Flats', 'Restaurants', 'Hotel', 'Medical consulting'],
+    consentUses: ['Place of entertainment', 'Service station', 'Place of instruction'],
+    maxHeight: '25.0m',
+    maxCoverage: '75%',
+    far: '2.5',
+    setbacks: {
+      street: '0.0m',
+      side: '0.0m up to 12m height, 4.5m above',
+      rear: '4.5m'
+    },
+    restrictionsSummary: [
+      'High-density mixed use development rights up to FAR 2.5',
+      'Ground floor active frontage encouraged along public activity spines',
+      'Basement parking levels excluded from total floor space calculation'
+    ],
+    developmentOpportunityScore: 92
+  },
   LB1: {
     code: 'LB1',
     name: 'Local Business 1: Neighbourhood Retail & Office',
