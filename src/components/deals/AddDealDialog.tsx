@@ -593,7 +593,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           {/* Statutory Compliance Footer Banner */}
           <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-950/60 border border-surface-800 text-[10px] text-surface-400">
             <ShieldCheck className="w-3.5 h-3.5 text-primary-400 shrink-0" />
-            <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas (AGENTS.md §5).</span>
+            <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
           </div>
 
           {/* Modal Actions */}

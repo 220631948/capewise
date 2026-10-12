@@ -386,7 +386,7 @@ export function exportCadastreJson(
     recordCount: records.length,
     spatialReference: 'EPSG:4326 (WGS84)',
     provenance: 'City of Cape Town General Valuation (GV2025) & WCG Surveyor-General',
-    rateFormula: '(taxableValuation * rateFactor) / 12 — taxable = max(0, valuation - 300000) for SR/GR residential; commercial uses 0.0126, residential 0.0063 per AGENTS.md §5',
+    rateFormula: '(taxableValuation * rateFactor) / 12 — taxable = max(0, valuation - 300000) for SR/GR residential; commercial uses 0.0126, residential 0.0063 per the CoCT GV2025 band table',
     datum: 'WGS84 / EPSG:4326',
     tenantId: opts?.tenantId ?? null,
     selection: opts?.selectedIds ? `${opts.selectedIds.size} selected` : undefined,
@@ -640,7 +640,7 @@ export async function generateCadastreGisPdf(
     cursorY -= 42;
 
     // ── CoCT rates explainer
-    drawText('COCT STATUTORY RATE FORMULA  —  AGENTS.md §5', margin, cursorY, 7, slate, fontBold);
+    drawText('COCT STATUTORY RATE FORMULA  —  GV2025 BANDS', margin, cursorY, 7, slate, fontBold);
     cursorY -= 10;
     drawText(
       'Residential: taxable = max(0, valuation − R300 000) · Commercial (GB/MU/GI): taxable = valuation · monthly = (taxable × 0.0063|0.0126) / 12 · Utilities add water+electricity+refuse per valuation band (± GV2025). Figures below use per-parcel CoCT math.',
@@ -710,7 +710,7 @@ export async function generateCadastreGisPdf(
       { swatch: '●', label: 'SR / GR — Single / General Residential (cream/amber fill in CadastreDataTableModal)' },
       { swatch: '●', label: 'GB / MU / GI — General Business / Mixed-Use / Industrial (sky/cyan fill)' },
       { swatch: '●', label: 'OS / UT — Open Space / Utility' },
-      { swatch: 'EPSG:4326', label: 'All coordinates WGS84 [lng, lat] per AGENTS.md §2 · EPSG:3857 reserved for viewport raster tiles' },
+      { swatch: 'EPSG:4326', label: 'All coordinates WGS84 [lng, lat] · EPSG:3857 reserved for viewport raster tiles' },
       { swatch: 'GV2025', label: 'General Valuation Roll 2025 — statutory valuation Zar; municipality City of Cape Town' },
     ];
     legendItems.forEach((it) => {

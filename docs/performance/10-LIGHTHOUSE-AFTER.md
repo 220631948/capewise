@@ -114,3 +114,13 @@ Consequences, stated as the artifacts support them:
    - `public/robots.txt` hardened to disallow private tenant app paths (`/app/`).
    - `public/sitemap.xml` generated and deployed with canonical URLs.
    - Public SEO scores stand at **100 / 100**.
+
+## 4. Dated note (2026-10-09) — OPT-053 measured without Lighthouse, on purpose
+
+OPT-053 (connection-health probe now consumer-aware) has **no row in §2 and none will be invented for it.** The metric
+it moves is a third-party **request count**, which Lighthouse reports as a component of a total that this host cannot
+reproduce (`07` withdrew the desktop request ceiling after three deployed repeats returned 778 / 912 / 997), so a new
+Lighthouse run would add noise to §2 without adding evidence. The claim is carried instead by a same-tree
+before/after build pair counted in the browser: `11` §"Dated addition — third-party request counts", raw
+`artifacts/probe/opt053-services6-{before,after}.json`, diagnosis and gates `09` §OPT-053 Result, finding status
+`06` §PERF-023. Recorded here so that the absence in §2 reads as a decision, not as an unmeasured task.

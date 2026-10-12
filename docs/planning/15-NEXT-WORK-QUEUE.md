@@ -32,11 +32,11 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Complexity | Owner Plan |
 |---|---|---|---|---|---|---|
-| **#1** | `PBI-001` | **Express Route Authorization Parity & Guard Coverage** | Security | `P0` | `M` | `06 §9 IMP-001` |
-| **#2** | `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | Security | `P0` | `S` | `06 §9 IMP-002` |
-| **#3** | `PBI-004` | **Stripe & PayFast Commercial Checkout Engine** | Billing | `P1` | `L` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` |
-| **#4** | `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | Monetization | `P1` | `M` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` |
-| **#5** | `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | Product | `P1` | `L` | `docs/plans/2026-10-07-feat-rep-001-due-diligence-dossier.md` |
+| **#1** | `PBI-001` | **Express Route Authorization Parity & Guard Coverage** | Security | `P0` | `M` | `06 §9 IMP-001` (`COMPLETED` on `feat/pbi-001-route-auth-parity`, 29/29 security & parity tests passed) |
+| **#2** | `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | Security | `P0` | `S` | `06 §9 IMP-002` (Implemented on `fix-p0-multi-tenant-isolation`, 28/28 contract tests passed) |
+| **#3** | `PBI-004` | **Provider-Agnostic Commercial Checkout Engine** | Billing | `P1` | `L` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` (Implemented on `feat/pbi-004-005-commercial-entitlement-gateway`, 22/22 contract tests passed) |
+| **#4** | `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | Monetization | `P1` | `M` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` (Implemented on `feat/pbi-004-005-commercial-entitlement-gateway`, 22/22 contract tests passed) |
+| **#5** | `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | Product | `P1` | `L` | `docs/plans/2026-10-07-feat-rep-001-due-diligence-dossier.md` (Integrated with requireEntitlement & ReportSealStore on `feat/pbi-007-evidence-sealed-dossier-pdf`) |
 
 ---
 
@@ -45,11 +45,11 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Prerequisite Blocker |
 |---|---|---|---|---|---|
-| **#6** | `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | Security | `P1` | `PBI-005` (Entitlements) |
-| **#7** | `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | 3D GIS | `P1` | `PBI-005` (Entitlements) |
-| **#8** | `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | Spatial GIS | `P1` | `PBI-005` (Entitlements) |
-| **#9** | `PBI-010` | **Valuation Objection Evidence Pack Generator** | Valuation | `P1` | `PBI-007` (Dossier Engine) |
-| **#10**| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | Valuation | `P2` | `PBI-007` (Dossier Engine) |
+| **#6** | `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | Security | `P1` | `COMPLETED` (Implemented on `feat/pbi-006-cryptographic-report-sealing`, 10/10 contract tests passed) |
+| **#7** | `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | 3D GIS | `P1` | `COMPLETED` (Implemented on `feat/pbi-008-dms2015-3d-massing-ui`, 2/2 tests passed) |
+| **#8** | `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | Spatial GIS | `P1` | `COMPLETED` (Implemented on `feat/pbi-009-site-assembly-feasibility`, 2/2 contract tests passed) |
+| **#9** | `PBI-010` | **Valuation Objection Evidence Pack Generator** | Valuation | `P1` | `COMPLETED` (Implemented on `feat/pbi-010-valuation-objection-pack`, 3/3 tests passed) |
+| **#10**| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | Valuation | `P2` | `COMPLETED` (Implemented on `feat/pbi-011-comparable-sales-matching`, 1/1 tests passed) |
 
 ---
 
@@ -69,9 +69,9 @@ CHANGE NOTES:
 
 | Work Item ID | Title | Target Domain | Hard Blocker | Resolution Path |
 |---|---|---|---|---|
-| `PBI-012` | **Production Outbound MCP Server Release** | Developer | `PBI-001` (Route Auth Parity) | Exposing MCP server without token authentication risks unmetered data scraping. |
-| `PBI-018` | **Enterprise Immutable Audit Logging Stream**| Enterprise | `PBI-001`, `PBI-003` | Audit logging requires route authorization parity to capture authenticated user IDs. |
-| `PBI-017` | **White-Label Agency Corporate Branding** | Enterprise | `PBI-007` (Dossier Engine) | Cannot inject custom branding before core PDF dossier layout is frozen. |
+| `PBI-012` | **Production Outbound MCP Server Release** | Developer | `COMPLETED` | Implemented on `feat/pbi-012-mcp-server-auth`, 88/88 MCP contract & auth tests passed. |
+| `PBI-018` | **Enterprise Immutable Audit Logging Stream**| Enterprise | `PBI-003` | PBI-001 completed. Blocked on PBI-003. |
+| `PBI-017` | **White-Label Agency Corporate Branding** | Enterprise | `COMPLETED` | Implemented on `feat/pbi-017-white-label-branding`, 3/3 tests passed. |
 
 ---
 

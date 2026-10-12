@@ -126,10 +126,10 @@ have never been measured, and this file does not pretend otherwise.
 | PERF-020 | Glyphs/sprite served from MapLibre's **demo** host, preconnect-only | network/ops | 001, 006 | **P1** (was P2; raised 2026-10-08 on measured request cost) | PROVEN |
 | PERF-021 | Lazy third-party CSS flips a decorative absolute canvas into the document flow (landing CLS 0.2707) | render/CLS | 001 | **P1** | **VALIDATED** 0.2707 → 0.0077 — register row added 2026-10-08; the section existed without one |
 | PERF-022 | Google Maps key rejects non-allowlisted referrers → console error + Best Practices penalty | errors/best-practices | 006 (local origins only) | P3 (was P2; demoted by origin census) | **RESOLVED-AS-DEV-ONLY** — 0/22 published reports affected |
-| PERF-023 | Workstation connection-health probe fires on public routes that render no consumer of it | network/waste | 001, 002, 003, 004 (+ `/app/*` every 5 min) | P3 | PROVEN (scope corrected same day — see section) |
+| PERF-023 | Workstation connection-health probe fires on public routes that render no consumer of it | network/waste | 001, 002, 003, 004 (+ `/app/*` every 5 min) | P3 | **FIXED 2026-10-09 (OPT-053)** — was PROVEN, scope corrected same day; see section |
 | PERF-024 | Workstation basemap pulls a **fourth** Esri host — the audit's largest unregistered third-party payload | network/payload | 006 (+007 3D, story-map style) | P2 | PROVEN (host never registered before 2026-10-08) |
 | PERF-025 | Landing page at desktop viewport throws `InvalidStateError: The source image could not be decoded` on the deployed host | errors/best-practices | 001 desktop (and 008, which lands on the same document) | P2 | **ROOT CAUSE NAMED 2026-10-08**: the hero's `demotiles-terrain` `raster-dem` source declares `tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json']`, so every "tile" MapLibre fetches is a tileJSON **document**, not an image, and image decode fails on each one. Reproduced with **zero app code**: `.qa/ab31` arm 3 (two ESRI rasters + that DEM + `hillshade`) logged **19** `The source image could not be decoded` errors over 87 `demotiles.maplibre.org` requests, while the identical arm with a real `{z}/{x}/{y}.png` template logged **0** decode errors (`docs/performance/artifacts/hero-map/ab33-demgate.json`). PROVEN on deployed origin; visible-content impact still unchecked. **Scope widened by direct endpoint probing 2026-10-08 18:50 SAST — the plan's proposed fix is partly falsified:** the source's own TileJSON advertises `tiles: ["…/terrain-tiles/{z}/{x}/{y}.png"]`, `bounds [-180,-85.05,180,85.05]`, `maxzoom 12`, and that advertisement is **false**. Probes: `0/0/0.png` → 200 `image/png` 1907 B; `3/4/2.png` → 200 2617 B; `4/8/5.png` → 200 4151 B; but `4/0/0`, `4/4/4`, `4/8/9` (Cape Town) and every z≥5 tile tried — including the Mont Blanc demo area `12/2102/1461` — → **404 with a 9379-byte HTML body**. So `demotiles.maplibre.org/terrain-tiles` is a small **region-limited** demo pyramid, and no correct template can make it deliver elevation over Cape Town: retargeting the template merely converts JSON-decode failures into HTML-404-decode failures. A working keyless global alternative was verified: `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png` (`encoding: 'terrarium'`) returned 200 `image/png` at **every** zoom over Cape Town `[18.4241,-33.9249]` — z8 91873 B/1.57 s, z9 72872 B/1.62 s, z10 71636 B/1.41 s, z11 32031 B/1.15 s, z12 31741 B/1.20 s, z13 39298 B/1.19 s, z14 81059 B/1.39 s, z15 68631 B/1.46 s. **That is not automatically a win:** the campaign separately measured 237–347 DEM requests at the shipped hero camera (`ab32-arms.json`, `ab33-demgate.json`), so hundreds of 32–92 KB tiles would be a severe landing-page payload regression versus today's broken-but-empty state. **DECISION PENDING MEASUREMENT**, not opinion — see `09` OPT-055 variant matrix (overzoom-capped terrarium vs near-full-zoom terrarium vs dropping terrain, which removes a shipped visual feature and must not be treated as free. **Scope is single-site, not shared:** the only other correct-looking declaration of this same source — `src/components/landing/storyMapStyle.ts:72-78`, `hillshadeSrc` with `url: '…/terrain-tiles/tiles.json'` and `maxzoom: 14` — lives in a **dead module**: a `grep` for `storyMapStyle|buildKeylessLandingStyle` across `src/` matches that file and nothing else, so no route builds that style and no user ever sees it. It is therefore not a second live instance to fix in parallel (it does additionally over-declare `maxzoom: 14` against a pyramid that does not reach z5). No bundle-cost claim is made for it: an unreferenced module is expected to be tree-shaken and that has not been measured |
-| PERF-026 | `/sources/:sourceId` sits 0.004 below the CLS "poor" boundary on mobile, reproducibly, and was never baselined | rendering stability | 007 | P2 | MEASURED (2/2 runs agree) — **cause UNATTRIBUTED** |
+| PERF-026 | `/sources/:sourceId` sat 0.096 below the CLS "poor" boundary on mobile, reproducibly, and was never baselined | rendering stability | 007 | P2 | **FIXED 2026-10-09 (OPT-056)** — cause attributed to a footer displaced twice by a 363.6 px state swap |
 | PERF-027 | The landing hero's desktop request count is dominated by Esri tiles because its map canvas is **2.5× the viewport**; the `demotiles` half of that count **did not reproduce** and the DEM source is inert | network/asset efficiency | 001 desktop (map scene only — `decideScene` gives mobile the fallback) | P2 | **A/B DONE 2026-10-08: `demotiles` mechanism WITHDRAWN, 400-vs-0 conflict UNRESOLVED; canvas 1440×2231 is the measured driver. Neither DEM variant shipped — see section** |
 | PERF-028 | The hero's layer-visibility effect compares toggle ids against MapLibre layer ids, so the sets never intersect: **measured** — all six layers are visible at rest, and the **first** toggle click sets **all six** to `visibility: none` while `aria-pressed` still reports the unclicked toggles as on | rendering correctness **+ a11y state (measured)** | 001 desktop (map scene) | **P1** | **MEASURED 2026-10-08** (`docs/performance/artifacts/hero-map/ab29-interact.json`, live `getLayoutProperty` read at each click) + code read (`TerrainHeroMap.tsx:498-511`, `heroCanvasTypes.ts:61`). The earlier "pinned to `visibility: none`" wording in this row was **wrong at rest and is retracted** — see section. **IMPLEMENTED + VALIDATED 2026-10-08 18:40 SAST** (shipped `be7357d`): the `as LayerToggleId` cast is gone and the effect iterates `TOGGLE_IDS` through a `TOGGLE_LAYERS` ownership map (`TerrainHeroMap.tsx:141,143,557-569`, deps `[visibleLayersState, heroReady]`), seeded from the parent's pressed set (`HeroSection.tsx:254-256` → `:282`). Closing evidence `artifacts/hero-map/ab37-toggle.json`: production build, 4 steps, **52/52 assertions PASS**, 0 page errors — Parcels OFF hides *only* `hero-parcels-fill`/`-stroke` and flips *only* its own `aria-pressed`, OFF→ON restores both, and Analysis behaves the same for the two ring layers. Bounds: local `vite preview` (not the deployed origin), `hillshade`/`hero-labels` intentionally unmanaged, counterfactual (removing `heroReady`) not run, `hero-inspected-point` never exercised. Accessibility consequence tracked as A11Y-021 in `03` §row, now VALIDATED. |
 | PERF-029 | The landing hero's `map.on('load')` never fires: the tile-based sources stay not-loaded, terrain is null, the analysis-ring layers do not exist, the camera never settles and `onReady` is never called — so the hero's shipped interactions are dead | rendering correctness / **dead shipped feature** | 001 desktop (map scene) | **P1** | **STEP 2 VALIDATED 2026-10-08 16:20 SAST** — the fix is one file (`TerrainHeroMap.tsx`, +22/−2) and it was measured on a **same-tree before/after pair** (`ab36-pair.json`: two production builds of one tree differing only in that file, both probed at 14 s and 30 s). BEFORE: `terrain null`, `hero-analysis-ring-fill`/`-stroke` **MISSING**, camera `INITIAL_CAMERA` z10.8 / pitch 60 / `[18.4241,-33.82]`. AFTER: `terrain {"source":"demotiles-terrain","ex":0.8}`, both ring layers `(unset=visible)`, camera **z14 / pitch 55 / `[18.4241,-33.9249]`** (= `SETTLE_CAMERA`, so the settle ran), stable 14 s→30 s, six overlay layers and all nine `aria-pressed` values byte-identical, 0 decode-failure lines. **Honest bound: `map.loaded()` and `isStyleLoaded()` are still `false` at 30 s on both sides** — this change removes the hero's *dependency* on those two flags, it does not fix whole-style readiness, and no wording here may say "load now fires". Prior: **STEP 1 DONE 2026-10-08 (Arms A + B RAN)** — bisect on a 120-line no-app MapLibre page (`ab32-arms.json`, `ab33-demgate.json`): control `load` 279 ms; **ESRI rasters alone fire `load` at 6.35 s**; **any arm containing the `raster-dem` never fires `load`, even with `loaded()`/`isStyleLoaded()` both `true` at 14 s and 30 s**; the DEM key (`tiles.json` vs `{z}/{x}/{y}`) makes **no** difference to `load` (3rd confirmation of OPT-057's rejection); at the shipped camera the tile set explodes (686 ESRI + 237–347 demotiles requests, labels+DEM still unloaded @14 s) where the flat camera needs 174. Also reproduced on the deployed origin (`ab31-arms-run1-deployed.json`) and headed (`armB: RAN`), so it is neither a headless nor a preview artifact. **Bound: my built page cannot load the MapLibre worker (`Worker failed to load`, every arm; the app logs zero errors), which is why the harness conclusion is stated as mechanism-candidate, not as the app's proven root cause** |
@@ -458,6 +458,13 @@ The same pass reproduced the identical three `NOT RENDERED` rows seen locally (`
 
 ### PERF-023 · The workstation connection-health probe runs on public routes that render no consumer of it
 
+**Status: FIXED 2026-10-09 by OPT-053 (VALIDATED).** Measured on a same-tree before/after build pair: `services6.arcgis.com`
+2 → **0** and `/api/health` 1 → **0** on `/` (desktop **and** mobile) and on `/sign-in`, unchanged at 2/1 on the
+consumer routes `/sources` and `/app/map`, and — in the stronger form of DoD (c) — a `/` → `/app/map` client-side
+navigation that previously refreshed **nothing** (2 then 0) now issues the probe **on arrival** (0 then 2). Full
+numbers, the failed first implementation, and the gates: `09` §OPT-053 Result; raw counts
+`artifacts/probe/opt053-services6-{before,after}.json`. Everything below is the original diagnosis, kept verbatim.
+
 **Category** network waste · **Severity P3** · **State PROVEN** (scope corrected the same day it was filed — see
 "Scope correction" below) · **Discovered** 2026-10-08 while recomputing `02` §4 per-host from the raw reports
 
@@ -636,8 +643,13 @@ the one where the error appears.
 
 ### PERF-026 · `/sources/:sourceId` shifts at 0.096 on mobile — four thousandths below the failing line, and nobody has ever measured it before
 
+**Status: FIXED 2026-10-09 by OPT-056 (VALIDATED)** — cause attributed to a measured node, the footer displacement
+is gone on three agreeing runs, and the sibling branch never regressed. The 0.243 headline that this finding was
+originally filed against turned out to belong to a *different* branch and an already-shipped fix; see "The headline
+was wrong about which branch it described" below.
+
 **Category** rendering stability (CLS) · **Affected** PAGE-007 `/sources/C0160000000000` (indexable, in sitemap)
-· **Severity** P2 · **Status** MEASURED and reproducible; **cause UNATTRIBUTED**.
+· **Severity** P2 · **Status** **FIXED 2026-10-09 (OPT-056)** — was MEASURED with cause UNATTRIBUTED.
 
 **Evidence (2026-10-08, `08` §7.4).** Median CLS **0.0964 mobile** with a run-to-run range of **0.0964 – 0.0969**
 (0.5 %) and **0.0471 desktop**. Unlike almost every other number in that matrix, this one is *stable* — the two runs
@@ -658,25 +670,71 @@ Two things make it worth a register row rather than a footnote:
    shifting node is identified, any fix here would be guesswork, and guessing is what the measurement gate exists to
    prevent.
 
-**Root cause: UNKNOWN — deliberately recorded as unknown rather than inferred.** The nearest tested analogue is
-PERF-021, where lazily-injected third-party CSS flipped an absolutely-positioned decorative container into the
-document flow and produced 0.27. A catalogue detail card that grows when `/api/source-catalog/:id` resolves is the
-same *class* of cause (asynchronous content inserted above already-painted content), but the class is not the cause,
-and `06` has already carried one finding (PERF-022) whose plausible diagnosis did not survive contact with the data.
+**Root cause — ATTRIBUTED 2026-10-09 (was UNKNOWN, and that refusal is the reason this entry is worth reading).**
+The shifting node is the site `footer` (`border-t border-surface-800 bg-surface-950 py-12`), and it shifts **twice**,
+by the same distance, in opposite directions. Frame-rate rAF sampling of `<main>` and the footer rect
+(`.qa/opt056/before-docsfixture-settle16.json`) on `/sources/C0160000000000` at 412×915:
 
-**Proposed fix — none yet, by design.** OPT-056's first step is the harness fix (capture shift attribution per row)
-plus one instrumented PAGE-007 mobile run; the second step reserves layout for whatever the shift turns out to be
-(`min-height` on the card shell, or rendering the record into a container whose height is known before the response
-arrives). Reserving space is the standard remedy and it is *usually* right, which is exactly why it is not written
-here as the answer.
+| t | `<main>` child | `mainH` | footer top | shift recorded |
+|---|---|---|---|---|
+| 208.1 ms | `div.flex flex-col items-center` (route suspense fallback) | 56 | not rendered | — |
+| 303.3 ms | `div.bg-surface-950 min-h-screen …` — the **not-found shell** | **915** | **1,057** | — |
+| 304.7 ms | `div.p-12 text-center text-surface-500 font-mono` — the **loading placeholder** | **551.4** | **693.4** | 0.0964 (footer up 363.6 px) |
+| 7,278.9 ms | `div.bg-surface-950 min-h-screen …` — back to the not-found shell | **915** | **1,057** | 0.0964 (footer down 363.6 px) |
 
-**Regression risk of the eventual fix** — M, and specifically an SEO risk: `/sources/:sourceId` is an indexable public
-page. A reserved-height container that clips content, or a skeleton that never swaps, breaks the server-independent
-content the crawler reads. Re-audit this route's rendered content after any change, per the SEO regression rule.
+Session CLS is therefore `0.0964 + 0.0964 + 0.00052 + 0.00019 = 0.19352`, of which the footer pair is 0.1928
+(99.6 %). The mechanism is an ordering artifact of the state machine, not a data problem: `useSourceCatalog`
+initialises `isLoading = false` (`src/hooks/useSourceCatalog.ts:292`), so for the first committed frame the route
+satisfies `!source && !isLoading` and paints the **terminal** not-found state; the effect then sets `isLoading` true
+and the short placeholder replaces it, and ~7 s later the blocked catalogue read resolves as "not found" and the
+shell returns. Two different heights (915 px vs 551.4 px) around one footer is the whole finding.
 
-**Owner**: **OPT-056**. **Complexity** S (attribution) then XS–S (the layout reservation). **Priority** P2 — low
-user-visible harm today, high information value, and the cheapest route to a CLS budget row that actually covers the
-detail pages instead of only the list pages.
+**The headline was wrong about which branch it described, and that mattered more than the fix.** This finding was
+filed against a 0.243 CLS reading. Rebuilding the pre-`b5691cd` tree and probing the *seeded* fixture
+(`/sources/cct_open_data_portal`) at frame rate gives **two** footer entries of 0.24262 → session CLS
+**0.48582 mobile / 0.15026 desktop** (`.qa/opt056/before-prefix-seeded-settle16.json`), so the archived 0.24319 was
+**one half of a pair** measured in a 6 s window that closed before the read settled. `b5691cd` had already closed that
+branch; the defect still live on HEAD was the sibling branch above, at 0.096 per entry. Two lessons, both recorded: a
+CLS *entry* is not a session CLS, and a settle window shorter than the failing read truncates the number it reports.
+
+**Fix shipped (OPT-056).** `src/pages/SourceDetailPage.tsx` (+45/−6, `git diff HEAD` at time of writing): the
+in-flight placeholder and the settled not-found state now render into **one** reserved `min-h-screen` shell, so
+`<main>` keeps its height across the swap and the footer cannot move regardless of which ordering the state machine
+produces. Measured on the same harness, 16 s settle:
+
+| Fixture | Viewport | BEFORE (pristine HEAD, :4221) | AFTER (patched, :4222) | footer in any shift source? |
+|---|---|---|---|---|
+| `/sources/C0160000000000` (id NOT in the synchronous seed) | mobile 412×915 | **0.19352** | **0.00476 / 0.00476 / 0.00485** (3 runs) | no |
+| `/sources/C0160000000000` | desktop 1350×900 | **0.05937** | **0.00116 / 0.00120 / 0.00124** | no |
+| `/sources/cct_open_data_portal` (seeded — the `b5691cd` branch) | mobile / desktop | 0.00052 / 0.00036 | 0.00052 / 0.00032 | n/a |
+| `/sources` (list route, sibling of CLS-REG-001) | mobile / desktop | 0.01254 / 0.00132 | 0.01254 / 0.00132 | n/a |
+
+−97.5 % mobile, −98.0 % desktop on the defective branch; the seeded branch and the list route are unchanged to five
+decimal places, so nothing else on the route was paid for. **Residual, stated rather than hidden:** 0.00476–0.00485
+mobile is now the loading block *re-centring inside* the unchanged shell (0.00225 + 0.00193 of the total) — the shell
+is fixed but its two children are not the same size. That residual is 0.0048 against a 0.10 line, and closing it
+means giving the placeholder a fixed height, which is a P3 polish item and is deliberately not done here.
+
+**Regression checks actually run.** The SEO risk this section warned about was tested, not assumed: the seeded
+detail content is byte-identical after the change (h1 "City of Cape Town Open Data Portal", innerText 1,028 chars,
+11 links). Two accessibility defects surfaced in the same gate and are fixed in the same commit — `text-surface-500`
+on the placeholder measured **4.24:1** against `bg-surface-950` (below AA 1.4.3) and is now `text-surface-400`
+(**7.87:1**), and the not-found heading moved `h2` → `h1`. See A11Y-023 in
+[03-ACCESSIBILITY-AUDIT](./03-ACCESSIBILITY-AUDIT.md). Lighthouse on the same two builds: CLS
+**0.0964 / 0.04707 → 0–0.00192 / 0.00041–0.00048**, `layout-shift-elements` now names the node (the empty-field
+harness gap described above is closed). The perf *scores* on those runs moved in both directions (0.72→0.65/0.75
+mobile, 0.45→0.56/0.59 desktop) under host load 1.24–5.49 with one run waiting 105 s for a quiet slot — those score
+deltas are noise and are recorded as such in `10`; only the CLS row is claimed.
+
+**Prohibited fixes, kept out.** (a) `min-height` on the *detail* branch: its settled height is content-driven
+(1,723.5 px mobile / 1,261.3 px desktop) while the not-found terminal is exactly 100 vh, so reserving the detail
+height would move the footer on the anonymous path instead of fixing it. (b) Reordering the state machine
+(`isLoading` initial value) to remove the 1-frame not-found flash: it would change the observable first paint for
+every consumer of `useSourceCatalog`, including the list route, to fix a layout consequence that the reserved shell
+already neutralises. Both were considered and rejected; the second is now an AI AGENT NOTE in the file.
+
+**Owner**: **OPT-056** — closed. **Complexity** delivered at S. **Priority** P2 as filed; the value was the
+attribution, which is what turned a 0.096 mystery into two 0.0964 entries with a named node and a named line.
 
 ## PERF-027 — the landing hero's desktop request count is tile traffic, and the DEM explanation I wrote for it failed
 
@@ -1089,3 +1147,65 @@ regression this finding is currently *protecting against*.
 file, +22/−2, no new dependency and no new abstraction. **Priority** P1. **Status: Step 2 VALIDATED 2026-10-08 16:20
 SAST**, with the four named bounds above (whole-style readiness still false, `onReady` inferred not measured, request
 count not captured, deployed origin not re-probed) still open.
+
+---
+
+### PERF-030 · The GIS workstation loads third-party basemap tiles with no provider attribution rendered at all
+
+**Category: third-party licensing / correctness — NOT a performance finding.** It is registered here because the
+`06` register is the cross-site findings list and this was surfaced by `09` OPT-054's own Step 0 attribution check;
+it is filed explicitly as non-performance so nobody files it a second time as a "best practices" item.
+
+**Severity P1.** Discovered 2026-10-09, **fixed and verified the same day**.
+
+**Affected routes**: `/app/map` (measured), `/3d-story` and the landing hero (code-adjacent, not measured).
+`/app/map3d` is **auth-gated** (`App.tsx:239` — verified twice: it redirects to `/sign-in` on both the deployed
+origin and a local production build), so its runtime state is **UNVERIFIED** and remains blocked on `OPT-003`.
+
+**Evidence (deployed origin, guest, real Chrome, 1350×900, canvas 1051×804, HTTP 200, `finalUrl` = `/app/map`).**
+The MapLibre attribution control is present and carries **`maplibregl-attrib-empty`** — MapLibre's own class for
+"no source contributed any attribution":
+
+```html
+<details class="maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-attrib-empty" …>
+  <summary class="maplibregl-ctrl-attrib-button" title="Toggle attribution" aria-label="Toggle attribution"></summary>
+  <div class="maplibregl-ctrl-attrib-inner"></div>
+```
+
+and a whole-document `innerText` scan returned **Esri 0 · Maxar 0 · Earthstar 0 · OpenStreetMap 0 · CARTO 0 ·
+MapLibre 0**. The only text inside the map container was the scale control's `500 m`.
+
+**Root cause — and it is not the control.** `MapPage.tsx:6086` mounts a working
+`<AttributionControl position="bottom-right" compact …>` whose inline style matches the empty `<details>` exactly,
+so the control was correctly wired all along. The Esri raster `<Source>` declarations at
+`MapPage.tsx:4776-4803` (basemap, five tile-URL branches) and `:4806-4812` (hybrid labels) **omit the
+`attribution` property**, so there was nothing for any control to render. Contrast `:653`, where injected
+open-data vector sources *do* set attribution — a guest sees none of those, which is why the control rendered empty.
+`DataAttributionModal.tsx` holds the correct statutory Esri credit string, but it is an opt-in dialog, not
+on-map attribution; `LayerAttributionBar.tsx` is typed `activeLayers: ActiveInjectedLayer[]` — injected layers
+only, never the basemap.
+
+**Fix (shipped).** Supply attribution at the source: `attribution` on the basemap `<Source>`, conditional so
+`terrain` credits `© OpenTopoMap (CC-BY-SA)` rather than Esri (crediting Esri for OpenTopoMap tiles would have
+been a second wrong-attribution defect), and `© Esri, Maxar, Earthstar Geographics` on the hybrid-labels source —
+the same string `Map3DPage.tsx:251` already uses, so no new canonical text was invented.
+
+**Verified** in a production build at a guest origin: the control flips to
+`maplibregl-compact-show` and `.maplibregl-ctrl-attrib-inner` contains
+`© Esri, Maxar, Earthstar Geographics`; the document scan now reports Esri 1 / Maxar 1 / Earthstar 1.
+
+**Regression caught and corrected, not shipped.** Attribution created a `<summary>` target where none had
+rendered, so axe reported **`target-size` (serious, WCAG 2.5.8)** — `/app/map` desktop read **2 rules / 3 nodes
+including `target-size ×1 — summary`**, against **0 rules / 0 nodes** in the artifact committed before this task on
+the same route (`.qa/opt054/a11y-ts.log`). The cause is invisible to a code read: the element measures **44×44** with `min-height: 44px`, yet its
+`<details>` parent is **24 px** tall, so axe scored the *unobscured* hit area as **44×7 with a 2 px safe
+distance**. Resolved with `compact={false}` in both surfaces (`MapPage.tsx:6089`,
+`MapCanvasZone.tsx:284`) — no toggle exists to be undersized, and the credit is now permanently visible rather
+than collapsible, which is the stronger licence posture as well as the WCAG-safe one. Verified: `target-size`
+gone, mobile 0/0. Full write-up: `09` §OPT-054 Result, `03` §14.
+
+**Explicitly out of scope**: the 536 kB / 48-request basemap payload itself. Per NO-SCORE-GAMING the basemap is
+the product; shrinking it by degrading the map is not an optimisation. That half stays in `PERF-024`/`OPT-054`.
+
+**Owner**: **OPT-054** Step 0 (this finding is that step's outcome). **Priority** P1 · **Complexity** XS.
+**Status: VALIDATED 2026-10-09.**
