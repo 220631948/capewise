@@ -1108,7 +1108,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         {([
           { id: 'cadastre' as const, label: 'Cadastre & Parcels', icon: <MapPin className="h-3.5 w-3.5 text-rose-500" />, helper: 'Primary erf / land parcel and statutory general plan datasets (EPSG:4326). Includes land parcels (erf_boundaries).' },
           { id: 'zoning' as const, label: 'Zoning Schemes', icon: <FileStack className="h-3.5 w-3.5 text-primary-500" />, helper: 'DMS base zoning (zoning_dms) and overlay controls with thematic fills.' },
-          { id: 'landuse' as const, label: 'Land Use Tiers (Spec §3F)', icon: <Layers className="h-3.5 w-3.5 text-emerald-500" />, helper: 'Single residential, general business, mixed use, POS, private business/property and land-use overlays.' },
+          { id: 'landuse' as const, label: 'Land Use Tiers', icon: <Layers className="h-3.5 w-3.5 text-emerald-500" />, helper: 'Single residential, general business, mixed use, POS, private business/property and land-use overlays.' },
           { id: 'infrastructure' as const, label: 'Infrastructure & Amenities', icon: <Building2 className="h-3.5 w-3.5 text-purple-500" />, helper: 'Municipal utility reserves, schools, clinics, libraries, parks and bulk services.' },
           { id: 'environment' as const, label: 'Environment & Topography', icon: <MapIcon className="h-3.5 w-3.5 text-emerald-600" />, helper: 'Contours, flood risk, NDVI, EE layers and base topography.' },
           { id: 'risk' as const, label: 'Risk & Compliance', icon: <Globe className="h-3.5 w-3.5 text-amber-500" />, helper: 'Flood hazard, zoning compliance, crime heatmap and solar potential.' },

@@ -2,26 +2,27 @@
  * ============================================================
  * FILE: src/components/landing/HeroSection.tsx
  * PURPOSE:
- *   Full-bleed immersive 3D spatial intelligence hero section for CapeWise.
+ *   Full-bleed spatial intelligence hero section for CapeWise.
  *   Composites a split-layout marketing narrative (left 42%, right 58% map)
- *   over a single-WebGL MapLibre GL canvas (TerrainHeroMap) with pitched
- *   terrain, building extrusions, parcel fills, analysis rings, and animated
- *   flow arcs. Features a floating glass left panel with headline, CTAs, and
- *   statutory authority badges, plus a bottom-anchored spatial command HUD
- *   (mode switcher, layer toggles, live telemetry). Reduced-motion, mobile,
- *   SSR, and WebGL-unavailable environments render an equal-information static
- *   SVG fallback (ReducedMotionFallback).
+ *   over a single WebGL MapLibre GL canvas (TerrainHeroMap) with a pitched
+ *   camera, building extrusions, parcel fills, analysis rings, and animated
+ *   flow arcs. There is no terrain/hillshade: the DEM source was mis-declared
+ *   and is removed (see TerrainHeroMap CHANGE NOTES, 2026-10-09), so the canvas
+ *   is a tilted 2.5D basemap and the copy says so. Features a floating panel
+ *   with headline, CTAs, and data-provenance badges, plus a bottom-anchored
+ *   spatial command HUD (mode switcher, layer toggles, CRS/engine readout).
+ *   Reduced-motion, mobile (<768px), SSR, and WebGL-unavailable environments
+ *   render an equal-information static SVG fallback (ReducedMotionFallback).
  *
  * RESPONSIBILITIES:
  *   - Resolve scene choice via decideScene(): TerrainHeroMap for capable
  *     viewports, ReducedMotionFallback otherwise
  *   - Provide Dual-Mode spatial toggle (Macro Orbit vs District Massing)
- *   - Control 3D vector layer visibility (Buildings, Parcels, Analysis, Flows)
+ *   - Control vector layer visibility (Buildings, Parcels, Analysis, Flows)
  *     via bridge ref forwarded to LayerToggles
- *   - Surface active statutory valuation inspect-point card with live CoCT check
- *   - Display live spatial telemetry (EPSG:4326 coords, GV2025 roll, render engine)
+ *   - Surface the active inspect-point card, with an opt-in live CoCT figures check
+ *   - Display CRS and render-engine readout (EPSG:4326 [lng, lat], MapLibre GL)
  *   - Mount HeroCopy marketing narrative split left on desktop, stacked on mobile
- *   - Lazily mount SandboxPanel interactive sandbox below the fold
  *
  * ARCHITECTURE ROLE:
  *   Primary landing-page hero under "/" (route Landing.tsx -> PublicLayout).
@@ -151,7 +152,7 @@ const LAYER_META: Array<{
 }> = [
   {
     id: "buildings",
-    label: "Buildings 3D",
+    label: "Buildings",
     icon: Building2,
     activeClass: "border-primary-500/60 bg-primary-500/15 text-primary-200",
     inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
@@ -311,7 +312,7 @@ export const HeroSection: React.FC = () => {
         {/* ── Left narrative panel (desktop 42%, mobile full) ──── */}
         <div className="flex flex-1 flex-col justify-center px-6 pt-28 pb-8 sm:px-10 md:px-14 lg:px-20 max-w-2xl xl:max-w-[46rem]">
 
-          {/* Statutory authority badges */}
+          {/* Data provenance badges — claim only what the hero actually does (AGENTS.md §10/§14) */}
           <motion.div
             initial={reduceMotion ? false : { opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -320,11 +321,10 @@ export const HeroSection: React.FC = () => {
           >
             <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/35 bg-primary-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-primary-200 backdrop-blur-sm">
               <ShieldCheck className="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
-              CoCT Statutory Valuation Roll — GV2025
+              Cape Town open spatial data
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-200 backdrop-blur-sm">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-400" aria-hidden="true" />
-              MPBL Planning & C3 Observatory
+              Advisory analysis · not a statutory determination
             </span>
           </motion.div>
 
@@ -452,7 +452,8 @@ export const HeroSection: React.FC = () => {
               </div>
               <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
               <div className="mt-1 text-[11px] italic text-surface-400">
-                Statutory baseline from City of Cape Town GV2025 &amp; MPBL Observatory.
+                Illustrative overlay on public data. Figures are advisory estimates from this
+                product&apos;s FY2025 band table — verify against the CoCT Valuation Roll.
               </div>
             </div>
             <LiveFiguresButton pointId={activePoint.id} />
@@ -501,7 +502,7 @@ export const HeroSection: React.FC = () => {
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 role="group"
-                aria-label="3D spatial layer filters"
+                aria-label="Map layer filters"
               >
                 {LAYER_META.map(({ id, label, icon: Icon, activeClass, inactiveClass }) => (
                   <button
@@ -531,10 +532,10 @@ export const HeroSection: React.FC = () => {
                 </div>
                 <div className="hidden sm:block">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                    CRS &amp; Roll
+                    CRS
                   </div>
                   <div className="font-mono text-xs text-surface-200">
-                    EPSG:4326 · GV2025
+                    EPSG:4326 · [lng, lat]
                   </div>
                 </div>
                 <div className="hidden lg:block">
@@ -542,7 +543,7 @@ export const HeroSection: React.FC = () => {
                     Engine
                   </div>
                   <div className="font-mono text-xs text-surface-200">
-                    MapLibre GL 6.6
+                    MapLibre GL
                   </div>
                 </div>
               </div>
