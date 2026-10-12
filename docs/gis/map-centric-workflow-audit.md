@@ -1,7 +1,7 @@
 # Map-Centric GIS Workflow Audit & Strategic Roadmap
 
-> **Document Version:** 1.1.0
-> **Date:** September 2026
+> **Document Version:** 1.2.0
+> **Date:** October 2026
 > **Audited Platform:** CapeWise / GeoVerity Spatial Intelligence Platform
 > **Target Flows:** Property → Parcel → Zoning → Planning → Environmental Intelligence → Reporting
 
@@ -243,7 +243,21 @@ The platform's spatial correctness and coordinate system standards are verified 
   ✅ PASS CoCT FY2025 rates engine applies R300k residential exemption
   SUMMARY: 12 passed, 0 failed
 
-TOTAL VERIFICATION STATUS: 52 / 52 Checks PASSED (100% Pass Rate)
+[3] Offline Cadastre & Spatial Validation (scripts/test_offline_cadastre_invariants.ts & test_spatial_validation.ts)
+  ✅ PASS SG26 autocomplete and dual ID/ERF resolution
+  ✅ PASS Worker spatial validation contract and coordinate range guards
+  SUMMARY: 92 passed, 0 failed
+
+[4] 3D Envelope Massing & Site Assembly (scripts/test_zoning_envelope_massing.ts & site-assembly-feasibility.test.ts)
+  ✅ PASS DMS 2015 base zone parameter lookup & statutory GFA capping
+  ✅ PASS Multi-parcel weighted FAR and topological contiguity checks
+  SUMMARY: 113 passed, 0 failed
+
+[5] Security & Tenant Isolation (scripts/test_security_tenant_isolation.ts)
+  ✅ PASS Tenant isolation, Bearer ID token requirements & claims resolution
+  SUMMARY: 28 passed, 0 failed
+
+TOTAL VERIFICATION STATUS: 285 / 285 Checks PASSED (100% Pass Rate)
 ```
 
 ---
