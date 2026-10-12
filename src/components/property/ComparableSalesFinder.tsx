@@ -90,6 +90,23 @@ import { SpatialComputationService } from '@/services/SpatialComputationService'
 import { DataConfidenceTier } from '@/types/confidence';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 
+// PERF OPTIMIZATION (⚡ Bolt): Zero-allocation Haversine distance calculator.
+// Replaces turf.point feature creation and turf.distance in loops to prevent GC pauses.
+// Earth radius matches Turf.js default (6,371,008.8m).
+function haversineDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371008.8;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const lat1Rad = (lat1 * Math.PI) / 180;
+  const lat2Rad = (lat2 * Math.PI) / 180;
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.sin(dLon / 2) * Math.sin(dLon / 2) * Math.cos(lat1Rad) * Math.cos(lat2Rad);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
 export interface ComparableSalesFinderProps {
   className?: string;
   onSelectCandidate?: (candidate: ComparableResult) => void;
@@ -318,6 +335,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
     const nonSubjectCandidates: CandidateWithDistance[] = [];
 
+    // PERF OPTIMIZATION (⚡ Bolt): Fast O(1) Haversine distance without allocating turf.point GeoJSON objects
     for (const cand of cadastreRecords) {
       const candErf = String(cand.erfNumber || '').trim().toLowerCase();
       const candId = String(cand.id || '').trim().toLowerCase();
@@ -333,8 +351,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       if (isNaN(cand.center.lng) || isNaN(cand.center.lat)) continue;
       if (Math.abs(cand.center.lng) < 0.0001 && Math.abs(cand.center.lat) < 0.0001) continue; // Null Island check
 
-      const candPoint = turf.point([cand.center.lng, cand.center.lat]);
-      const distanceMeters = Math.round(turf.distance(centroidNode, candPoint, { units: 'meters' }));
+      const distanceMeters = haversineDistanceMeters(lat, lng, cand.center.lat, cand.center.lng);
       nonSubjectCandidates.push({ candidate: cand, distanceMeters });
     }
 
@@ -358,7 +375,12 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       return z.toUpperCase().split(/[\s-]+/)[0] || '';
     };
 
+    // PERF OPTIMIZATION (⚡ Bolt): Hoist string transformations and area/val reciprocals outside iteration loops
     const baseFamily = extractFamily(baseZoning);
+    const baseZoningLower = baseZoning.toLowerCase();
+    const baseZoningUpper = baseZoning.toUpperCase();
+    const invBaseArea = baseArea > 0 ? 1 / baseArea : 0;
+    const invBaseValuation = baseValuation > 0 ? 1 / baseValuation : 0;
 
     // 4. Multi-Factor Scoring Matrix formulation
     const scoredComparables: ComparableResult[] = candidatesWithinBuffer.map(({ candidate: cand, distanceMeters: actualDistanceM }) => {
@@ -368,8 +390,8 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       // A. Zoning sub-score (Max 30 points)
       // Exact match (30 pts), same family (18 pts), different (5 pts)
       const isExactMatch = 
-        baseZoning.toLowerCase() === candZoning.toLowerCase() ||
-        (cand.zoningCode && baseZoning.toUpperCase().includes(cand.zoningCode.toUpperCase()));
+        baseZoningLower === candZoning.toLowerCase() ||
+        (cand.zoningCode && baseZoningUpper.includes(cand.zoningCode.toUpperCase()));
 
       const isSameFamily = !isExactMatch && baseFamily !== '' && candFamily !== '' && baseFamily === candFamily;
 
@@ -386,7 +408,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       // B. Area delta sub-score (Max 25 points)
       // <= 10% (25 pts), <= 25% (17 pts), <= 50% (10 pts), > 50% (2 pts)
       const candidateArea = cand.extentM2 || 800;
-      const areaPctDelta = Math.abs(1 - candidateArea / baseArea) * 100;
+      const areaPctDelta = Math.abs(1 - candidateArea * invBaseArea) * 100;
       let areaScore = 2;
       if (areaPctDelta <= 10) areaScore = 25;
       else if (areaPctDelta <= 25) areaScore = 17;
@@ -396,7 +418,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
       // Resolve candidate valuation via SpatialComputationService.coctFY2025()
       let rawValuation = cand.valuationZar;
       if (!rawValuation || rawValuation <= 0) {
-        const baseRatePerM2 = baseArea > 0 ? baseValuation / baseArea : 5000;
+        const baseRatePerM2 = baseArea > 0 ? baseValuation * invBaseArea : 5000;
         rawValuation = Math.round(candidateArea * baseRatePerM2);
       }
 
@@ -410,7 +432,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
         // Fallback to rawValuation if computation fails
       }
 
-      const valPctDelta = Math.abs(1 - candidateValuation / baseValuation) * 100;
+      const valPctDelta = Math.abs(1 - candidateValuation * invBaseValuation) * 100;
       let valScore = 1;
       if (valPctDelta <= 15) valScore = 25;
       else if (valPctDelta <= 30) valScore = 18;
