@@ -279,15 +279,20 @@ unmeasured.
 | **CLS** | **0.0964** (range 0.0964–0.0969) | **0.0471** | ≤ 0.10 | **CURRENT — the most stable timing-class number in the matrix (0.5 %)** |
 | Requests / transfer | 46 / 675,782 B | 46 / 682,319 B | ≤ 45 / ≤ 700 kB | CURRENT; **requests exceed the proposed ceiling by 1** |
 
-**Rendering:** the finding is the CLS. 0.0964 passes the 0.10 CWV line by 0.004 with **no headroom**, reproducibly,
-and the shifting node is unidentified because the harness wrote `shiftElements: []` for a page that demonstrably
-shifts (`07` §2 now flags this row as budget-green, functionally not).
-**Root cause: UNKNOWN**, deliberately. `06` PERF-026 refuses the plausible guess (async record content reflowing the
-card) because PERF-021's mechanism was a *different* one (lazy CSS flipping a container into flow) and PERF-022 is
-this audit's case study in a plausible diagnosis failing.
-**Recommended actions:** OPT-056 — capture attribution, run `.qa/cls-attrib.mjs`, then reserve layout for the
-identified node. **Priority** P2. **Related:** PERF-026, CLS-REG-001 (list-route sibling), SEO-005 (this page is
-client-rendered content, the P1 rendering-strategy decision).
+**Rendering:** the finding was the CLS. 0.0964 passed the 0.10 CWV line by 0.004 with **no headroom**, reproducibly,
+and the shifting node was unidentified because the harness wrote `shiftElements: []` for a page that demonstrably
+shifts (`07` §2 flagged this row as budget-green, functionally not).
+**Root cause: ATTRIBUTED 2026-10-09.** The site `footer` is displaced **twice** by 363.6 px — once into the viewport
+and once back out — because the route commits its **terminal** not-found shell (`mainH` 915) before its loading
+placeholder (`mainH` 551.4): `useSourceCatalog` initialises `isLoading = false` (`src/hooks/useSourceCatalog.ts:292`),
+so `!source && !isLoading` paints first for one frame. Full frame-rate table and the corrected headline (the 0.243
+belonged to the *seeded* branch and was one entry of a 0.48582 pair): `06` PERF-026.
+**Status: FIXED 2026-10-09 by OPT-056 (VALIDATED)** — mobile session CLS **0.19352 → 0.00476–0.00485**, desktop
+**0.05937 → 0.00116–0.00124**, the seeded branch and the `/sources` list unchanged, and `layout-shift-elements` now
+names the node on this route. Two accessibility defects were caught by the retest gate and fixed in the same change
+(A11Y-023). **Priority** P2, closed. **Related:** PERF-026, A11Y-023, CLS-REG-001 (list-route sibling), SEO-005 (this
+page is client-rendered content, the P1 rendering-strategy decision — unaffected by this fix; the detail content is
+byte-identical after it).
 
 ---
 

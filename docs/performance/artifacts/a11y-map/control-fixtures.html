@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  FILE: .qa/a11y-map/control-fixtures.html
+  PURPOSE: positive/negative control set for the WCAG 2.5.3 (label-content-name-mismatch)
+    probe used by A11Y-010. Every case is one pattern the app actually uses, so a probe
+    that reports zero on this page is a broken probe, not a clean app.
+  LAST-VERIFIED: 2026-10-09
+-->
+<meta charset="utf-8" />
+<title>a11y 2.5.3 control fixtures</title>
+<style>
+  body { font: 14px system-ui; }
+  .sm-hidden { display: none; }
+  @media (min-width: 640px) { .sm-hidden { display: inline; } }
+</style>
+
+<!-- C1 MISMATCH (word order): label has no contiguous "AI Query" -->
+<button type="button" aria-label="AI Spatial Query Assistant"><span class="sm-hidden">AI Query</span></button>
+
+<!-- C2 MISMATCH (opposite state): visible "3D", name offers "2D" -->
+<button type="button" aria-label="Switch to 2D view"><span>3D</span></button>
+
+<!-- C3 MISMATCH (numeric readout): visible "0/5000", name has no number -->
+<button type="button" aria-label="Toggle API quota details"><span>0/5000</span></button>
+
+<!-- C4 CANDIDATE FIX: name contains the numeric readout in parentheses -->
+<button type="button" aria-label="Toggle API quota details (0/5000)"><span>0/5000</span></button>
+
+<!-- C5 CANDIDATE FIX: name begins with the visible glyph, keeps both states -->
+<button type="button" aria-label="Switch to 2D view — currently 3D"><span>3D</span></button>
+
+<!-- C6 CANDIDATE FIX: visible words moved to the front of the name -->
+<button type="button" aria-label="AI Query spatial assistant"><span class="sm-hidden">AI Query</span></button>
+
+<!-- C7 NEGATIVE CONTROL (already compliant): visible "Legend" inside the name -->
+<button type="button" aria-label="Toggle map legend"><span class="sm-hidden">Legend</span></button>
+
+<!-- C8 CANDIDATE FIX: dynamic mode word interpolated into the name -->
+<button type="button" aria-label="Select and inspect parcels — mode: Lasso"><span class="sm-hidden">Lasso</span></button>

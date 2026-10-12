@@ -148,6 +148,12 @@ removing turf**; use the landing rows.
 
 ## 4. Third-party request cost (from `network-requests` entities)
 
+> **2026-10-09 note on the `services6.arcgis.com` column.** The values below are a faithful record of the build that
+> was measured, and they are **not** rewritten by a later fix. They are now historical for four of the routes: OPT-053
+> shipped consumer-aware scheduling for that probe, and a same-tree before/after build pair measured
+> `services6.arcgis.com` **2 → 0** on `/` (desktop and mobile) and `/sign-in`, with **2/1 unchanged** on `/sources` and
+> `/app/map`. Current-code counts live in `artifacts/probe/opt053-services6-{before,after}.json` and `06` §PERF-023.
+
 | Route (final path) | `services6.arcgis.com` (probe) | `server.arcgisonline.com` | `services.arcgisonline.com` | `demotiles.maplibre.org` | `tiles.openfreemap.org` | Google family | CapeWise origins | other | **total** |
 |---|---|---|---|---|---|---|---|---|---|
 | `/` desktop | 2 | **156** (384 kB) | 0 | **127** (127 kB) | **1** | 11 (142 kB) | 37 (1 065 kB) | 1 | **335** ✓ |

@@ -4,13 +4,14 @@
  * PURPOSE:
  *   Landing-page closing call-to-action section. Styled as a spatial
  *   intelligence command terminal — dark glass panel with coordinate
- *   readout, animated GeoConnection accents, and two high-converting
- *   navigation buttons to the map and tenant registration.
+ *   readout, animated GeoConnection accents, and navigation buttons to the
+ *   public map and tenant self-registration.
  *
  * RESPONSIBILITIES:
  *   - Render the closing CTA headline with scroll-triggered animation
- *   - Provide primary/outline navigation to /app/map and /register-tenant
- *   - Display spatial telemetry and data-source provenance as trust signals
+ *   - Provide one primary navigation to /app/map and one secondary to
+ *     /register-tenant (both reachable while logged out)
+ *   - Show qualified spatial provenance as trust signals
  *   - Animate entrance decorations (reduced-motion safe)
  *
  * ARCHITECTURE ROLE:
@@ -20,7 +21,7 @@
  *   - CTASection (exported React.FC)
  *
  * DEPENDENCIES:
- *   - motion/react; lucide-react; react-router (Link)
+ *   - motion/react; lucide-react (ArrowRight, MapPin, Sparkles); react-router (Link)
  *   - @/components/ui/Button
  *   - @/components/landing/DataSourceChip
  *   - @/components/landing/spatial/SpatialPrimitives (GeoBadge, GeoConnection)
@@ -30,14 +31,21 @@
  *   Output: Rendered CTA with internal navigation links
  *
  * CHANGE NOTES:
+ *   - 2026-10-09: Truthful rewrite. Removed the invented customer names in the
+ *     lead paragraph, the pulsing real-time-feed badge, the statutory-authority
+ *     assertion and the pinned MapLibre version string (package.json declares
+ *     ^6.11.2, so any hard-pinned number would drift). The secondary button no
+ *     longer advertises a free trial; it now labels the self-service workspace
+ *     it actually links to.
  *   - 2026-09-10: Redesigned as spatial command terminal with
  *     GeoConnection decorations, GeoBadge trust signals, and
  *     coordinate readout panel.
  *   - 2026-09-09: Replaced inline DataSourceChip with canonical import.
  *
  * AI AGENT NOTES:
- *   - Presentational only — links, no data logic
- *   - surface-* and primary-* token families only (AGENTS.md §9)
+ *   - Presentational only — links, no data logic.
+ *   - No fabricated social proof, no real-time/live claim, no version pin.
+ *   - surface-* and primary-* token families only (AGENTS.md §7).
  * ============================================================
  */
 
@@ -45,7 +53,7 @@ import React from "react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/Button";
 import { Link } from "react-router";
-import { ArrowRight, MapPin, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, MapPin, Sparkles } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
 import {
   GeoBadge,
@@ -99,9 +107,9 @@ export const CTASection: React.FC = () => {
           transition={{ delay: 0.05 }}
           className="mb-6 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl lg:text-6xl"
         >
-          Transform how you evaluate property in the{" "}
+          Evaluate Cape Town property with the{" "}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-300 to-cyan-400">
-            Western Cape.
+            spatial evidence in view.
           </span>
         </motion.h2>
 
@@ -112,8 +120,9 @@ export const CTASection: React.FC = () => {
           transition={{ delay: 0.1 }}
           className="mx-auto mb-8 max-w-2xl text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg"
         >
-          Join leading property developers, municipal valuers, and spatial planners
-          using CapeWise for verified urban intelligence across the City of Cape Town.
+          Open the map, look up an erf, and read its valuation and zoning
+          context. No account is needed to explore Cape Town and the wider
+          Western Cape.
         </motion.p>
 
         {/* Trust signal badges */}
@@ -125,18 +134,8 @@ export const CTASection: React.FC = () => {
           className="mb-10 flex flex-wrap items-center justify-center gap-2"
         >
           <GeoBadge
-            label="CoCT Statutory Roll — GV2025"
-            variant="authority"
-            icon={ShieldCheck}
-          />
-          <GeoBadge
-            label="EPSG:4326 · MPBL Observatory"
+            label="EPSG:4326 · WGS84"
             variant="crs"
-          />
-          <GeoBadge
-            label="Live Data"
-            variant="live"
-            pulse
           />
           <div className="mt-1">
             <DataSourceChip />
@@ -168,7 +167,7 @@ export const CTASection: React.FC = () => {
             className="w-full min-h-[52px] rounded-xl border border-surface-50/20 px-8 py-4 text-base font-semibold text-white backdrop-blur-xl transition-transform hover:scale-105 hover:border-surface-50/40 hover:bg-surface-50/5 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Link to="/register-tenant">
-              Start 14-Day Free Trial
+              Create your workspace
               <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
             </Link>
           </Button>
@@ -189,9 +188,7 @@ export const CTASection: React.FC = () => {
           <span>·</span>
           <span>EPSG:4326</span>
           <span>·</span>
-          <span>MapLibre GL 6.6</span>
-          <span>·</span>
-          <span className="text-state-success">GV2025 Roll Active</span>
+          <span>MapLibre GL</span>
         </motion.div>
       </div>
     </section>
