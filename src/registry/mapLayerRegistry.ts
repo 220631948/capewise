@@ -413,7 +413,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#10b981', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#059669' },
     attribution: 'City of Cape Town',
     legend: { type: 'color', items: [{ label: 'Land use overlay', color: '#10b981' }] },
-    description: 'Primary land use scheme (spec §3F)',
+    description: 'Primary land use scheme',
   },
   // Spec §3F explicit land-use tiers — each as filterable vector overlay
   {
@@ -431,7 +431,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#eab308', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#ca8a04', icon: 'home' },
     attribution: 'City of Cape Town — DMS SR zones',
     legend: { type: 'color', items: [{ label: 'Single Residential (SR1/SR2)', color: '#eab308' }] },
-    description: 'Spec §3F: Single Residential land-use tier',
+    description: 'Single Residential land-use tier',
   },
   {
     id: 'general_business',
@@ -448,7 +448,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#0284c7', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#0369a1', icon: 'building-2' },
     attribution: 'City of Cape Town — DMS GB zones',
     legend: { type: 'color', items: [{ label: 'General Business (GB1–GB7)', color: '#0284c7' }] },
-    description: 'Spec §3F: General Business land-use tier',
+    description: 'General Business land-use tier',
   },
   {
     id: 'mixed_land_use',
@@ -465,7 +465,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#8b5cf6', fillOpacity: 0.35, lineWidth: 1, outlineColor: '#7c3aed', icon: 'layers' },
     attribution: 'City of Cape Town — DMS MU zones',
     legend: { type: 'color', items: [{ label: 'Mixed Use (MU1–MU3)', color: '#8b5cf6' }] },
-    description: 'Spec §3F: Mixed land-use tier',
+    description: 'Mixed land-use tier',
   },
   {
     id: 'private_business_property',
@@ -482,7 +482,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#ef4444', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#dc2626', icon: 'briefcase' },
     attribution: 'City of Cape Town — Commercial/Business zones',
     legend: { type: 'color', items: [{ label: 'Private Business (CO/ED)', color: '#ef4444' }] },
-    description: 'Spec §3F: Private business/property tier',
+    description: 'Private business/property tier',
   },
   {
     id: 'public_open_space',
@@ -499,7 +499,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#22c55e', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#16a34a', icon: 'leaf' },
     attribution: 'City of Cape Town — Open Space zones',
     legend: { type: 'color', items: [{ label: 'Public Open Space (POS/OS)', color: '#22c55e' }] },
-    description: 'Spec §3F: Public open space tier',
+    description: 'Public open space tier',
   },
   {
     id: 'municipal_utility_reserves',
@@ -516,7 +516,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#9ca3af', fillOpacity: 0.25, lineWidth: 1, outlineColor: '#6b7280', icon: 'zap' },
     attribution: 'City of Cape Town — Utility/Reserve overlays',
     legend: { type: 'color', items: [{ label: 'Utility Reserve (UT/UR)', color: '#9ca3af' }] },
-    description: 'Spec §3F: Municipal utility reserves',
+    description: 'Municipal utility reserves',
   },
   {
     id: 'heritage_protection',
