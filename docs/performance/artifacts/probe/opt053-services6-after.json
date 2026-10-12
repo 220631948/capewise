@@ -1,0 +1,76 @@
+{
+  "label": "after2",
+  "base": "http://localhost:4217",
+  "settleMs": 14000,
+  "rows": [
+    {
+      "path": "/",
+      "device": "desktop",
+      "landed": "/",
+      "arcgis6": 0,
+      "apiHealth": 0,
+      "arcgis6Sample": []
+    },
+    {
+      "path": "/",
+      "device": "mobile",
+      "landed": "/",
+      "arcgis6": 0,
+      "apiHealth": 0,
+      "arcgis6Sample": []
+    },
+    {
+      "path": "/sign-in",
+      "device": "desktop",
+      "landed": "/sign-in",
+      "arcgis6": 0,
+      "apiHealth": 0,
+      "arcgis6Sample": []
+    },
+    {
+      "path": "/sources",
+      "device": "desktop",
+      "landed": "/sources",
+      "arcgis6": 2,
+      "apiHealth": 1,
+      "arcgis6Sample": [
+        "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0?f=json",
+        "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0?f=json"
+      ]
+    },
+    {
+      "path": "/app/map",
+      "device": "desktop",
+      "landed": "/app/map",
+      "arcgis6": 2,
+      "apiHealth": 1,
+      "arcgis6Sample": [
+        "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0?f=json",
+        "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0?f=json"
+      ]
+    }
+  ],
+  "navTest": {
+    "clicked": true,
+    "target": "/app/map",
+    "shellMounted": {
+      "hasStatusBadge": true,
+      "hasBanner": true
+    },
+    "linksWithAppOrSources": [
+      "/app/map",
+      "/sources",
+      "/app/map",
+      "/sources",
+      "/app/map",
+      "/app/planning",
+      "/app/map",
+      "/app/map",
+      "/app/map",
+      "/app/map?erf=Erf%201029"
+    ],
+    "arcgis6OnLanding": 0,
+    "arcgis6AfterNav": 2,
+    "finalPath": "/app/map"
+  }
+}

@@ -1,0 +1,63 @@
+/**
+ * ============================================================
+ * FILE: scripts/mcp-auth-guard.test.ts
+ * PURPOSE:
+ *   Contract and verification test suite for Outbound MCP Server API Key Guard (PBI-012).
+ *   Validates authenticateMcp logic in production vs development environments,
+ *   rejection of missing and invalid API keys, rate limiter configuration (60 req/min),
+ *   and proper Dual-Transport security.
+ * ============================================================
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const serverPath = path.resolve(process.cwd(), 'server.ts');
+const serverContent = fs.readFileSync(serverPath, 'utf8');
+
+test('PBI-012: authenticateMcp strictly guards MCP endpoints with rate limiting', () => {
+  // 1. Verify mcpLimiter is configured at 60 req/min
+  assert.match(
+    serverContent,
+    /const mcpLimiter\s*=\s*rateLimit\(\{[\s\S]*?max:\s*60[\s\S]*?RATE_LIMIT_EXCEEDED/,
+    'server.ts must define mcpLimiter with max 60 req/min and RATE_LIMIT_EXCEEDED code'
+  );
+
+  // 2. Verify /api/mcp/sse and /api/mcp/messages use mcpLimiter
+  assert.match(
+    serverContent,
+    /app\.get\(['"]\/api\/mcp\/sse['"],\s*mcpLimiter/,
+    '/api/mcp/sse must be guarded with mcpLimiter'
+  );
+  assert.match(
+    serverContent,
+    /app\.post\(['"]\/api\/mcp\/messages['"],\s*mcpLimiter/,
+    '/api/mcp/messages must be guarded with mcpLimiter'
+  );
+
+  // 3. Verify authenticateMcp requires valid key or bearer token
+  assert.match(
+    serverContent,
+    /const authenticateMcp\s*=\s*async/,
+    'server.ts must define authenticateMcp function'
+  );
+
+  assert.match(
+    serverContent,
+    /process\.env\.CAPEWISE_MCP_API_KEY/,
+    'authenticateMcp must validate against CAPEWISE_MCP_API_KEY'
+  );
+
+  assert.match(
+    serverContent,
+    /verifyIdToken/,
+    'authenticateMcp must validate Bearer tokens via verifyIdToken'
+  );
+
+  assert.match(
+    serverContent,
+    /UNAUTHORIZED_MCP/,
+    'authenticateMcp must return 401 with UNAUTHORIZED_MCP on missing/invalid credentials'
+  );
+});

@@ -176,7 +176,7 @@ export function assertValidLngLat(coords: LngLatTuple, context = 'coordinate'): 
     throw new Error(`[EPSG:4326] ${context} [${lng}, ${lat}] contains NaN — rejected.`);
   }
   if (isNullIsland(coords)) {
-    throw new Error(`[EPSG:4326] ${context} is Null Island [0, 0] — spatial calculation rejected per AGENTS.md §2.`);
+    throw new Error(`[EPSG:4326] ${context} is Null Island [0, 0] — spatial calculation rejected.`);
   }
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
     throw new Error(`[EPSG:4326] ${context} [${lng}, ${lat}] violates range lng[-180,180] lat[-90,90].`);
@@ -663,7 +663,7 @@ export interface BufferState {
 export function createBufferState(center: LngLatTuple, radiusKm: number): BufferState {
   if (!isValidLngLat(center)) {
     const reason = isNullIsland(center)
-      ? 'Null Island [0,0] rejected per AGENTS.md §2.'
+      ? 'Null Island [0,0] rejected: not a valid coordinate.'
       : `Center [${center[0]}, ${center[1]}] violates lng[-180,180] lat[-90,90].`;
     return { center, radiusKm, unit: 'kilometers', geometry: null, isValid: false, error: reason, computedAt: new Date().toISOString() };
   }

@@ -18,6 +18,6 @@ Compressed adapter. AGENTS.md decides on conflict; no fact here may exist nowher
 
 Canonical: `docs/engineering/ENGINEERING-CHECKLIST.md` §N, `docs/engineering/AI-AGENT-GOVERNANCE.md` §A, §G, `docs/engineering/domains/agent-core.md`, AGENTS.md §9, §10, §11.
 
-Behaviour is governed by AGENTS.md §18 (plan before code, smallest correct change, fetch upstream before branching, subagent ownership, own the bug through verification, evidence before "done", maintain `.ai-memory`). Those nine rules apply to every path in this file and are not restated here.
+Behaviour is governed by AGENTS.md §18 (plan before code, smallest correct change, fetch upstream before branching, subagent ownership, own the bug through verification, evidence before "done", maintain `.ai-memory`, governance markers stay out of user-reachable output). Those ten rules apply to every path in this file and are not restated here.
 
 Gate correction (2026-10-06): there is no `test:security`, `test:cct`, or `test:planning` npm script — do not list or invoke them. `npm run test:quality` is the real regression suite.

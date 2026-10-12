@@ -4,11 +4,14 @@
  * PURPOSE:
  *   Robust fetch wrapper for the CapeWise client. Retries transient HTTP
  *   status codes (429, 503, 500) with exponential backoff and jitter,
- *   enforces an AbortSignal-aware timeout, and logs request diagnostics to
+ *   enforces AbortSignal-aware delay cancellation and immediate body stream
+ *   resource release on retried responses, and logs request diagnostics to
  *   a Firestore diagnostics collection for observability.
  *
  * RESPONSIBILITIES:
  *   - Wrap window.fetch with bounded retries on transient statuses
+ *   - Immediately release unread response body streams on retries to free TCP sockets
+ *   - Cancel retry delay loops instantly when AbortSignal triggers
  *   - Parse JSON/plain responses with grace on empty bodies
  *   - Persist request diagnostics to Firestore (opt-out-able)
  *
@@ -18,7 +21,8 @@
  *
  * KEY ELEMENTS:
  *   - robustFetch (exported generic async function)
- *   - logDiagnostics (internal helper)
+ *   - fetchJson (exported JSON-parsing wrapper)
+ *   - cancelResponseBody, abortableDelay (internal resilience helpers)
  *
  * DEPENDENCIES:
  *   - window.fetch, AbortSignal
@@ -37,10 +41,10 @@
  *   - Status 500 is retried at most ONCE: upstream outages (e.g. ArcGIS
  *     "Service not started") are deterministic, so repeated 500 retries
  *     only add latency and console noise during municipal API downtime.
- *   - Diagnostics writes may fail silently (best-effort observability)
- *
- * AI AGENT NOTES:
- *   - Timeout is driven by AbortSignal.timeout on supported runtimes
+ *   - Unread retry response body streams are explicitly canceled via
+ *     response.body?.cancel() to release underlying sockets back to pool.
+ *   - Retry backoff delays check and listen to AbortSignal to abort instantly.
+ *   - Random jitter added to exponential backoff to smooth traffic spikes.
  * ============================================================
  */
 async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
@@ -64,14 +68,65 @@ async function logFailedRequest(url: string, method: string, status: number, lat
   }
 }
 
+/**
+ * Safely cancels the body stream of a Response object that will not be consumed,
+ * releasing the underlying HTTP TCP connection back to the socket pool immediately.
+ */
+function cancelResponseBody(response: Response): void {
+  try {
+    if (response.body && typeof response.body.cancel === 'function' && !response.bodyUsed) {
+      response.body.cancel().catch(() => {});
+    }
+  } catch {
+    // Ignore stream cancellation failures on synthetic or non-standard Response objects
+  }
+}
+
+/**
+ * Waits for a given delay in milliseconds, or rejects immediately with an
+ * AbortError if the provided AbortSignal is or becomes aborted during wait.
+ */
+function abortableDelay(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const error = signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+      return reject(error);
+    }
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const onAbort = () => {
+      if (timer !== null) clearTimeout(timer);
+      const error = signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+      reject(error);
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    timer = setTimeout(() => {
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      resolve();
+    }, ms);
+  });
+}
+
 export async function robustFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const MAX_RETRIES = 5;
   const RETRY_DELAY_MS = 2000;
   const startTime = performance.now();
   const method = options.method || 'GET';
+  const signal = options.signal;
   let serverErrorRetries = 0;
 
   for (let i = 0; i < MAX_RETRIES; i++) {
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+    }
+
     try {
       const response = await fetch(url, options);
 
@@ -82,9 +137,15 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
         if (response.status === 500) serverErrorRetries++;
         const shouldRetry = response.status !== 500 || serverErrorRetries <= 1;
         if (shouldRetry && i < MAX_RETRIES - 1) {
-          const delay = RETRY_DELAY_MS * Math.pow(2, i); // Exponential backoff
+          // Explicitly cancel unused response body stream to release TCP socket
+          cancelResponseBody(response);
+
+          // Exponential backoff with full jitter (0.5x - 1.0x factor)
+          const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
+          const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
           console.warn(`Fetch to ${url} failed with status ${response.status}, retrying in ${delay}ms...`);
-          await new Promise(resolve => setTimeout(resolve, delay));
+
+          await abortableDelay(delay, signal);
           continue;
         } else if (!shouldRetry || i >= MAX_RETRIES - 1) {
           const latency = performance.now() - startTime;
@@ -93,11 +154,17 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
       }
 
       return response;
-    } catch (error: any) {
+    } catch (error: unknown) {
+      // Re-throw if error was caused by explicit signal abort
+      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        throw error;
+      }
+
       if (i < MAX_RETRIES - 1) {
-        const delay = RETRY_DELAY_MS * Math.pow(2, i);
+        const baseDelay = RETRY_DELAY_MS * Math.pow(2, i);
+        const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
         console.warn(`Fetch to ${url} failed, retrying in ${delay}ms...`, error);
-        await new Promise(resolve => setTimeout(resolve, delay));
+        await abortableDelay(delay, signal);
         continue;
       }
       
@@ -109,6 +176,10 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
   }
 
   // Final fallback attempt if we reached here
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+  }
+
   try {
     const response = await fetch(url, options);
     if (!response.ok) {
@@ -116,14 +187,15 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
       logFailedRequest(url, method, response.status, latency, `Final fallback returned non-ok status: ${response.status}`);
     }
     return response;
-  } catch (err: any) {
+  } catch (err: unknown) {
     const latency = performance.now() - startTime;
-    logFailedRequest(url, method, 0, latency, `Final fallback failed: ${err.message}`);
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    logFailedRequest(url, method, 0, latency, `Final fallback failed: ${errorMessage}`);
     throw err;
   }
 }
 
-export async function fetchJson(url: string, options: RequestInit = {}): Promise<any> {
+export async function fetchJson(url: string, options: RequestInit = {}): Promise<unknown> {
     const response = await robustFetch(url, options);
     
     if (!response.ok) {
