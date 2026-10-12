@@ -90,7 +90,11 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
     for (let i = 1; i < parcels.length; i++) {
       fallbackArea += (parcels[i].areaSqm || Math.round(area(parcels[i].geometry)));
       try {
-        const nextUnion = union(merged as any, parcels[i].geometry as any);
+        const featureColl = {
+          type: 'FeatureCollection' as const,
+          features: [merged, parcels[i].geometry],
+        };
+        const nextUnion = union(featureColl as any);
         if (nextUnion) {
           merged = nextUnion as Feature<Polygon | MultiPolygon>;
         }
@@ -116,6 +120,74 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
       combinedPerimeterMeters: 0
     };
   }
+}
+
+/**
+ * Computes statutory As-Is bulk for multi-parcel assemblies with differing zoning classifications,
+ * weighting permissible GFA by each constituent parcel extent and determining topological contiguity.
+ */
+export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenario {
+  if (!parcels || parcels.length === 0) {
+    return calculateScenarioBulk(0, 'SR1');
+  }
+
+  if (parcels.length === 1) {
+    return calculateScenarioBulk(parcels[0].areaSqm, parcels[0].currentZoning);
+  }
+
+  const totalAreaSqm = parcels.reduce((sum, p) => sum + (p.areaSqm || 0), 0);
+  let totalPermissibleGlaSqm = 0;
+  let totalMaxCoverageSqm = 0;
+  let weightedMaxHeight = 0;
+  let totalGdvZar = 0;
+  let totalMonthlyRatesZar = 0;
+  const primaryUsesSet = new Set<string>();
+
+  for (const parcel of parcels) {
+    const pBulk = calculateScenarioBulk(parcel.areaSqm, parcel.currentZoning);
+    totalPermissibleGlaSqm += pBulk.permissibleGlaSqm;
+    totalMaxCoverageSqm += pBulk.groundFloorFootprintSqm;
+    weightedMaxHeight += pBulk.maxHeightMeters * ((parcel.areaSqm || 1) / (totalAreaSqm || 1));
+    totalGdvZar += pBulk.estimatedGdvZar;
+    totalMonthlyRatesZar += pBulk.monthlyRatesZar;
+    pBulk.primaryUses.forEach(u => primaryUsesSet.add(u));
+  }
+
+  const blendedFar = totalAreaSqm > 0 ? Number((totalPermissibleGlaSqm / totalAreaSqm).toFixed(2)) : 1.0;
+  const blendedCoveragePercent = totalAreaSqm > 0 ? Math.round((totalMaxCoverageSqm / totalAreaSqm) * 100) : 50;
+
+  // Topological contiguity check: test whether merging geometries produces a unified single Polygon
+  const { mergedGeometry } = mergeParcelGeometries(parcels);
+  const isContiguous = mergedGeometry !== null && mergedGeometry.geometry.type === 'Polygon';
+
+  const estimatedStoreys = Math.max(1, Math.min(Math.floor(weightedMaxHeight / 3.2), Math.ceil(totalPermissibleGlaSqm / Math.max(1, totalMaxCoverageSqm))));
+  const estimatedResidentialUnits = Math.max(1, Math.floor(totalPermissibleGlaSqm / 85));
+  const requiredParkingBays = Math.ceil(estimatedResidentialUnits * 1.25);
+
+  return {
+    id: 'as-is-blended-baseline',
+    name: 'Current As-Is Blended Baseline',
+    zoningCode: 'BLENDED',
+    zoningName: 'Blended Multi-Zone Baseline',
+    far: blendedFar,
+    blendedFar,
+    isContiguous,
+    maxHeightMeters: Number(weightedMaxHeight.toFixed(1)),
+    maxCoveragePercent: blendedCoveragePercent,
+    permissibleGlaSqm: totalPermissibleGlaSqm,
+    groundFloorFootprintSqm: totalMaxCoverageSqm,
+    estimatedStoreys,
+    estimatedResidentialUnits,
+    requiredParkingBays,
+    estimatedGdvZar: totalGdvZar,
+    monthlyRatesZar: totalMonthlyRatesZar,
+    primaryUses: Array.from(primaryUsesSet),
+    setbacks: {
+      street: 'Statutory variable by erf',
+      side: 'Statutory variable by erf',
+      rear: 'Statutory variable by erf',
+    },
+  };
 }
 
 /**

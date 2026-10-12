@@ -259,18 +259,47 @@ export function filterAndRankComparables(
       ? unitPrices[mid]
       : (unitPrices[mid - 1] + unitPrices[mid]) / 2;
 
+  // 2b. Hedonic Time-Adjusted Price / m² (4.5% annual indexation -> 0.375% per month)
+  const timeAdjustedUnitPrices = filtered.map((s) => {
+    const rawUnitPrice = s.price / s.areaSqm;
+    const saleDateStr = s.date || (s as any).saleDate;
+    if (!saleDateStr) return rawUnitPrice;
+    const saleDate = new Date(saleDateStr);
+    if (isNaN(saleDate.getTime())) return rawUnitPrice;
+
+    const monthsDiff = Math.max(0, (now.getFullYear() - saleDate.getFullYear()) * 12 + (now.getMonth() - saleDate.getMonth()));
+    // Compound monthly appreciation at 0.375% (4.5% annualized)
+    const inflationFactor = Math.pow(1 + 0.045 / 12, monthsDiff);
+    return rawUnitPrice * inflationFactor;
+  });
+
+  const timeAdjMid = Math.floor(timeAdjustedUnitPrices.length / 2);
+  const sortedTimeAdj = [...timeAdjustedUnitPrices].sort((a, b) => a - b);
+  const timeAdjustedPricePerSqm =
+    sortedTimeAdj.length % 2 !== 0
+      ? sortedTimeAdj[timeAdjMid]
+      : (sortedTimeAdj[timeAdjMid - 1] + sortedTimeAdj[timeAdjMid]) / 2;
+
   // 3. Distance-Weighted Price / m²
   let weightedSum = 0;
   let weightTotal = 0;
-  for (const s of filtered) {
-    const unitPrice = s.price / s.areaSqm;
+  for (let i = 0; i < filtered.length; i++) {
+    const s = filtered[i];
+    const unitPrice = timeAdjustedUnitPrices[i];
     // Weight inversely proportional to distance (min 50m smoothing factor)
     const weight = 1 / (Math.max(s.distanceMeter, 10) + 50);
     weightedSum += unitPrice * weight;
     weightTotal += weight;
   }
-  const weightedPricePerSqm = weightTotal > 0 ? weightedSum / weightTotal : medianPricePerSqm;
+  const weightedPricePerSqm = weightTotal > 0 ? weightedSum / weightTotal : timeAdjustedPricePerSqm;
   const distanceWeightedValuationZar = Math.round(weightedPricePerSqm * parcelAreaSqm);
+
+  // Valuation range bands: -8% Low, +8% High
+  const valuationRange = {
+    lowZar: Math.round(distanceWeightedValuationZar * 0.92),
+    expectedZar: distanceWeightedValuationZar,
+    highZar: Math.round(distanceWeightedValuationZar * 1.08),
+  };
 
   // 4. Valuation Variance % vs Municipal Roll
   let valuationVariancePercent: number | null = null;
@@ -280,7 +309,7 @@ export function filterAndRankComparables(
     );
   }
 
-  // 5. Confidence scoring
+  // 5. Confidence scoring & Five-Tier Letter Grade (A-E)
   const volumeScore = Math.min((filtered.length / 5) * 40, 40);
   const distanceScore = filtered[0].distanceMeter <= 250 ? 30 : filtered[0].distanceMeter <= 500 ? 20 : 10;
   const zoningScore = defaultOptions.sameZoningOnly ? 30 : 15;
@@ -290,15 +319,24 @@ export function filterAndRankComparables(
   if (score >= 75) category = 'High';
   else if (score >= 45) category = 'Moderate';
 
+  let confidenceGrade: 'A' | 'B' | 'C' | 'D' | 'E' = 'E';
+  if (score >= 85) confidenceGrade = 'A';
+  else if (score >= 70) confidenceGrade = 'B';
+  else if (score >= 55) confidenceGrade = 'C';
+  else if (score >= 40) confidenceGrade = 'D';
+
   return {
     comparables: filtered,
     totalAvailable,
     filteredCount: filtered.length,
     medianPricePerSqm: Math.round(medianPricePerSqm),
+    timeAdjustedPricePerSqm: Math.round(timeAdjustedPricePerSqm),
     distanceWeightedValuationZar,
+    valuationRange,
     municipalValuationZar: municipalValuationZar ?? null,
     valuationVariancePercent,
     confidenceScore: score,
-    confidenceCategory: category
+    confidenceCategory: category,
+    confidenceGrade
   };
 }

@@ -475,6 +475,24 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // ─── Commercial Subscriptions (tenant-isolated, server writes only) ──
+    match /subscriptions/{tenantId} {
+      allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Commercial Transactions Ledger (super_admin read only, server writes) ──
+    match /transactions/{txId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Cryptographic Report Seals Ledger (public read, server write only) ──
+    match /report_seals/{sealId} {
+      allow read: if true; // Public unauthenticated read for tamper verification
+      allow write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();

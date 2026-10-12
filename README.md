@@ -41,7 +41,6 @@
  *     LICENSE file exists); documented that the
  *     firebase-hosting-merge.yml workflow is inert pending the
  *     FIREBASE_SERVICE_ACCOUNT secret.
- *   - The "Last updated" footer remains; the commit placeholder
  *     is literal text and is not an unresolved template.
  *   - 2026-09-13: dependency truth refresh (MapLibre 6.9, React
  *     Router 8, firebase-admin 14, geojson-vt 5, motion 13) after
@@ -99,7 +98,7 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 ## Technology Stack
 
 ### Frontend
-- **React 19** with **Vite 6** build tool
+- **React 19** with **Vite 8** build tool
 - **Tailwind CSS 4** for utility-first styling
 - **MapLibre GL JS 6.9** for interactive maps and 3D terrain visualization
 - **Framer Motion** for accessible animations
@@ -123,10 +122,10 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Frontend**: Static SPA hosted via Firebase Hosting (production, `https://capewise-fd-dev.web.app`); local development via Vite
 - **API**: Express server deployed to Azure App Service
 - **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US)
-  - Firebase Storage is NOT provisioned — `resolveStorageProviderId()` falls back to Azure, so Azure is the only working upload path
+  - The provider selector defaults to Firebase and selects Azure only when VITE_STORAGE_PROVIDER=azure. Provisioning/health requires a separate environment check.
 - **Database**: 
   - Development: Firestore (local emulator or Firebase project)
-  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `POSTGRES_URL`)
+  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`)
 - **CI/CD**: GitHub Actions for ESLint, TypeScript type-checking, gitleaks secret scanning, CodeQL, and production builds
 - **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore
 
@@ -154,7 +153,7 @@ git clone <repository-url>
 cd capewise
 
 # Install dependencies
-npm install
+npm ci
 
 # Set up environment variables
 cp .env.example .env.local
@@ -166,14 +165,14 @@ Create a `.env.local` file in the root directory with the following variables:
 
 | Variable | Description | Example/Format |
 |----------|-------------|----------------|
-| `VITE_API_BASE_URL` | Base URL for API requests (dev) | `http://localhost:4000/api` |
+| VITE_API_BASE_URL | Optional cross-origin API base; local dev uses same-origin /api | Leave unset locally |
 | `VITE_GOOGLE_MAPS_PLATFORM_KEY` | Google Maps Platform API key | `AIzaSy...` |
 | `VITE_STORAGE_PROVIDER` | Storage provider (`firebase` or `azure`) | `azure` |
 | `VITE_AZURE_STORAGE_CONTAINER` | Azure Blob container name | `app-uploads` |
-| `AZURE_STORAGE_CONNECTION_STRING` | Azure Storage connection string (server-only) | `DefaultEndpointsProtocol=https;` |
+| AZURE_STORAGE_CONNECTION_STRING | Server-only Azure connection secret | Supply through approved secret storage; never place a value in documentation |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Path to GCP service account key (for BigQuery) | `./gcp-key.json` |
 | `FIREBASE_PROJECT_ID` | Firebase project ID (for local dev) | `capewise-fd-dev` |
-| `FIREBASE_PRIVATE_KEY` | Firebase private key (for local dev) | `-----BEGIN PRIVATE KEY-----\n...` |
+| FIREBASE_PRIVATE_KEY | Server-side service key when applicable | Obtain through approved secret storage; never document a value |
 | `FIREBASE_CLIENT_EMAIL` | Firebase service account email | `firebase-adminsdk@project-id.iam.gserviceaccount.com` |
 | `SQL_HOST` | Cloud SQL / PostgreSQL host | `localhost` |
 | `SQL_DB_NAME` | PostgreSQL database name | `urban_intelligence` |
@@ -199,10 +198,7 @@ npm run dev
 # npm run dev:api
 ```
 
-The application will be available at:
-- Frontend: http://localhost:5173
-- API: http://localhost:4000
-- Health check: http://localhost:4000/api/health
+The application and Express API share the npm run dev process (tsx server.ts). The API defaults to port 3000 unless PORT is set. Check /api/health on that same host; Vite is mounted as Express middleware. There are no dev:frontend or dev:api scripts.
 
 ### Building for Production
 ```bash
@@ -302,11 +298,10 @@ capewise/
 ## API Reference
 
 ### Authentication Endpoints
-All API routes require Firebase ID token verification unless noted.
+Authentication is route-specific. Inspect the actual server.ts registration and middleware; several routes are public. This summary is incomplete and is not an API authorization inventory.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/auth/verify` | Verify Firebase ID token and return user profile |
 | `POST` | `/api/storage/azure/sas` | Generate SAS URL for Azure Blob upload (requires valid Firebase token) |
 | `GET`  | `/api/health` | Health check endpoint (returns 200 OK) |
 | `POST` | `/api/agent/run` | Execute spatial agent query (synchronous) |
@@ -377,7 +372,7 @@ See `src/services/SpatialComputationService.ts` for current bands:
   - Browser uploads PUT directly to blob using a short-lived, server-minted SAS token (`POST /api/storage/azure/sas`, gated by Firebase ID token)
   - `AZURE_STORAGE_CONNECTION_STRING` is server-env-only — never commit or expose
 - Database: PostgreSQL via Drizzle ORM (`src/db/`)
-  - Connection string in `POSTGRES_URL` environment variable
+  - Connection string in `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD` environment variable
 - Authentication:
   - Production: Firebase Authentication with custom claims (`super_admin`, `tenant_admin`, `standard_user`)
   - Azure AD B2C planned
@@ -509,7 +504,7 @@ Every source file **MUST** include a FILE: documentation header as the first com
 
 ## Known Limitations
 
-### Current State
+### Reported Baseline
 - **Firebase Storage**: Not fully provisioned in production; Azure Blob Storage is the primary upload path
 - **BigQuery Integration**: Configured but not fully utilized in all analytics workflows
 - **Azure AD Authentication**: Planned for production; currently using Firebase Authentication
@@ -528,16 +523,16 @@ Every source file **MUST** include a FILE: documentation header as the first com
 
 | Aspect | Status |
 |--------|--------|
-| **Core GIS Functionality** | ✅ Implemented |
-| **Property Valuation Engine** | ✅ Implemented (uses CoCT FY2025 bands) |
-| **Spatial Analysis Tools** | ✅ Implemented (buffer, intersection, etc.) |
-| **3D Terrain & Building Visualization** | ✅ Implemented (MapLibre GL JS fill extrusion) |
-| **Multi-tenancy & Role-Based Access** | ✅ Implemented |
-| **Custom Data Import (Azure Blob)** | ✅ Implemented |
-| **AI Agent Framework** | ✅ Implemented (rule-based with LLM fallback) |
-| **Production PostgreSQL Database** | 🔧 Migration in progress |
-| **Azure AD Authentication** | 🔧 Planned |
-| **Advanced Analytics (BigQuery)** | 🔧 Partially implemented |
+| **Core GIS Functionality** | Modules exist; contract verification remains incomplete |
+| **Property Valuation Engine** | Canonical method exists; divergent callers and tariff authority remain |
+| **Spatial Analysis Tools** | Tools exist; coordinate/geometry contract tests remain |
+| **3D Terrain & Building Visualization** | Components exist; full documented behavior is unverified |
+| **Multi-tenancy & Role-Based Access** | Rules and guarded paths exist; source audit found boundary gaps requiring tests |
+| **Custom Data Import (Azure Blob)** | Upload code exists; provisioning and access review remain |
+| **AI Agent Framework** | Agent code exists; identity/session binding needs verification |
+| **Production PostgreSQL Database** | Adapter exists; deployment and entity authority are unverified |
+| **Enterprise identity extensions** | Proposed; verify deployment and product decision |
+| **Advanced Analytics (BigQuery)** | Client/routes exist; live configuration/data unverified |
 | **Official CoCT Building Footprints** | 🔧 Planned |
 | **Enterprise Monitoring & Alerting** | 🔧 Planned |
 
@@ -545,26 +540,40 @@ Every source file **MUST** include a FILE: documentation header as the first com
 
 CapeWise features and engineering delivery are governed by an evidence-driven product architecture:
 
-- **Master Planning System**: [`docs/planning/00-PLANNING-INDEX.md`](file:///home/mr/Desktop/firebase-project/docs/planning/00-PLANNING-INDEX.md) (16-document strategic roadmap, commercial matrices, work queues, and risk ledgers).
-- **Authoritative Feature Specifications**: [`docs/features/`](file:///home/mr/Desktop/firebase-project/docs/features/)
-  - Level A Specs (37 sections): e.g. Due Diligence Dossiers ([`FEAT-REP-001`](file:///home/mr/Desktop/firebase-project/docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md)), Subscription Entitlement Gateway ([`FEAT-COMM-001`](file:///home/mr/Desktop/firebase-project/docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md)), DMS 2015 3D Massing Extrusion ([`FEAT-PLAN-001`](file:///home/mr/Desktop/firebase-project/docs/features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md)), Statutory Objection Packs ([`FEAT-VAL-001`](file:///home/mr/Desktop/firebase-project/docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md)), Outbound MCP Server ([`FEAT-DEV-001`](file:///home/mr/Desktop/firebase-project/docs/features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md)).
+- **Master Planning System**: [`docs/planning/00-PLANNING-INDEX.md`](docs/planning/00-PLANNING-INDEX.md) (16-document strategic roadmap, commercial matrices, work queues, and risk ledgers).
+- **Authoritative Feature Specifications**: [`docs/features/`](docs/features/)
+  - Level A Specs (37 sections): e.g. Due Diligence Dossiers ([`FEAT-REP-001`](docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md)), Subscription Entitlement Gateway ([`FEAT-COMM-001`](docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md)), DMS 2015 3D Massing Extrusion ([`FEAT-PLAN-001`](docs/features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md)), Statutory Objection Packs ([`FEAT-VAL-001`](docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md)), Outbound MCP Server ([`FEAT-DEV-001`](docs/features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md)).
   - Level B Briefs & Level C Research Cards across spatial intelligence, valuation, and enterprise platform domains.
-- **Executable Implementation Plans**: [`docs/plans/`](file:///home/mr/Desktop/firebase-project/docs/plans/) for granular TDD execution.
+- **Executable Implementation Plans**: [`docs/plans/`](docs/plans/) for granular TDD execution.
 
 ## Competitive Intelligence & Strategic Backlog
 
 CapeWise maintains an evidence-backed competitive intelligence engine benchmarking against Tier-1 (Lightstone, Property24, Propple), Tier-2 (DEEDSOnline, Prop Data), and Tier-3 (DeedsWeb, CCT CityMap) platforms:
 
-- [Competitive Landscape & Market Drivers](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-landscape.md)
-- [Feature-by-Feature Capability Matrix](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-matrix.md)
-- [City of Cape Town & Western Cape Competitor Deep Dive](file:///home/mr/Desktop/firebase-project/docs/competitive/cape-town-competitors.md)
-- [Competitor Feature Gaps & CPS Scoring](file:///home/mr/Desktop/firebase-project/docs/competitive/competitor-feature-gaps.md)
-- [Competitive Research & Source Verification Ledger](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-research-ledger.md)
-- [Product Evolution Backlog Matrix](file:///home/mr/Desktop/firebase-project/docs/product/product-backlog-matrix.md)
+- [Competitive Landscape & Market Drivers](docs/competitive/competitive-landscape.md)
+- [Feature-by-Feature Capability Matrix](docs/competitive/competitive-matrix.md)
+- [City of Cape Town & Western Cape Competitor Deep Dive](docs/competitive/cape-town-competitors.md)
+- [Competitor Feature Gaps & CPS Scoring](docs/competitive/competitor-feature-gaps.md)
+- [Competitive Research & Source Verification Ledger](docs/competitive/competitive-research-ledger.md)
+- [Product Evolution Backlog Matrix](docs/product/product-backlog-matrix.md)
+
+## Documentation Suite v0.2 & Task Navigation
+
+Supplied suite v0.2 (2026-10-08; 35 files) is a requirements/proposal baseline, not a fresh current-repository audit. Its CURRENT labels are historical. See the current source audit, source inventory and task navigation in docs/README.md. Compare existing specs, inspect code, record evidence and review Proposed ADRs before implementation.
+
+- Core: `DESIGN.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `docs/PRODUCT.md`, `docs/REQUIREMENTS.md`, `docs/APP_FLOWS.md`, `docs/DESIGN_SYSTEM.md`
+- Engineering: `docs/API_CONTRACTS.md`, `docs/DATA_MODEL.md`, `docs/SECURITY.md`, `docs/TESTING.md`, `docs/DEPLOYMENT.md`, `docs/GIS_DATA_GOVERNANCE.md`, `docs/REPORTING_AND_PROVENANCE.md`
+- Operations: `docs/OPERATIONS.md`, `docs/OBSERVABILITY.md`, `docs/REPOSITORY_AUDIT.md`, `docs/TRACEABILITY.md`, `docs/SOURCE_REGISTER.md`, `docs/AGENT_DOCUMENTATION_RULES.md`, `docs/ROADMAP.md`, `docs/BACKLOG.md`, `docs/COMMERCIAL_MODEL.md`, `docs/IMPLEMENTATION_HANDOFF.md`
+- Decisions (Proposed): `docs/decisions/ADR-001-identity-and-tenancy.md`, `ADR-002-spatial-coordinate-contract.md`, `ADR-003-report-artifacts.md`, `ADR-004-commercial-ledger.md`
+- Features: `docs/features/COM-01-billing-entitlements.md`, `docs/features/REV-01-due-diligence-dossier.md`
+
+Task map: new developers → `docs/PRODUCT.md` + `docs/APP_FLOWS.md`; AI agents → `AGENTS.md` + `docs/IMPLEMENTATION_HANDOFF.md` + `docs/REPOSITORY_AUDIT.md`; UI/UX → `DESIGN.md` + `docs/DESIGN_SYSTEM.md`; API → `docs/API_CONTRACTS.md` + `docs/DATA_MODEL.md`; GIS → `docs/GIS_DATA_GOVERNANCE.md` + `ARCHITECTURE.md`; security → `docs/SECURITY.md` + ADRs; commercial → `docs/COMMERCIAL_MODEL.md` + `docs/features/COM-01*`; release → `docs/DEPLOYMENT.md` + `docs/OPERATIONS.md` + `docs/OBSERVABILITY.md`.
+
+The three root suite documents were initially ignored. A concurrent .gitignore edit now makes them untracked and visible to Git; review and publication are separate.
 
 ## License
 
-This project is proprietary — All rights reserved. No license is currently provided.
+A repository license file was not verified in this documentation pass. Confirm intended licensing with the project owner before redistribution.
 
 ## Acknowledgments
 
@@ -579,5 +588,4 @@ This project is proprietary — All rights reserved. No license is currently pro
 For issues, questions, or contributions, please refer to the project's issue tracker or contact the maintainers.
 
 ---
-*Last updated: September 2026*
-*Documentation reflects the state of the repository at commit: $(git rev-parse --short HEAD)*
+Documentation refreshed 2026-10-09. Implementation and deployment status is summarized in docs/audits/.

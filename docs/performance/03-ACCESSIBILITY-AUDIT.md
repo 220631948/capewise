@@ -2,7 +2,7 @@
 FILE: docs/performance/03-ACCESSIBILITY-AUDIT.md
 PURPOSE: WCAG 2.2 AA audit of CapeWise performed with automated axe evidence AND static-code inspection,
   because the automated half alone reports 96-100 while real AA failures exist in the shared chrome.
-LAST-VERIFIED: 2026-10-08. Automated evidence: artifacts/lh-page-00{1,2,5,8}-*.json (axe via Lighthouse
+LAST-VERIFIED: 2026-10-09. Automated evidence: artifacts/lh-page-00{1,2,5,8}-*.json (axe via Lighthouse
   13.5.0; node counts re-read directly from each report's details.items) plus the 2026-10-08
   a11y-assert gate matrix (artifacts/diagnostics/a11y-*-{light,dark}.json). Code evidence: static inspection
   of index.html, src/layouts/*, src/App.tsx, src/components/{ui,layout,map,search}/*, src/pages/*auth*
@@ -17,6 +17,27 @@ CHANGE NOTES:
     origin, `hillshade`/`hero-labels` deliberately unmanaged, counterfactual not run, `hero-inspected-point`
     untested. Gates re-run on trunk after the concurrent commits: `tsc --noEmit` exit 0, `eslint src/ --quiet`
     exit 0, `test:quality` passed=40 failed=0, `security:scan` no leaks.
+  - 2026-10-09 (A11Y-010 VALIDATED, A11Y-001 CLOSED, and a harness defect that explains why
+    this rule survived every earlier "GREEN" claim): the three `/app/map` HUD controls are fixed
+    and measured **3 → 0 nodes desktop, 2 → 0 nodes mobile**, same-build A/B, positive control
+    firing 3/3 at every run (`artifacts/a11y-map/`). Root cause of the persistence:
+    **`scripts/qa/a11y-assert.mjs` could never execute this rule.** axe 4.13 tags
+    `label-content-name-mismatch` `experimental` *in addition to* `wcag21a`; axe drops
+    experimental rules at run time unless that tag is requested, but
+    `axe.getRules(['wcag21a',…])` still lists the rule — so tag-eligibility cannot be inferred
+    from `getRules(tags)`. The gate therefore reported 0 hits and, because its own
+    unknown-rule check read the violations-only result buckets, it aborted rather than pass
+    whenever the rule was genuinely enforceable. Both the false zero and the false abort are now
+    closed: the gate validates against axe's registry **and** each rule's own tags, so an
+    unenforceable `--forbid` id aborts with the missing tag named. Consequence for the record
+    books: **the 2026-10-08 "10/10 `a11y-assert` gates GREEN" pass never tested WCAG 2.5.3** —
+    it is not contradicted by these findings, it simply did not cover them.
+  - 2026-10-09 (A11Y-022 filed, §14): the OPT-054 attribution fix's own a11y retest surfaced a second,
+    unrelated `color-contrast (serious)` node on the shared-chrome offline badge. Six axe reads of one live
+    element prove the defect is **the `animate-pulse` opacity cycle, not the colour pair**: unanimated the
+    badge measures **5.49:1** (AA pass) and mid-pulse axe computes **2.64 / 2.67 / 3.83:1**. Recorded with its
+    measurement-integrity consequence — a contrast assertion against an animating element is phase-dependent,
+    so a gate can pass by luck. Discovered by this audit, **not fixed, no owner yet**.
   - 2026-10-08 (A11Y-001 reopened to PARTIALLY VALIDATED): the deployed matrix (`08` §7.4) lists
     `label-content-name-mismatch` in all six `/app/map` runs, while every one of those runs still scores
     accessibility 1.00 — precisely the zero-weight behaviour §1 item 2 predicts. A11Y-001's 2026-10-07
@@ -79,7 +100,9 @@ more, including two that block core tasks for keyboard and screen-reader users.*
 fires it.** The 2026-10-08 deployed matrix lists `label-content-name-mismatch` in all 6 `/app/map` runs
 (mobile + desktop, `08` §7.4), while its accessibility category still scores 1.00 — which is exactly the zero-weight
 mechanism this section's §1 predicts, so the score hiding it is not evidence of a fix. A11Y-001's original evidence
-row already counted 2 nodes on `/app/map`; only `/` was re-measured after the fix. Status: **PARTIALLY VALIDATED**. |
+row already counted 2 nodes on `/app/map`; only `/` was re-measured after the fix. **CLOSED 2026-10-09 (§13)**: those
+`/app/map` nodes are A11Y-010's HUD controls, not the brand link — no `aria-label` remains on the brand link in
+source, and after A11Y-010 shipped the rule measures **0 nodes at both viewports** on `/app/map`. |
 | A11Y-002 | 2.4.3 Focus Order (A) | **P1** | `PublicLayout.tsx:129`, `AppLayout.tsx:357`, `App.tsx:204-300` | code **+ Playwright 2×2 matrix (§9)** | Both `<main>`s have `tabIndex={-1}` and **nothing ever focused them**; no `.focus()` or announcement existed anywhere in `src/` on `location` change. After every navigation, focus stayed on the link just activated: SR users heard nothing and had to rewind to find the heading; keyboard users resumed tabbing mid-page. | **VALIDATED** (public shell, §9): `src/hooks/useRouteFocusReset.ts` called from both layouts; focus lands on `#main-content` after mouse- and keyboard-activated navigation. Authenticated shell wired identically but browser-unverified (needs the OPT-003 fixture). |
 | A11Y-003 | 2.4.3 + 4.1.2 (A) | **P1**, GuidedTour **P0** on `/app/map` | `ui/GuidedTour.tsx:121`, `ui/OnboardingModal.tsx:150`, `ui/OnboardingFlow.tsx:143-147`, `search/OmniSearchPalette.tsx:931-935`, `layout/WorkspacePanelLayout.tsx:476,505,534` | code | `grep trapFocus\|useFocusTrap\|focus-trap` → **zero hits in `src/`**, and no focus-trap dependency in `package.json`. Six overlays are hand-rolled: `GuidedTour` is a `fixed inset-0` takeover with no `role`, no `aria-modal`, **no Escape handler**, and it auto-opens 1500 ms after mount on `/app/map` (`:87-95` + `MapPage.tsx:6630`); `OnboardingModal` mounts on **every `/app/*` route** (`AppLayout.tsx:155`) with no Escape at all. Tab walks straight out of them into the map HUD behind; where `aria-modal="true"` *is* set, the SR hides the background while the browser still tabs into it — the user is lost. | PROPOSED: consume the existing Radix `Dialog`/`Drawer`/`Sheet` primitives (they are already correct — §4). **No new dependency.** |
 | A11Y-004 | 4.1.2 (A) + 2.4.7 (AA) | **P1** | `search/OmniSearchPalette.tsx:945-981`, `:1094`, `:1114`, `:1169` | code | The app-wide search input handles ArrowUp/ArrowDown (`:952-968`) to drive an off-screen `selectedIndex` with **no `role="combobox"`, `aria-expanded`, `aria-controls` or `aria-activedescendant`**, and the result rows carry no `listbox`/`option` roles — arrowing is silent and Enter activates an unknown hit. Separately `:980` sets `border-none outline-none … focus:ring-0` with no `focus-within` on the container: **the primary search field on every `/app/*` route has no visible focus indicator.** | PROPOSED: `focus-visible:ring-2 focus-visible:ring-focus-ring` (the token exists, `index.css:115,205,277`) + combobox semantics, or move to the Radix listbox pattern the rows already imply. |
@@ -98,13 +121,16 @@ row already counted 2 nodes on `/app/map`; only `/` was re-measured after the fi
 | ID | SC | Sev | Route | Where | Evidence | Note |
 |---|---|---|---|---|---|---|
 | A11Y-009 | 4.1.2 (A) + 2.5.8 | P1 | `/app/map` | `MapPage.tsx:7184-7189` | **code (latent)** — `button-name` and `target-size` both fail, axe missed it because `cctServerOffline === false` during the run | The cadastre-offline banner's close button is `<button onClick={…}><X className="w-3 h-3"/></button>`: no name, 12 px target. Siblings at `:6928`/`:6943` **do** carry `aria-label` — this is the outlier. Fires exactly when a service is down, i.e. when the user most needs to act. |
-| A11Y-010 | 2.5.3 (A) | P1 | `/app/map` | `map/DockedHUDToolbar.tsx:501` vs visible `:510`; `controls/UnifiedMapControlStack.tsx:500` vs `2D` at `:508`; `UnifiedMapControlStack.tsx:425` vs `0/5000` at `:432` | axe (2 nodes mobile) + code | Three HUD controls whose `aria-label` ("AI Spatial Query Assistant", "Switch to 3D view", "Toggle API quota details") has no substring relationship to the visible glyph. `MapPage.tsx:3768/:3778` are already compliant — leave them. |
+| A11Y-010 | 2.5.3 (A) | P1 | `/app/map` | `map/DockedHUDToolbar.tsx:501` vs visible `:510`; `controls/UnifiedMapControlStack.tsx:500` vs `2D` at `:508`; `UnifiedMapControlStack.tsx:425` vs `0/5000` at `:432`; **+ a 4th found here:** `DockedHUDToolbar.tsx:199` vs `getSelectLabel()` at `:208` | axe (2 nodes mobile) + code → **axe, same-build A/B (§13)** | Three HUD controls whose `aria-label` ("AI Spatial Query Assistant", "Switch to 3D view", "Toggle API quota details") has no substring relationship to the visible glyph. `MapPage.tsx:3768/:3778` are already compliant — leave them. The 4th is **code-latent**: the Select button's visible word changes with `selectionMode` (Multi / Lasso / Box) under a fixed name, so it broke 2.5.3 in every mode except the default — and the default is the only mode any Lighthouse run ever rendered. | **VALIDATED 2026-10-09 (§13)**: all four names now contain the visible text (`AI Query spatial assistant`; `Switch to ${target} view — currently ${current}`; `Toggle API quota details (N/LIMIT)`; `Select and inspect parcels (${mode})`). Measured desktop **3 → 0** nodes, mobile **2 → 0**, pre- and post-fix built from the same tree, positive-control fixture firing 3/3 on every run. **Not claimed:** the Lasso/Box mode state was never reached in-app (the dock's chevron rejects synthetic pointer events), so that 4th fix is verified by source + fixture pattern only. |
 | A11Y-016 | 4.1.3 (AA) | P2 | `/app/map` | `MapPage.tsx:7166-7177` (`<span>{toastMsg}</span>`), set at `:7153` | code | "Center set — adjust distance in Buffer Tools." — confirmation of a completed core GIS action — renders in an ad-hoc `motion.div` with no `role="status"`/`aria-live`. Credit: `MapCanvas.tsx:287-353` does have proper `role=status`/`alert` regions; the ad-hoc one bypasses them. |
 | A11Y-017 | 2.4.7 (AA) | P2 | `/app/map` | `MapPage.tsx:3793` (behaviour on parent `:3787`) | code | Sidebar search trigger sets `focus:outline-none` with no substitute while every neighbour uses `focus-visible:ring-2 … ring-focus-ring`. |
 | A11Y-018 | 4.1.2 (A) | P3 | `/app/map` | `MapPage.tsx:7100-7160`, `:7157`; Escape handled `:3035-3037` | code | Right-click map menu: no `role="menu"`, no `aria-label`, focus never moved in. `Disc3 animate-spin` lacks `aria-hidden`. |
 | A11Y-019 | 2.4.6 (AA) / 1.3.1 | P2 | `/sign-in`, `/sign-up`, `/register-tenant` (guest branch) | `SignInPage.tsx:208`, `SignUpPage.tsx:146`, `RegisterTenantPage.tsx:121` (authed branch has `h1` at `:155`) | code | No `h1` on three public pages; each opens on an `<h2>` ("Access Terminal", "Create Credentials", "Organization Registration"). Heading levels must be fixed **without** changing visual size — the sizes come from classes, so this is a tag change. |
 | A11Y-020 | 4.1.2 (A) | P2 | `/register-tenant` | `RegisterTenantPage.tsx:199-206`, spinner `:200`, `:180` | code (latent) | While submitting, the button's only content becomes an unnamed `<Loader2>` SVG — the accessible name disappears mid-action. `ui/Button.tsx:81` already implements a `loading` prop that sets `aria-busy`; this page hand-rolls instead. |
 | A11Y-021 | 4.1.2 (A) Name, Role, Value | **P1** | `/` (PAGE-001, hero layer toggles) | `TerrainHeroMap.tsx:538` (`visibleLayersState.includes(id as LayerToggleId)`), `HeroSection.tsx:187-192` + the `aria-pressed` publish, mount without `visibleLayers` — **these are the pre-fix locations**; the shipped correction is `TerrainHeroMap.tsx:141` (`TOGGLE_IDS`) + `:143` (`TOGGLE_LAYERS`) + the `:557-569` effect, seeded by `HeroSection.tsx:254-256` → passed at `:282`, published at `:511` | **browser, measured** — `artifacts/hero-map/ab29-interact.json` (6 steps, one page load) | The announced state of every hero toggle is **false**. The effect compares MapLibre layer ids against the disjoint `LayerToggleId` union, so `visible` is always `false` once it runs: at rest all six overlay layers are visible, and the **first** click sets **all six** to `visibility: none`, recorded as never returning across the six steps — while `aria-pressed` still reports the toggles that were never clicked as pressed. A screen-reader user is therefore told "Buildings on, Parcels on, Analysis on, Flows on" over a map whose overlay content is gone, and cannot use the control state to find what is actually displayed. This is a Name/Role/**Value** failure, not a missing-label one: the roles and names are correct and the value is wrong. The `as` cast means the repo's own `tsc --strict` gate cannot catch it (verified in isolation, exit 0), and no axe rule fires — automated scanning is blind to a state that is syntactically valid but semantically false. Remediation is owned by OPT-058 / PERF-028: a per-toggle `Record<LayerToggleId, readonly string[]>` map plus passing the parent's state down so `aria-pressed === that toggle's own layers visible`. Status: **VALIDATED 2026-10-08 18:40 SAST** — shipped in `be7357d` and measured by `artifacts/hero-map/ab37-toggle.json` (production build, 4 steps, **52/52 assertions PASS**, 0 page errors): at rest `hero-buildings-fill`/`-parcels-fill`/`-parcels-stroke`/`-flow-lines` are all `visible` with all four chips `aria-pressed=true`; clicking **Parcels** sets **only** `hero-parcels-fill` + `hero-parcels-stroke` to `none` and flips **only** that chip to `false` (buildings/analysis/flows unaffected), and clicking it again restores both layers and the `true`; a second step clicking **Analysis** likewise moves only the two ring layers and only its own chip. So the announced value now tracks the rendered content instead of contradicting it. **Honest bounds:** (i) measured on a local `vite preview` of a production build, not on the deployed origin; (ii) `hillshade` and `hero-labels` are deliberately **unmanaged** (basemap chrome with no owning label) so they stay default-visible — the fix does not give the toggles control over them; (iii) the counterfactual was not run, i.e. ab37 shows the shipped behaviour passes, not that removing the `heroReady` re-apply would fail; (iv) `hero-inspected-point` is `MISSING` at all four steps because the inspect chip was never clicked, so that path remains untested. Automated scanning is still blind to this class of defect — no axe rule fired before the fix and none is expected to fire after it, which is why the click probe, not a scan, is the closing evidence. |
+| A11Y-022 | 1.4.3 Contrast (Minimum) (AA) | **P2** | every `/app/*` route (shared chrome), observed on `/app/map` | `src/layouts/AppLayout.tsx:296-303` (offline branch: `bg-rose-50 text-rose-700 … animate-pulse`), label span `:311` | **axe, 6 reads of one live element in one page load (§14)** — `color-contrast (serious)`, node `.bg-rose-50 > .sm\:inline` | The connection-health badge's *offline* state pulses the **whole button**, so text and its own background fade together toward the header's composite and the ratio collapses mid-cycle: axe computes **2.64 / 2.67 / 3.83:1** while the animation runs and **5.49:1 with it forced off**. The colour pair is compliant; `animate-pulse` (`opacity 1 → 0.5 → 1`, measured min 0.5) is the defect, and it hits exactly the state that matters — a provider is down. **Not caused by OPT-054**; attribution was proven absent on the deployed origin (badge count 0 deployed vs 2 local) and the overlap hypothesis was tested and rejected. Remediation PROPOSED: pulse the icon (`WifiOff`, `:310`) or the border/shadow instead of the text container — **not** darkening the rose tokens, and **not** `prefers-reduced-motion` alone (1.4.3 must hold for users who have not set it). Status: **FILED, UNRESOLVED, no owner.** Whether other `animate-pulse` text pairs listed in A11Y-014 degrade the same way is **unmeasured** — only this node has been probed. |
+
+| A11Y-023 | 1.4.3 Contrast (Minimum) (AA) | **P2** | `/sources/:sourceId` (PAGE-007, indexable) — loading placeholder only | `src/pages/SourceDetailPage.tsx` placeholder `div.text-surface-500` over `div.bg-surface-950` (pre-fix), plus the not-found heading at `h2` | **axe 4.13 via `scripts/qa/a11y-assert.mjs`, same-build A/B on two builds side by side** — `color-contrast (serious)`, 1 node, both viewports, at the 2500 ms settle | Two defects found by the OPT-056 **retest gate, not by inspection** while closing PERF-026. (1) The in-flight "Loading source metadata…" text was `text-surface-500` on the `bg-surface-950` shell: computed **4.24:1** at 14 px, i.e. below the AA 4.5:1 line, in **both** themes (`.public-editorial` re-pins the scale, so light and dark resolve to the same pair). Now `text-surface-400` = **7.87:1**, measured the same way. (2) The empty/not-found state used `<h2>` and the route had **no level-one heading at all** in that state (`page-has-heading-one`, axe best-practice, the A11Y-012 class) — now `<h1>`. **Note the phase-dependence, which is the same trap as A11Y-022:** the contrast node exists only while the placeholder is on screen, so axe reports 2 rules at a 2500 ms settle and **1** rule at 9000 ms on the *same* unpatched build — a gate that settles after the read resolves cannot see it. **Honest bounds:** at the default 2500 ms settle the patched build still exits 1 on `page-has-heading-one` alone (no heading exists while the record name is genuinely unknown — unchanged from HEAD, which failed 2 rules there); `--forbid all` exits 0 at the settled state on both fixtures and both viewports. **Lighthouse reported accessibility 100 for this route on both builds** while axe had a real 1.4.3 failure in the loading phase. Status: **FIXED 2026-10-09 (OPT-056)**. |
 
 ## 4. Already correct — do not re-do this work
 
@@ -507,3 +533,108 @@ desktop 1350×900).
 **Still open (unchanged):** `dark:text-cyan-300` literals in 4 files — they no longer fail contrast under
 the fixed pin (matrix is green) but remain raw Tailwind colours, i.e. token debt per AGENTS.md §7.
 `/app/*` routes remain unexercised (OPT-003 fixture credential).
+
+## 13. A11Y-010 / A11Y-001 · WCAG 2.5.3 on `/app/map` — implementation and same-build A/B (2026-10-09)
+
+**Change.** Four `/app/map` HUD controls stopped letting `aria-label` override their visible text; the accessible
+name now *contains* it (`UnifiedMapControlStack.tsx` quota pill + 2D/3D toggle, `DockedHUDToolbar.tsx` AI Query
+button + Select button). One fix per failure class, in the two files that render the controls — no shared utility,
+no CSS, no behavioural change, nothing hidden or removed.
+
+**Method.** Both bundles are `vite build` output from the *same* working tree, one before the edit and one after,
+served by `vite preview` on the same host and audited with `axe-core 4.13.0` in system Chrome (the same binary
+`perf-matrix.mjs` drives) at 1350×900 and 412×915 with `--settle 5000`. The tag list must include `experimental`
+(see the harness note in §0 CHANGE NOTES) or the rule never executes.
+
+| Run | `/app/map` desktop | `/app/map` mobile | control fixture |
+|---|---|---|---|
+| before (pristine HEAD) | **3** nodes | **2** nodes | 3 nodes |
+| after (patched) | **0** nodes | **0** nodes | 3 nodes |
+
+The baseline reproduces the deployed matrix's per-viewport counts exactly (2 mobile / 3 desktop), which is what
+ties this local A/B to `08` §7.4 rather than to a new measurement of a different thing. The control fixture
+(`artifacts/a11y-map/control-fixtures.html`) carries one deliberate instance of each failing pattern plus four of
+the proposed fixes, so the "0" column is a detection result, not an absence of detection: **the fix shapes were
+validated by axe before any application file was edited.**
+
+**Measured state transitions.** `.bg-primary-500/15` appearing in the before-run's node list proves the 3D state
+was really entered (that class is the `is3D` branch), and the after-run reads `text="3D" aria="Switch to 2D view —
+currently 3D"` — the exact combination that failed in both directions before.
+
+**Boundaries of this claim.** (1) The Select button's Multi/Lasso/Box modes were **not** reached in-app: Playwright's
+actionability guard rejects the dock chevron ("element is not visible" inside the `overflow-x-auto` nav), and
+forcing a synthetic click through it was rejected as a test that would prove nothing. That control is therefore
+verified by source plus the fixture's equivalent interpolation, not by an in-app axe run. (2) `/app/map` is reachable
+anonymously (`src/App.tsx:223`), so no credential was needed and none was used. (3) One run per state, not a
+median — axe node counts for static markup are deterministic, unlike the timing metrics in `08`/`10`. (4) The
+onboarding takeover (`aria-modal="true"`, no Escape handler — A11Y-003) was dismissed via its own
+`Close onboarding` button before the HUD could be interacted with; A11Y-003 remains open and is *not* fixed here.
+
+## 14. A11Y-022 · the offline badge fails contrast only while it pulses (2026-10-09)
+
+**Why this is here and not inside OPT-054.** The OPT-054 attribution fix's a11y retest is what surfaced the node
+(`06` §PERF-030 carries the attribution work and the `target-size` regression). Attribution did **not** cause it —
+proved three ways there: the badge does not exist on the deployed origin at all (`querySelectorAll('[class*="bg-rose-50"]')`
+→ deployed **0**, local **2**), it lives in `src/layouts/AppLayout.tsx`, a file that task never opened, and the
+overlap hypothesis was measured and rejected (attribution rect y=778, badge y=9.5, intersection `null` at both
+viewports). It is filed as its own finding so the two defects cannot be conflated by a future reader.
+
+**What fails.** `AppLayout.tsx:296-303` is the shared-chrome connection-health button. Its offline branch
+(`isAnyOffline || !isOnline`) applies `bg-rose-50 text-rose-700 … animate-pulse` to the **whole button**, and axe
+4.13 reports `color-contrast (serious)` against the label span at `:311`.
+
+**Measured.** Six `axe.run` calls scoped to that one live span, in one page load, production `vite build` served by
+`vite preview` at 1350×900 (`artifacts/diagnostics/a11y-badge-contrast.json`; the opacity column is
+`getComputedStyle` read immediately after each run returned):
+
+| opacity at read | axe verdict | ratio | composited fg on bg |
+|---|---|---|---|
+| 0.52 | pass | 4.54 | — |
+| 0.52 | **violation** | **2.67** | `#dc718e` on `#f4edef` |
+| 0.72 | **violation** | **2.64** | `#dd728f` on `#f4edf0` |
+| 0.87 | **violation** | **3.83** | `#d5426a` on `#f8eef1` |
+| 0.96 | pass | 4.79 | — |
+| 1.00 (`animation: none` forced) | **pass** | **5.49** | — |
+
+The pulse's opacity range was measured on the same node: **min 0.5, max 1.0** over the 2 s cycle.
+
+**Root cause — it is not the colour tokens.** With the animation forced off, `text-rose-700` on `bg-rose-50`
+composited over the header (`HEADER` computed `oklab(0.984146 … / 0.9)`) measures **5.49:1**, comfortably above the
+4.5:1 AA line for 14 px text. `animate-pulse` fades text *and its own background* together toward a third colour,
+which flattens the pair: axe's reported foregrounds are already composited (`#be123c` → `#dc718e`), and the ratio
+falls to **2.6–3.8:1** for a large share of every cycle. So the defect is an **animation applied to a text-bearing
+container**, not a bad token choice — which matters, because the obvious "fix" (darker rose) would degrade a
+compliant state to mask a different one.
+
+**Stated honestly.** The two rows that both read 0.52 disagree because axe computes on a frame it captured *during*
+its own run, while the opacity I print is read *after* — the animation is still running between the two. That makes
+the exact pairing unreliable; it does **not** weaken the finding, which rests on three independent violation reads
+(2.64/2.67/3.83) plus a clean 5.49 pass with the animation off. **Consequence for tooling: any contrast assertion
+against an animating element is phase-dependent and can pass by luck.** A gate for A11Y-022 must freeze the element
+first (`getAnimations().forEach(a => a.pause())`, or disable the animation and set the trough opacity) and needs a
+fixture that fails deterministically — the same class of harness defect recorded in §0's 2026-10-09 entry, where
+`a11y-assert` could not execute WCAG 2.5.3 at all.
+
+**Cross-run corroboration (stated with its confound).** The three gate runs of this route are
+`.qa/opt054/a11y-ts.log` → `target-size ×1`, **no** `color-contrast`; `a11y-full.log` and `a11y-final.log` (after
+`compact={false}`) → `color-contrast ×1` + `focus-order-semantics ×2`, **no** `target-size`; the committed
+pre-task artifact → **0 rules / 0 nodes**. The badge node appearing in some runs of the same route and not others is
+*consistent with* the phase-dependence above, but it is not proof of it: those runs differ by a build change as well
+as by timing. The proof is the six reads inside one page load, where verdicts flipped with no DOM change at all.
+
+**Remediation (PROPOSED, nothing shipped).** Move the pulse off the text: animate `WifiOff` (`:310`) alone, or
+animate `border-color`/`box-shadow` instead of `opacity`, or drop the pulse. Explicitly **not** the fix:
+(a) darkening the rose shades until axe is quiet — the pair already passes at 5.49; (b) `prefers-reduced-motion`
+alone — that is A11Y-014's AAA-adjacent motion concern, and 1.4.3 must hold for users who have not set it;
+(c) hiding the label on small screens, which is already done (`sm:hidden sr-only`) and does not help the desktop
+node that failed.
+
+**Severity P2, with the reason stated.** 1.4.3 is not "sometimes", so a continuously repeating failure is a real
+violation, but the trigger is state-gated: the badge renders only while a geo provider is offline, and the deployed
+origin currently serves a build with no such element. It escalates the moment that badge ships — which is the
+condition worth watching, since the pulse is precisely the "attention" affordance somebody will want on a status
+control. Scope of the *class* is unmeasured: A11Y-014 lists other `animate-pulse` text in the same chrome
+(`AppLayout.tsx:214,283,295,304,330`); whether each pair falls below 4.5:1 has not been probed, and this row does
+not claim it has.
+
+**Owner: none.** Discovered by OPT-054's regression retest, filed, unresolved.

@@ -16,8 +16,9 @@
  *   - Expose an accessible role="img" name for screen readers
  *
  * ARCHITECTURE ROLE:
- *   Reduced-motion sibling of the animated HeroSceneFallback; reserved as a
- *   conditional fallback inside the landing hero when reduced motion is active.
+ *   The landing hero's default scene for every viewport: HeroSection mounts this
+ *   static SVG until the visitor opts into the WebGL canvas. It began as the
+ *   reduced-motion sibling and became the default when the hero went opt-in.
  *
  * KEY ELEMENTS:
  *   - ReducedMotionFallback (exported functional React component)
@@ -41,13 +42,15 @@
  *     self-contained and avoids pulling the full scene bundle).
  *   - 2026-09-10: Rings are drawn true-to-scale (0.1237 km/px), so they read
  *     as a dense core target; use the legend for the exact radii.
+ *   - 2026-10-09: The in-canvas caption read "EPSG:4326 · GV2025". GV2025 is a
+ *     valuation-roll cycle label this component has no data behind, so it now
+ *     reads "EPSG:4326 · [lng, lat]" — the one fact the drawing does assert.
  *
  * AI AGENT NOTES:
  *   - Never import maplibre-gl here; this component is static SVG only.
- *   - Outer div owns role="img"/aria-label; the svg is aria-hidden. Contrast
- *     with HeroSceneFallback which is purely decorative.
- *   - Palette hexes mirror HeroSceneFallback (#0e98d9, #38bdf8, #59c2ff,
- *     #3fb9f5) inside SVG; document colors are still token-driven elsewhere.
+ *   - Outer div owns role="img"/aria-label; the svg is aria-hidden.
+ *   - Palette hexes (#0e98d9, #38bdf8, #59c2ff, #3fb9f5) are inside SVG, where
+ *     tokens cannot reach; document colors are still token-driven elsewhere.
  *   - Keep output deterministic: same input decor, same projection, no Math.random.
  * ============================================================
  */
@@ -230,7 +233,7 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
           fontSize="10"
           fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
         >
-          EPSG:4326 · GV2025
+          EPSG:4326 · [lng, lat]
         </text>
       </svg>
     </div>

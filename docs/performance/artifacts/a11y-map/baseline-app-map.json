@@ -1,0 +1,120 @@
+{
+ "url": "http://localhost:4211/app/map",
+ "at": "2026-10-09T06:24:34.288Z",
+ "settleMs": 5000,
+ "tags": [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+  "best-practice",
+  "experimental"
+ ],
+ "theme": "unset",
+ "viewports": {
+  "mobile": {
+   "landed": "http://localhost:4211/app/map",
+   "axeVersion": "4.13.0",
+   "violationRules": 1,
+   "violationNodes": 2,
+   "byRule": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodeCount": 2,
+     "wcag": [
+      "wcag21a",
+      "wcag253"
+     ],
+     "nodes": [
+      {
+       "target": ".px-2",
+       "html": "<button type=\"button\" class=\"flex items-center ga...\" aria-label=\"Toggle API quota det...\" title=\"API Quota: 0/5000\">"
+      },
+      {
+       "target": "button[aria-label=\"Switch to 3D view\"]",
+       "html": "<button type=\"button\" aria-pressed=\"false\" aria-label=\"Switch to 3D view\" title=\"Switch to 3D perspec...\" class=\"flex min-h-[44px] mi...\">"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "light",
+   "eligibleRuleCount": 97,
+   "forbiddenHits": 2,
+   "forbiddenRules": [
+    "label-content-name-mismatch"
+   ]
+  },
+  "desktop": {
+   "landed": "http://localhost:4211/app/map",
+   "axeVersion": "4.13.0",
+   "violationRules": 3,
+   "violationNodes": 6,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 1,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".bg-rose-50 > .sm\\:inline.hidden",
+       "html": "<span class=\"hidden sm:inline\">Cached Geospatial Mode (Offline)</span>"
+      }
+     ]
+    },
+    {
+     "id": "focus-order-semantics",
+     "impact": "minor",
+     "nodeCount": 2,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "#handle-left-discovery",
+       "html": "<div aria-label=\"Resize left discover...\" class=\"relative flex items-...\" id=\"handle-left-discover...\" role=\"separator\" tabindex=\"0\" data-panel-group-dir...=\"horizontal\" data-panel"
+      },
+      {
+       "target": "#handle-detail-drawer",
+       "html": "<div aria-label=\"Resize context intel...\" class=\"relative flex items-...\" id=\"handle-detail-drawer\" role=\"separator\" tabindex=\"0\" data-panel-group-dir...=\"horizontal\" data-panel-gr"
+      }
+     ]
+    },
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "nodeCount": 3,
+     "wcag": [
+      "wcag21a",
+      "wcag253"
+     ],
+     "nodes": [
+      {
+       "target": "button[title=\"AI Spatial Query Assistant\"]",
+       "html": "<button type=\"button\" aria-pressed=\"false\" title=\"AI Spatial Query Ass...\" aria-label=\"AI Spatial Query Ass...\" class=\"flex items-center ga...\">"
+      },
+      {
+       "target": ".border-surface-200\\/60",
+       "html": "<button type=\"button\" class=\"flex items-center ga...\" aria-label=\"Toggle API quota det...\" title=\"API Quota: 0/5000\">"
+      },
+      {
+       "target": "button[aria-label=\"Switch to 3D view\"]",
+       "html": "<button type=\"button\" aria-pressed=\"false\" aria-label=\"Switch to 3D view\" title=\"Switch to 3D perspec...\" class=\"flex min-h-[44px] mi...\">"
+      }
+     ]
+    }
+   ],
+   "appliedTheme": "light",
+   "eligibleRuleCount": 97,
+   "forbiddenHits": 3,
+   "forbiddenRules": [
+    "label-content-name-mismatch"
+   ]
+  }
+ }
+}

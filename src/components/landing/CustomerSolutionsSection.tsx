@@ -5,13 +5,16 @@
  *   Customer Solutions & Industry Personas showcase section on the CapeWise
  *   landing page. Redesigned with spatial intelligence design language:
  *   tabbed personas rendered as spatial command panels with pipeline flow
- *   diagrams, live mini-maps, and zoning-coded accent accents.
+ *   diagrams, an illustrative sample mini-map, and zoning-coded accents.
+ *   All capability copy is limited to what the repository substantiates.
  *
  * RESPONSIBILITIES:
  *   - Render interactive customer persona selector (role=tablist/tab)
- *   - Detail specific workflows, statutory tools, and ROI impacts per persona
- *   - Provide direct onboarding CTAs tailored to each enterprise industry
- *   - Per-persona LandingMiniMap (180px) with erf + zoning overlay
+ *   - Describe workflows and tool coverage per persona, limited to what the
+ *     repository substantiates; no invented benchmarks, ROI or accuracy figures
+ *   - Provide onboarding CTAs that are either guest-reachable or labelled
+ *     sign-in required
+ *   - Per-persona LandingMiniMap (180px) over a sample parcel + zoning code
  *   - Deterministic spatial pipeline tag list per persona
  *
  * ARCHITECTURE ROLE:
@@ -19,7 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - CustomerSolutionsSection (exported React.FC)
- *   - PERSONAS array with verified industry use cases
+ *   - PERSONAS array with repository-substantiated industry use cases
  *
  * DEPENDENCIES:
  *   - React (useState); motion/react; lucide-react icons; react-router Link
@@ -33,15 +36,50 @@
  *   Output: Rendered industry capability breakdown with mini-map and pipeline
  *
  * CHANGE NOTES:
+ *   - 2026-10-09 truthfulness pass: removed all four unbenchmarked headline
+ *     metrics (a speed multiplier, a parcel-match rate, a completeness rate
+ *     and a query-latency figure). No benchmark, dataset or test in this repo
+ *     produces any of them; each is replaced by a qualitative statement only.
+ *   - 2026-10-09: evidence copy restated as per-export SHA-256 content
+ *     fingerprints (integrity of the exact bytes, nothing more). Absolute
+ *     provenance, "immutable" and encryption-seal framing removed — server-side
+ *     audit logging is VERIFIED-ABSENT and dossier hashing PARTIAL per
+ *     docs/audits/IMPLEMENTATION_VERIFICATION_MATRIX.md:36,44.
+ *   - 2026-10-09: zoning-rights copy downgraded from instant full-scheme
+ *     calculation to screening language. PlanningScreeningService covers six
+ *     scheme codes and falls back to SR1 defaults (same file:126-129), recorded
+ *     as "defaults found" under GIS-005; the speed claim had no measurement.
+ *   - 2026-10-09: Hartebeesthoek94 Lo19/Lo27 on-the-fly reprojection qualified
+ *     to partial coverage with a verify-a-control-point caveat (GIS-001).
+ *   - 2026-10-09: statutory-authority wording dropped from rate copy (VAL-001:
+ *     the repo band table is a model, not an enacted tariff) and the hardcoded
+ *     residential-exemption rand figure removed per AGENTS.md §5.
+ *   - 2026-10-09: mini-map strip relabelled as a sample parcel (LandingMiniMap
+ *     buffers a fixture centre, not a live query; the Turf.js buffer math is
+ *     genuinely computed) and its "Open" link now targets /app/map, which is
+ *     guest-reachable, instead of inheriting gated persona destinations. The
+ *     unread erf deep-link query parameter was removed — MapPage.tsx has no
+ *     useSearchParams reader. Auth-gated CTAs (/app/analytics, /app/dashboard)
+ *     now say sign-in, and "Start Organization Trial" became "Create Your
+ *     Workspace" — RegisterTenantPage provisions a tenant workspace and there
+ *     is no checkout or entitlement ledger (VERIFICATION_MATRIX:38 COM-001).
  *   - 2026-09-10: Redesigned with spatial intelligence design language.
  *     SpatialSectionHeader, SpatialMetric, LayerChip, InsightCard accents.
  *   - 2026-09-09: Replaced inline DataSourceChip with canonical import.
  *   - 2026-09-10: Added deterministic pipeline flow display.
  *
  * AI AGENT NOTES:
- *   - Mini-map validates EPSG:4326 and Null-Island guard per AGENTS.md §2
+ *   - Mini-map validates EPSG:4326 and Null-Island guard per AGENTS.md §3
  *   - surface-* and primary-* tokens exclusively; no white/slate
- *   - Do not hardcode CoCT rate factors (AGENTS.md §5)
+ *   - Do not hardcode CoCT rate factors or tariff figures (AGENTS.md §5);
+ *     delegate any genuinely needed figure to coctFY2025()
+ *   - Never re-add invented performance or accuracy figures, completeness
+ *     rates, or encryption-seal / absolute-provenance / determination framing
+ *     (AGENTS.md §10, §14)
+ *   - Do not imply City of Cape Town, Surveyor-General or Google endorsement;
+ *     automated results are advisory (docs/GIS_DATA_GOVERNANCE.md:97-98)
+ *   - CTAs must be guest-reachable (/app/map, /sources) or labelled sign-in
+ *     (src/App.tsx:213,223 vs the TenantAuthGuard+RequireAuth block :226-287)
  * ============================================================
  */
 
@@ -97,17 +135,17 @@ const PERSONAS: PersonaSolution[] = [
     role: "Property Developers",
     badge: "High-Density Feasibility",
     icon: Building2,
-    headline: "De-risk multi-parcel site acquisitions with instant zoning compliance",
+    headline: "De-risk multi-parcel site acquisitions by surfacing zoning constraints early",
     description:
-      "Instantly evaluate development envelopes across City of Cape Town zoning schemes (SR1, GR2-GR5, GB1-GB7, MU1-MU3). Calculate maximum allowable floor space, height limits, setbacks, and parking requirements in seconds.",
+      "Screen a site's development envelope against the CoCT schemes in our planning table (SR1, SR2, GB1, GB5, MU1, MU3): floor-space factor, height, coverage, setbacks and parking bays. Coverage is partial and unmapped zoning falls back to a default band — treat the output as a shortlist, not a determination.",
     capabilities: [
       "Multi-parcel site assembly buffer & boundary merging",
-      "Instant zoning scheme bulk & density calculations",
-      "Automated environmental & flood overlay screening",
-      "Nearby amenity walkability & infrastructure scoring",
+      "Zoning bulk & density screening where scheme data exists",
+      "Environmental & flood overlay flags (layer-dependent)",
+      "Nearby amenity & transit proximity readouts",
     ],
-    statMetric: "4.2x",
-    statLabel: "Faster Feasibility",
+    statMetric: "One workspace",
+    statLabel: "Buffer, cadastre & rates together",
     statAccent: "primary",
     ctaText: "Explore Developer Tools",
     ctaLink: "/app/map",
@@ -123,27 +161,27 @@ const PERSONAS: PersonaSolution[] = [
   {
     id: "valuers",
     role: "Municipal Valuers",
-    badge: "Statutory GV2025",
+    badge: "FY2025 Rate Model",
     icon: Calculator,
-    headline: "Automated sliding-tier municipal property rates & valuation models",
+    headline: "Sliding-tier municipal property rates modelled from the FY2025 band table",
     description:
-      "Reconcile General Valuation Roll (GV2025) records against real comparable sales, historical deed transactions, and inflation-indexed market trends. Apply statutory residential rebates and fixed service overheads automatically.",
+      "Run a parcel's monthly rates through the City's FY2025 sliding bands, then line it up against comparable sales and deed history. The arithmetic runs through coctFY2025(); the comparable-sales and deed inputs are demo data until a licensed feed is connected.",
     capabilities: [
-      "Statutory sliding-tier rate calculator with R300k rebate",
-      "Algolia cadastre & sub-area median price/m² trends",
-      "Comparable sales clustering with distance weighting",
-      "Exportable Excel & CSV valuation workbooks",
+      "Sliding-tier rate model with the residential exemption",
+      "Algolia cadastre search & sub-area price indicators",
+      "Comparable clustering with distance weighting (demo data)",
+      "Exportable Excel & CSV workbooks",
     ],
-    statMetric: "99.8%",
-    statLabel: "CoCT Parcel Match",
+    statMetric: "Modelled, not determined",
+    statLabel: "Confirm current tariffs with the City",
     statAccent: "emerald",
-    ctaText: "Test Valuation Engine",
+    ctaText: "Valuation Analytics (sign in)",
     ctaLink: "/app/analytics",
     center: [18.4112, -33.931],
     erfNumber: "Erf 4410",
     zoningCode: "MU2",
-    spatialPipeline: ["Parcel Registry Join", "GV2025 Rate Table", "Comparable Cluster"],
-    enginePill: "coctFY2025() Statutory Engine",
+    spatialPipeline: ["Parcel Registry Join", "FY2025 Rate Table", "Comparable Cluster"],
+    enginePill: "coctFY2025() rate model",
     accentClass: "border-emerald-500/40 bg-emerald-500/5",
     iconBg: "bg-emerald-500/10",
     iconColor: "text-emerald-400",
@@ -151,31 +189,31 @@ const PERSONAS: PersonaSolution[] = [
   {
     id: "legal",
     role: "Conveyancers & Legal",
-    badge: "SHA-256 Verified",
+    badge: "Content Fingerprints",
     icon: Scale,
-    headline: "Immutable evidence records and verifiable due diligence packages",
+    headline: "Traceable evidence records and reviewable due diligence packages",
     description:
-      "Ensure 100% auditable provenance from official City of Cape Town and Surveyor-General source extracts to final legal opinion. Every report snapshot is cryptographically sealed with SHA-256 digests.",
+      "Trace each finding back to the source it came from, and see plainly where there is none. Every exported report carries a SHA-256 fingerprint of its own bytes: enough to prove the file was not altered after export, not enough to certify its contents or to imply any endorsement by the City or the Surveyor-General.",
     capabilities: [
-      "Zero-orphan claim preflight quality gates",
-      "Cryptographically sealed PDF due diligence reports",
-      "Historical deed transaction timeline inspection",
-      "Official Surveyor-General erf diagram cross-referencing",
+      "Report preflight checks before you export",
+      "SHA-256 content fingerprints on exported reports",
+      "Deed history where a licensed source is connected",
+      "Erf diagram references cross-checked against loaded cadastral data",
     ],
-    statMetric: "100%",
-    statLabel: "Provenance Trail",
+    statMetric: "Per-export hash",
+    statLabel: "Same bytes, same fingerprint",
     statAccent: "cyan",
-    ctaText: "View Evidence Workbench",
+    ctaText: "Evidence Workbench (sign in)",
     ctaLink: "/app/dashboard",
     center: [18.3792, -33.9515],
     erfNumber: "Erf 1928",
     zoningCode: "GR4",
     spatialPipeline: [
-      "Surveyor-General Diagram",
-      "Deed Audit Trail",
-      "SHA-256 Evidence Seal",
+      "Cadastral Reference",
+      "Deed & Source Trail",
+      "SHA-256 Fingerprint",
     ],
-    enginePill: "SHA-256 Provenance Gate",
+    enginePill: "SHA-256 content fingerprint",
     accentClass: "border-cyan-500/40 bg-cyan-500/5",
     iconBg: "bg-cyan-500/10",
     iconColor: "text-cyan-400",
@@ -185,17 +223,17 @@ const PERSONAS: PersonaSolution[] = [
     role: "Town Planners & GIS",
     badge: "EPSG:4326",
     icon: Compass,
-    headline: "High-precision spatial analysis and OGC data stream integration",
+    headline: "High-precision spatial analysis over open geodata services",
     description:
-      "Stream live vector tiles, WFS services, and GeoJSON overlays with zero CORS lag. Reproject Hartebeesthoek94 (Lo19/Lo27) coordinates on the fly and generate custom Python/GeoPandas notebooks.",
+      "Bring your own layers: GeoJSON imports, proxied ArcGIS REST services and CoCT open-data feeds, rendered in WGS84. We also read the local Hartebeesthoek94 (Lo19/Lo27) frame — coverage is partial, so verify a known control point before relying on a transform.",
     capabilities: [
       "Geodesic buffer computation with Turf.js offline",
-      "ArcGIS REST / OGC WFS feature streaming",
+      "ArcGIS REST feature layers, proxied server-side",
       "Custom GeoJSON layer imports with dynamic styling",
-      "Zero-token offline Python & Jupyter code generation",
+      "Python & Jupyter code generation in the workspace",
     ],
-    statMetric: "< 10ms",
-    statLabel: "Local Query Latency",
+    statMetric: "Client-side math",
+    statLabel: "Turf.js, no server round-trip",
     statAccent: "amber",
     ctaText: "Launch Spatial Map",
     ctaLink: "/app/map",
@@ -203,11 +241,11 @@ const PERSONAS: PersonaSolution[] = [
     erfNumber: "Erf 2045",
     zoningCode: "GB5",
     spatialPipeline: [
-      "Hartebeesthoek94 Reproject",
-      "ArcGIS REST Stream",
-      "Offline GeoJSON Filter",
+      "Hartebeesthoek94 (verify)",
+      "ArcGIS REST via proxy",
+      "Local GeoJSON Filter",
     ],
-    enginePill: "Lo19/Lo27 On-The-Fly Reprojection",
+    enginePill: "Hartebeesthoek94 Lo19/Lo27 · partial",
     accentClass: "border-amber-500/40 bg-amber-500/5",
     iconBg: "bg-amber-500/10",
     iconColor: "text-amber-400",
@@ -234,7 +272,7 @@ export const CustomerSolutionsSection: React.FC = () => {
               <span className="text-primary-400">property lifecycle.</span>
             </>
           }
-          subtitle="Whether you are scoping land development, reviewing statutory municipal rates, or sealing due diligence packages."
+          subtitle="Whether you are scoping land development, modelling municipal rates, or assembling due diligence packages."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
@@ -328,7 +366,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                   to="/register-tenant"
                   className="inline-flex min-h-[44px] items-center rounded-xl border border-surface-700 bg-surface-800 px-6 py-2.5 text-xs font-semibold text-surface-100 transition-all hover:bg-surface-700 hover:text-white sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
-                  Start Organization Trial
+                  Create Your Workspace
                 </Link>
               </div>
             </div>
@@ -354,13 +392,13 @@ export const CustomerSolutionsSection: React.FC = () => {
                 </React.Suspense>
                 <div className="flex items-center justify-between px-3 py-2 font-mono text-[10px] text-surface-400">
                   <span>
-                    {current.erfNumber} · {current.zoningCode} · 500m buffer
+                    Sample parcel · {current.erfNumber} · {current.zoningCode} · 500m buffer computed in-browser
                   </span>
                   <Link
-                    to={`${current.ctaLink}?erf=${encodeURIComponent(current.erfNumber)}`}
+                    to="/app/map"
                     className="min-h-[44px] inline-flex items-center text-primary-400 transition-colors hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
-                    Open &rsaquo;
+                    Open the map &rsaquo;
                   </Link>
                 </div>
               </div>
@@ -401,10 +439,10 @@ export const CustomerSolutionsSection: React.FC = () => {
                     </div>
                   ))}
                   <div className="flex items-center justify-between">
-                    <span>Audit Assurance:</span>
+                    <span>Export integrity:</span>
                     <span className="flex items-center gap-1 font-mono font-semibold text-state-success">
                       <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                      Cryptographically Sealed
+                      SHA-256 fingerprint
                     </span>
                   </div>
                 </div>
