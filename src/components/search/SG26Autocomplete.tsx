@@ -140,11 +140,15 @@ export const SG26Autocomplete: React.FC<SG26AutocompleteProps> = ({
           type="button"
           onClick={handleCopy}
           title="Copy canonical 26-character SG key"
-          aria-label="Copy SG26 key"
-          className="absolute right-2 p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 rounded-md hover:bg-surface-200 dark:hover:bg-surface-800 transition-colors"
+          aria-label={copied ? "SG26 key copied to clipboard" : "Copy SG26 key"}
+          className="absolute right-2 p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 rounded-md hover:bg-surface-200 dark:hover:bg-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
         >
           {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
         </button>
+      </div>
+
+      <div className="sr-only" role="status" aria-live="polite">
+        {copied ? "SG26 key copied to clipboard" : ""}
       </div>
 
       {inputVal.trim().length > 0 && (
