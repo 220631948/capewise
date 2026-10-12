@@ -76,10 +76,7 @@ import type {
   UdzAmortizationResult,
   UdzEligibilityResult,
 } from '@/types/tax';
-import {
-  HeritageService,
-  type HeritageStatusResult,
-} from '@/services/planning/HeritageService';
+import { HeritageService } from '@/services/planning/HeritageService';
 import {
   DevelopmentRightsService,
   type DevelopmentRightsResult,
@@ -393,7 +390,7 @@ function safeIllustrativeAmortization(): UdzAmortizationResult | null {
  */
 export interface DossierPlanningSection {
   coordValid: boolean;
-  heritage: HeritageStatusResult | null;
+  heritage: ReturnType<typeof HeritageService.checkHeritageStatus> | null;
   developmentRights: DevelopmentRightsResult | null;
   provenanceNote: string | null;
 }
@@ -448,7 +445,9 @@ export function buildPlanningSection(
 }
 
 /** HPOZ heritage status guarded so dossier rendering never throws. */
-function safeCheckHeritage(coord: [number, number]): HeritageStatusResult | null {
+function safeCheckHeritage(
+  coord: [number, number]
+): ReturnType<typeof HeritageService.checkHeritageStatus> | null {
   try {
     return HeritageService.checkHeritageStatus(coord);
   } catch {
