@@ -222,7 +222,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           </h3>
           <p className="mt-1 max-w-[560px] text-xs leading-relaxed text-surface-500">
             Two engines, one dossier. AVM models market value from comparables; CoCT engine computes statutory municipal rates per{' '}
-            <span className="font-mono font-semibold text-surface-700 dark:text-surface-300">AGENTS.md §5</span>. All inputs shown verbatim.
+            <span className="font-semibold">the CoCT GV2025 statutory sliding-tier bands</span>. All inputs shown verbatim.
           </p>
         </div>
         {isDemo && (

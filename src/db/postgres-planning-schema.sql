@@ -271,7 +271,7 @@ BEGIN
     RAISE EXCEPTION 'compute_buffer: EPSG:4326 range violation [%, %]', lng, lat;
   END IF;
   IF ABS(lng) < 0.0001 AND ABS(lat) < 0.0001 THEN
-    RAISE EXCEPTION 'compute_buffer: Null Island [0,0] rejected per AGENTS.md S2';
+    RAISE EXCEPTION 'compute_buffer: Null Island [0,0] is not a valid coordinate';
   END IF;
   RETURN ST_Buffer(
     ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography,
