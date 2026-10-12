@@ -124,3 +124,49 @@ Lighthouse run would add noise to §2 without adding evidence. The claim is carr
 before/after build pair counted in the browser: `11` §"Dated addition — third-party request counts", raw
 `artifacts/probe/opt053-services6-{before,after}.json`, diagnosis and gates `09` §OPT-053 Result, finding status
 `06` §PERF-023. Recorded here so that the absence in §2 reads as a decision, not as an unmeasured task.
+
+## 5. Dated note (2026-10-09) — OPT-056, and why its Lighthouse rows are quoted metric-by-metric
+
+Unlike OPT-053, OPT-056 (`/sources/:sourceId` CLS, PERF-026) **does** have Lighthouse runs on both builds — because
+the metric it moves is CLS, which Lighthouse measures reliably here. They were run through
+`scripts/qa/perf-matrix.mjs` against a same-tree build pair (`:4221` pristine HEAD, `:4222` patched), raw reports under
+`.qa/opt056/lh/full/opt056/`:
+
+| Run | Device | Perf | A11y | BP | SEO | FCP | LCP | TBT | **CLS** | `shiftElements` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| BEFORE-1 | mobile | 72 | 100 | 96 | 100 | 3,656 | 4,374 | 180 | **0.09640** | footer 0.0964, "Get Started" 0.0005 |
+| BEFORE-2 | desktop | 45 | 100 | 96 | 100 | 3,655 | 4,404 | 342 | **0.04707** | footer 0.0471 + 2 trace nodes |
+| AFTER-1 | mobile | 65 | 100 | 96 | 100 | 3,905 | 10,264 | 96 | **0.00192** | "Source not found" 0.0019, "Get Started" 0.0005 |
+| AFTER-2 | mobile | 75 | 100 | 96 | 100 | 3,755 | 4,521 | 39 | **0** | `[]` |
+| AFTER-3 | desktop | 59 | 100 | 96 | 100 | 3,905 | 4,523 | 33 | **0.00048** | "Source not found" 0.00048 |
+| AFTER-4 | desktop | 56 | 100 | 96 | 100 | 3,755 | 4,520 | 154 | **0.00041** | "Source not found" 0.00041 + 2 trace nodes |
+
+**Read this table with the contamination stated next to the numbers.** Host load across the window was 1.24–5.49 and
+BEFORE-desktop-2 waited **105,092 ms** for a quiet slot before running. Consequences, written plainly rather than
+smoothed over: the perf-score column moves in *both* directions (72→65/75 mobile, 45→56/59 desktop) and the LCP column
+contains a 10,264 ms outlier in an AFTER run that also logged `Could not reach Cloud Firestore backend. Backend didn't
+respond within 10 seconds.` **None of those columns is attributed to this change.** The CLS column is, for three
+reasons: it is a layout quantity rather than a timing one, it reproduced across three additional non-Lighthouse runs
+to within 0.00009 (`11` §"Dated addition — `/sources/:sourceId` session CLS"), and its `shiftElements` field changed
+in the way the diagnosis predicted — the footer disappears from the list entirely.
+
+One more row this audit should keep saying out loud: **Lighthouse reported accessibility 100 on both builds** while
+axe found a real WCAG 1.4.3 failure on the loading placeholder of the same route (A11Y-023, `03` §3/§15). The category
+score is not the accessibility evidence.
+
+## 6. Dated note (2026-10-09) — OPT-055: Lighthouse desktop was NOT measured, and the local BP 96 is a different bug
+
+OPT-055 ran its variant matrix with a page-own Playwright probe, not with Lighthouse, and the difference matters for
+anything read out of this file afterwards.
+
+* **Local Lighthouse desktop: NOT MEASURED.** Two attempts against the local preview
+  (`artifacts/probe/opt055/OPT055-V0-desktop-1.json`, and the `lh2/` retry) returned a **null LHR** — every
+  `categories` and `metrics` value `null`. There is no local Lighthouse desktop number for any variant, and none is
+  quoted anywhere in `09` OPT-055's Result.
+* **Local Lighthouse mobile ran, and its best-practices 0.96 is not PERF-025.** The mobile rows report perf 0.59 /
+  a11y 1.00 / **bp 0.96** / SEO 1.00 with `consoleErrors` = a `404` and "No CSP found in enforcement mode". The
+  deployed desktop 96 that PERF-025 owns is `InvalidStateError: The source image could not be decoded`. Two 96s, two
+  causes — recording the local one as a reproduction would have closed a finding that is still open.
+* **The decode error did not reproduce locally at all** (0 across 4 variants × 3 runs × 3 channels, warm and cold),
+  so no post-change Lighthouse row exists for OPT-055 and none is claimed. `08` §7.4's deployed rows remain the only
+  Lighthouse evidence for PERF-025.

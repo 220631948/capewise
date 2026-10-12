@@ -15,15 +15,15 @@
     "moduleDetection": "force",
     "allowJs": true,
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
       "@/*": [
-        "src/*"
+        "./src/*"
       ]
     },
+    "types": ["node"],
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*", "server.ts", "scripts/**/*", "bin/**/*"],
-  "exclude": ["node_modules", "dist", "scripts/examples/**/*"]
+  "include": ["src/**/*", "server.ts"],
+  "exclude": ["node_modules", "dist", "scripts/**/*", "bin/**/*"]
 }

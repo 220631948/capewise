@@ -1,11 +1,11 @@
 <!--
 FILE: docs/audits/ARCHITECTURE_RISKS.md
 PURPOSE: Rank source-backed security, GIS, valuation, report and documentation risks.
-LAST-VERIFIED: 2026-10-09
-CHANGE NOTES: Ratings include confidence limits; no deployment exploit is presumed.
+LAST-VERIFIED: 2026-10-12
+CHANGE NOTES: Follow-up pass downgraded R-SEC-01/02 to mitigated-in-source after dea33ca; 2026-10-12 pass updated R-SEC-03 to mitigated-in-source after PBI-019/SEC-002 implementation; runtime verification remains open.
 -->
 
-# Architecture Risks — 2026-10-09
+# Architecture Risks — 2026-10-12
 
 P0 means resolve before broad tenant or paid release; it does not authorize implementation. Exploit likelihood is UNKNOWN when deployment/data access was not tested. Source flaws do not themselves prove deployed exploitation.
 
@@ -13,9 +13,9 @@ P0 means resolve before broad tenant or paid release; it does not authorize impl
 
 | ID | Evidence and impact | Confidence / likelihood | Mitigation and dependency |
 |---|---|---|---|
-| R-SEC-01 | /api/onboard accepts request tenant/role and writes caller claims without membership check (server.ts:7108–7202). | Source path verified; live exploit not tested. | Define approved onboarding; server resolves role, verifies membership/invite, updates atomically. SEC-001. |
-| R-SEC-02 | /api/add-member may overwrite an existing account without checking previous tenant (server.ts:7370–7418). | Source path verified; account/data/deployment unknown. | Prevent silent tenant rebind; test A admin cannot move B member. SEC-001. |
-| R-SEC-03 | Invite path auto-seeds privileged records and checks limit outside batch; callable schema differs (server.ts:7231–7256,7267,7329–7342; functions/src/invite.ts:121–175). | Source verified; replay/concurrency not tested. | Remove fallback, unify contract, transactional use limit, expiry/replay tests. SEC-002. |
+| R-SEC-01 | Onboarding historically accepted request tenant/role without membership proof. MITIGATED in source (dea33ca, 2026-10-09): tenantId sanitized; cross-tenant rebind rejected 409 (server.ts:7135); existing-tenant takeover by non-owner/non-super rejected 409 (:7151); non-super target role forced to tenant_admin. | Mitigation source-verified; contract tests 28/28 PASS. Runtime emulator matrix and owner lifecycle policy still open. |
+| R-SEC-02 | /api/add-member historically could overwrite an existing account without prior-tenant check. MITIGATED in source (dea33ca): silent cross-tenant account rebinding and custom-claims rebinding rejected 409 (server.ts:7459,:7467); temp password replaced by invite token. | Mitigation source-verified. Account-mutation runtime A/B tests not executed. SEC-001. |
+| R-SEC-03 | Invite path historically auto-seeded privileged records and checked limit outside batch; callable schema differed. MITIGATED in source (2026-10-12, PBI-019 / SEC-002): `COCT-MEM-998`/`PRO-CAPE-101` fallback seeding removed (`server.ts:7560–7700`); Express and Firebase Callable (`functions/src/invite.ts:106–250`) unified on `/tenant_invites/{code}` with atomic `db.runTransaction` (`src/services/tenancy/TenantInviteService.ts`); client access locked (`firestore.rules:204–212`). | Mitigation source-verified; contract suite `scripts/pbi019.tenant_invites.test.ts` 7/7 PASS (2026-10-12). Live Cloud Functions deployment/emulator soak still open. SEC-002. |
 | R-SEC-04 | Firestore tenant helper accepts owner UID as match (firestore.rules:143–155), with workspace rules requiring direct adversarial test. | Rules source verified; emulator/deployed behavior UNKNOWN. | Require real tenant membership, pin owner/tenant fields, test every collection/read/write. SEC-003. |
 | R-SEC-05 | Imported geometry keyed by layer ID and tile cache served without observed tenant authorization (server.ts:4741–4793; earlier middleware :301,638,648–649). | Code path; backing data/deployment UNKNOWN. | Authorize before cache hit/miss; tenant-aware cache/headers; anonymous and A/B cold/warm tests. SEC-004. |
 | R-GIS-01 | Lo19 transform sign/longitude fails local golden fixture and substitutes valid-looking coordinates for invalid inputs (cctOpenDataClient.ts:145,172–183). | High on tested function; all CRS ingress paths not audited. | Explicit CRS + approved transformation + fixtures; preserve invalid/unavailable. GIS-001. |

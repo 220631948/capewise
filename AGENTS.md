@@ -252,7 +252,7 @@ Authoritative integration contract: **`docs/ai/gemini-integration.md`** (rewritt
 
 ## 15. Documentation Freshness
 
-- **Last Verified:** `2026-10-11` (§18 gained a tenth rule: §18.10 keeps internal governance markers out of user-reachable product text; §18's preamble count and §18.9's checklist were updated; §11's gate block registered `npm run governance:gate`, its hook sentence now names the third pre-commit stage, and `ci.yml` `jobs.validate` runs the scan). Prior entry `2026-10-09` (pass 3: §20 directory-scoped discovery added and the duplicated §20 collapsed; §2 precedence re-ordered so nested files sit below canonical domain docs; §19.14 duty 2 amended to name `INTERACTIVE_DECISION_PROTOCOL.md` as interview owner; §11 gate list extended with `security:gate`, `compliance:check`, `docs:links`, all three now registered in `package.json`). Earlier same day: §19.14 maintenance policy added, `docs/DOCUMENTATION_MAP.md` wired into §19.3, `scripts/qa/verify-doc-links.mjs` added as the link gate. Prior entry `2026-10-06`: memory/docs/root IA migration; §13 agent-core tool count re-derived from the running registry and corrected 18 → 15.
+- **Last Verified:** `2026-10-12` (§21 Agent Work Modes added — DISCOVER/PLAN/IMPLEMENT/RESUME canonical definitions; GEMINI.md, CLAUDE.md, copilot-instructions gained compress-only pointers; `PROJECT_STRUCTURE.md` created with `.gitignore` negation). Prior entry `2026-10-11` (§18 gained a tenth rule: §18.10 keeps internal governance markers out of user-reachable product text; §18's preamble count and §18.9's checklist were updated; §11's gate block registered `npm run governance:gate`, its hook sentence now names the third pre-commit stage, and `ci.yml` `jobs.validate` runs the scan). Prior entry `2026-10-09` (pass 3: §20 directory-scoped discovery added and the duplicated §20 collapsed; §2 precedence re-ordered so nested files sit below canonical domain docs; §19.14 duty 2 amended to name `INTERACTIVE_DECISION_PROTOCOL.md` as interview owner; §11 gate list extended with `security:gate`, `compliance:check`, `docs:links`, all three now registered in `package.json`). Earlier same day: §19.14 maintenance policy added, `docs/DOCUMENTATION_MAP.md` wired into §19.3, `scripts/qa/verify-doc-links.mjs` added as the link gate. Prior entry `2026-10-06`: memory/docs/root IA migration; §13 agent-core tool count re-derived from the running registry and corrected 18 → 15.
 - **Verification Scope:** `package.json` scripts + deps, `server.ts` route/API scan, `src/agent-core/tools/registry.ts` (**count established by constructing the registry at runtime**, not by line-counting — `createCctFeatureTools()` is spread in), `src/db/index.ts` env contract, `.github/workflows/ci.yml` action versions, `.claude/rules/` file count, `src/index.css` tokens, `firebase.json`/`.firebaserc`, git branch state (`origin/HEAD → master`).
 - **Known Documentation Gaps (historical, open as of 2026-10-02):** README environment names and SQL_* variable authority were reconciled on 2026-10-09; HANDOVER.md retains historical infrastructure claims; example environment values/defaults need human review; industrial-band statutory question remains open; docs/agent registries need separate provenance review.
 - Rule: dated "verified" claims in prose require `file:line` evidence (§10); prefer pointers to restatement — restated facts rot.
@@ -552,6 +552,33 @@ Default output is paths, not contents — `--cat` on a root-level target emits t
 ### 20.6 Maintenance contract
 
 Creating a nested `AGENTS.md` requires registering it in §20.3 in the same change, and a `.gitignore` negation if the blanket `*.md` would untrack it (§16). Update or delete the §20.3 row whenever a file moves or goes. If discovery fails for permission or tooling reasons, say so — never report instructions as checked when they were not.
+
+## 21. Agent Work Modes (Shared Definitions)
+
+Four modes govern how an agent engages with a task. This section is canonical; adapters carry compress-only pointers. Behaviour rules in §18 and the task protocol in `docs/planning/AGENT_TASK_PROTOCOL.md` still apply in every mode.
+
+### 21.1 DISCOVER — find available or prepared work, produce a summary only
+- Consult `docs/planning/15-NEXT-WORK-QUEUE.md`: `NOW READY` items are eligible; anything else needs explicit task authorization first. Queue listing is not implementation authorization.
+- Summarize what is ready, blocked, or next. Never modify product code in this mode.
+
+### 21.2 PLAN — prepare an execution plan and get explicit scoped approval
+- Inspect source/configuration first (§18.1), then write the plan: scope, files, acceptance criteria, verification steps.
+- Present the plan and wait for explicit scoped approval. Never modify product code in this mode.
+
+### 21.3 IMPLEMENT — execute one approved READY task only
+- Work exactly one `READY` task from the queue; follow `docs/planning/AGENT_TASK_PROTOCOL.md` gates (quality, security, compliance, links, governance) and the §11 completion protocol.
+- Stop and report instead of: merging, pushing, deploying, switching tasks mid-stream, or expanding scope without re-approval.
+
+### 21.4 RESUME — continue interrupted work exactly where it stopped
+- Re-read the prior handoff/session note (`.ai-memory/` entry or protocol handoff), preserve uncommitted changes, re-verify gates from the last green point.
+- Stop and report on conflicts, irreconcilable drift, or missing essential input — never auto-stash, reset, rebase, or overwrite user work.
+
+### 21.5 Shared safety rules (all modes)
+- Follow repository governance and security boundaries (§§6, 9, 17, 18); never invent implementation status, test results, authorization decisions, or external evidence.
+- Ask when instructions are ambiguous; preserve all uncommitted changes unless the task explicitly authorizes otherwise.
+- Never automatically stash, reset, rebase, merge, commit, push, or deploy.
+- Subagent bound: at most 3 concurrent subagents, delegation depth ≤ 2, at most 8 subagent invocations per task; one responsibility and explicit file ownership per subagent (§18.4).
+- End every task with a report: task ID and mode, findings/decisions, files changed, validation evidence, blockers, and handoff for the next session.
 
 <API_TASKS>
 Before responding to any non-trivial API engineering task — designing, implementing, mocking, testing, monitoring, documenting, or deploying an API or Postman Flow — read `postman/skills/api-engineer/SKILL.md` and follow it. It is the default entry point for API work in this repository. Pure questions and trivial one-line edits do not need it.

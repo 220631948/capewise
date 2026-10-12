@@ -3,7 +3,7 @@
 > **Date:** 2026-10-02  
 > **Status:** Draft (Awaiting User Review)  
 > **Branch:** `chore/instruction-system-architecture-upgrade` (from `origin/master`)  
-> **Design Spec:** [`docs/superpowers/specs/2026-10-02-instruction-system-architecture-upgrade-design.md`](file:///home/mr/Desktop/firebase-project/docs/superpowers/specs/2026-10-02-instruction-system-architecture-upgrade-design.md)  
+> **Design Spec:** [`docs/superpowers/specs/2026-10-02-instruction-system-architecture-upgrade-design.md`](../specs/2026-10-02-instruction-system-architecture-upgrade-design.md)  
 > **Target Audience:** Gemini / Antigravity CLI, Claude Code, GitHub Copilot, OpenAI/Codex, CI/CD systems, human engineers  
 
 ---
@@ -36,10 +36,10 @@ The upgrade centralizes universal engineering baselines (performance, security, 
 | Component / Layer | Target File(s) | Action Summary |
 | :--- | :--- | :--- |
 | **Git / Workspace Setup** | Branch `chore/instruction-system-architecture-upgrade` | Branch from `origin/master` and archive initial snapshot. |
-| **Canonical Checklist** | [`docs/engineering/ENGINEERING-CHECKLIST.md`](file:///home/mr/Desktop/firebase-project/docs/engineering/ENGINEERING-CHECKLIST.md) | Expand into 14 distinct domain baselines (A through N) with stack-tuned rules and anti-cult guardrails. |
-| **Agent Governance** | [`docs/engineering/AI-AGENT-GOVERNANCE.md`](file:///home/mr/Desktop/firebase-project/docs/engineering/AI-AGENT-GOVERNANCE.md) | Codify proof discipline, prompt-injection defense, 10-point instruction audit checklist, and Tier 0–2 grilling. |
-| **Architecture Contract** | [`docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md`](file:///home/mr/Desktop/firebase-project/docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md) | Synchronize 5-layer hierarchy, upstream-traceability invariants, and validation checklists. |
-| **Universal Policy** | [`AGENTS.md`](file:///home/mr/Desktop/firebase-project/AGENTS.md) | Refine §9 (Baselines), §10 (Proof), §11 (Completion Protocol), and §17 (Governance) with high-altitude bridges. |
+| **Canonical Checklist** | [`docs/engineering/ENGINEERING-CHECKLIST.md`](../../engineering/ENGINEERING-CHECKLIST.md) | Expand into 14 distinct domain baselines (A through N) with stack-tuned rules and anti-cult guardrails. |
+| **Agent Governance** | [`docs/engineering/AI-AGENT-GOVERNANCE.md`](../../engineering/AI-AGENT-GOVERNANCE.md) | Codify proof discipline, prompt-injection defense, 10-point instruction audit checklist, and Tier 0–2 grilling. |
+| **Architecture Contract** | [`docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md`](../../engineering/AI-INSTRUCTIONS-ARCHITECTURE.md) | Synchronize 5-layer hierarchy, upstream-traceability invariants, and validation checklists. |
+| **Universal Policy** | [`AGENTS.md`](../../../AGENTS.md) | Refine §9 (Baselines), §10 (Proof), §11 (Completion Protocol), and §17 (Governance) with high-altitude bridges. |
 | **Path Adapters** | `.github/instructions/*.instructions.md` | Upgrade `backend-api`, `frontend`, `security`, `gis-and-valuation`, and `testing` with compressed pointers. |
 | **Tool Adapters** | `.claude/rules/*.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` | Compress mirrors, verify freshness headers, update tool routing. |
 | **Verification & PR** | CI Gates & PR Creation | Run `tsc`, `eslint`, `test:security`, `security:scan`, commit atomically, push, and open PR to `master`. |
@@ -104,7 +104,7 @@ npm run test:planning
 **Goal:** Codify all stack-tuned engineering baselines (Sections A through N) into `docs/engineering/ENGINEERING-CHECKLIST.md` as the single authoritative checklist home, complete with anti-cult guardrails.
 
 - **Files:**
-  - [`docs/engineering/ENGINEERING-CHECKLIST.md`](file:///home/mr/Desktop/firebase-project/docs/engineering/ENGINEERING-CHECKLIST.md)
+  - [`docs/engineering/ENGINEERING-CHECKLIST.md`](../../engineering/ENGINEERING-CHECKLIST.md)
 - **Step 1:** Open `docs/engineering/ENGINEERING-CHECKLIST.md` and verify slim governance header (`FILE:`, `PURPOSE:`, `LAST-VERIFIED: 2026-10-02`, `CHANGE NOTES:`).
 - **Step 2:** Ensure Sections A through N are exhaustively defined:
   - **Section A: API & Server Performance (Express 5)**: Bounded payloads, CoCT FeatureServer pagination (`resultRecordCount ≤ 200`, `pageFull`), upstream timeouts on all external fetches (ArcGIS, OSM Overpass, Nominatim, Gemini), request deduplication, immutable asset caching + conditional ETag/Range requests. *Anti-cult: never cache cold paths or scripts.*
@@ -131,7 +131,7 @@ npm run test:planning
 **Goal:** Strengthen agent governance with defensive prompt-injection rules, proof discipline taxonomy, the 10-point instruction audit checklist, and the tiered interactive scoping contract.
 
 - **Files:**
-  - [`docs/engineering/AI-AGENT-GOVERNANCE.md`](file:///home/mr/Desktop/firebase-project/docs/engineering/AI-AGENT-GOVERNANCE.md)
+  - [`docs/engineering/AI-AGENT-GOVERNANCE.md`](../../engineering/AI-AGENT-GOVERNANCE.md)
 - **Step 1:** Verify slim governance header in `docs/engineering/AI-AGENT-GOVERNANCE.md`.
 - **Step 2:** Codify the 5-point Claim Taxonomy in Section A:
   - `FACT`: Cited to `file:line` or dated probe.
@@ -171,7 +171,7 @@ npm run test:planning
 **Goal:** Ensure the system architecture guide accurately reflects the 5-layer hierarchy, the canonical roles of `ENGINEERING-CHECKLIST.md` and `AI-AGENT-GOVERNANCE.md`, and the upstream-traceability validation protocol.
 
 - **Files:**
-  - [`docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md`](file:///home/mr/Desktop/firebase-project/docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md)
+  - [`docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md`](../../engineering/AI-INSTRUCTIONS-ARCHITECTURE.md)
 - **Step 1:** Open `docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md` and verify slim governance header.
 - **Step 2:** Update Section 2 (Precedence & Hierarchy) to explicitly document the 5 layers and the role of `ENGINEERING-CHECKLIST.md` as the unified checklist home.
 - **Step 3:** Update Section 5 (Adapter Invariants):
@@ -188,7 +188,7 @@ npm run test:planning
 **Goal:** Update `AGENTS.md` §9, §10, §11, and §17 to act as clean high-altitude bridges into the deep docs without duplicating prose.
 
 - **Files:**
-  - [`AGENTS.md`](file:///home/mr/Desktop/firebase-project/AGENTS.md)
+  - [`AGENTS.md`](../../../AGENTS.md)
 - **Step 1:** In `AGENTS.md` §9 (Engineering Baselines), ensure concise pointers link to `docs/engineering/ENGINEERING-CHECKLIST.md` Sections A through N.
 - **Step 2:** In `AGENTS.md` §10 (Agent Proof Discipline), reaffirm the 5 claim classes and point to `docs/engineering/AI-AGENT-GOVERNANCE.md` §A.
 - **Step 3:** In `AGENTS.md` §11 (Git Workflow, Quality Gates & Interactive Scoping), confirm the completion protocol and point to `AI-AGENT-GOVERNANCE.md` §E & §G.

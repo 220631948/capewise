@@ -4,6 +4,17 @@ paths:
   - "**/*"
 ---
 
+## Source of record (adapter — introduces no facts)
+
+Upstream chain this file compresses, in precedence order:
+
+1. `AGENTS.md §11, §18.3`
+2. `docs/engineering/SECURITY_AND_GIT_GATES.md`
+3. `docs/engineering/domains/git-and-ci.md`
+
+AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+
+
 # Branching & Merge Gate (adapter)
 
 - Never commit directly to trunk. Resolve trunk dynamically via `git rev-parse --abbrev-ref origin/HEAD` (today `master`; `main` also exists; CI triggers on both). Never hardcode a branch name in a command; never run `git pull --rebase origin main`.

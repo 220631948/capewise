@@ -16,11 +16,11 @@
  *   - Generate 3 data-flow LineStrings (quadratic Bezier arcs)
  *
  * ARCHITECTURE ROLE:
- *   Consumed by TerrainHeroMap.tsx as source data for vector layers.
- *   Deliberately maplibre-free and turf-free so the `building`,
- *   `parcels`, `analysis`, and `flows` layers do not burden the
- *   static landing chunk; live sandbox buffers stay in the overlay
- *   (SandboxPanel) and use @turf/turf at app level.
+ *   Consumed by TerrainHeroMap.tsx as source data for vector layers
+ *   (parcels, flows, rings). Deliberately maplibre-free and turf-free so the
+ *   `building`, `parcels`, `analysis`, and `flows` layers do not burden the
+ *   static landing chunk. The live-buffer overlay this used to point at
+ *   (`SandboxPanel.tsx`) was deleted in Batch 1 and no longer exists.
  *
  * KEY ELEMENTS:
  *   - heroSceneData: HeroSceneDataBundle (parcels, rings, flows, center)
@@ -36,6 +36,13 @@
  *     - heroSceneData bundle used to seed MapLibre geoJSON sources
  *
  * CHANGE NOTES:
+ *   - 2026-10-11: Deleted MACRO_TARGETS + macroFlowFeatures and the bundle's
+ *     `macroFlows` field. Nothing read them — grepping `macroFlows` across
+ *     src/ hit only the interface declaration — so four 60-vertex arcs to
+ *     Johannesburg, Durban, Nairobi and London were built on every load and
+ *     rendered nothing. They also asserted a multi-continent reach the product
+ *     does not have (AGENTS.md §1: Cape Town and the Western Cape), so
+ *     leaving them dormant was not neutral.
  *   - Parcel coordinates are illustrative, NOT the statutory valuation
  *     roll; the module carries NO valuation figures (AGENTS.md §5).
  *   - Rings are geometric circles, not conical Turf buffers; radii in
@@ -199,29 +206,9 @@ const flowFeatures: Feature<LineString, FlowProperties>[] = FLOW_TARGETS.map(
   })
 );
 
-const MACRO_TARGETS: ReadonlyArray<{ to: Position; label: string }> = [
-  { to: [28.0473, -26.2041], label: "Johannesburg Metro Nexus" },
-  { to: [31.0218, -29.8587], label: "Durban Coastal Gateway" },
-  { to: [36.8219, -1.2921], label: "Nairobi Intelligence Hub" },
-  { to: [-0.1276, 51.5074], label: "London Capital & Valuation Exchange" },
-];
-
-const macroFlowFeatures: Feature<LineString, FlowProperties>[] = MACRO_TARGETS.map(
-  (target, index) => ({
-    type: "Feature",
-    id: `macro-flow-${index}`,
-    properties: {
-      flowId: `macro-flow-${index}`,
-      label: target.label,
-    },
-    geometry: flowLine(SCENE_CENTER, target.to, 0.18, 60),
-  })
-);
-
 export const heroSceneData: HeroSceneDataBundle = {
   sceneCenter: SCENE_CENTER,
   parcels: { type: "FeatureCollection", features: parcelFeatures },
   rings: { type: "FeatureCollection", features: ringFeatures },
   flows: { type: "FeatureCollection", features: flowFeatures },
-  macroFlows: { type: "FeatureCollection", features: macroFlowFeatures },
 };

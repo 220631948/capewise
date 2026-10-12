@@ -281,7 +281,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   />
                   <AttributionControl
                     position="bottom-right"
-                    compact={true}
+                    compact={false}
                     style={{ marginRight: "8px", marginBottom: "8px" }}
                   />
                 </Map>

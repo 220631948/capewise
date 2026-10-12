@@ -396,3 +396,80 @@ scheduling effect on the raw subscriber count, so each additional consumer mount
 measured **4 requests / 2 probes** where it should have stayed at 2/1 — a 2× *increase* on the route this task exists
 to protect. Re-keying on the zero→non-zero transition restored 2/1. That intermediate is recorded instead of deleted:
 the failure mode is the useful part.
+
+---
+
+## Dated addition — `/sources/:sourceId` session CLS (2026-10-09, OPT-056 / PERF-026)
+
+Same-tree before/after build pair (pristine HEAD on `:4221`, patched on `:4222`, both production builds of the same
+working tree, one file apart), Playwright + Chrome, 412×915 and 1350×900, 16 s settle, session CLS read from
+`layout-shift` entries summed over the load. Raw: `.qa/opt056/{before,after}-docsfixture-*.json`.
+
+| Route / state | Viewport | Metric | BEFORE | AFTER | Δ | Result |
+|---|---|---|---|---|---|---|
+| `/sources/C0160000000000` (id not in the synchronous seed) | mobile 412×915 | **CLS (session)** | **0.19352** | **0.00476 / 0.00476 / 0.00485** | **−97.5 %** | **IMPROVED** — 3 agreeing runs |
+| `/sources/C0160000000000` | desktop 1350×900 | **CLS (session)** | **0.05937** | **0.00116 / 0.00120 / 0.00124** | **−98.0 %** | **IMPROVED** |
+| `/sources/C0160000000000` | mobile | footer entries in the shift list | 2 × 0.0964 (99.6 % of the score) | **0** | −0.1928 | **root cause removed, not masked** |
+| `/sources/cct_open_data_portal` (seeded branch, closed by `b5691cd`) | mobile / desktop | CLS | 0.00052 / 0.00036 | 0.00052 / 0.00032 | 0 / −0.00004 | **UNCHANGED** — the sibling fix was not re-broken |
+| `/sources` (list route, CLS-REG-001 sibling) | mobile / desktop | CLS | 0.01254 / 0.00132 | 0.01254 / 0.00132 | **0.00000 / 0.00000** | **UNCHANGED** to five decimals |
+
+Accessibility rows on the same pair (`scripts/qa/a11y-assert.mjs`, axe 4.13, both viewports):
+
+| Settle | Build | Rules / nodes | Which rules |
+|---|---|---|---|
+| 2500 ms | BEFORE | 2 / 2 | `color-contrast` (4.24:1 placeholder) + `page-has-heading-one` |
+| 2500 ms | AFTER | 1 / 1 | `page-has-heading-one` only (no heading exists while the record name is unknown) |
+| 9000 ms | BEFORE | 1 / 1 | `page-has-heading-one` — the contrast node was already gone off screen |
+| 9000 ms | AFTER | **0 / 0** | clean, both fixtures |
+
+**Metrics that moved and are NOT claimed as wins.** Lighthouse performance scores on the same pair went
+0.72 → 0.65 / 0.75 (mobile) and 0.45 → 0.56 / 0.59 (desktop), while one AFTER mobile run reported LCP 10,264 ms
+against 4,374 ms BEFORE. Host load during the window was 1.24–5.49 and one BEFORE desktop run waited 105 s for a
+quiet slot; the AFTER runs additionally logged `Could not reach Cloud Firestore backend. Backend didn't respond
+within 10 seconds.` Those deltas are contamination, not effect, and are recorded in `10` with that label. The one
+number this task claims is CLS, which is a *layout* measurement taken against the same two builds and reproduced
+three times.
+
+**Residual, deliberately not hidden:** the 0.00476–0.00485 that remains is the loading block re-centring inside the
+now-fixed shell (0.00225 + 0.00193 of it). Closed only by fixing the placeholder's height — a P3, left open.
+
+---
+
+## Dated addition — landing `/` hero traffic and payload (2026-10-09, OPT-059 Step 2 cost + OPT-055 variant matrix)
+
+Two measurements landed on the same route the same day and they answer different questions. Neither one is a score
+claim.
+
+### 1. What OPT-059 Step 2 cost the landing page (same tree, only `TerrainHeroMap.tsx` swapped, n=3 desktop)
+
+| Metric | Before (Step 1 build) | After (Step 2 shipped) | Δ | Claimed? |
+|---|---|---|---|---|
+| DEM tile requests | **0** | 60 (59 / 60 / 96) | +60 | **Yes** — count, not bytes |
+| `server.arcgisonline.com` requests | 300 / 280 / 316 | 30 | **−250 to −286** | **Yes** |
+| Total requests | 336 / 316 / **352** | 130 / 139 / **159** | **≈ 2.4× fewer** | **Yes** |
+| Page transfer | 1,020 / 1,090 / 1,090 KB | 1,099 KB | **+9 KB (+0.8 %)** | **Yes** |
+| CLS (30 s window) | 0.00305 / 0.00775 / 0.00793 | 0.00793 / 0.00793 / 0.00775 | inside budget both sides | **Yes** |
+| LCP | 1,172 / 1,860 / 1,396 ms | 1,368 / 1,372 / 1,452 ms | — | **NO — contamination.** Host load 1 was 12.9–16.3 before and 13.9–16.0 after on a 12-core box with other agents running |
+
+Read it as: **restoring the hero's camera flight cut the request count ~2.4× and did not move the payload.** The
+dead hero sat at `INITIAL_CAMERA` z10.8 and asked Esri for ~300 wide-area tiles; the live hero flies to z14 and asks
+for 30, then pays 60 DEM requests of its own. The pair also carries OPT-058's hero half, so the literal instruction
+pair (`HEAD~1` vs `HEAD`) would have measured nothing — `HEAD~1` does not touch the hero.
+
+### 2. What the OPT-055 terrain variants cost (page-own unthrottled probe, not Lighthouse-comparable)
+
+| variant | DEM req | DEM KB | page KB | total req | CLS | LCP ms |
+|---|---|---|---|---|---|---|
+| V0 shipped | 60 | **0.8** | 1,099 | 139 | 0.00793 | 1,372 |
+| V1 terrarium z≤9 | 15 | 1,199.8 | **2,286** | 111 | 0.00801 | 1,196 |
+| V2 terrarium z≤14 | 85 | 1,569.7 | 2,610 | 125 | 0.00801 | **2,608** |
+| V3 no terrain | 0 | 0 | 1,058 | 112 | 0.00275 | 1,204 |
+
+**No before/after delta is claimed from this table, because no application code was changed.** It is a cost table for
+a decision that was deliberately not taken: V1 buys −45 requests for **+1,187 KB** of page transfer, and the visual
+gain that would pay for it failed its own screenshot check (V0 vs V1 is inside the same-build control spread — `06`
+PERF-025, 2026-10-09 update). Mobile is byte-identical in all four arms because `HeroSection.tsx:130` never mounts a
+map below 767 px.
+
+### 3. A third table that was withdrawn the same day it was written
+This addition originally asserted, as its "number that is missing from every row above", that `/` shifts by 0.22222 desktop / 0.32787 mobile at 31–57 s, that both tables' CLS columns are therefore pre-event reads, and that the landing page's session CLS is 0.2301 / 0.3383. **All three assertions are withdrawn.** The extra `layout-shift` entries are the probe's own injected positive control — `.qa/opt055/variant-probe.mjs:228` prepends a 300 px div and samples `cls.value` immediately before doing so — and the magnitudes are viewport arithmetic: 300/900 × 600/900 = 0.22222, 300/915 = 0.32787. An independent 65-second instrument with no injected content reports `/` at **0.0080 desktop / 0.0104 mobile**, a single early event each, nothing at 31–57 s. **So the CLS columns in sections 1 and 2 are valid as published** — windowed reads of a real page, not truncated totals — and `/` is inside the 0.10 line on both viewports. Full record: `06` §PERF-031 (retraction) and `09` §OPT-061 (closed rejected).

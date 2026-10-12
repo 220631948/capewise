@@ -14,8 +14,11 @@ CHANGE NOTES: Created during the memory/docs/root IA migration. Keep this under 
 | Kind | Home |
 |---|---|
 | System architecture & deep design | `docs/architecture/` |
-| Domain checklists, governance, per-domain baselines | `docs/engineering/` (`domains/`, `ENGINEERING-CHECKLIST.md`, `AI-AGENT-GOVERNANCE.md`, `AI-INSTRUCTIONS-ARCHITECTURE.md`) |
+| Domain checklists, per-domain baselines | `docs/engineering/` (`domains/`, `ENGINEERING-CHECKLIST.md`, `AI-AGENT-GOVERNANCE.md`, `AI-INSTRUCTIONS-ARCHITECTURE.md`) |
+| Agent operating protocols (interviews, security & Git gates, decision records) | `docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`, `docs/engineering/SECURITY_AND_GIT_GATES.md`, `docs/engineering/DECISION-RECORDS.md` (`QDR-*`) |
+| Subsystem-scoped agent instructions | nested `AGENTS.md` files — authoritative list in `../AGENTS.md` §20.3 (`src/agent-core/`, `src/backend/`, `src/server/`, `src/components/`, `src/mcp/`, `docs/`, `docs/planning/`, `functions/`) |
 | Coding-agent instruction files (thin adapters) | repo root `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`; `.github/copilot-instructions.md`; `.github/instructions/`; `.claude/rules/` |
+| **Which document governs concern X** (ownership arbitration, contested boundaries, reading order) | `DOCUMENTATION_MAP.md` — this file owns *where*, the map owns *who is authoritative* |
 | Architecture Decision Records — **three sequences, IDs collide, never renumber** | Legacy/GeoVerity: `docs/decisions/ADR/` indexed by `docs/decisions/decision-log.md`. Current/product: `docs/product/decisions/` indexed by its `README.md` (new ADRs go here, next free number `ADR-0017`). `ADR-0001` and `ADR-0004` name *different* decisions in the two trees — Supplied docs/decisions/ADR-00*.md is a third Proposed sequence. Always cite full path and check every index. |
 | Product feature definitions, roadmaps, backlogs (legacy/briefs) | `docs/product/` |
 | Authoritative Feature Specifications (Level A 37-sec, Level B, Level C) | `docs/features/` (`commercial/`, `reports-evidence/`, `valuation/`, `planning-zoning/`, `spatial-analysis/`, `property-intelligence/`, `collaboration/`, `developer-platform/`, `data-platform/`, `administration/`, `research/`) |
@@ -30,6 +33,7 @@ CHANGE NOTES: Created during the memory/docs/root IA migration. Keep this under 
 | Gemini / AI integration contract | `docs/ai/` |
 | Agent-core & expansion architecture | `docs/architecture/` + `docs/agent/` |
 | UI/UX specs & design-system docs | `docs/ui-ux/` |
+| Public landing page (`/`): evidence, truth register, design directions, plan, verification | `docs/ui-ux/landing-transformation/` (`00-DISCOVERY.md`, `01-DESIGN-AND-PLAN.md`, `02-VERIFICATION.md`) |
 | Research & competitive analysis | `docs/research/`, `docs/competitive/` |
 | Approved specs / implementation plans / resumable state (superpowers) | `docs/superpowers/` (`specs/`, `plans/`, `state/` — `state/` is active-only) |
 | Supplied documentation suite v0.2 (flat, proposed/requirements) | `DESIGN.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md` (root, see `.gitignore` note below); `docs/PRODUCT.md`, `docs/REQUIREMENTS.md`, `docs/API_CONTRACTS.md`, `docs/DATA_MODEL.md`, `docs/SECURITY.md`, `docs/TESTING.md`, `docs/DEPLOYMENT.md`, `docs/GIS_DATA_GOVERNANCE.md`, `docs/REPORTING_AND_PROVENANCE.md`, `docs/OPERATIONS.md`, `docs/OBSERVABILITY.md`, `docs/REPOSITORY_AUDIT.md`, `docs/TRACEABILITY.md`, `docs/SOURCE_REGISTER.md`, `docs/AGENT_DOCUMENTATION_RULES.md`, `docs/ROADMAP.md`, `docs/BACKLOG.md`, `docs/COMMERCIAL_MODEL.md`, `docs/IMPLEMENTATION_HANDOFF.md`, `docs/APP_FLOWS.md`, `docs/DESIGN_SYSTEM.md`; `docs/decisions/ADR-00*.md` (Proposed); `docs/features/COM-01*`, `REV-01*` |
@@ -40,7 +44,7 @@ CHANGE NOTES: Created during the memory/docs/root IA migration. Keep this under 
 | Need | Start here |
 |---|---|
 | First-time developer | ../README.md, ../DESIGN.md, ../ARCHITECTURE.md, then package.json and audits/CURRENT_STATE_AUDIT.md |
-| AI coding agent | ../AGENTS.md §19.3 → matching source → approved ADR; read docs only for the task |
+| AI coding agent | ../AGENTS.md §19.3 + §19.14 → `DOCUMENTATION_MAP.md` for the authoritative document → matching source → approved ADR by full path; read docs only for the task |
 | Frontend | ../DESIGN.md, DESIGN_SYSTEM.md, APP_FLOWS.md, src/App.tsx and src/index.css |
 | Backend/API | API_CONTRACTS.md, SECURITY.md, audits/ARCHITECTURE_RISKS.md, server.ts and functions/src |
 | GIS/data | GIS_DATA_GOVERNANCE.md, SOURCE_REGISTER.md, coordinate ADR (Proposed), current audit |

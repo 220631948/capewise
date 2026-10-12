@@ -23,7 +23,7 @@
  *
  * DEPENDENCIES:
  *   - react
- *   - motion/react (motion)
+ *   - motion/react (motion, useReducedMotion)
  *
  * DATA FLOW:
  *   Input:
@@ -32,16 +32,24 @@
  *     Rendered glass card container with entrance animation
  *
  * CHANGE NOTES:
+ *   - 2026-10-09: The reduced-motion path promised above did not exist — the
+ *     card mounted at opacity 0 and only became visible when the in-view
+ *     animation fired. Now `initial={reduceMotion ? false : {...}}` +
+ *     `duration: 0`, so under prefers-reduced-motion the card is visible on
+ *     first paint instead of waiting on a reveal. Same pattern as
+ *     HeroSection and SpatialPrimitives.
  *   - 2026-09-10: Created as part of spatial UI primitive system.
  *
  * AI AGENT NOTES:
- *   - surface-* and primary-* tokens only; no raw hex (AGENTS.md §9)
+ *   - surface-* and primary-* tokens only; no raw hex (AGENTS.md §7)
  *   - Valid shades 50–950 only
+ *   - "Reduced-motion safe" is a contract, not a description: any new
+ *     animation here must read useReducedMotion().
  * ============================================================
  */
 
 import React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 
 type AccentVariant = "primary" | "cyan" | "emerald" | "amber" | "none";
 
@@ -68,6 +76,7 @@ export const SpatialCard: React.FC<SpatialCardProps> = ({
   className = "",
   animate = true,
 }) => {
+  const reduceMotion = useReducedMotion();
   const base =
     "relative rounded-2xl border bg-surface-900/60 backdrop-blur-md shadow-xl transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl";
 
@@ -81,10 +90,10 @@ export const SpatialCard: React.FC<SpatialCardProps> = ({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 18 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-40px" }}
-      transition={{ delay, duration: 0.45 }}
+      transition={reduceMotion ? { duration: 0 } : { delay, duration: 0.45 }}
       className={`${base} ${ACCENT_CLASSES[accent]} ${className}`}
     >
       {children}

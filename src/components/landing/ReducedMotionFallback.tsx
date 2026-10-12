@@ -2,11 +2,12 @@
  * ============================================================
  * FILE: src/components/landing/ReducedMotionFallback.tsx
  * PURPOSE:
- *   Static, deterministic top-down intelligence map served to users with
- *   `prefers-reduced-motion` (or when the interactive WebGL canvas cannot
- *   mount). Places the CapeWise inspect waypoints and catchment rings on a
- *   projected EPSG:4326 plane so the reduced-motion experience still
- *   communicates the valuation-core regions of interest without animation.
+ *   Static, deterministic top-down intelligence map. HeroSection mounts it as the
+ *   DEFAULT hero artwork at every viewport; the WebGL canvas only appears behind the
+ *   explicit "Load interactive terrain" opt-in, and this stays the fallback for
+ *   reduced-motion or a failed canvas. Places the CapeWise inspect waypoints and
+ *   catchment rings on a projected EPSG:4326 plane with no animation and no network
+ *   fetch (the points arrive as a module constant through the `points` prop).
  *
  * RESPONSIBILITIES:
  *   - Render a static SVG scaled at ~900 px/deg around a hardcoded SCENE_CENTER
@@ -37,6 +38,15 @@
  *     Static SVG map: graticule, blocks, rings, arcs, labeled beacons
  *
  * CHANGE NOTES:
+ *   - 2026-10-11 header correction: this entry used to state "the svg is now `h-screen`,
+ *     not `h-full`" and "pinning the artwork to one viewport". Neither describes the
+ *     current code, which is `aspect-[15/8] max-h-screen w-full` on the svg and
+ *     `h-full min-h-[400px]` on the wrapper. The ratio matches the 1200×640 viewBox, so
+ *     the drawing is never letterboxed and `max-h-screen` caps rather than pins it. The
+ *     underlying finding still stands and is why the cap exists: HeroSection's section
+ *     element also contains the below-hero block, so at 1440×900 the artwork layer
+ *     measured 1440×2128, `xMidYMid slice` scaled the drawing by 3.33 to cover it, only
+ *     the middle 433 viewBox units were visible, and the hero read as an empty dark panel.
  *   - 2026-09-10: Created. SCENE_CENTER is intentionally NOT imported from
  *     heroSceneData (module const is not exported; keeps the fallback
  *     self-contained and avoids pulling the full scene bundle).
@@ -136,12 +146,12 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
     <div
       role="img"
       aria-label="Static intelligence map of Cape Town showing the Valuation Core, Growth Corridor, and Zoning Coverage inspect points with catchment buffer rings."
-      className="w-full h-full min-h-[400px]"
+      className="h-full min-h-[400px] w-full overflow-hidden bg-surface-950"
     >
       <svg
         viewBox={`0 0 ${VIEW_BOX_W} ${VIEW_BOX_H}`}
         preserveAspectRatio="xMidYMid slice"
-        className="w-full h-full"
+        className="aspect-[15/8] max-h-screen w-full"
         aria-hidden="true"
       >
         <defs>
@@ -215,9 +225,11 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
           );
         })}
 
-        {/* Legend + telemetry */}
+        {/* Legend + telemetry. x is inset 104 units from each edge: the svg is
+            cropped with `slice`, and a 16:10 viewport shows viewBox x ∈ [88, 1112],
+            so anything nearer the edge than that is cut off on desktop. */}
         <text
-          x={VIEW_BOX_W - 16}
+          x={VIEW_BOX_W - 104}
           y={24}
           textAnchor="end"
           fill="#7fb7d9"
@@ -227,7 +239,7 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
           RINGS: 1.5 / 2.75 / 4.5 KM
         </text>
         <text
-          x={16}
+          x={104}
           y={VIEW_BOX_H - 16}
           fill="#7fb7d9"
           fontSize="10"

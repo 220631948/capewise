@@ -110,7 +110,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     Icon: Briefcase,
     heading: "Mixed-Use Zoning Corridor",
     description:
-      "Southern-suburb schemes carry codes such as MU, GB1, GR1, SR2 and GN1. The screening check reads the small set of codes it ships with and says so when a code falls outside that list — a shortlist, not a determination of rights.",
+      "Southern-suburb schemes carry codes such as MU, GB1, GR1, SR2 and GN1. The screening check models only a small set of codes, and a code it does not model is screened against single-residential (SR1) limits without any warning — so this is a shortlist, not a determination of rights.",
     center: [18.4721, -34.0531],
     zoom: 13,
     pitch: 55,
@@ -122,7 +122,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     Icon: ShieldAlert,
     heading: "Coastal Flood Belt",
     description:
-      "The Atlantic seaboard is where flood lines, setback rules and environmental overlays would matter most to seaside stock. This platform does not currently read a flood or insurance dataset, so treat any seaside figure here as unverified until a sourced layer is connected.",
+      "The Atlantic seaboard is where flood lines, setback rules and environmental overlays would matter most to seaside stock. Flood screening here runs against a small hand-authored sample floodline fixture plus elevation-derived heuristics — published CoCT floodline layers are not yet connected — so it is advisory and is not a certified or statutory flood certificate.",
     center: [18.3775, -33.9055],
     zoom: 12,
     pitch: 50,
@@ -189,7 +189,13 @@ export const SpatialStorySection: React.FC = () => {
         return false;
       }
     })();
-    setPinnedEnabled(mediaDesktop.matches && !reduceMotion && webglOk);
+    const sync = () => setPinnedEnabled(mediaDesktop.matches && !reduceMotion && webglOk);
+    sync();
+    // Subscribed, not read once: a visitor who narrows the window below `md` after mount used to keep
+    // `pinnedEnabled === true`, so the pinned branch rendered inside its `hidden md:block` wrapper while
+    // the exclusive ternary skipped the static <ol> fallback — the section's body simply disappeared.
+    mediaDesktop.addEventListener("change", sync);
+    return () => mediaDesktop.removeEventListener("change", sync);
   }, [reduceMotion]);
 
   const { scrollYProgress } = useScroll({
@@ -213,7 +219,7 @@ export const SpatialStorySection: React.FC = () => {
     >
       <div className="max-w-7xl mx-auto">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           className="max-w-3xl mx-auto text-center mb-12"

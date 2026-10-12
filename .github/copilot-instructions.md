@@ -36,6 +36,8 @@ CHANGE NOTES:
     This was the exact defect class AGENTS.md §11 discloses as "phantom-script hazard".
   - 2026-10-06: AGENTS.md §18 Agent Operating Contract added (nine canonical behaviour
     rules); added a compress-only pointer block + verified deploy surface.
+  - 2026-10-12: AGENTS.md §21 Agent Work Modes added (DISCOVER/PLAN/IMPLEMENT/RESUME);
+    pointer under Operating rules below. No new facts: every mode lives upstream in §21.
 
 AI AGENT NOTES:
   - This file summarizes; AGENTS.md decides on conflict
@@ -139,6 +141,8 @@ Canonical: **AGENTS.md §18**. Read §18 before coding; this is a compression, n
 9. Completion standard checklist before reporting done (§18.9).
 10. Internal governance markers (`AGENTS.md §N`, `Spec §N`) belong in evidence — never in
     rendered copy, reports, exports or client-facing error strings (§18.10).
+
+Agent work modes (DISCOVER / PLAN / IMPLEMENT / RESUME): canonical definitions in AGENTS.md §21. DISCOVER and PLAN never modify product code; IMPLEMENT works one READY task only per docs/planning/AGENT_TASK_PROTOCOL.md gates; RESUME preserves uncommitted changes. Eligible work: docs/planning/15-NEXT-WORK-QUEUE.md (`NOW READY` only — listing is not authorization).
 
 ## File headers & path-scoped rules
 

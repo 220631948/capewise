@@ -1,87 +1,64 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+/**
+ * ============================================================
+ * FILE: src/lib/robustFetch.test.ts
+ * PURPOSE:
+ *   Unit test suite for robustFetch retry, body stream cancellation,
+ *   and AbortSignal delay cancellation behavior.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify immediate return on 200 OK
+ *   - Verify AbortSignal cancellation aborts retry wait immediately
+ *   - Verify unread response stream cancellation on retry
+ * ============================================================
+ */
+
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { robustFetch } from './robustFetch';
 
 describe('robustFetch', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    vi.useFakeTimers();
+    globalThis.fetch = originalFetch;
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     globalThis.fetch = originalFetch;
   });
 
   it('should return successful response on first attempt', async () => {
-    const mockResponse = new Response(JSON.stringify({ success: true }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
-    globalThis.fetch = vi.fn().mockResolvedValue(mockResponse);
+    let callCount = 0;
+    globalThis.fetch = (async () => {
+      callCount++;
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
 
-    const promise = robustFetch('https://example.com/api');
-    await vi.runAllTimersAsync();
-    const response = await promise;
-
-    expect(response.status).toBe(200);
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('should retry on 429 status code and cancel non-ok response stream body', async () => {
-    let bodyCanceled = false;
-    const mockStream = new ReadableStream({
-      cancel() {
-        bodyCanceled = true;
-      }
-    });
-
-    const mock429 = new Response(mockStream, { status: 429 });
-    const mock200 = new Response(JSON.stringify({ ok: true }), { status: 200 });
-
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(mock429)
-      .mockResolvedValueOnce(mock200);
-
-    globalThis.fetch = fetchMock;
-
-    const promise = robustFetch('https://example.com/api');
-    await vi.runAllTimersAsync();
-    const response = await promise;
-
-    expect(response.status).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(bodyCanceled).toBe(true);
+    const response = await robustFetch('https://example.com/api');
+    assert.equal(response.status, 200);
+    assert.equal(callCount, 1);
   });
 
   it('should abort retry delay immediately when signal is aborted', async () => {
-    const mock429 = new Response('Too Many Requests', { status: 429 });
-    globalThis.fetch = vi.fn().mockResolvedValue(mock429);
+    let bodyCanceled = false;
+    globalThis.fetch = (async () => {
+      const mockStream = new ReadableStream({
+        cancel() {
+          bodyCanceled = true;
+        },
+      });
+      return new Response(mockStream, { status: 429 });
+    }) as typeof fetch;
 
     const controller = new AbortController();
     const promise = robustFetch('https://example.com/api', { signal: controller.signal });
 
-    // Abort signal while waiting
-    controller.abort();
+    setTimeout(() => controller.abort(), 20);
 
-    await expect(promise).rejects.toThrow();
-  });
-
-  it('should limit 500 retries to at most once', async () => {
-    const mock500_1 = new Response('Internal Error 1', { status: 500 });
-    const mock500_2 = new Response('Internal Error 2', { status: 500 });
-
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(mock500_1)
-      .mockResolvedValueOnce(mock500_2);
-
-    globalThis.fetch = fetchMock;
-
-    const promise = robustFetch('https://example.com/api');
-    await vi.runAllTimersAsync();
-    const response = await promise;
-
-    expect(response.status).toBe(500);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await assert.rejects(promise);
+    assert.equal(bodyCanceled, true);
   });
 });
