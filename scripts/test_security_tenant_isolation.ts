@@ -195,15 +195,13 @@ async function main() {
 
   assertEqual(
     'contract/agent-run-auth-and-claims-verified',
-    serverCode.includes("app.post('/api/agent/run'") &&
-    serverCode.includes("Unauthorized: Missing ID token for Agent Run"),
+    serverCode.includes("app.post('/api/agent/run', geminiLimiter, requireAuth(),"),
     true
   );
 
   assertEqual(
     'contract/bigquery-auth-and-rbac-verified',
-    serverCode.includes("app.post('/api/analytics/bigquery'") &&
-    serverCode.includes("Forbidden: BigQuery analytics query execution requires admin privileges"),
+    serverCode.includes("app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']),"),
     true
   );
 
