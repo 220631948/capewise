@@ -262,15 +262,15 @@ export const MapCanvasStatusOverlay: React.FC<{
   }, []);
 
   const loadingLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([, s]) => s.loading),
+    () => Object.entries(statusByLayer).filter(([, s]) => (s as LayerFetchStatus).loading),
     [statusByLayer]
   );
   const errorLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([, s]) => !!s.error),
+    () => Object.entries(statusByLayer).filter(([, s]) => !!(s as LayerFetchStatus).error),
     [statusByLayer]
   );
   const zoomGatedLayers = useMemo(
-    () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
+    () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && (s as LayerFetchStatus).zoomGated),
     [statusByLayer, activeLayers]
   );
   const hasActiveLayers = activeLayers.length > 0;

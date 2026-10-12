@@ -42,7 +42,7 @@ const Separator = React.forwardRef<
   <SeparatorPrimitive.Root
     ref={ref}
     decorative={decorative}
-    orientation={orientation}
+    orientation={orientation as "horizontal" | "vertical"}
     className={cn(
       "shrink-0 bg-surface-200 dark:bg-surface-700",
       orientation === "horizontal" ? "h-[1px] w-full" : "h-full w-[1px]",

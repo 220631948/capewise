@@ -22,7 +22,7 @@
  *                - Exit code is 1 when the boundary text is present.
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 const url = process.argv[2] || 'http://127.0.0.1:3000/app/map';
 const useBypass = process.argv[3] === 'bypass';

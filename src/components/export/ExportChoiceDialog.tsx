@@ -108,6 +108,7 @@ function ScopeRadio({
   checked,
   onSelect,
 }: {
+  key?: React.Key;
   option: ScopeOption;
   checked: boolean;
   onSelect: () => void;

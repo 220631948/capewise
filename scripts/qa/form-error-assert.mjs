@@ -34,7 +34,7 @@
  *   - Do not add a network stub here; this asserts announcement wiring only.
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 const arg = (n, f) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? process.argv[i + 1] : f; };
 const BASE = arg('base', 'http://localhost:4179');

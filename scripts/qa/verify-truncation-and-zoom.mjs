@@ -22,7 +22,7 @@
  *                  control; this file exists precisely to avoid that error.
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 const url = `${process.argv[2] || 'http://127.0.0.1:3005'}/app/map`;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });

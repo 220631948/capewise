@@ -91,6 +91,7 @@ interface ErrorBoundaryState {
 
 class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   props!: ErrorBoundaryProps;
+  setState!: React.Component<ErrorBoundaryProps, ErrorBoundaryState>['setState'];
   state: ErrorBoundaryState = {
     hasError: false,
     error: null,

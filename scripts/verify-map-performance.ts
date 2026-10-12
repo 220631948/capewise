@@ -7,7 +7,7 @@
  *   interaction smoothness during panning, and captures visual verification.
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 import * as path from 'path';
 
 async function runVerification() {

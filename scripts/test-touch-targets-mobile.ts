@@ -32,7 +32,7 @@
  * ============================================================
  */
 
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 async function testTouchTargets() {
   console.log('📱 Testing Map Page Mobile Touch Targets (WCAG 2.5.5 / 2.5.8)...');

@@ -23,7 +23,7 @@
  *                - A non-zero exit means at least one discrepancy reproduced.
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 const url = process.argv[2] || 'http://127.0.0.1:3008/app/map';
 const useBypass = process.argv[3] === 'bypass';

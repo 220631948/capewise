@@ -198,6 +198,7 @@ function SortableHeaderCell({
   id,
   children,
 }: {
+  key?: React.Key;
   id: string;
   children: React.ReactNode;
 }) {
@@ -237,6 +238,7 @@ function SortableHeadTh({
   children,
   isFrozen,
 }: {
+  key?: React.Key;
   id: string;
   widthClass: string;
   sortable?: boolean;
