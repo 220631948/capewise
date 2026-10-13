@@ -598,7 +598,7 @@ non-zero on any unclassified route or any route whose actual middleware is weake
 class; wire it into the `validate` job; then work the manifest's unresolved rows in the order
 mutating → cost-bearing → admin → read.
 
-## PBI-014 amendment — conditional IMP-016 execution (2026-10-13)
+## PBI-014 amendment — conditional Deals Execution (2026-10-13)
 
 The dated [PBI-014 plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) is the detailed future execution surface for this scoped amendment, approved for authoring by [QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization). The original IMP task inventory and recommended-next-task census above remain historical evidence; dispatch comes from [15 Next Work Queue](../planning/15-NEXT-WORK-QUEUE.md).
 
