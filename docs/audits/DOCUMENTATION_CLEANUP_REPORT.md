@@ -3,8 +3,8 @@ FILE: docs/audits/DOCUMENTATION_CLEANUP_REPORT.md
 PURPOSE: Comprehensive executive report on the 2026-10-09 and 2026-10-12 CapeWise autonomous documentation refactoring,
          reconciliation, and audit cycles — cataloging actions taken, files updated, duplicates resolved,
          codebase alignment, link/anchor repairs, and quality gate results.
-LAST-VERIFIED: 2026-10-12
-CHANGE NOTES: Updated for 2026-10-12 post-implementation synchronization pass (PBI-001/PBI-018/PBI-019, SPEC-UPDATE-014, DOC-004).
+LAST-VERIFIED: 2026-10-13
+CHANGE NOTES: 2026-10-13 addendum (§6 PBI-014 cycle + inventory-gap findings); 2026-10-12 post-implementation synchronization pass (PBI-001/PBI-018/PBI-019, SPEC-UPDATE-014, DOC-004).
 -->
 
 # CapeWise Documentation Refactoring & Reconciliation Report
@@ -123,3 +123,15 @@ $ bash scripts/quality/compliance-check.sh && git diff --check
 2. **Never Delete Without Tombstone or Archive**: Deprecated files must either be archived to `docs/archive/` or replaced with an explicit pointer tombstone to avoid breaking inbound citations.
 3. **Mandatory Gate in Definition of Done**: Any PR touching documentation must pass `node scripts/qa/verify-doc-links.mjs` before merge.
 4. **Distinguish Intent from Reality**: Planned or proposed capabilities must never be described as implemented in active documentation without verifiable code line references.
+
+---
+
+## 6. Addendum 2026-10-13 — PBI-014 cycle + documentation synchronization review
+
+Branch `docs/pbi-014-queue-traceability-sync` (HEAD `c198726`, clean tree). No application source modified in this pass; all edits are `docs/`-scoped.
+
+- **PBI-014 package (5 commits, all `docs/`-scoped):** superseded `FEAT-COLL-001` stage-validation brief → canonical pointer (no renumber — same-ID coexistence is deliberate); `Proposed` ADR-005; conditional plan with open Task 0 gates (implementation `BLOCKED`); portfolio/backlog/dependency/risk registers, traceability §8, `SPEC-UPDATE-015`, and queue §1.D synchronized. Rows added to [`DOCUMENTATION_RECONCILIATION_MATRIX.md`](DOCUMENTATION_RECONCILIATION_MATRIX.md) §1.
+- **Inventory:** `git ls-files 'docs/*.md' 'docs/**/*.md'` → 483 tracked vs 475 baselined `2026-10-12`. 16 files have no §2 row (7 pre-existing coverage gaps incl. `docs/AGENTS.md`, `docs/planning/AGENTS.md`, the three `docs/engineering/` protocol files, and the two audit deliverables; 9 post-baseline additions). Classified in [`DOCUMENTATION_SOURCE_INVENTORY.md`](DOCUMENTATION_SOURCE_INVENTORY.md) §3 without rewriting the §2 body; all `KEEP`. Pre-existing debt recorded: §2 preamble says 471 vs summary 475.
+- **Counts corrected:** [`DOCUMENTATION_MAP.md`](../DOCUMENTATION_MAP.md) §4.1 and matrix §2 now read 24 `FEAT-*` (`git ls-files 'docs/features/**/*.md'`) vs 58 `CW-*`; `CW-`↔`FEAT-` mapping still requires an explicit registry row — never inferred by title.
+- **Rejected (smallest-change):** renaming `docs/architecture/ARCHITECTURE.md` (already disambiguated by header+banner with 6 inbound links — rename is higher-risk churn); collapsing `performance/` baselines; merging `docs/planning/` with `docs/plans/` (distinct portfolio vs task layers).
+- **Gates:** `verify-doc-links.mjs` PASS (0 gating failures; 3 non-gating same-file anchor advisories incl. 2 explicit `<a id/name>` anchors the checker does not resolve — tool limitation, not a doc defect). `git diff --check` clean. Full `tsc`/`eslint`/`test:quality` not re-run: no source changed and the 2026-10-12 results stand; recorded as NOT RUN with reason.

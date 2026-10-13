@@ -1,8 +1,9 @@
 <!--
 FILE: docs/features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Institutional Deals Pipeline & Due Diligence Workspaces.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Canonical Level A requirements, observed gaps and conditional PBI-014 workflow planning contract.
+LAST-VERIFIED: 2026-10-13 (source census at 39a7878; documentation validation only, no runtime proof)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-13 (QDR-025): reconciled ten-stage, tenant/checklist/activity policies and conditional plan; PARTIAL maturity retained, architecture Proposed and execution BLOCKED. Corrected unknown-response recovery and checklist exemption wording after review.
 -->
 
 # FEAT-COLL-001 — Institutional Deals Pipeline & Due Diligence Workspaces
@@ -10,16 +11,18 @@ AUTHORITY: High (Product Feature Specification)
 ## Document Control
 - **Status:** `PARTIAL` (Kanban deals board and dossier drawer active in code; team activity stream and stage transition validation missing)
 - **Priority:** `P2` (Primary Multi-Seat Team Tier SaaS Expansion Engine — Wave 3)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (37-section specification; implementation readiness BLOCKED)
 - **Owner:** Principal Product Architect / Senior Frontend Engineer
 - **Product Domain:** Collaboration & Portfolio CRM (`COLL`)
 - **Source Documents:** `SRC-007`, `SRC-010`, `SRC-015`, `SRC-023`, `SRC-026`
-- **Last Reviewed:** 2026-10-07
+- **Last Reviewed:** 2026-10-13
+- **Plan:** [PBI-014 conditional plan](../../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md).
+- **Architecture / policy:** [ADR-005](../../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) **Proposed**; [QDR-019..025](../../engineering/DECISION-RECORDS.md#qdr-019--pbi-014-planning-selection) records approved intent and documentation scope, not architecture acceptance.
 
 ---
 
 ## 1. Executive Summary
-The Institutional Deals Pipeline & Due Diligence Workspaces feature transforms CapeWise from a single-user spatial search tool into a collaborative deal-execution CRM for property development teams, land acquisition directors, and commercial broking agencies. Anchored by an interactive Kanban pipeline board (`src/pages/app/DealsPage.tsx`), it tracks properties across six statutory acquisition stages (Lead, Screening, Statutory Review, Offer / Negotiation, Due Diligence, Closed). It couples every deal record directly to live cadastral parcels, frozen `coctFY2025()` rates math, and instant 1-click Investment Committee (IC) deal memos. Bundled into Team subscriptions (R2,450/month), it drives multi-seat expansion and high SaaS retention.
+The existing Deals board and dossier support a property-acquisition workflow; source inspection does not establish server validation or immutable team activity. PBI-014 plans a trustworthy tenant workflow using the canonical ten stages in `src/types/domain.ts`: lead, qualified, site_analysis, due_diligence, valuation, negotiation, offer, under_contract, closed and lost. The owner approved stage/checklist/visibility intent; the transaction and lifecycle architecture remains Proposed. Rates/PDF behavior is separate existing-feature scope, and commercial packaging and retention remain unvalidated hypotheses.
 
 ---
 
@@ -37,58 +40,46 @@ Property development firms and commercial acquisition syndicates manage multi-mi
 
 ## 4. Jobs To Be Done
 - **JTBD 1:** When our acquisitions team identifies a prospective development erf on the map, I want to convert it into a deal card with one click, so that our entire team can collaborate on due diligence notes and underwriting.
-- **JTBD 2:** When we advance a property through our approval stages, I want the system to enforce statutory checklist criteria (zoning verified, rates cleared, floodline screened) before allowing the deal to move forward.
+- **JTBD 2:** When we advance a property to due diligence or later, I want explicit zoning/rates/title analyst attestations and applicable additional required items to gate entry; attestation does not certify source authenticity or statutory correctness.
 - **JTBD 3:** When we present a candidate transaction to our investment committee, I want to generate a 1-click IC Deal Memo PDF compiling all team notes and frozen statutory underwriting.
 
 ---
 
 ## 5. Business Value
-- **Drives Multi-Seat ARPU:** Primary motivation for upgrading from single-seat Professional (R850/mo) to 3-seat Team (R2,450/mo) or Enterprise plans.
-- **Unassailable Switching Costs:** Once a real estate firm has 15 active development transactions, historical notes, and team files stored inside CapeWise, churn drops to near zero.
-- **Connects Search to Execution:** Elevates CapeWise from an occasional lookup utility to the central operating system for property transactions.
+- **Commercial hypothesis:** shared acquisition workflows may support multi-seat retention/expansion; no price or churn outcome is validated by this plan.
+- **User value:** reliable state and activity let teams follow acquisition work and recover from denied or uncertain writes.
 
 ---
 
 ## 6. Commercial Model
-- **Packaging:**
-  - **Developer / Team Subscription:** `HYPOTHESIS`: **R2,450 / month**, includes 3 team seats, unlimited active deals, shared pipelines, and deal memo exports.
-  - **Additional Team Seats:** R650 / month per extra seat.
-  - **Free / Pro Tiers:** Restricted to max 3 personal deals; team sharing and IC memo export locked.
+Historical packaging proposed R2,450/month for three Team seats, R650 per extra seat and a three-personal-deal limit. These are **HYPOTHESIS (unvalidated)**, not accepted PBI-014 prices or active controls. §20's availability/quota decision, RES-013/RES-017 and commercial research remain open. This documentation assignment implements no paywall or pricing change.
 
 ---
 
 ## 7. Current CapeWise State
-- **Implemented Codebase Assets:**
-  - `src/pages/app/DealsPage.tsx`: Interactive Kanban board rendering columns for deal stages.
-  - `src/components/deals/dossier/DealDossierDrawer.tsx` (300+ lines): Deal detail drawer displaying frozen statutory rates (`coctFY2025()`), zoning, and underwriting assumptions.
-  - `src/components/deals/dossier/DealMemoPDFReport.tsx`: 1-click Investment Committee memo generator.
-- **Current Limitations:**
-  - Lacks real-time Firestore team activity stream (`deals_activity`).
-  - Lacks strict stage-gate validation (users can drag deals to "Closed" without completing due diligence checklists).
-  - Multi-tenant team invitation and seat assignment flows not yet fully wired.
+**Observed at 39a7878; runtime checks NOT RUN:** `DealsPage.tsx:399-408,524-546,678-683,1024` has board/selector/bulk stage paths; `useDeals.ts:106-139,153-238` queries by owner, writes directly, mixes session state, defaults missing tenant and catches write failures. `DealDossierDrawer.tsx:206-259` uses generic checklist patches/stage callbacks; `AddDealDialog.tsx:201-249,286-304` creates timestamp-ID gap items and allows arbitrary creation stages. Rules `firestore.rules:337-342` allow tenant reads and broad owner/admin writes without an activity match. The domain supplies ten stages but no required workflow version. No deals API route was found in the inspected server. Existing PDF and invitation capabilities require their own evidence; this task does not certify them.
 
 ---
 
 ## 8. Gap Analysis
-1. Stage-gate checklist validation engine (`PBI-014`).
-2. Real-time collaborative activity feed and team commenting.
-3. Multi-seat tenant invitation management UI (`ENAB-003`, `FEAT-ADM-002`).
+1. Server-controlled stage/checklist/field commands with truthful error and uncertain-outcome recovery.
+2. Atomic stage/value/assignee activity, replay/version checks and required audit.
+3. Tenant board/feed reads, legacy compatibility, authority/lifecycle decisions and retained dependency/research gates. Comments/invitations are separate feature scope.
 
 ---
 
 ## 9. In Scope
-- Six-stage Kanban board: `Lead`, `Screening`, `Statutory Review`, `Offer`, `Due Diligence`, `Closed`.
-- Deal creation directly from parcel map drawer or Deals page.
-- Direct linking between deal records and cadastral parcel geometries.
-- Frozen statutory underwriting snapshot (locks `coctFY2025()` rates and zoning at time of offer).
-- Team member assignment and shared notes.
-- 1-click Investment Committee Deal Memo PDF export (`DealMemoPDFReport.tsx`).
+- Canonical ten-stage graph: owner adjacent forward/backward moves among active stages; explicit mark-lost from any active stage; under_contract to closed; ordinary terminal moves prohibited; tenant/platform admin reopen to negotiation with trimmed reason length at least 10.
+- Stable mandatory codes `zoning_confirmed`, `rates_evaluated`, `title_deed_inspected`: exactly one verified record each, no waivers/missing/duplicates. Gate due_diligence and later targets including reopen; applicable additional required items also block. Earlier targets and mark-lost bypass this checklist gate only.
+- Immutable activity for stage/value/assignee changes and all existing UI mutation paths. Same-tenant reads; assignment does not confer stage authority. Creation/lifecycle and field permissions use separately accepted ADR-005 choices.
+- Proposed atomic history/activity/receipt/required audit, bounded subscriptions, idempotent recovery and no authenticated local success fallback.
 
 ---
 
 ## 10. Out of Scope
 - Direct integration with banking wire transfer systems for paying escrow deposits.
 - Legal contract signing (deeds transfer contracts signed outside CapeWise).
+- PDF/rates changes, comments, invitation implementation, pricing decisions, legacy transformation, product execution and production operations in this planning assignment.
 
 ---
 
@@ -100,17 +91,22 @@ Property development firms and commercial acquisition syndicates manage multi-mi
 ---
 
 ## 12. Functional Requirements
-- **`FR-FEAT-COLL-001`**: The system shall persist deal records in Firestore `/deals/{dealId}` scoped to `tenantId`.
-- **`FR-FEAT-COLL-002`**: Dragging a deal between Kanban columns shall update `stage` with optimistic UI updates and backend synchronization.
-- **`FR-FEAT-COLL-003`**: Advancing to `Due Diligence` shall require all preliminary checklist items (zoning confirmed, rates evaluated, title deed inspected) to be marked complete.
-- **`FR-FEAT-COLL-004`**: The system shall compile an Investment Committee Deal Memo PDF using `pdf-lib` via `DealMemoPDFReport.tsx`.
-- **`FR-FEAT-COLL-005`**: The system shall append an immutable activity log entry to `/deals/{dealId}/activity` whenever a deal's stage, value, or assigned team member changes.
+- **`FR-COLL-001`** (former `FR-FEAT-COLL-001`): persist deals with verified tenant authority and same-tenant read visibility; no guessed tenant.
+- **`FR-COLL-002`** (former `FR-FEAT-COLL-002`): every stage UI path follows the approved graph and server outcome; optimistic changes reconcile monotonically, confirmed rejection rolls back, unknown outcomes remain pending for reconciliation.
+- **`FR-COLL-003`** (former `FR-FEAT-COLL-003`): gate due diligence/later targets/reopen on the three stable verified zoning/rates/title attestations plus applicable additional required items. No missing/duplicate/pending/waived mandatory pass; earlier targets and mark-lost bypass checklist only.
+- **`FR-COLL-004`** (former `FR-FEAT-COLL-004`): existing Investment Committee Deal Memo requirement remains separate PDF verification scope; no library/rates rewrite authorized here.
+- **`FR-COLL-005`** (former `FR-FEAT-COLL-005`): atomically append immutable server activity for actual stage/value/assignee changes; required privileged audit shares the state transaction.
+- **`FR-COLL-006`**: terminal reopen is tenant/platform-admin only, negotiation target, trimmed reason length at least 10, checklist gate required; assignment alone never grants authority.
+- **`FR-COLL-007`**: actor-bound digest/receipt replay returns the original authorized result without duplicate effects; changed ID reuse and stale new commands fail distinctly.
+- **`FR-COLL-008`**: API and client rules independently prevent cross-tenant access and forged workflow/activity/history; protect create/delete replacement paths.
+- **`FR-COLL-009`**: preserve legacy/history data and reject independent integrity/capacity failures for review; no silent initialization, invented attestations/events or truncation. Missing checklist codes alone do not override approved gate exemptions.
 
 ---
 
 ## 13. Non-Functional Requirements
-- **Concurrency:** Real-time updates between team members must synchronize in < 1,000ms via Firestore snapshot listeners.
-- **Tenant Isolation:** Cross-tenant access strictly blocked by Firestore Security Rules (`TRD-SEC-003`).
+- **Concurrency target:** <1,000ms commit-to-peer-visible in controlled two-session tests; record environment, 30 operations and median/p95. This is not measured production behavior.
+- **Tenant isolation:** client rules and Admin API authorization both require actual denial tests; one cannot prove the other (`TRD-SEC-003`).
+- **Reliability:** atomic required writes, bounded queries, monotonic reconciliation and explicit rejection/unknown-outcome recovery; no unbounded history growth or silent truncation.
 
 ---
 
@@ -122,9 +118,9 @@ flowchart TD
     B --> C[Deal Card Created in 'Lead' Column on DealsPage]
     C --> D[Analyst Assigns Team Member & Inputs Target Offer Price]
     D --> E[Team Reviews DMS 2015 Zoning & coctFY2025 Rates]
-    E --> F[Moves Card to 'Statutory Review']
-    F --> G[Acquisition Director Reviews Due Diligence Checklist]
-    G --> H[Moves Card to 'Offer / Negotiation']
+    E --> F[Adjacent moves through Qualified and Site Analysis]
+    F --> G[Owner supplies required zoning/rates/title attestations]
+    G --> H[Validated Due Diligence then adjacent later stages]
     H --> I[Clicks 'Generate Investment Committee Deal Memo']
     I --> J[DealMemoPDFReport Compiles Multi-Page Executive Summary]
     J --> K[Deal Approved by Investment Committee]
@@ -134,20 +130,20 @@ flowchart TD
 
 ## 15. UX / Screen Requirements
 - **Kanban Board (`DealsPage.tsx`):**
-  - Six columns with drag-and-drop cards.
+  - Ten canonical stage columns with drag-and-drop and a labeled keyboard action alternative.
   - Column headers showing total card count and aggregate deal value (ZAR).
   - Search and filter bar (filter by Suburb, Assigned User, or Deal Value).
 - **Deal Dossier Drawer (`DealDossierDrawer.tsx`):**
   - Property header with thumbnail map snapshot and Surveyor-General Erf #.
   - Underwriting Metrics: Target Purchase Price, Projected Gross Development Value (GDV), Estimated Rates Liability.
   - Due Diligence Checklist with interactive checkboxes.
-  - Team Activity Log tab.
+  - Proposed bounded team activity view; distinguish analyst attestation from authoritative evidence.
 
 ---
 
 ## 16. Data Requirements
 - Firestore `/deals/{dealId}`: Core deal attributes.
-- Firestore `/deals/{dealId}/activity`: Append-only audit stream.
+- Proposed Firestore `/deals/{dealId}/activity`: immutable workflow stream, distinct from the existing privileged audit collections; state/activity/receipt/required audit couple in a transaction.
 
 ---
 
@@ -214,11 +210,12 @@ The plan's types define command/event/receipt interfaces once. Existing `value`,
 - **Empty Column:** Displays dashed drop target: "Drag deals here or click + to add."
 - **Loading:** stable board/feed skeleton, pending state tied to command ID.
 - **Success:** show only after persisted result; replay must not add duplicate success events.
-- **Error:** undo optimistic move and keep the last persisted record; expose safe actionable message.
+- **Confirmed rejection:** undo optimistic move using the newest persisted record; expose a safe actionable message.
+- **Outcome unknown:** after a lost/timeout/disconnected response, retain the same command ID/payload and reconcile by authorized replay/refresh. Do not announce definitive success/failure or overwrite a newer record from an old snapshot.
 - **Unauthorized/Forbidden:** sign-in or permission message; disable unavailable actions without treating the UI as enforcement.
 - **Offline/Slow network:** disclose unavailable persistence and pending request; no authenticated session-storage success fallback.
 - **Retry:** retry the same command ID only for the same intent; conflict refresh requires a new explicit command.
-- **Partial failure:** show every bulk outcome; retain successful results and roll back failed rows.
+- **Partial failure:** show confirmed successes, confirmed rejections and unknown outcomes separately; retain accepted rows, roll back rejected rows and safely reconcile unknown rows with their original command IDs.
 - **Legacy review:** display blocked data without guessed tenant, manufactured checklist completion or fake history.
 
 ---
@@ -252,14 +249,14 @@ The plan's types define command/event/receipt interfaces once. Existing `value`,
 |---|---|
 | AC-014-01 | GIVEN an authorized owner and a current version, WHEN an allowed ordinary transition occurs, THEN exactly one deal/version/history/activity change persists. |
 | AC-014-02 | GIVEN any client role, WHEN it forges protected fields or activity, THEN rules deny it; an API cross-tenant/non-owner attempt also fails without mutation. |
-| AC-014-03 | GIVEN a target at due diligence or later, WHEN any mandatory/applicable requirement is missing, duplicate, pending or waived, THEN the command is blocked; all verified requirements allow an otherwise authorized transition. |
+| AC-014-03 | GIVEN a target at due diligence or later, WHEN any mandatory/applicable requirement is missing, duplicate, pending or waived, THEN the command is blocked; all verified requirements allow an otherwise authorized transition. Missing mandatory codes alone do not block an otherwise authorized mark-lost or earlier-target move. |
 | AC-014-04 | GIVEN a terminal deal, WHEN a same-tenant admin reopens with a trimmed reason of at least 10 characters and all applicable attestations, THEN it enters negotiation and required audit persists; ordinary terminal moves fail. |
-| AC-014-05 | GIVEN competing current-version commands or a repeated command ID, WHEN executed, THEN only one competing update wins, identical replay returns its stored result, and changed-content reuse fails. |
+| AC-014-05 | GIVEN competing current-version commands or a repeated command ID, WHEN executed, THEN only one competing update wins, identical currently authorized replay returns its stored result and changed-content reuse fails. A committed reopen replay succeeds without re-running terminal-state eligibility. |
 | AC-014-06 | GIVEN value/assignee changes, WHEN an authorized command succeeds, THEN immutable activity reflects exactly the committed change; invalid membership/value or mandatory audit failure leaves no partial state. |
-| AC-014-07 | GIVEN a mixed-success bulk action or unavailable persistence, WHEN the UI receives results, THEN each failed item rolls back and never produces a success toast/local authoritative fallback. |
+| AC-014-07 | GIVEN mixed bulk outcomes or a committed transaction whose response is lost, WHEN transport fails, THEN confirmed successes/rejections/unknowns stay distinct; confirmed rejected items roll back, unknown items retain the original command ID and reconcile without duplicate effects or false definitive failure/success. |
 | AC-014-08 | GIVEN two authenticated users in one tenant, WHEN a change commits, THEN bounded listeners converge and show the event once; a different tenant cannot read either record or event. |
 | AC-014-09 | GIVEN a keyboard user, WHEN moving/reopening or recovering from denial, THEN labeled controls, focus and announcements remain usable. |
-| AC-014-10 | GIVEN legacy ambiguity or history capacity exhaustion, WHEN a mutation is attempted, THEN review/capacity failure preserves history and never invents prior events. |
+| AC-014-10 | GIVEN independently blocking legacy tenant/owner/version/history ambiguity or history capacity exhaustion, WHEN a mutation is attempted, THEN review/capacity failure preserves history and never invents prior events. Missing checklist codes use AC-014-03's target gate and exemptions. |
 
 FR-004 memo acceptance remains separate existing-feature verification; PBI-014 is not permission to alter rates or PDF behavior.
 
