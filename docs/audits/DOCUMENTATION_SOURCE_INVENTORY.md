@@ -1,13 +1,13 @@
 <!--
 FILE: docs/audits/DOCUMENTATION_SOURCE_INVENTORY.md
-PURPOSE: Comprehensive documentation source inventory and classification covering all 475 repository documentation files, preserving the v0.2 baseline audit and providing structured domain accounting.
-LAST-VERIFIED: 2026-10-12
+PURPOSE: Comprehensive documentation source inventory and classification covering the repository documentation set (475 baselined 2026-10-12; 483 tracked under docs/ at 2026-10-13 — see §3 addendum), preserving the v0.2 baseline audit and providing structured domain accounting.
+LAST-VERIFIED: 2026-10-13 (addendum: 16 unlisted files classified; body re-tabulation deferred — see §3)
 AUTHORITY: High (Documentation Governance and Audit Inventory)
 -->
 
 # Documentation Source Inventory & Repository Classification
 
-This document accounts for every Markdown document across the CapeWise repository. It preserves the baseline v0.2 source import accounting in Section 1 and provides a full-corpus classification across all 475 discovered documentation files organized by functional domain in Section 2 (updated `2026-10-12` to include `AGENT_TASK_PROTOCOL.md`, `FEAT-ADM-002`, and the two `2026-10-12` implementation plans, plus `ADR-001`/`ADR-002` promotion to `ACTIVE_AUTHORITATIVE`).
+This document accounts for the repository documentation set. It preserves the baseline v0.2 source import accounting in Section 1 and the full-corpus classification across 475 discovered documentation files organized by functional domain in Section 2 (updated `2026-10-12` to include `AGENT_TASK_PROTOCOL.md`, `FEAT-ADM-002`, and the two `2026-10-12` implementation plans, plus `ADR-001`/`ADR-002` promotion to `ACTIVE_AUTHORITATIVE`). Section 3 (`2026-10-13` addendum) classifies 16 tracked `docs/` files with no inventory row; the §2 body is unchanged pending a full re-tabulation.
 
 ## Summary Classification Statistics
 
@@ -18,7 +18,7 @@ This document accounts for every Markdown document across the CapeWise repositor
 | `HISTORICAL` | 145 | Preserved sprint audits, historical swarms, legacy ADRs, and migration logs |
 | `PROPOSED` | 5 | Proposed ADRs (`ADR-000`, `ADR-003`, `ADR-004`) and initial feature briefs awaiting approval |
 | `SUPERSEDED` | 2 | Confirmed redundant copies archived to maintain single sources of truth |
-| **Total Discovered** | **475** | Full repository Markdown documentation set |
+| **Total Discovered (baseline)** | **475** | Full documentation set at `2026-10-12`; `2026-10-13`: 483 tracked under `docs/` — see §3 addendum (16 unlisted files; §2 body not yet re-tabulated) |
 
 | Recommended Action | Count | Rationale |
 |---|---|---|
@@ -638,3 +638,30 @@ The tables below detail all 471 repository Markdown documentation files, organiz
 | [`docs/engineering/archive/2026-10-02-instruction-refactor/spatial-and-projections.pre-refactor-rules.md`](../engineering/archive/2026-10-02-instruction-refactor/spatial-and-projections.pre-refactor-rules.md) | --- description: EPSG invariants for CapeWise spatial interchange, ren | Historical | `HISTORICAL` | — | — | server.ts, src/agent-core/tools/arcGisQuery.ts | `KEEP` | Preserved in archive for auditability and institutional memory |
 | [`docs/engineering/archive/2026-10-02-instruction-refactor/tenancy-and-authorization.pre-refactor-rules.md`](../engineering/archive/2026-10-02-instruction-refactor/tenancy-and-authorization.pre-refactor-rules.md) | --- description: Three-tier role model, firestore.rules tenant confine | Historical | `HISTORICAL` | — | — | firestore.rules, server.ts | `KEEP` | Preserved in archive for auditability and institutional memory |
 | [`docs/engineering/archive/2026-10-02-instruction-refactor/testing.pre-refactor-rules.md`](../engineering/archive/2026-10-02-instruction-refactor/testing.pre-refactor-rules.md) | --- paths:   - "test*.js"   - "test*.ts"   - "scripts/**"   - "e2e/**" | Historical | `HISTORICAL` | — | — | — | `KEEP` | Preserved in archive for auditability and institutional memory |
+
+---
+
+## 3. Addendum 2026-10-13 — files tracked under `docs/` with no §2 row
+
+Method: `git ls-files 'docs/*.md' 'docs/**/*.md'` → 483 tracked (clean tree, branch `docs/pbi-014-queue-traceability-sync`, HEAD `c198726`); exact-path grep against this file → 16 files with no row. None is renamed or deleted (`--diff-filter=D/R` since `2026-10-12` is empty for `docs/`). Recommended action for all 16 is `KEEP`; 7 pre-date the inventory baseline (coverage gap, not new drift) and 9 were added in the PBI-014 / landing / archive cycle after `2026-10-12`.
+
+| Path | Purpose | Lifecycle | Related IDs | Code evidence | Rationale |
+|---|---|---|---|---|---|
+| [`docs/AGENTS.md`](../AGENTS.md) | `docs/` subsystem scoped instructions (pre-existing gap) | `ACTIVE_SUPPORTING` | §20 registry | `AGENTS.md` §20.3 | Compress-only adapter; governed by root handbook |
+| [`docs/planning/AGENTS.md`](../planning/AGENTS.md) | Planning-suite scoped instructions (pre-existing gap) | `ACTIVE_SUPPORTING` | 16-doc suite | `planning/00-PLANNING-INDEX.md` | Suite-local conventions only |
+| [`docs/engineering/DECISION-RECORDS.md`](../engineering/DECISION-RECORDS.md) | `QDR-*` interview decision register (pre-existing gap) | `ACTIVE_AUTHORITATIVE` | QDR-019..025 | `engineering/INTERACTIVE_DECISION_PROTOCOL.md` | Not an ADR substitute (map §3) |
+| [`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`](../engineering/INTERACTIVE_DECISION_PROTOCOL.md) | Requirements interview protocol (pre-existing gap) | `ACTIVE_AUTHORITATIVE` | Tier 0/1/2 | `AGENTS.md` §11 | Interview owner per §19.14 duty 2 |
+| [`docs/engineering/SECURITY_AND_GIT_GATES.md`](../engineering/SECURITY_AND_GIT_GATES.md) | Gitleaks/compliance/PR safety (pre-existing gap) | `ACTIVE_AUTHORITATIVE` | — | `.githooks/`, `ci.yml` | Gate owner per §11 |
+| [`docs/audits/DOCUMENTATION_CLEANUP_REPORT.md`](DOCUMENTATION_CLEANUP_REPORT.md) | Refactoring report (pre-existing gap) | `ACTIVE_SUPPORTING` | DOC-001 | link/spec/script gates | Deliverable D of the reconciliation task |
+| [`docs/audits/DOCUMENTATION_RECONCILIATION_MATRIX.md`](DOCUMENTATION_RECONCILIATION_MATRIX.md) | Row-per-item reconciliation record (pre-existing gap) | `ACTIVE_SUPPORTING` | — | — | Deliverable C of the reconciliation task |
+| [`docs/decisions/ADR-005-deal-workflow-and-activity-atomicity.md`](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) | Deal workflow atomicity (added post-baseline, `Proposed`) | `PROPOSED` | PBI-014 | `server.ts` deals paths | Never cite as approved (map §4.2) |
+| [`docs/features/collaboration/FEAT-COLL-001-deals-pipeline-stage-validation.md`](../features/collaboration/FEAT-COLL-001-deals-pipeline-stage-validation.md) | Superseded PBI-014 brief → pointer to canonical spec (added post-baseline) | `SUPERSEDED` | PBI-014, FEAT-COLL-001 | `src/pages/app/DealsPage.tsx` | Historical body retained under supersession record; same-ID coexistence is deliberate, not a renumber case |
+| [`docs/plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md`](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) | Conditional PBI-014 implementation plan (added post-baseline) | `ACTIVE_SUPPORTING` | PBI-014, IMP-016 | Task 0 gates open | Implementation `BLOCKED`; plan is documentation-only acceptance |
+| [`docs/ui-ux/landing-transformation/00-DISCOVERY.md`](../ui-ux/landing-transformation/00-DISCOVERY.md) | Landing evidence record (added post-baseline) | `ACTIVE_SUPPORTING` | — | deployed-origin baseline | Numbers are build-dated; must not be cited as current |
+| [`docs/ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md`](../ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md) | Landing directions + plan (added post-baseline) | `ACTIVE_SUPPORTING` | LPD-005 | `src/index.css:377,384` | Owns landing scope/copy/design approval |
+| [`docs/ui-ux/landing-transformation/02-VERIFICATION.md`](../ui-ux/landing-transformation/02-VERIFICATION.md) | Landing verification log (added post-baseline) | `ACTIVE_SUPPORTING` | — | commands + exit statuses | No claim rests on inspection alone |
+| [`docs/ui-ux/landing-transformation/03-HANDOVER.md`](../ui-ux/landing-transformation/03-HANDOVER.md) | Landing workstream handover (added post-baseline) | `ACTIVE_SUPPORTING` | — | — | Maintenance invariants without re-introducing defects |
+| [`docs/archive/historical-audits/24-hour-architectural-security-audit-report.md`](../archive/historical-audits/24-hour-architectural-security-audit-report.md) | Archived superseded audit draft (added post-baseline) | `HISTORICAL` | SEC-001, AUD-001 | — | Archive copy of the tombstoned `docs/security/` draft |
+| [`docs/archive/historical-audits/stale-root-docs/gods-eye-view-provider-registry.md`](../archive/historical-audits/stale-root-docs/gods-eye-view-provider-registry.md) | Archived duplicate registry (added post-baseline) | `HISTORICAL` | FEAT-DATA-001, GEV-001 | — | Archive copy of the tombstoned root duplicate |
+
+Known debt (not changed here): §2 says "471 files" in its COLLECTION-2 preamble while the summary table says 475 — a pre-existing 4-file discrepancy that predates this addendum; resolving it requires the full re-tabulation deferred above. Scope note: "475" never equalled repo-wide Markdown (881 tracked `*.md` repo-wide at `2026-10-13`, dominated by vendored `.agents/skills/` content excluded from documentation gating) — this inventory covers the curated `docs/` (+ v0.2 root) set.

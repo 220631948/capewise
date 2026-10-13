@@ -1,9 +1,10 @@
 <!--
 FILE: docs/audits/DOCUMENTATION_RECONCILIATION_MATRIX.md
-PURPOSE: Row-per-item record of documentation reconciliation decisions made during the 2026-10-09 and 2026-10-12 documentation
-         refactoring and reconciliation passes — what was changed, what was archived, redirected, or retained.
-LAST-VERIFIED: 2026-10-12
-CHANGE NOTES: Comprehensive update documenting all duplicate resolutions, architectural disambiguations,
+PURPOSE: Row-per-item record of documentation reconciliation decisions made during the 2026-10-09, 2026-10-12 and 2026-10-13 documentation
+refactoring and reconciliation passes — what was changed, what was archived, redirected, or retained.
+LAST-VERIFIED: 2026-10-13
+CHANGE NOTES: 2026-10-13 addendum (§1 PBI-014 rows, FEAT-* recount 23→24); body otherwise unchanged.
+              2026-10-12: comprehensive update documenting all duplicate resolutions, architectural disambiguations,
               traceability cross-links, capability updates, link/anchor repairs, governance synchronization,
               and 2026-10-12 post-implementation synchronization (PBI-001/PBI-018/PBI-019, SPEC-UPDATE-014, DOC-004).
 -->
@@ -35,6 +36,9 @@ Statuses follow [`../AGENT_DOCUMENTATION_RULES.md`](../AGENT_DOCUMENTATION_RULES
 | `docs/audits/DOCUMENTATION_SOURCE_INVENTORY.md` | same | **UPDATE (link targets & catalog)** | 471 Markdown link targets were authored relative to repo root rather than `docs/audits/`, producing 471 broken links. Updated paths to resolve correctly; cataloged all 475 files across 17 domains (including `2026-10-12` additions). | `DOC-001` | `verify-doc-links.mjs` before: 471 broken; after: 0 broken | All 475 inventory rows link to valid target files | **VERIFIED** |
 | `docs/AGENT_DOCUMENTATION_RULES.md` | same | **UPDATE (governance policy)** | Missing explicit 14-duty documentation governance policy and definition of done validation scripts. Added §Documentation Source-of-Truth and Maintenance Policy. | `GOV-001` | Cross-links `docs/DOCUMENTATION_MAP.md` and mandates `verify-doc-links.mjs` in DoD | Synchronized with `AGENTS.md` §19.14 | **VERIFIED** |
 | `AGENTS.md` (§19.3, §19.14, §15) | same | **UPDATE** | Wired `docs/DOCUMENTATION_MAP.md` into primary routing instructions; added 14-rule documentation governance contract to §19.14; dated §15 manifest refresh. | `GOV-001` | Primary agent routing instructions | Cross-referenced across all agent adapters | **VERIFIED** |
+| `docs/features/collaboration/FEAT-COLL-001-deals-pipeline-stage-validation.md` | same (supersession pointer) | **UPDATE (supersede-in-place)** | Owner-approved remediation of the PBI-014 brief: historical body retained under a supersession record; current authority redirected to canonical [`FEAT-COLL-001-deals-pipeline-crm.md`](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md) and the conditional plan. Same-ID coexistence is deliberate — not a renumber case. | `FEAT-COLL-001`, `PBI-014`, `PRD-FR-012`, `FLOW-008`, `DB-ENT-016` | `src/pages/app/DealsPage.tsx`, `src/types/domain.ts` (`DEAL_STAGES_ORDERED`) | Traceability §8, spec register `SPEC-UPDATE-015`, queue §1.D | **VERIFIED** |
+| *(did not exist)* | [`../decisions/ADR-005-deal-workflow-and-activity-atomicity.md`](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) | **ADD (Proposed)** | New architectural proposal for deal/activity atomicity from the PBI-014 package (QDR-019..025). Registered as `Proposed`; must never be cited as approved. | `PBI-014`, `ADR-005` | `docs/engineering/DECISION-RECORDS.md` (QDR-019..025) | Cited by full path only (map §4.2) | **VERIFIED** |
+| *(did not exist)* | [`../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md`](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) | **ADD (conditional plan)** | Task-level TDD plan for PBI-014 with open Task 0 gates; implementation stays `BLOCKED`. Documentation-only acceptance. | `PBI-014`, `IMP-016` | Plan Task 0 gates | Linked from queue §1.D, traceability §8, `SPEC-UPDATE-015` | **VERIFIED** |
 | `CLAUDE.md`, `GEMINI.md`, `README.md`, `docs/README.md` | same | **UPDATE (hub references)** | Added `docs/DOCUMENTATION_MAP.md` to mandatory onboarding and documentation navigation tables. | — | Top-level entry points for humans and AI agents | Prominently displayed in Core reading lists | **VERIFIED** |
 
 ---
@@ -43,7 +47,7 @@ Statuses follow [`../AGENT_DOCUMENTATION_RULES.md`](../AGENT_DOCUMENTATION_RULES
 
 | Item | Apparent Conflict | Why Retained As-Is | Owner Action Needed |
 |---|---|---|---|
-| `docs/features/` (`FEAT-*`, 23 files) vs `docs/product/features/` (`CW-*`, 58 files) | Two feature families with overlapping domains | Different layers of abstraction: `docs/product/features/` contains high-level product definitions and business capabilities, while `docs/features/` contains granular Level A (37-section), Level B, and Level C engineering specifications. Merging would destroy technical depth. | Maintain crosswalk in `docs/product/feature-registry.md`. |
+| `docs/features/` (`FEAT-*`, 24 files) vs `docs/product/features/` (`CW-*`, 58 files) | Two feature families with overlapping domains | Different layers of abstraction: `docs/product/features/` contains high-level product definitions and business capabilities, while `docs/features/` contains granular Level A (37-section), Level B, and Level C engineering specifications. Merging would destroy technical depth. | Maintain crosswalk in `docs/product/feature-registry.md`. |
 | Three colliding `ADR-` sequences (`docs/decisions/ADR/`, `docs/product/decisions/`, `docs/decisions/ADR-00*.md`) | Colliding numbers (e.g. `ADR-0001` and `ADR-0004` mean different things) | Historical records and distinct sequences. Renumbering would break inbound code citations and git history. The system contract mandates citing ADRs by full path (`AGENTS.md` §19.7). | Keep indexed by their respective directory READMEs. |
 | `ADR-0001` vs `ADR-0016` in `docs/product/decisions/` | Same subject (feature registry governance), different statuses | `ADR-0001` is `IMPLEMENTED`; `ADR-0016` is `PROPOSED`. Both records represent legitimate historical progression. | Product Architecture Lead can formally supersede `ADR-0001` in a future governance review. |
 | Supplied v0.2 root files (`REPOSITORY_AUDIT.md`, `TRACEABILITY.md`, `ROADMAP.md`, `BACKLOG.md`) | Overlap with `docs/audits/` and `docs/planning/` | They represent the approved requirements and proposal baseline (v0.2). Per `AGENTS.md` §19.4, historical requirements are preserved and not silently overwritten. | Keep as baseline requirements reference. |
