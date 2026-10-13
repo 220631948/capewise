@@ -2,8 +2,9 @@
 FILE: docs/engineering/DECISION-RECORDS.md
 PURPOSE: Tracked register of Tier 2 decisions settled through the Interactive Decision Protocol (QDR- family).
 CANONICAL-FOR: Interview-derived decisions and their approval state. Not an ADR substitute.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-13 (PBI-014 interview and documentation approval)
 CHANGE NOTES:
+  - 2026-10-13: appended QDR-019..025 for PBI-014; policy approval and 16-file documentation approval do not accept Proposed ADR-005 or authorize implementation.
   - 2026-10-09: created. QDR- chosen because DEC- is already occupied by docs/planning/11-RISK-ASSUMPTION-DECISION-REGISTER.md.
     Rows QDR-001..QDR-014 were captured live during the instruction-system interview; where the operator overrode the agent
     recommendation, the override is recorded as such rather than rewritten to look agreed.
