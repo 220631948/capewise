@@ -98,7 +98,8 @@ document with no owner silently creates a second authority, which is the defect 
 `product/features/` holds product feature **definitions** keyed to [`product/feature-registry.md`](product/feature-registry.md);
 `features/` holds **engineering** specifications (`FEAT-*`, the Level A/B/C specs the handbook places in the canonical
 layer at §2/§3). Counted 2026-10-09 with `git ls-files 'docs/features/**/*.md' | wc -l` → 22 and
-`git ls-files 'docs/product/features/*' | wc -l` → 58.
+`git ls-files 'docs/product/features/*' | wc -l` → 58; recounted 2026-10-13 → 24 and 58
+(`FEAT-ADM-002` + superseded `FEAT-COLL-001` stage-validation brief; top-level `COM-01`/`REV-01` excluded from the `**` glob).
 **Rule:** never merge them on filename similarity, and never infer a `CW-` ↔ `FEAT-` identity without an explicit
 mapping row in the registry. A broad product feature and a narrow engineering spec can legitimately coexist.
 
