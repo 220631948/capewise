@@ -2,7 +2,7 @@
 FILE: docs/plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md
 PURPOSE: Conditional, evidence-backed TDD handoff for PBI-014; future code steps are blocked by explicit architectural/dependency gates.
 LAST-VERIFIED: 2026-10-13 (source inspection at 39a7878 and scoped documentation approval; runtime tests NOT RUN)
-CHANGE NOTES: 2026-10-13: created after QDR-019..025; no implementation, migration, deployment or Git mutation authorized.
+CHANGE NOTES: 2026-10-13: created after QDR-019..025; clarified checklist exemptions, replay authority and unknown-response recovery after critical review. No implementation, migration, deployment or Git mutation authorized.
 -->
 
 # PBI-014 Deals Stage Validation and Team Activity Implementation Plan
@@ -65,6 +65,7 @@ Line references describe the inspected baseline; re-resolve after any code edit.
 
 - [ ] Inspect current Git/target state and applicable instructions; preserve concurrent work. Do not fetch, stash, switch branches, commit or push under documentation approval.
 - [ ] Obtain explicit acceptance/disposition for every ADR-005 open gate: field permissions, required-item lifecycle, membership authority/race semantics, archive behavior, legacy version policy and capacity constants. Recommendation: owner/admin value/assignment and metadata, owner-only attestation including terminal records, no client hard-delete, no automatic legacy initialization. These recommendations are not accepted policies.
+- [ ] Decide whether supplemental requirements apply cumulatively through later stages or only at their exact target, and who may add/remove/reclassify them. Record the accepted applicability/authority matrix before Task 1; mandatory-code and gate-exemption decisions already approved in QDR-023/024 remain binding.
 - [ ] Record retain/narrow/remove disposition for IMP-012 with source evidence; no implicit removal based on the hook alone.
 - [ ] Resolve commercial availability/quota policy and RES-013/RES-017/MS-08 disposition. A bounded technical implementation may proceed only if the owner explicitly separates/authorizes that scope and records the gate disposition; this plan makes no waiver.
 - [ ] Obtain separate implementation authorization, current DoR evidence and permitted test/emulator/browser/operational scope. Confirm Node 22 and installed dependencies before selecting runtime commands.
@@ -96,7 +97,7 @@ import type { AuditLogEntry } from '../audit/AuditLogService';
 export type Role = 'standard_user' | 'tenant_admin' | 'super_admin';
 export type Actor = { uid: string; tenantId: string | null; role: Role };
 export type Requirement = UnderwritingChecklistItem & {
-  requirementCode: string; verifiedByUid?: string;
+  requirementCode?: string; verifiedByUid?: string;
 };
 export type WorkflowDeal = DealRecord & { tenantId: string; workflowVersion: number; archived?: boolean };
 export type Snapshot = { deal: WorkflowDeal; requirements: Requirement[] };
@@ -139,6 +140,8 @@ export class WorkflowError extends Error {
 
 `Snapshot.requirements` is a normalized view of the existing `evidenceDossier.dueDiligenceChecklist`, not a second persisted checklist. Creation is a separate create-with-receipt transaction because existing-record commands require a loaded deal. Required audit is present for reopen/platform commands; omission in a computed mutation is an error, not an optional shortcut.
 
+`Requirement.requirementCode` is optional only to represent uncoded legacy items honestly. New mandatory items require stable codes; an uncoded legacy item cannot satisfy a mandatory attestation or receive an invented code. Missing/duplicate checklist codes are evaluated by the target gate, not rejected universally by the decoder.
+
 ## Task 1: Encode the graph and required attestations
 
 **Files:** create types.ts and dealWorkflowPolicy.ts; create scripts/pbi014.policy.test.ts. **Consumes:** canonical DealStage/DealRecord and accepted policy. **Produces:** `assertOperationAuthority(deal, actor, kind)`, `assertStageAllowed(snapshot, actor, command): void`.
@@ -175,6 +178,8 @@ test('same-tenant admin reopening a peer still needs all attestations', () => {
 
 - [ ] **Run RED:** `npx tsx --test scripts/pbi014.policy.test.ts`. Expected first failure is missing policy module/export, then assertions exposing the absent gate; an infrastructure error is not RED proof.
 - [ ] **Implement the pure policy** using an active-stage list that excludes both terminal values:
+
+The supplemental `requiredRank <= target` condition below illustrates the proposed cumulative option. Task 0 must accept that option or replace it with the accepted exact-target matrix before implementation; this example does not decide supplemental lifecycle authority.
 
 ```typescript
 import { isDealStage } from '../../types/domain';
@@ -228,6 +233,7 @@ export function assertStageAllowed(state: Snapshot, actor: Actor, command: Stage
 ```
 
 - [ ] **Run GREEN** with the same command; add duplicate/waived/pending/custom-required cases, all 100 pairs, close, same-stage rejection, ordinary peer-admin denial, standard-user reopen denial, reason whitespace/9/10 boundaries, cross-tenant and malformed legacy stage. Do not derive expected edges with the implementation's rank helper.
+- [ ] Verify that the same independently valid record with missing mandatory codes permits owner mark-lost and an adjacent target below due diligence, but blocks advancement to a gated target and terminal reopen. Repeat through the actual store in Task 3 to catch decoder-level overblocking.
 - [ ] **Review boundary:** this policy has no I/O and no copies of rates math. Required-item metadata is server-managed; a UI patch cannot remove/retag it to make the function return success.
 
 ## Task 2: Couple command outcome, replay and mutation
@@ -314,6 +320,8 @@ export class DealWorkflowService {
 
 Only schema-validated JSON enters canonical(); strings/arrays/finite numbers are bounded by Task 4, and assignments are normalized to a sorted unique UID set before digesting. The command ID itself must be a validated safe document ID. Replays return a stored result, not a newly constructed event.
 
+Pre-receipt stage authorization checks the actor's current tenant/owner/admin permission for the requested subaction. It does not re-run terminal eligibility, checklist eligibility or the old expected-version comparison. Test a committed reopen replay while the deal is already in negotiation: the same currently authorized actor receives the stored result, with one event/history/audit entry. Revocation can deny receipt access without proving that an earlier unconfirmed attempt did not commit.
+
 - [ ] **Implement mutation construction** inside DealWorkflowService.ts with `buildMutation(state, actor, command, now, digest, auditBuilder): Mutation`: use Task 1's stage validation; stage patch appends `{ stage: toStage, enteredAt: now, commandId }`, sets stage/updatedAt/version/lastActivity/activityCount; edits emit a Change for each actual accepted value/assignee change; attestations replace one coded item in the existing dossier array, using server UID/time for verified and removing old verification attribution when pending; archive sets archived=true and appends an archive event. No arbitrary raw patch spread is permitted. No-op commands return `NO_CHANGE` without an event.
 
 ```typescript
@@ -387,7 +395,7 @@ return db.runTransaction(async native => body({
 }));
 ```
 
-`decodeSnapshot(data, id): Snapshot` rejects missing document, missing/empty tenant, unknown canonical stage, unsafe/nonnegative-integer version failures, malformed history or ambiguous requirements. It extracts `evidenceDossier.dueDiligenceChecklist` without matching display titles or normalizing unknown stages to lead. `membershipRef`/`decodeMembership` use only the accepted authority from Task 0; if it requires Auth verification, that external work occurs before the transaction and its race limitation must be explicitly resolved. Do not write a users-profile guess while this gate is open. `auditRef` maps existing `scope` to `/tenants/{tenantId}/auditLogs/{id}` or `/__platform__/superadmin/auditLogs/{id}`, not a new audit collection.
+`decodeSnapshot(data, id): Snapshot` rejects missing document, missing/empty authoritative tenant or owner, unknown canonical stage, unsafe/nonnegative-integer version failures, malformed history or independently unsafe payload structure. It extracts `evidenceDossier.dueDiligenceChecklist` without matching display titles or normalizing unknown stages to lead. An absent checklist becomes an empty normalized view only; missing/duplicate codes and absent attestations remain visible to Task 1's target-specific gate without fabricated or persisted backfills. They do not independently reject mark-lost or a permitted earlier-target move. `membershipRef`/`decodeMembership` use only the accepted authority from Task 0; if it requires Auth verification, that external work occurs before the transaction and its race limitation must be explicitly resolved. Do not write a users-profile guess while this gate is open. `auditRef` maps existing `scope` to `/tenants/{tenantId}/auditLogs/{id}` or `/__platform__/superadmin/auditLogs/{id}`, not a new audit collection.
 
 - [ ] **Extract audit construction without weakening existing behavior:** reuse `redactAuditMetadata`, `hashIpAddress`, AuditLogInput/Entry and scope validation; add a deterministic action-compatible event input for workflow commands if accepted. The service's required path uses the pure builder plus transaction create; never call logEvent's catch-and-return path. Existing non-workflow callers retain their contract and regression tests.
 - [ ] **Run GREEN:** actual emulator reads prove unchanged state on all failure cases; retry records contain one event/receipt/audit and history entry. Run existing `scripts/pbi018.audit_logging.test.ts` only under separately authorized test scope; a passing in-memory suite is not emulator authorization evidence.
@@ -428,11 +436,13 @@ app.post('/api/deals/:id/stage', requireAuth(), async (req, res) => {
 });
 ```
 
-`parseStageBody(value): StageCommand`, `parseDealId(value): string`, `actorFromVerifiedIdentity(identity): Actor` and `sendWorkflowError(res,error): void` are adapter functions in dealCommandSchema.ts/server.ts. Error response is `{ code, message, traceId? }`; safe messages map codes to user recovery, unknown errors return `STORE_UNAVAILABLE`/503 without stacks. Request body never supplies actor or tenant authority. Set bounded request deadlines and disable automatic retry with a different command ID.
+`parseStageBody(value): StageCommand`, `parseDealId(value): string`, `actorFromVerifiedIdentity(identity): Actor` and `sendWorkflowError(res,error): void` are adapter functions in dealCommandSchema.ts/server.ts. Error response is `{ code, message, outcome: 'rejected' | 'unknown', traceId? }`; safe messages map codes to user recovery, unknown errors return `STORE_UNAVAILABLE`/503 without stacks. Mark rejection only when the handler/store confirms this attempt did not commit; a deadline, disconnected response or uncertain commit acknowledgement yields outcome unknown. HTTP status alone is not commit evidence. Request body never supplies actor or tenant authority. Set bounded request deadlines and disable automatic retry with a different command ID.
 
 Create route accepts allowlisted canonical deal/dossier fields, forces `lead`, owner/tenant/version 0 and pending mandatory requirements, ignores no supplied privileged fields (reject them), and creates a nonexisting deal plus creation receipt/activity atomically. Client verification status never becomes server-attested creation metadata. Any create quota must be the separately accepted atomic deal quota, not export usage. Archive is proposed instead of hard delete and must be accepted before exposing that route.
 
 Bulk route accepts at most 25 `{ dealId, command }` items, unique deal IDs, stage commands only. Pre-validate request shape/authentication; execute per-deal transactions with a bounded worker pool (proposed concurrency 5), collect each result/error in request order, and return 200 with explicit per-item outcomes. No fire-and-forget forEach or count-as-success before await. A failed deal never rolls back a different committed deal.
+
+Use distinct per-item outcomes `accepted`, `rejected` and `unknown`. If the batch response itself is lost, unacknowledged items remain unknown even if the server committed some of them. Preserve each original command ID/payload for authorized replay; a later access denial must not be presented as proof that the original attempt failed.
 
 - [ ] **Write and run actual client-rules tests** using `@firebase/rules-unit-testing` only if installed or separately approved. SDK/schema imports are part of the future test file:
 
@@ -465,28 +475,38 @@ test('denied adjacent gate rolls back and never announces success', async ({ pag
 });
 ```
 
-These labels/test IDs are proposed accessibility/test contracts to add to existing controls, not selectors claimed to exist. Seed a site-analysis synthetic deal missing title attestation, and confirm that the server/rules rejection path is real. Test network-failure handling separately with response failure interception.
+These labels/test IDs are proposed accessibility/test contracts to add to existing controls, not selectors claimed to exist. Seed a site-analysis synthetic deal missing title attestation, and confirm that the server/rules rejection path is real. Separately test a real successful command whose response is dropped after commit: the client shows reconciliation pending, replays the same command ID/payload, obtains the stored receipt result and observes exactly one version/history/activity/audit change. Include mixed bulk and later permission revocation; a generic pre-request network failure alone does not prove the after-commit case.
 
 - [ ] **Run RED:** `npx playwright test e2e-verification/pbi014.deals-workflow.spec.ts` under approved harness/config; missing login/emulator is BLOCKED.
-- [ ] **Implement the shared command client** in useDeals.ts; create one ID per user intent, preserve it across transport retries, retain persisted record for rollback, propagate failures, and let only one UI layer produce a success toast:
+- [ ] **Implement the shared command client** in useDeals.ts; create one ID per user intent, preserve it across transport retries, retain persisted record for confirmed-rejection rollback, propagate typed outcomes, and let only one UI layer produce a success toast:
 
 ```typescript
 const commandId = crypto.randomUUID();
 const before = currentDeal;
+const command = { commandId, expectedVersion: before.workflowVersion,
+  kind: 'stage' as const, action: 'move' as const, toStage };
 setPending(commandId, true);
 applyOptimisticStage(id, toStage);
+let result: Result;
 try {
-  const { result } = await sendStageCommand(id, { commandId, expectedVersion: before.workflowVersion,
-    kind: 'stage', action: 'move', toStage });
-  if (result.version >= latestPersistedVersion(id)) await refreshDeal(id);
-  return result;
+  ({ result } = await sendStageCommand(id, command));
 } catch (error) {
-  restorePersistedDeal(id, before);
+  if (error instanceof ConfirmedCommandRejection) {
+    restorePersistedDeal(id, before);
+    setPending(commandId, false);
+  } else {
+    retainUnconfirmedCommand(id, command);
+  }
   throw error;
-} finally { setPending(commandId, false); }
+}
+setPending(commandId, false);
+if (result.version >= latestPersistedVersion(id)) await refreshDeal(id).catch(showReadRecovery);
+return result;
 ```
 
-`sendStageCommand(id, command): Promise<{result:Result}>` uses existing API base URL and ID-token handling; client identity is not sent as authority. `setPending`, `applyOptimisticStage`, `latestPersistedVersion`, `refreshDeal`, and `restorePersistedDeal` are local helpers in useDeals.ts with per-deal version/pending maps. Do not restore `before` over a newer listener version: restoration reads the newest persisted snapshot held by the hook, using before only when its version is still current. Transport errors throw typed errors; authenticated session storage is not updated as if the write succeeded. Demo mode remains explicitly labeled and does not enter authenticated commands/totals.
+`sendStageCommand(id, command): Promise<{result:Result}>` uses existing API base URL and ID-token handling; client identity is not sent as authority. The proposed client error class `ConfirmedCommandRejection extends Error` is constructed only from a valid server envelope confirming this attempt did not commit. Network/timeout/malformed responses and server outcome unknown remain unconfirmed. `setPending`, `applyOptimisticStage`, `latestPersistedVersion`, `refreshDeal`, and `restorePersistedDeal` are local helpers in useDeals.ts with per-deal version/pending maps. `retainUnconfirmedCommand(id, command): void` retains the immutable payload/ID and a reconciliation-pending state; `showReadRecovery(error): void` reports a failed refresh without undoing an acknowledged command. Do not restore `before` over a newer listener version: restoration reads the newest persisted snapshot held by the hook, using before only when its version is still current. Authenticated session storage is not updated as if an unconfirmed write succeeded. Demo mode remains explicitly labeled and does not enter authenticated commands/totals.
+
+Reconcile unknown outcomes through an authorized identical replay that returns the immutable receipt result, or authoritative evidence tied to that same command ID. A newer version alone does not prove this command succeeded. Refresh may update visible state while the command outcome stays unknown. Retry/reconnect uses the retained ID/payload; only proof of the original outcome clears that pending outcome. A newly rejected replay after revocation reports current access failure without declaring the original attempt rejected. Unknown items never announce definitive success/failure or roll back from an old snapshot.
 
 The hook's command serializer must omit internal `kind` when parseStageBody derives it from the route, or the strict route schema must explicitly accept it; select one wire shape and use the spec's route-derived shape consistently. Creation forces lead; dossier status changes use the coded attestation endpoint rather than generic evidenceDossier patch; generic edit excludes stage/checklist/owner/tenant/history. Bulk uses one server call and reconciles each result; never repeat the current non-awaited per-card loop.
 
@@ -526,9 +546,9 @@ const stop = onSnapshot(activityQuery, snapshot => {
 |---|---|---|
 | PRD-FR-012, FLOW-008, FR-COLL-002/006 | AC-014-01/04 | Task 1 graph and authority; Task 2/3 atomic close/reopen; Task 5 browser paths. |
 | FR-COLL-001/008, TRD-SEC-003, DB-CON-004 | AC-014-02/08 | Task 3 membership/tenant reads; Task 4 actual API and client-rules denials; Task 6 two-tenant visibility. |
-| FR-COLL-003, QDR-023/024 | AC-014-03/04 | Task 1 missing/duplicate/waived/custom gate; Task 4 protected checklist fields; Task 5 attestation UX. |
-| FR-COLL-005/007, DB-ENT-016 | AC-014-05/06 | Task 2 replay/version/field changes; Task 3 transactional event/receipt/required audit. |
-| FR-COLL-002, reliability/accessibility | AC-014-07/09 | Task 4 batch results; Task 5 all UI states/focus/keyboard/rollback; Task 6 monotonic listeners. |
+| FR-COLL-003, QDR-023/024 | AC-014-03/04 | Tasks 1/3 missing/duplicate/waived/custom target gate and decoder-preserved mark-lost/earlier-target exemptions; Task 4 protected checklist fields; Task 5 attestation UX. |
+| FR-COLL-005/007, DB-ENT-016 | AC-014-05/06 | Task 2 replay/version/field changes and committed reopen replay without eligibility recheck; Task 3 transactional event/receipt/required audit. |
+| FR-COLL-002, reliability/accessibility | AC-014-07/09 | Task 4 distinct accepted/rejected/unknown bulk results; Task 5 after-commit lost-response recovery with the same command ID, all UI states/focus/keyboard and confirmed-rejection rollback; Task 6 monotonic listeners. |
 | FR-COLL-009, compatibility/capacity | AC-014-10 | Task 0 accepted legacy/capacity decisions; Task 2/3 rejection preserving data; Task 7 compatibility/rollback. |
 | FR-COLL-004 memo | Separate existing-feature scope | Not implemented or certified by PBI-014; no PDF/rates changes in this plan. |
 | Commercial/retention | DoR / MS-08 | Task 0 owner policy and RES-013/RES-017 disposition, not a fabricated paywall or research PASS. |
